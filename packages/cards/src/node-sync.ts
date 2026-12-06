@@ -14,7 +14,7 @@ const { parser } = StreamJson;
 const { streamArray } = StreamArray;
 
 export const SCRYFALL_HEADERS = {
-  'User-Agent': 'IACommander/0.2 (deck builder; github.com/gabrieletartaglia1-blip/IA-Commander)',
+  'User-Agent': 'IACommander/0.2.1 (deck builder; github.com/gabrieletartaglia1-blip/IA-Commander)',
   Accept: 'application/json',
 };
 
@@ -40,9 +40,13 @@ export interface BulkMeta {
 }
 
 export async function fetchBulkMeta(fetchImpl: typeof fetch = fetch): Promise<BulkMeta> {
-  const res = await fetchImpl('https://api.scryfall.com/bulk-data/default-cards', { headers: SCRYFALL_HEADERS });
+  // L'elenco dei file bulk: https://scryfall.com/docs/api/bulk-data
+  const res = await fetchImpl('https://api.scryfall.com/bulk-data', { headers: SCRYFALL_HEADERS });
   if (!res.ok) throw new Error(`Scryfall non risponde (HTTP ${res.status}).`);
-  return (await res.json()) as BulkMeta;
+  const body = (await res.json()) as { data?: (Partial<BulkMeta> & { type?: string })[] };
+  const entry = body.data?.find((d) => d.type === 'default_cards');
+  if (!entry?.download_uri) throw new Error('Scryfall non indica dove scaricare le carte (manca "default_cards").');
+  return { download_uri: entry.download_uri, updated_at: entry.updated_at ?? '', size: entry.size ?? 0 };
 }
 
 export async function syncCards(opts: SyncOptions = {}): Promise<CardDbFile> {
@@ -59,7 +63,7 @@ export async function syncCards(opts: SyncOptions = {}): Promise<CardDbFile> {
     report({ phase: 'meta', loaded: 0 });
     const meta = await fetchBulkMeta(fetchImpl);
     updatedAt = meta.updated_at;
-    total = meta.size;
+    total = meta.size || undefined;
     const res = await fetchImpl(meta.download_uri, { headers: SCRYFALL_HEADERS });
     if (!res.ok || !res.body) throw new Error(`Download delle carte fallito (HTTP ${res.status}).`);
     source = Readable.fromWeb(res.body as never);
