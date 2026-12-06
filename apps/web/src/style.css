@@ -85,6 +85,55 @@ code { background: var(--panel2); padding: 1px 5px; border-radius: 4px; }
 .notice.update { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-left-color: var(--ok); }
 .section-title { margin: 8px 0 4px; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .6px; } .results.partners { max-height: 30vh; border-bottom: 1px solid var(--line); margin-bottom: 6px; }
 
+/* ————— partita ————— */
+.small { font-size: 12px; }
+.setup-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.setup-grid h3 { margin: 0 0 10px; font-size: 14px; color: var(--muted); text-transform: uppercase; letter-spacing: .6px; }
+.setup-grid select { width: 100%; }
+.opp-row { margin-bottom: 8px; } .opp-name { width: 80px; font-weight: 600; }
+.support { margin-top: 10px; font-size: 14px; }
+.table-grid { display: grid; grid-template-columns: 1fr 300px; gap: 14px; align-items: start; }
+.board { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.opponents { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.player { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; min-width: 0; }
+.player.active { border-color: var(--accent); }
+.player.lost { opacity: .45; }
+.player.targetable, .player.pickable { cursor: pointer; }
+.player.targetable { box-shadow: 0 0 0 2px var(--warn); }
+.player.pickable:hover { border-color: var(--accent); }
+.player.selected { box-shadow: 0 0 0 2px var(--accent); }
+.player-head { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; margin-bottom: 6px; cursor: pointer; }
+.player-name { font-weight: 700; }
+.life { font-weight: 700; color: var(--ok); font-variant-numeric: tabular-nums; }
+.cz { font-size: 12px; color: var(--accent); }
+.perms { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.player.mine .perms { min-height: 30px; }
+.perm, .card-tile { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; font-size: 13px; max-width: 170px; }
+.player.compact .perm { font-size: 12px; max-width: 140px; padding: 3px 6px; }
+.perm.tapped { transform: rotate(4deg); opacity: .6; }
+.perm.commander, .card-tile.commander { border-color: var(--accent); }
+.perm .pt { font-weight: 700; align-self: flex-end; }
+.perm .kw { font-size: 11px; }
+.perm-info { font-size: 11px; color: var(--warn); }
+.tile-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.tile-top { display: flex; gap: 6px; justify-content: space-between; width: 100%; }
+.tile-type { font-size: 11px; }
+.tile-warn { position: absolute; top: -6px; right: -4px; font-size: 11px; color: var(--warn); }
+.can-act { border-color: var(--ok) !important; box-shadow: 0 0 0 1px var(--ok); }
+.selected { border-color: var(--accent) !important; box-shadow: 0 0 0 2px var(--accent) !important; }
+.targetable { border-color: var(--warn) !important; box-shadow: 0 0 0 2px var(--warn); }
+.attacking { border-color: var(--warn); }
+.land-chip { font-size: 12px; background: #20242d; border: 1px solid var(--line); border-radius: 12px; padding: 2px 8px; cursor: default; }
+.land-chip.tapped { opacity: .5; }
+.controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; min-height: 50px; }
+.controls > span { flex: 1; min-width: 240px; }
+.hand { display: flex; flex-wrap: wrap; gap: 8px; }
+.card-tile { width: 170px; }
+.side { position: sticky; top: 12px; display: flex; flex-direction: column; gap: 10px; }
+.side .preview { max-height: 380px; object-fit: contain; }
+.log { list-style: none; margin: 0; padding: 8px 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; height: 320px; overflow: auto; font-size: 12px; line-height: 1.45; }
+.log .turn { color: var(--accent); margin-top: 6px; }
+@media (max-width: 1100px) { .table-grid { grid-template-columns: 1fr; } .opponents { grid-template-columns: 1fr; } .setup-grid { grid-template-columns: 1fr; } }
 .modal-backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, .65); display: flex; align-items: center; justify-content: center; z-index: 10; padding: 24px; }
 .modal { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; width: min(1100px, 100%); max-height: 100%; display: flex; flex-direction: column; gap: 10px; }
 .modal-head { display: flex; align-items: baseline; gap: 12px; }

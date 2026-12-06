@@ -1,0 +1,272 @@
+/**
+ * Dal testo oracle alle abilità che il motore sa eseguire.
+ * Ogni riga del testo è riconosciuta (parola chiave, abilità di mana, effetto…)
+ * oppure finisce in `unsupported`: così sappiamo sempre cosa la carta fa davvero.
+ */
+import type { Card, Color } from '@iac/cards';
+import { COLORS, frontTypeLine } from '@iac/cards';
+
+export type ManaSymbol = Color | 'C';
+
+export const KNOWN_KEYWORDS = [
+  'flying', 'reach', 'trample', 'deathtouch', 'lifelink', 'vigilance', 'haste', 'first strike',
+  'double strike', 'menace', 'defender', 'indestructible', 'hexproof', 'flash', 'shroud',
+] as const;
+export type Keyword = (typeof KNOWN_KEYWORDS)[number];
+
+export interface ManaAbility {
+  /** Mana generico da pagare per attivarla (es. i Sigilli: {1}, {T}). */
+  genericCost: number;
+  /** Una voce per ogni mana prodotto: i colori tra cui scegliere. */
+  produces: ManaSymbol[][];
+  /** Colori dell'identità del comandante ("Command Tower", "Arcane Signet"). */
+  commanderIdentity?: boolean;
+}
+
+export type PermanentFilter =
+  | 'creature'
+  | 'nonblack creature'
+  | 'artifact'
+  | 'enchantment'
+  | 'artifact or enchantment'
+  | 'planeswalker'
+  | 'nonland permanent'
+  | 'permanent'
+  | 'land';
+
+export type Effect =
+  | { kind: 'draw'; n: number }
+  | { kind: 'gainLife'; n: number }
+  | { kind: 'eachOpponentLoses'; n: number }
+  | { kind: 'damage'; n: number; target: 'any' | 'creature' | 'player' | 'opponent' }
+  | { kind: 'damageEachOpponent'; n: number }
+  | { kind: 'damageEachCreature'; n: number }
+  | { kind: 'destroy'; target: PermanentFilter; controllerGainsLifeEqualPower?: boolean }
+  | { kind: 'exile'; target: PermanentFilter; controllerGainsLifeEqualPower?: boolean }
+  | { kind: 'bounce'; target: PermanentFilter }
+  | { kind: 'destroyAll'; filter: 'creatures' }
+  | { kind: 'searchBasics'; n: number; toBattlefield: number; tapped: boolean }
+  | { kind: 'token'; n: number; power: number; toughness: number; name: string; colors: Color[]; keywords: Keyword[] }
+  | { kind: 'scry'; n: number };
+
+export function effectNeedsTarget(e: Effect): boolean {
+  return (e.kind === 'damage') || e.kind === 'destroy' || e.kind === 'exile' || e.kind === 'bounce';
+}
+
+export interface CardScript {
+  keywords: Set<Keyword>;
+  manaAbilities: ManaAbility[];
+  entersTapped: boolean;
+  /** Effetti di istantanei e stregonerie. */
+  spellEffects: Effect[];
+  /** "Quando … entra" */
+  etbEffects: Effect[];
+  /** Righe che il motore non sa ancora eseguire. */
+  unsupported: string[];
+  /** Tutte le righe sono supportate. */
+  fullySupported: boolean;
+  /** Costo con X: non ancora supportato. */
+  hasX: boolean;
+}
+
+const NUM: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
+const num = (s: string) => NUM[s.toLowerCase()] ?? Number(s);
+const NUM_RE = '(a|an|one|two|three|four|five|six|seven|eight|nine|ten|\\d+)';
+
+const BASIC_TYPES: Record<string, Color> = { Plains: 'W', Island: 'U', Swamp: 'B', Mountain: 'R', Forest: 'G' };
+
+/** Testo normalizzato: nome della carta e "this creature/spell…" diventano "~", niente testo di richiamo. */
+export function normalizeText(card: Card, text: string, faceName?: string): string[] {
+  const names = [card.name, faceName, card.name.split(' // ')[0], card.name.split(',')[0]].filter(Boolean) as string[];
+  let t = text.replace(/\([^)]*\)/g, '');
+  for (const n of names.sort((a, b) => b.length - a.length)) t = t.split(n).join('~');
+  t = t.replace(/\bthis (creature|artifact|enchantment|land|permanent|spell|planeswalker|card)\b/gi, '~');
+  return t
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean);
+}
+
+function parseManaSymbols(s: string): ManaSymbol[][] | undefined {
+  // "{G}", "{C}{C}", "{G}{U}"
+  const syms = s.match(/\{([WUBRGC])\}/g);
+  if (!syms || syms.join('') !== s.replace(/\s/g, '')) return undefined;
+  return syms.map((x) => [x[1] as ManaSymbol]);
+}
+
+/** Riconosce "{T}: Add …" e "{1}, {T}: Add …". */
+function parseManaAbility(line: string): ManaAbility | undefined {
+  const m = /^(?:\{(\d+)\}, )?\{T\}: Add (.+?)\.?$/.exec(line);
+  if (!m) return undefined;
+  const genericCost = m[1] ? Number(m[1]) : 0;
+  const what = m[2].trim();
+  const fixed = parseManaSymbols(what);
+  if (fixed) return { genericCost, produces: fixed };
+  const or = /^\{([WUBRGC])\} or \{([WUBRGC])\}$/.exec(what) ?? /^\{([WUBRGC])\}, \{([WUBRGC])\}, or \{([WUBRGC])\}$/.exec(what);
+  if (or) return { genericCost, produces: [or.slice(1).filter(Boolean) as ManaSymbol[]] };
+  const any = /^(one|two|three) mana of any (?:one )?color$/i.exec(what);
+  if (any) return { genericCost, produces: Array.from({ length: num(any[1]) }, () => [...COLORS]) };
+  if (/^one mana of any color in your commander's color identity$/i.test(what)) {
+    return { genericCost, produces: [[...COLORS]], commanderIdentity: true };
+  }
+  return undefined;
+}
+
+function filterFrom(s: string): PermanentFilter | undefined {
+  const t = s.toLowerCase().trim();
+  const map: Record<string, PermanentFilter> = {
+    creature: 'creature',
+    'nonblack creature': 'nonblack creature',
+    artifact: 'artifact',
+    enchantment: 'enchantment',
+    'artifact or enchantment': 'artifact or enchantment',
+    planeswalker: 'planeswalker',
+    'nonland permanent': 'nonland permanent',
+    permanent: 'permanent',
+    land: 'land',
+  };
+  return map[t];
+}
+
+/** Una frase di effetto ("Draw two cards.", "Destroy target creature." …). */
+export function parseEffectSentence(sentence: string): Effect[] | undefined {
+  const s = sentence.trim().replace(/\.$/, '');
+  let m: RegExpExecArray | null;
+  if ((m = new RegExp(`^(?:You )?[Dd]raw ${NUM_RE} cards?$`).exec(s))) return [{ kind: 'draw', n: num(m[1]) }];
+  if ((m = new RegExp(`^(?:You )?[Gg]ain ${NUM_RE} life$`).exec(s))) return [{ kind: 'gainLife', n: num(m[1]) }];
+  if ((m = new RegExp(`^Each opponent loses ${NUM_RE} life$`).exec(s))) return [{ kind: 'eachOpponentLoses', n: num(m[1]) }];
+  if ((m = new RegExp(`^~ deals ${NUM_RE} damage to (any target|target creature|target player|target opponent|target creature or planeswalker|target player or planeswalker|target opponent or planeswalker)$`).exec(s))) {
+    const t = m[2];
+    const target = t === 'any target' ? 'any' : t.startsWith('target creature') ? 'creature' : t.startsWith('target opponent') ? 'opponent' : 'player';
+    return [{ kind: 'damage', n: num(m[1]), target }];
+  }
+  if ((m = new RegExp(`^~ deals ${NUM_RE} damage to each opponent$`).exec(s))) return [{ kind: 'damageEachOpponent', n: num(m[1]) }];
+  if ((m = new RegExp(`^~ deals ${NUM_RE} damage to each creature$`).exec(s))) return [{ kind: 'damageEachCreature', n: num(m[1]) }];
+  if ((m = /^(Destroy|Exile) target (.+?)(?:\. Its controller gains life equal to its power)?$/.exec(s))) {
+    const f = filterFrom(m[2]);
+    if (!f) return undefined;
+    const gains = /Its controller gains life equal to its power/.test(s);
+    return [m[1] === 'Destroy' ? { kind: 'destroy', target: f, controllerGainsLifeEqualPower: gains } : { kind: 'exile', target: f, controllerGainsLifeEqualPower: gains }];
+  }
+  if ((m = /^Return target (.+?) to its owner's hand$/.exec(s))) {
+    const f = filterFrom(m[1]);
+    return f ? [{ kind: 'bounce', target: f }] : undefined;
+  }
+  if (/^Destroy all creatures(?:\. They can't be regenerated)?$/.test(s)) return [{ kind: 'destroyAll', filter: 'creatures' }];
+  if ((m = new RegExp(`^Scry ${NUM_RE}$`).exec(s))) return [{ kind: 'scry', n: num(m[1]) }];
+  // Cultivate / Kodama's Reach
+  if (/^Search your library for up to two basic land cards, reveal those cards, put one onto the battlefield tapped and the other into your hand, then shuffle$/.test(s)) {
+    return [{ kind: 'searchBasics', n: 2, toBattlefield: 1, tapped: true }];
+  }
+  // Rampant Growth / Farseek-like (solo base) / Evolving Wilds no
+  if ((m = /^Search your library for (a|up to two) basic land cards?, put (it|them) onto the battlefield( tapped)?, then shuffle$/.test(s) ? /^Search your library for (a|up to two)/.exec(s) : null)) {
+    const n = m[1] === 'a' ? 1 : 2;
+    return [{ kind: 'searchBasics', n, toBattlefield: n, tapped: /tapped/.test(s) }];
+  }
+  if ((m = /^Search your library for a basic land card, reveal it, put it into your hand, then shuffle$/.exec(s))) {
+    return [{ kind: 'searchBasics', n: 1, toBattlefield: 0, tapped: false }];
+  }
+  if ((m = new RegExp(`^Create ${NUM_RE} (\\d+)/(\\d+) (white|blue|black|red|green|colorless) ((?:[A-Z][a-z]+ ?)+) (?:artifact )?creature tokens?(?: with ([a-z ,]+))?$`).exec(s))) {
+    const colorMap: Record<string, Color[]> = { white: ['W'], blue: ['U'], black: ['B'], red: ['R'], green: ['G'], colorless: [] };
+    const kws = (m[6] ?? '').split(/,? and |, /).map((k) => k.trim()).filter(Boolean);
+    if (!kws.every((k) => (KNOWN_KEYWORDS as readonly string[]).includes(k))) return undefined;
+    return [{ kind: 'token', n: num(m[1]), power: Number(m[2]), toughness: Number(m[3]), colors: colorMap[m[4]], name: m[5].trim(), keywords: kws as Keyword[] }];
+  }
+  return undefined;
+}
+
+/** Più frasi separate da punto: tutte devono essere riconosciute. */
+function parseEffects(text: string): Effect[] | undefined {
+  // Prima prova la riga intera (alcune forme contengono più frasi), poi frase per frase.
+  const whole = parseEffectSentence(text);
+  if (whole) return whole;
+  const sentences = text.split(/(?<=\.)\s+/).filter(Boolean);
+  const out: Effect[] = [];
+  for (const s of sentences) {
+    const e = parseEffectSentence(s);
+    if (!e) return undefined;
+    out.push(...e);
+  }
+  return out;
+}
+
+const cache = new WeakMap<Card, CardScript>();
+
+export function scriptFor(card: Card): CardScript {
+  const hit = cache.get(card);
+  if (hit) return hit;
+  const face = card.faces?.[0];
+  const typeLine = frontTypeLine(card);
+  const text = face ? face.oracleText : card.oracleText;
+  const lines = normalizeText(card, text, face?.name);
+  const script: CardScript = {
+    keywords: new Set(),
+    manaAbilities: [],
+    entersTapped: false,
+    spellEffects: [],
+    etbEffects: [],
+    unsupported: [],
+    fullySupported: true,
+    hasX: /\{X\}/.test(face?.manaCost ?? card.manaCost),
+  };
+  // Le terre base producono il loro colore anche senza testo.
+  for (const [type, color] of Object.entries(BASIC_TYPES)) {
+    if (new RegExp(`\\b${type}\\b`).test(typeLine)) script.manaAbilities.push({ genericCost: 0, produces: [[color]] });
+  }
+  const isSpell = /\b(Instant|Sorcery)\b/.test(typeLine);
+  for (const raw of lines) {
+    const line = raw.replace(/\s+/g, ' ');
+    // Parole chiave: "Flying, vigilance"
+    const kws = line.toLowerCase().split(/,\s*/);
+    if (kws.every((k) => (KNOWN_KEYWORDS as readonly string[]).includes(k) || /^ward \{\d+\}$/.test(k) || /^ward—/.test(k))) {
+      for (const k of kws) if ((KNOWN_KEYWORDS as readonly string[]).includes(k)) script.keywords.add(k as Keyword);
+      continue;
+    }
+    // Righe che non cambiano il gioco per il motore
+    if (/^(Partner|Partner with .+|Partner—.+|Friends forever|Choose a Background|Doctor's companion|~ can be your commander\.?)$/i.test(line)) continue;
+    if (/^A deck can have (any number|up to \w+) of cards named ~\.?$/i.test(line) || /^A deck can have (any number|up to \w+) cards named ~\.?$/i.test(line)) continue;
+    if (/^This spell can't be countered\.?$/i.test(line) || /^~ can't be countered\.?$/i.test(line)) continue;
+    if (/^~ enters( the battlefield)? tapped\.?$/.test(line)) {
+      script.entersTapped = true;
+      continue;
+    }
+    const mana = parseManaAbility(line);
+    if (mana) {
+      script.manaAbilities.push(mana);
+      continue;
+    }
+    // Basi "({T}: Add {G}.)" sono già state tolte con il testo di richiamo.
+    if (isSpell) {
+      const eff = parseEffects(line);
+      if (eff) {
+        script.spellEffects.push(...eff);
+        continue;
+      }
+    } else {
+      const etb = /^When(?:ever)? ~ enters(?: the battlefield)?, (.+)$/.exec(line);
+      if (etb) {
+        const body = etb[1].charAt(0).toUpperCase() + etb[1].slice(1);
+        const eff = parseEffects(body);
+        if (eff) {
+          script.etbEffects.push(...eff);
+          continue;
+        }
+      }
+    }
+    script.unsupported.push(raw);
+  }
+  if (script.hasX) script.unsupported.push('Costo con X');
+  script.fullySupported = script.unsupported.length === 0;
+  cache.set(card, script);
+  return script;
+}
+
+/** Le carte che il motore sa giocare: permanenti sempre (le abilità non lette restano inattive), magie solo se lette del tutto. */
+export function isPlayable(card: Card): boolean {
+  const s = scriptFor(card);
+  const t = frontTypeLine(card);
+  if (s.hasX) return false;
+  if (/\b(Instant|Sorcery)\b/.test(t)) return s.fullySupported && s.spellEffects.length > 0;
+  if (/\bBattle\b/.test(t)) return false;
+  return true;
+}

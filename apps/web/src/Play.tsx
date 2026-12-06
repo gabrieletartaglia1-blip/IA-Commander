@@ -1,0 +1,590 @@
+import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import type { Card, CardIndex } from '@iac/cards';
+import type { Deck } from '@iac/deck';
+import { validateDeck } from '@iac/deck';
+import {
+  canBlock,
+  castableCards,
+  commanderTax,
+  createGame,
+  deckSupport,
+  findPerm,
+  isCreature,
+  isLand,
+  legalTargets,
+  MAX_HAND,
+  perform,
+  playableLands,
+  possibleAttackers,
+  power,
+  randomDeck,
+  runAI,
+  scriptFor,
+  setupFromDeck,
+  targetedEffects,
+  toughness,
+  keywords,
+} from '@iac/engine';
+import type { Attack, Block, CardObject, Effect, GameState, Permanent, PlayerId, PlayerSetup, TargetRef } from '@iac/engine';
+import { CardPreview, ManaCost } from './Mana.tsx';
+
+const RANDOM = 'random';
+const AI_NAMES = ['Aurora', 'Brando', 'Cora'];
+const ME: PlayerId = 0;
+
+interface Props {
+  decks: Deck[];
+  index: CardIndex;
+  onExit: () => void;
+}
+
+export function Play({ decks, index, onExit }: Props) {
+  const [game, setGame] = useState<GameState>();
+  if (game) return <Table game={game} onExit={() => setGame(undefined)} onQuit={onExit} />;
+  return <Setup decks={decks} index={index} onStart={setGame} onBack={onExit} />;
+}
+
+// ————— preparazione —————
+
+function Setup({ decks, index, onStart, onBack }: { decks: Deck[]; index: CardIndex; onStart: (g: GameState) => void; onBack: () => void }) {
+  const legal = decks.filter((d) => d.commanders.length > 0);
+  const [mine, setMine] = useState<string>(legal[0]?.id ?? RANDOM);
+  const [opps, setOpps] = useState<string[]>([RANDOM, RANDOM, RANDOM]);
+
+  const setupFor = (id: string, i: number, name: string, human: boolean, seed: number): PlayerSetup => {
+    const d = decks.find((x) => x.id === id);
+    if (d) return setupFromDeck(d, index, name, human);
+    const s = randomDeck(index, seed + i * 7919, name);
+    return { ...s, isHuman: human };
+  };
+
+  const mySetup = useMemo(() => setupFor(mine, 0, 'Tu', true, 1), [mine, decks]);
+  const support = deckSupport(mySetup);
+  const myDeck = decks.find((d) => d.id === mine);
+  const v = myDeck ? validateDeck(myDeck, index) : undefined;
+
+  const start = () => {
+    const seed = Date.now() >>> 0;
+    const setups = [
+      mine === RANDOM ? setupFor(RANDOM, 0, 'Tu', true, seed) : mySetup,
+      ...opps.map((id, i) => setupFor(id, i + 1, AI_NAMES[i], false, seed)),
+    ];
+    const g = createGame(setups, seed);
+    onStart(g);
+  };
+
+  return (
+    <section className="play-setup">
+      <div className="toolbar">
+        <button onClick={onBack}>← Mazzi</button>
+        <h2>Nuova partita</h2>
+      </div>
+      <div className="setup-grid">
+        <div className="col">
+          <h3>Il tuo mazzo</h3>
+          <select value={mine} onChange={(e) => setMine(e.target.value)}>
+            {legal.map((d) => <option key={d.id} value={d.id}>{d.name} ({d.commanders.join(' + ')})</option>)}
+            <option value={RANDOM}>Mazzo casuale</option>
+          </select>
+          {mine !== RANDOM && (
+            <div className="support">
+              {v && !v.legal && <p className="warn">Il mazzo ha {v.issues.length} problemi di regolamento: puoi giocarlo lo stesso.</p>}
+              <p>
+                Il motore gestisce per intero <b>{support.full}</b> carte su {support.total}. Delle altre gioca il corpo
+                (creature, artefatti, terre) ma non tutte le abilità.
+              </p>
+              {support.partial.length > 0 && (
+                <details>
+                  <summary className="muted">Carte con abilità non ancora gestite ({support.partial.length})</summary>
+                  <p className="muted small">{support.partial.join(', ')}</p>
+                </details>
+              )}
+            </div>
+          )}
+        </div>
+        <div className="col">
+          <h3>Avversari (IA)</h3>
+          {opps.map((id, i) => (
+            <label key={i} className="row opp-row">
+              <span className="opp-name">{AI_NAMES[i]}</span>
+              <select value={id} onChange={(e) => setOpps((o) => o.map((x, j) => (j === i ? e.target.value : x)))}>
+                <option value={RANDOM}>Mazzo casuale</option>
+                {legal.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+              </select>
+            </label>
+          ))}
+          <p className="muted small">I mazzi casuali usano carte popolari che il motore sa giocare.</p>
+        </div>
+      </div>
+      <div className="row" style={{ marginTop: 16 }}>
+        <button className="primary" onClick={start}>Inizia la partita</button>
+      </div>
+    </section>
+  );
+}
+
+// ————— tavolo —————
+
+type Mode =
+  | { kind: 'idle' }
+  | { kind: 'target'; obj: CardObject; effects: Effect[]; chosen: TargetRef[] }
+  | { kind: 'attack'; attacks: Attack[]; defender: PlayerId }
+  | { kind: 'block'; blocks: Block[]; selected?: number }
+  | { kind: 'discard'; cards: number[] };
+
+const AI_DELAY = 280;
+
+function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; onQuit: () => void }) {
+  const [, tick] = useReducer((x: number) => x + 1, 0);
+  const [mode, setMode] = useState<Mode>({ kind: 'idle' });
+  const [error, setError] = useState<string>();
+  const [hover, setHover] = useState<Card>();
+  const [fast, setFast] = useState(false);
+  const logRef = useRef<HTMLOListElement>(null);
+  const s = game;
+  const myTurnToAct = s.step !== 'gameOver' && s.waitingFor === ME;
+
+  // L'IA gioca un'azione alla volta, così si vede cosa succede.
+  useEffect(() => {
+    if (s.step === 'gameOver' || s.players[s.waitingFor].isHuman) return;
+    const t = setTimeout(() => {
+      try {
+        runAI(s, fast ? 2000 : 1);
+      } catch (e) {
+        setError(`Errore dell'IA: ${(e as Error).message}`);
+      }
+      tick();
+    }, fast ? 0 : AI_DELAY);
+    return () => clearTimeout(t);
+  });
+
+  // Quando tocca a me, preparo la modalità giusta.
+  useEffect(() => {
+    if (!myTurnToAct) return;
+    if (s.step === 'attack' && mode.kind !== 'attack') {
+      const opp = s.players.find((p) => p.id !== ME && !p.lost);
+      setMode({ kind: 'attack', attacks: [], defender: opp?.id ?? 1 });
+    } else if (s.step === 'block' && mode.kind !== 'block') setMode({ kind: 'block', blocks: [] });
+    else if (s.step === 'discard' && mode.kind !== 'discard') setMode({ kind: 'discard', cards: [] });
+    else if ((s.step === 'main1' || s.step === 'main2') && (mode.kind === 'attack' || mode.kind === 'block' || mode.kind === 'discard')) setMode({ kind: 'idle' });
+    if (fast) setFast(false);
+  });
+
+  useEffect(() => {
+    logRef.current?.scrollTo({ top: logRef.current.scrollHeight });
+  }, [s.log.length]);
+
+  const act = (a: Parameters<typeof perform>[2]) => {
+    setError(undefined);
+    try {
+      perform(s, ME, a);
+      setMode({ kind: 'idle' });
+    } catch (e) {
+      setError((e as Error).message);
+    }
+    tick();
+  };
+
+  const castable = new Set(castableCards(s, ME).map((o) => o.id));
+  const lands = new Set(playableLands(s, ME).map((o) => o.id));
+  const me = s.players[ME];
+
+  const clickHand = (o: CardObject) => {
+    if (mode.kind === 'discard') {
+      setMode({ ...mode, cards: mode.cards.includes(o.id) ? mode.cards.filter((x) => x !== o.id) : [...mode.cards, o.id] });
+      return;
+    }
+    if (lands.has(o.id)) return act({ type: 'playLand', card: o.id });
+    if (castable.has(o.id)) {
+      const effects = targetedEffects(o);
+      if (effects.length === 0) return act({ type: 'cast', card: o.id });
+      setMode({ kind: 'target', obj: o, effects, chosen: [] });
+    }
+  };
+
+  const pickTarget = (t: TargetRef) => {
+    if (mode.kind !== 'target') return;
+    const chosen = [...mode.chosen, t];
+    if (chosen.length === mode.effects.length) act({ type: 'cast', card: mode.obj.id, targets: chosen });
+    else setMode({ ...mode, chosen });
+  };
+  const skipTarget = () => {
+    // Le abilità "quando entra" possono restare senza bersaglio.
+    if (mode.kind !== 'target') return;
+    const chosen = mode.chosen;
+    act({ type: 'cast', card: mode.obj.id, targets: chosen });
+  };
+
+  const currentEffect = mode.kind === 'target' ? mode.effects[mode.chosen.length] : undefined;
+  const validTargets = currentEffect ? legalTargets(s, ME, currentEffect) : [];
+  const isTarget = (t: TargetRef) => validTargets.some((x) => x.kind === t.kind && x.id === t.id);
+
+  const attackers = new Set(mode.kind === 'attack' && myTurnToAct ? possibleAttackers(s, ME).map((p) => p.obj.id) : []);
+  const incoming = s.attacks.filter((a) => a.defender === ME);
+
+  const clickPerm = (p: Permanent) => {
+    if (mode.kind === 'target') {
+      const t: TargetRef = { kind: 'perm', id: p.obj.id };
+      if (isTarget(t)) pickTarget(t);
+      return;
+    }
+    if (mode.kind === 'attack' && attackers.has(p.obj.id)) {
+      const has = mode.attacks.some((a) => a.attacker === p.obj.id);
+      setMode({ ...mode, attacks: has ? mode.attacks.filter((a) => a.attacker !== p.obj.id) : [...mode.attacks, { attacker: p.obj.id, defender: mode.defender }] });
+      return;
+    }
+    if (mode.kind === 'block' && myTurnToAct) {
+      if (p.controller === ME && isCreature(p.obj) && !p.tapped) {
+        const already = mode.blocks.some((b) => b.blocker === p.obj.id);
+        setMode({ ...mode, selected: already ? undefined : p.obj.id, blocks: mode.blocks.filter((b) => b.blocker !== p.obj.id) });
+        return;
+      }
+      const atk = incoming.find((a) => a.attacker === p.obj.id);
+      if (atk && mode.selected !== undefined) {
+        const blocker = findPerm(s, mode.selected)!;
+        if (!canBlock(blocker, p)) return setError(`${blocker.obj.card.name} non può bloccare ${p.obj.card.name}.`);
+        setError(undefined);
+        setMode({ kind: 'block', blocks: [...mode.blocks, { blocker: mode.selected, attacker: p.obj.id }], selected: undefined });
+      }
+    }
+  };
+
+  const permState = (p: Permanent): string[] => {
+    const c: string[] = [];
+    if (mode.kind === 'target' && isTarget({ kind: 'perm', id: p.obj.id })) c.push('targetable');
+    if (attackers.has(p.obj.id)) c.push('can-act');
+    if (mode.kind === 'attack' && mode.attacks.some((a) => a.attacker === p.obj.id)) c.push('selected');
+    if (s.attacks.some((a) => a.attacker === p.obj.id)) c.push('attacking');
+    if (mode.kind === 'block') {
+      if (mode.selected === p.obj.id || mode.blocks.some((b) => b.blocker === p.obj.id)) c.push('selected');
+      if (incoming.some((a) => a.attacker === p.obj.id)) c.push('attacking');
+      else if (myTurnToAct && p.controller === ME && isCreature(p.obj) && !p.tapped) c.push('can-act');
+    }
+    return c;
+  };
+
+  const blockInfo = (p: Permanent): string | undefined => {
+    if (mode.kind === 'block') {
+      const b = mode.blocks.find((x) => x.blocker === p.obj.id);
+      if (b) return `blocca ${findPerm(s, b.attacker)?.obj.card.name}`;
+    }
+    const a = s.attacks.find((x) => x.attacker === p.obj.id);
+    if (a) return `→ ${s.players[a.defender].name}`;
+    if (mode.kind === 'attack') {
+      const m = mode.attacks.find((x) => x.attacker === p.obj.id);
+      if (m) return `→ ${s.players[m.defender].name}`;
+    }
+  };
+
+  const others = s.players.filter((p) => p.id !== ME);
+  const winner = s.winner !== undefined ? s.players[s.winner] : undefined;
+
+  return (
+    <section className="table">
+      <div className="toolbar">
+        <button onClick={() => (s.step === 'gameOver' || confirm('Abbandonare la partita?')) && onExit()}>← Esci dalla partita</button>
+        <span className="muted">
+          Turno {s.turn} · tocca a <b>{s.players[s.active].name}</b> · {stepLabel(s)}
+        </span>
+        {!myTurnToAct && s.step !== 'gameOver' && <button className="small" onClick={() => setFast(true)}>Avanti veloce ⏩</button>}
+      </div>
+      {s.step === 'gameOver' && (
+        <div className="notice update">
+          <span>{winner ? (winner.id === ME ? 'Hai vinto la partita!' : `Vince ${winner.name}.`) : 'Partita finita.'}</span>
+          <span className="row">
+            <button className="primary" onClick={onExit}>Nuova partita</button>
+            <button onClick={onQuit}>Torna ai mazzi</button>
+          </span>
+        </div>
+      )}
+      {error && <p className="notice warn" onClick={() => setError(undefined)}>{error}</p>}
+      <div className="table-grid">
+        <div className="board">
+          <div className="opponents">
+            {others.map((p) => (
+              <PlayerArea
+                key={p.id}
+                s={s}
+                id={p.id}
+                compact
+                targetable={isTarget({ kind: 'player', id: p.id })}
+                defenderPick={mode.kind === 'attack' && myTurnToAct && !p.lost}
+                defenderSelected={mode.kind === 'attack' && mode.defender === p.id}
+                onPlayer={() => {
+                  if (mode.kind === 'target' && isTarget({ kind: 'player', id: p.id })) pickTarget({ kind: 'player', id: p.id });
+                  else if (mode.kind === 'attack' && !p.lost) setMode({ ...mode, defender: p.id, attacks: mode.attacks.map((a) => ({ ...a, defender: p.id })) });
+                }}
+                onPerm={clickPerm}
+                permState={permState}
+                blockInfo={blockInfo}
+                onHover={setHover}
+              />
+            ))}
+          </div>
+          <PlayerArea
+            s={s}
+            id={ME}
+            targetable={isTarget({ kind: 'player', id: ME })}
+            onPlayer={() => isTarget({ kind: 'player', id: ME }) && pickTarget({ kind: 'player', id: ME })}
+            onPerm={clickPerm}
+            permState={permState}
+            blockInfo={blockInfo}
+            onHover={setHover}
+          />
+          <div className="controls">
+            <Controls s={s} mode={mode} myTurn={myTurnToAct} act={act} setMode={setMode} skipTarget={skipTarget} />
+          </div>
+          <div className="hand">
+            {[...me.commandZone, ...me.hand].map((o) => {
+              const inCZ = me.commandZone.includes(o);
+              const cls = [
+                'card-tile',
+                castable.has(o.id) || lands.has(o.id) ? 'can-act' : '',
+                mode.kind === 'discard' && mode.cards.includes(o.id) ? 'selected' : '',
+                mode.kind === 'target' && mode.obj.id === o.id ? 'selected' : '',
+                inCZ ? 'commander' : '',
+              ].join(' ');
+              return (
+                <button key={o.id} className={cls} onClick={() => clickHand(o)} onMouseEnter={() => setHover(o.card)}>
+                  <span className="tile-top">
+                    <span className="tile-name">{o.card.name}</span>
+                    <ManaCost cost={o.card.faces?.[0]?.manaCost ?? o.card.manaCost} />
+                  </span>
+                  <span className="tile-type muted">{inCZ ? `Zona di comando${commanderTax(me, o) ? ` · tassa +${commanderTax(me, o)}` : ''}` : shortType(o)}</span>
+                  {!scriptFor(o.card).fullySupported && <span className="tile-warn" title="Alcune abilità di questa carta non sono ancora gestite">⚠</span>}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        <aside className="side">
+          <CardPreview card={hover} />
+          <ol className="log" ref={logRef}>
+            {s.log.map((l, i) => (
+              <li key={i} className={l.text.startsWith('—') ? 'turn' : ''}>{l.text}</li>
+            ))}
+          </ol>
+        </aside>
+      </div>
+    </section>
+  );
+}
+
+function stepLabel(s: GameState): string {
+  switch (s.step) {
+    case 'main1':
+      return 'prima fase principale';
+    case 'attack':
+      return 'dichiarazione degli attacchi';
+    case 'block':
+      return s.waitingFor === ME ? 'scegli i bloccanti' : `${s.players[s.waitingFor].name} sceglie i bloccanti`;
+    case 'main2':
+      return 'seconda fase principale';
+    case 'discard':
+      return 'scarto';
+    case 'gameOver':
+      return 'partita finita';
+  }
+}
+
+function shortType(o: CardObject): string {
+  const t = o.card.faces?.[0]?.typeLine ?? o.card.typeLine.split(' // ')[0];
+  return t.replace(/^Legendary /, 'Leggendaria ').split(' — ')[0];
+}
+
+function Controls({
+  s,
+  mode,
+  myTurn,
+  act,
+  setMode,
+  skipTarget,
+}: {
+  s: GameState;
+  mode: Mode;
+  myTurn: boolean;
+  act: (a: Parameters<typeof perform>[2]) => void;
+  setMode: (m: Mode) => void;
+  skipTarget: () => void;
+}) {
+  if (s.step === 'gameOver') return null;
+  if (!myTurn) return <span className="muted">Aspetta: sta giocando {s.players[s.waitingFor].name}…</span>;
+  if (mode.kind === 'target') {
+    const e = mode.effects[mode.chosen.length];
+    const isSpell = /\b(Instant|Sorcery)\b/.test(mode.obj.card.typeLine);
+    return (
+      <>
+        <span>
+          <b>{mode.obj.card.name}</b>: scegli il bersaglio {mode.effects.length > 1 ? `${mode.chosen.length + 1} di ${mode.effects.length} ` : ''}({effectLabel(e)}). Clicca un giocatore o un permanente evidenziato.
+        </span>
+        {!isSpell && <button onClick={skipTarget}>Nessun bersaglio</button>}
+        <button onClick={() => setMode({ kind: 'idle' })}>Annulla</button>
+      </>
+    );
+  }
+  switch (s.step) {
+    case 'main1':
+    case 'main2':
+      return (
+        <>
+          <span className="muted">Clicca una terra per giocarla o una carta evidenziata per lanciarla.</span>
+          {s.step === 'main1' && <button onClick={() => act({ type: 'goToCombat' })}>Vai al combattimento</button>}
+          <button className="primary" onClick={() => act({ type: 'endTurn' })}>Fine turno</button>
+        </>
+      );
+    case 'attack':
+      if (mode.kind !== 'attack') return null;
+      return (
+        <>
+          <span>
+            Scegli chi attaccare (clicca il suo riquadro: ora <b>{s.players[mode.defender].name}</b>), poi clicca le tue creature che attaccano.
+          </span>
+          <button className="primary" onClick={() => act({ type: 'declareAttackers', attacks: mode.attacks })}>
+            {mode.attacks.length ? `Attacca con ${mode.attacks.length}` : 'Non attaccare'}
+          </button>
+        </>
+      );
+    case 'block':
+      if (mode.kind !== 'block') return null;
+      return (
+        <>
+          <span>
+            Ti attaccano! {mode.selected === undefined ? 'Clicca una tua creatura stappata, poi la creatura attaccante che deve bloccare.' : 'Ora clicca la creatura attaccante da bloccare.'}
+          </span>
+          {mode.blocks.length > 0 && <button onClick={() => setMode({ kind: 'block', blocks: [] })}>Azzera</button>}
+          <button className="primary" onClick={() => act({ type: 'declareBlockers', blocks: mode.blocks })}>
+            {mode.blocks.length ? `Blocca (${mode.blocks.length})` : 'Non bloccare'}
+          </button>
+        </>
+      );
+    case 'discard': {
+      if (mode.kind !== 'discard') return null;
+      const need = s.players[ME].hand.length - MAX_HAND;
+      return (
+        <>
+          <span>Hai troppe carte: scegline {need} da scartare.</span>
+          <button className="primary" disabled={mode.cards.length !== need} onClick={() => act({ type: 'discard', cards: mode.cards })}>
+            Scarta ({mode.cards.length}/{need})
+          </button>
+        </>
+      );
+    }
+  }
+  return null;
+}
+
+function effectLabel(e: Effect | undefined): string {
+  if (!e) return '';
+  switch (e.kind) {
+    case 'damage':
+      return `${e.n} danni`;
+    case 'destroy':
+      return 'distruggi';
+    case 'exile':
+      return 'esilia';
+    case 'bounce':
+      return 'fai tornare in mano';
+    default:
+      return '';
+  }
+}
+
+function PlayerArea({
+  s,
+  id,
+  compact,
+  targetable,
+  defenderPick,
+  defenderSelected,
+  onPlayer,
+  onPerm,
+  permState,
+  blockInfo,
+  onHover,
+}: {
+  s: GameState;
+  id: PlayerId;
+  compact?: boolean;
+  targetable: boolean;
+  defenderPick?: boolean;
+  defenderSelected?: boolean;
+  onPlayer: () => void;
+  onPerm: (p: Permanent) => void;
+  permState: (p: Permanent) => string[];
+  blockInfo: (p: Permanent) => string | undefined;
+  onHover: (c: Card) => void;
+}) {
+  const p = s.players[id];
+  const perms = s.battlefield.filter((x) => x.controller === id);
+  const landPerms = perms.filter((x) => isLand(x.obj) && !isCreature(x.obj));
+  const otherPerms = perms.filter((x) => !landPerms.includes(x));
+  const cmdDmg = Object.entries(p.commanderDamage).filter(([, v]) => v > 0);
+  const cls = ['player', compact ? 'compact' : 'mine', p.lost ? 'lost' : '', s.active === id ? 'active' : '', targetable ? 'targetable' : '', defenderPick ? 'pickable' : '', defenderSelected ? 'selected' : ''].join(' ');
+  return (
+    <div className={cls}>
+      <div className="player-head" onClick={onPlayer}>
+        <span className="player-name">{p.name}</span>
+        <span className="life" title="Punti vita">♥ {p.life}</span>
+        <span className="muted small" title="Carte in mano · nel grimorio · nel cimitero">
+          ✋{p.hand.length} · 📚{p.library.length} · ⚰{p.graveyard.length}
+        </span>
+        {p.commandZone.map((o) => (
+          <span key={o.id} className="cz" onMouseEnter={() => onHover(o.card)}>👑 {o.card.name}</span>
+        ))}
+        {cmdDmg.length > 0 && (
+          <span className="small warn" title="Danni da comandante subiti">
+            {cmdDmg.map(([cid, v]) => `${commanderName(s, Number(cid))}: ${v}/21`).join(' · ')}
+          </span>
+        )}
+        {p.lost && <span className="warn small">Eliminato ({p.lostReason})</span>}
+      </div>
+      <div className="perms">
+        {otherPerms.map((x) => (
+          <Perm key={x.obj.id} p={x} cls={permState(x)} info={blockInfo(x)} onClick={() => onPerm(x)} onHover={onHover} />
+        ))}
+      </div>
+      <div className="perms lands">
+        {groupLands(landPerms).map(([name, list]) => (
+          <span key={name} className={`land-chip ${list.every((l) => l.tapped) ? 'tapped' : ''}`} onMouseEnter={() => onHover(list[0].obj.card)} onClick={() => onPerm(list[0])}>
+            {name}
+            {list.length > 1 && <b> ×{list.length}</b>}
+            {list.some((l) => l.tapped) && list.length > 1 && <span className="muted"> ({list.filter((l) => !l.tapped).length} stappate)</span>}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function commanderName(s: GameState, id: number): string {
+  for (const p of s.players) {
+    const o = [...p.commandZone, ...p.graveyard, ...p.exile, ...p.hand].find((x) => x.id === id) ?? s.battlefield.find((x) => x.obj.id === id)?.obj;
+    if (o) return `${o.card.name.split(',')[0]} di ${s.players[o.owner].name}`;
+  }
+  return '?';
+}
+
+function groupLands(lands: Permanent[]): [string, Permanent[]][] {
+  const m = new Map<string, Permanent[]>();
+  for (const l of lands) m.set(l.obj.card.name, [...(m.get(l.obj.card.name) ?? []), l]);
+  return [...m];
+}
+
+function Perm({ p, cls, info, onClick, onHover }: { p: Permanent; cls: string[]; info?: string; onClick: () => void; onHover: (c: Card) => void }) {
+  const kws = [...keywords(p.obj)];
+  const creature = isCreature(p.obj);
+  return (
+    <button className={['perm', p.tapped ? 'tapped' : '', p.obj.isCommander ? 'commander' : '', ...cls].join(' ')} onClick={onClick} onMouseEnter={() => onHover(p.obj.card)}>
+      <span className="tile-name">{p.obj.card.name}</span>
+      {kws.length > 0 && <span className="kw muted">{kws.join(', ')}</span>}
+      {info && <span className="perm-info">{info}</span>}
+      {creature && (
+        <span className="pt">
+          {power(p)}/{toughness(p)}
+          {p.damage > 0 && <span className="warn"> · {p.damage} danni</span>}
+        </span>
+      )}
+      {!p.obj.token && !scriptFor(p.obj.card).fullySupported && <span className="tile-warn" title="Alcune abilità non sono ancora gestite">⚠</span>}
+    </button>
+  );
+}

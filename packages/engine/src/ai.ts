@@ -1,0 +1,274 @@
+/**
+ * IA avversaria, a regole: valuta le giocate con euristiche semplici e
+ * ragiona sul tavolo a quattro (chi è la minaccia, chi è più debole).
+ */
+import type { Effect } from './abilities.ts';
+import { scriptFor } from './abilities.ts';
+import {
+  canBlock, castableCards, colorsOf, costOf, creaturesOf, findPerm, hasKw, isCreature, isLand, isType, legalTargets,
+  MAX_HAND, opponents, perform, playableLands, possibleAttackers, power, targetedEffects, toughness,
+} from './game.ts';
+import { availableMana } from './mana.ts';
+import type { Action, Attack, Block, CardObject, GameState, Permanent, PlayerId, TargetRef } from './types.ts';
+
+/** Valore di un permanente sul tavolo (quanto vale toglierlo o tenerlo). */
+export function permValue(p: Permanent): number {
+  if (isCreature(p.obj)) {
+    let v = power(p) * 1.5 + toughness(p) + p.obj.card.cmc * 0.5;
+    for (const k of ['flying', 'trample', 'deathtouch', 'lifelink', 'double strike', 'first strike', 'menace', 'indestructible']) {
+      if (hasKw(p.obj, k as never)) v += 1.5;
+    }
+    if (p.obj.isCommander) v += 4;
+    return v;
+  }
+  if (isLand(p.obj)) return 1;
+  return 2 + p.obj.card.cmc * 0.7;
+}
+
+/** Quanto un avversario è pericoloso per `me`. */
+export function threat(state: GameState, me: PlayerId, opp: PlayerId): number {
+  const o = state.players[opp];
+  const board = state.battlefield.filter((p) => p.controller === opp).reduce((s, p) => s + permValue(p), 0);
+  const cmdDmgToMe = Object.entries(state.players[me].commanderDamage)
+    .filter(([id]) => state.battlefield.some((p) => p.obj.id === Number(id) && p.controller === opp) || state.players[opp].commandZone.some((c) => c.id === Number(id)))
+    .reduce((s, [, d]) => s + d, 0);
+  return board + o.life * 0.2 + cmdDmgToMe * 0.8 + o.hand.length * 0.5;
+}
+
+function effectScore(state: GameState, me: PlayerId, e: Effect): number {
+  switch (e.kind) {
+    case 'draw':
+      return 2.2 * e.n;
+    case 'gainLife':
+      return state.players[me].life < 20 ? e.n * 0.3 : e.n * 0.1;
+    case 'eachOpponentLoses':
+    case 'damageEachOpponent':
+      return e.n * opponents(state, me).length * 0.6;
+    case 'searchBasics':
+      return state.turn < 12 ? 4 + e.toBattlefield * 2 : 1.5;
+    case 'token':
+      return e.n * (e.power + e.toughness) * 0.7;
+    case 'destroyAll': {
+      const mine = creaturesOf(state, me).reduce((s, p) => s + permValue(p), 0);
+      const theirs = state.battlefield.filter((p) => p.controller !== me && isCreature(p.obj)).reduce((s, p) => s + permValue(p), 0);
+      return theirs - mine * 1.3 - 4;
+    }
+    case 'damageEachCreature': {
+      let v = 0;
+      for (const p of state.battlefield.filter((x) => isCreature(x.obj))) if (toughness(p) - p.damage <= e.n) v += p.controller === me ? -permValue(p) : permValue(p);
+      return v - 2;
+    }
+    default:
+      return 0;
+  }
+}
+
+/** Sceglie il bersaglio migliore per un effetto mirato. */
+function bestTarget(state: GameState, me: PlayerId, e: Effect): { t: TargetRef; v: number } | undefined {
+  const opts = legalTargets(state, me, e);
+  let best: { t: TargetRef; v: number } | undefined;
+  for (const t of opts) {
+    let v = -Infinity;
+    if (t.kind === 'player') {
+      if (t.id === me || e.kind !== 'damage') continue;
+      const o = state.players[t.id];
+      v = e.n >= o.life ? 100 : e.n * 0.5 + (40 - o.life) * 0.05;
+    } else {
+      const p = findPerm(state, t.id)!;
+      const mine = p.controller === me;
+      if (e.kind === 'damage') {
+        if (toughness(p) - p.damage > e.n || hasKw(p.obj, 'indestructible')) continue;
+        v = mine ? -permValue(p) : permValue(p) + threat(state, me, p.controller) * 0.05;
+      } else if (e.kind === 'destroy' || e.kind === 'exile' || e.kind === 'bounce') {
+        if (e.kind === 'destroy' && hasKw(p.obj, 'indestructible')) continue;
+        v = mine ? -permValue(p) : permValue(p) * (e.kind === 'bounce' ? 0.4 : 1) + threat(state, me, p.controller) * 0.05;
+        if (isLand(p.obj) && !mine) v = 0.5;
+      }
+    }
+    if (!best || v > best.v) best = { t, v };
+  }
+  return best && best.v > 0 ? best : undefined;
+}
+
+interface Option {
+  action: Action;
+  score: number;
+}
+
+function castOptions(state: GameState, me: PlayerId): Option[] {
+  const out: Option[] = [];
+  const mana = availableMana(state, me);
+  for (const obj of castableCards(state, me)) {
+    const s = scriptFor(obj.card);
+    let score = 1 + costOf(state, obj).generic * 0.1 + obj.card.cmc * 0.6; // usare il mana è buono
+    const targets: TargetRef[] = [];
+    let ok = true;
+    const isSpell = isType(obj, 'Instant') || isType(obj, 'Sorcery');
+    for (const e of targetedEffects(obj)) {
+      const bt = bestTarget(state, me, e);
+      if (!bt) {
+        if (isSpell) ok = false;
+        continue;
+      }
+      targets.push(bt.t);
+      score += bt.v;
+    }
+    if (!ok) continue;
+    for (const e of (isSpell ? s.spellEffects : s.etbEffects)) score += effectScore(state, me, e);
+    if (isCreature(obj)) {
+      const p = parseInt(obj.card.power ?? '0', 10) || 0;
+      const t = parseInt(obj.card.toughness ?? '0', 10) || 0;
+      score += p + t * 0.5 + s.keywords.size * 0.5;
+    }
+    if (s.manaAbilities.length && !isLand(obj)) score += state.turn < 10 ? 5 : 1.5; // accelerare all'inizio
+    if (obj.isCommander) score += 3;
+    if (isSpell && score < 2.5) continue; // non sprecare una magia senza un buon motivo
+    score += mana * 0; // segnaposto per futuri calcoli sul mana rimasto
+    out.push({ action: { type: 'cast', card: obj.id, targets }, score });
+  }
+  return out.sort((a, b) => b.score - a.score);
+}
+
+function chooseLand(state: GameState, me: PlayerId): CardObject | undefined {
+  const lands = playableLands(state, me);
+  if (!lands.length) return undefined;
+  const have = new Set(state.battlefield.filter((p) => p.controller === me).flatMap((p) => scriptFor(p.obj.card).manaAbilities.flatMap((a) => a.produces.flat())));
+  const needed = new Set(state.players[me].hand.flatMap((o) => (o.card.manaCost.match(/\{([WUBRG])\}/g) ?? []).map((x) => x[1])));
+  const scoreLand = (o: CardObject) => {
+    const s = scriptFor(o.card);
+    const prod = new Set(s.manaAbilities.flatMap((a) => a.produces.flat()));
+    let v = 0;
+    for (const c of prod) if (needed.has(c) && !have.has(c)) v += 3;
+    v += prod.size;
+    if (s.entersTapped) v -= 1;
+    return v;
+  };
+  return [...lands].sort((a, b) => scoreLand(b) - scoreLand(a))[0];
+}
+
+/** Attacchi: punta l'avversario più debole o più pericoloso, tenendo indietro i difensori necessari. */
+function chooseAttacks(state: GameState, me: PlayerId): Attack[] {
+  const attackers = possibleAttackers(state, me);
+  const opps = opponents(state, me);
+  if (!attackers.length || !opps.length) return [];
+  // Pericolo per me nel prossimo giro: la potenza che gli avversari possono portare.
+  const incoming = opps.reduce((s, o) => s + creaturesOf(state, o.id).reduce((x, p) => x + power(p), 0), 0);
+  const myLife = state.players[me].life;
+
+  const scored = opps.map((o) => {
+    const blockers = creaturesOf(state, o.id).filter((p) => !p.tapped);
+    const through = attackers.filter((a) => !blockers.some((b) => canBlock(b, a)));
+    const throughDmg = through.reduce((s, a) => s + power(a), 0);
+    const lethal = throughDmg >= o.life;
+    return { o, blockers, score: (lethal ? 1000 : 0) + threat(state, me, o.id) + (40 - o.life) * 0.5 + throughDmg };
+  });
+  scored.sort((a, b) => b.score - a.score);
+  const target = scored[0];
+
+  const attacks: Attack[] = [];
+  const sorted = [...attackers].sort((a, b) => permValue(a) - permValue(b));
+  let keptBack = 0;
+  for (const a of sorted.reverse()) {
+    // Una creatura muore attaccando se un bloccante disponibile la uccide.
+    const killers = target.blockers.filter((b) => canBlock(b, a) && (power(b) >= toughness(a) - a.damage || hasKw(b.obj, 'deathtouch')));
+    const survivesAll = killers.length === 0;
+    const trades = target.blockers.some((b) => canBlock(b, a) && power(a) >= toughness(b) && permValue(b) >= permValue(a) * 0.8);
+    const vigilant = hasKw(a.obj, 'vigilance');
+    // Tieni indietro abbastanza difesa se gli avversari possono ucciderci.
+    const needDefense = incoming >= myLife * 0.6 && keptBack < 2 && !vigilant;
+    if (needDefense && !hasKw(a.obj, 'flying')) {
+      keptBack++;
+      continue;
+    }
+    if (survivesAll || trades || target.score >= 1000) attacks.push({ attacker: a.obj.id, defender: target.o.id });
+  }
+  return attacks;
+}
+
+/** Blocchi: scambi favorevoli, e blocchi d'emergenza se il danno sarebbe letale. */
+function chooseBlocks(state: GameState, me: PlayerId): Block[] {
+  const incoming = state.attacks.filter((a) => a.defender === me).map((a) => findPerm(state, a.attacker)!).filter(Boolean);
+  const available = creaturesOf(state, me).filter((p) => !p.tapped);
+  const used = new Set<number>();
+  const blocks: Block[] = [];
+  let damage = incoming.reduce((s, a) => s + power(a), 0);
+  const life = state.players[me].life;
+  const cmdDanger = (a: Permanent) => a.obj.isCommander && (state.players[me].commanderDamage[a.obj.id] ?? 0) + power(a) >= 21;
+
+  // Dal più pericoloso al meno pericoloso.
+  for (const a of [...incoming].sort((x, y) => power(y) - power(x))) {
+    if (hasKw(a.obj, 'menace')) continue; // semplificazione: non blocchiamo la minaccia
+    const candidates = available.filter((b) => !used.has(b.obj.id) && canBlock(b, a));
+    const kills = (b: Permanent) => power(b) >= toughness(a) - a.damage || hasKw(b.obj, 'deathtouch');
+    const survives = (b: Permanent) => power(a) < toughness(b) - b.damage && !hasKw(a.obj, 'deathtouch');
+    let pick =
+      candidates.find((b) => kills(b) && survives(b)) ??
+      candidates.find((b) => survives(b)) ??
+      candidates.find((b) => kills(b) && permValue(b) <= permValue(a));
+    if (!pick && (damage >= life || cmdDanger(a))) {
+      // Blocco d'emergenza con la creatura meno preziosa.
+      pick = [...candidates].sort((x, y) => permValue(x) - permValue(y))[0];
+    }
+    if (pick) {
+      used.add(pick.obj.id);
+      blocks.push({ blocker: pick.obj.id, attacker: a.obj.id });
+      if (!hasKw(a.obj, 'trample')) damage -= power(a);
+    }
+  }
+  return blocks;
+}
+
+function chooseDiscard(state: GameState, me: PlayerId): number[] {
+  const p = state.players[me];
+  const n = p.hand.length - MAX_HAND;
+  const landsOnField = state.battlefield.filter((x) => x.controller === me && isLand(x.obj)).length;
+  const sorted = [...p.hand].sort((a, b) => {
+    const va = isLand(a) ? (landsOnField >= 6 ? 0 : 5) : 10 - a.card.cmc;
+    const vb = isLand(b) ? (landsOnField >= 6 ? 0 : 5) : 10 - b.card.cmc;
+    return va - vb;
+  });
+  return sorted.slice(0, n).map((o) => o.id);
+}
+
+/** La prossima azione dell'IA per il giocatore `me`. */
+export function decide(state: GameState, me: PlayerId): Action {
+  switch (state.step) {
+    case 'main1':
+    case 'main2': {
+      const land = chooseLand(state, me);
+      if (land) return { type: 'playLand', card: land.id };
+      const opt = castOptions(state, me)[0];
+      if (opt) return opt.action;
+      if (state.step === 'main1') return { type: 'goToCombat' };
+      return { type: 'endTurn' };
+    }
+    case 'attack':
+      return { type: 'declareAttackers', attacks: chooseAttacks(state, me) };
+    case 'block':
+      return { type: 'declareBlockers', blocks: chooseBlocks(state, me) };
+    case 'discard':
+      return { type: 'discard', cards: chooseDiscard(state, me) };
+    default:
+      return { type: 'endTurn' };
+  }
+}
+
+/** Fa giocare l'IA finché tocca a un umano o la partita finisce. Restituisce il numero di azioni eseguite. */
+export function runAI(state: GameState, maxActions = 2000): number {
+  let n = 0;
+  while (state.step !== 'gameOver' && !state.players[state.waitingFor].isHuman && n < maxActions) {
+    const me = state.waitingFor;
+    let action = decide(state, me);
+    try {
+      perform(state, me, action);
+    } catch {
+      // Se una scelta risulta illegale, ripiega su un'azione sempre valida.
+      action = state.step === 'attack' ? { type: 'declareAttackers', attacks: [] } : state.step === 'block' ? { type: 'declareBlockers', blocks: [] } : state.step === 'discard' ? { type: 'discard', cards: chooseDiscard(state, me) } : { type: 'endTurn' };
+      perform(state, me, action);
+    }
+    n++;
+  }
+  return n;
+}
+
+export { colorsOf };
