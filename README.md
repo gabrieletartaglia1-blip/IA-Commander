@@ -36,6 +36,16 @@ npm run dist:win    # crea l'installer in apps/desktop/release/ (su Linux serve 
 
 L'installer per Windows si può anche far costruire a GitHub: scheda **Actions → App desktop → Run workflow**, poi scarica l'artefatto `IA-Commander-Windows`.
 
+### Aggiornamento automatico
+
+L'app controlla all'avvio (e ogni 4 ore) se nelle [Releases](https://github.com/gabrieletartaglia1-blip/IA-Commander/releases) c'è una versione più recente, la scarica in sottofondo e propone "Riavvia e aggiorna" (altrimenti si installa alla chiusura). Serve che il repository sia pubblico.
+
+Per pubblicare una versione nuova:
+1. alza `version` in `apps/desktop/package.json` (per esempio da 0.3.0 a 0.3.1);
+2. su GitHub: **Actions → App desktop → Run workflow**, spunta **Pubblica** e avvia.
+
+Il workflow crea la Release `v<versione>` con l'installer e il file `latest.yml` che l'app usa per trovare gli aggiornamenti.
+
 ## Struttura
 
 ```

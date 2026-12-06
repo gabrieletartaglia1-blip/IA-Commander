@@ -8,4 +8,16 @@ export interface DesktopBridge {
   syncCards(): Promise<string>;
   onSyncProgress(cb: (p: SyncProgress) => void): () => void;
   version: string;
+  /** Stato dell'aggiornamento dell'app. */
+  getUpdateStatus(): Promise<UpdateStatus>;
+  onUpdateStatus(cb: (s: UpdateStatus) => void): () => void;
+  /** Chiude l'app, installa la versione scaricata e la riapre. */
+  installUpdate(): Promise<void>;
+}
+
+export interface UpdateStatus {
+  state: 'idle' | 'checking' | 'downloading' | 'ready' | 'error';
+  version?: string;
+  percent?: number;
+  message?: string;
 }

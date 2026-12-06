@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { syncCards } from '../../../packages/cards/src/node-sync.ts';
+import { setupAutoUpdate } from './updater.ts';
 
 const cardsPath = () => join(app.getPath('userData'), 'cards.json');
 let syncing: Promise<string> | undefined;
@@ -72,6 +73,7 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(() => {
     process.env.IAC_VERSION = app.getVersion();
     createWindow();
+    setupAutoUpdate(() => BrowserWindow.getAllWindows()[0]?.webContents);
     app.on('activate', () => BrowserWindow.getAllWindows().length === 0 && createWindow());
   });
   app.on('window-all-closed', () => process.platform !== 'darwin' && app.quit());
