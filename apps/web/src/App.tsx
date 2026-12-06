@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { DeckList } from './DeckList.tsx';
 import { Editor } from './Editor.tsx';
-import { desktop, useCardData, useDecks } from './data.ts';
+import { desktop, useAppUpdate, useCardData, useDecks } from './data.ts';
 
 export function App() {
   const { data, error, loading, progress, reload } = useCardData();
   const { decks, save, remove } = useDecks();
+  const update = useAppUpdate();
   const [openId, setOpenId] = useState<string>();
   const open = decks.find((d) => d.id === openId);
 
@@ -21,6 +22,17 @@ export function App() {
         )}
         <button onClick={reload} disabled={loading}>{loading ? 'Aggiorno…' : 'Aggiorna carte'}</button>
       </header>
+      {update.status.state === 'ready' && (
+        <div className="notice update">
+          <span>È pronta la versione {update.status.version} di IA Commander.</span>
+          <button className="primary" onClick={update.install}>Riavvia e aggiorna</button>
+        </div>
+      )}
+      {update.status.state === 'downloading' && (
+        <p className="notice muted">
+          Scarico la versione {update.status.version} in sottofondo… {Math.round(update.status.percent ?? 0)}%
+        </p>
+      )}
       {progress && (
         <div className="notice progress">
           {progress.phase === 'meta' ? 'Contatto Scryfall…' : `Scarico le carte da Scryfall: ${(progress.loaded / 1e6).toFixed(0)}${progress.total ? ` di ${(progress.total / 1e6).toFixed(0)}` : ''} MB`}
@@ -40,6 +52,7 @@ export function App() {
       <footer className="muted">
         Dati delle carte da <a href="https://scryfall.com" target="_blank" rel="noreferrer">Scryfall</a>. IA Commander è un progetto non ufficiale e gratuito,
         non affiliato a Wizards of the Coast. Magic: The Gathering è un marchio di Wizards of the Coast LLC.
+        {desktop?.version && ` · Versione ${desktop.version}`}
       </footer>
     </div>
   );

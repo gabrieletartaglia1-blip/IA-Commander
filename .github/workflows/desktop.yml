@@ -2,8 +2,16 @@ name: App desktop
 
 on:
   workflow_dispatch:
+    inputs:
+      pubblica:
+        description: "Pubblica come nuova versione (Release) per l'aggiornamento automatico"
+        type: boolean
+        default: false
   push:
     tags: ['v*']
+
+permissions:
+  contents: write
 
 jobs:
   windows:
@@ -16,8 +24,17 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
-      - run: npm run dist:win -w ia-commander
+      - name: Costruisci l'installer
+        if: ${{ !(inputs.pubblica || startsWith(github.ref, 'refs/tags/v')) }}
+        run: npm run dist:win -w ia-commander
+      - name: Costruisci e pubblica la Release
+        if: ${{ inputs.pubblica || startsWith(github.ref, 'refs/tags/v') }}
+        run: npm run release:win -w ia-commander
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - uses: actions/upload-artifact@v5
         with:
           name: IA-Commander-Windows
-          path: apps/desktop/release/*.exe
+          path: |
+            apps/desktop/release/*.exe
+            apps/desktop/release/latest.yml

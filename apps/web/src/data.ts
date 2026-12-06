@@ -9,18 +9,9 @@ export interface CardData {
   sample: boolean;
 }
 
-export interface SyncProgress {
-  phase: 'meta' | 'download' | 'done';
-  loaded: number;
-  total?: number;
-}
-
-interface DesktopBridge {
-  getCards(): Promise<string | null>;
-  syncCards(): Promise<string>;
-  onSyncProgress(cb: (p: SyncProgress) => void): () => void;
-  version: string;
-}
+import type { DesktopBridge, UpdateStatus } from '../../desktop/src/bridge.ts';
+import type { SyncProgress } from '../../../packages/cards/src/node-sync.ts';
+export type { SyncProgress, UpdateStatus };
 
 /** Presente solo nell'app desktop. */
 export const desktop: DesktopBridge | undefined = (window as unknown as { iacDesktop?: DesktopBridge }).iacDesktop;
@@ -114,4 +105,15 @@ export function useDecks() {
   const save = (d: Deck) => setDecks((ds) => (ds.some((x) => x.id === d.id) ? ds.map((x) => (x.id === d.id ? d : x)) : [d, ...ds]));
   const remove = (id: string) => setDecks((ds) => ds.filter((x) => x.id !== id));
   return { decks, save, remove };
+}
+
+/** Stato dell'aggiornamento automatico dell'app desktop. */
+export function useAppUpdate() {
+  const [status, setStatus] = useState<UpdateStatus>({ state: 'idle' });
+  useEffect(() => {
+    if (!desktop) return;
+    void desktop.getUpdateStatus().then(setStatus);
+    return desktop.onUpdateStatus(setStatus);
+  }, []);
+  return { status, install: () => desktop?.installUpdate() };
 }

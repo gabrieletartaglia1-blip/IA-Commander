@@ -1,7 +1,7 @@
 {
   "name": "ia-commander",
   "productName": "IA Commander",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "Gioca a Commander contro tre avversari controllati dall'IA",
   "author": "Gabriele",
   "private": true,
@@ -10,13 +10,15 @@
     "build": "npm run build -w @iac/web && node build.mjs",
     "start": "npm run build && electron .",
     "dist:win": "npm run build && electron-builder --win",
-    "dist:linux": "npm run build && electron-builder --linux"
+    "dist:linux": "npm run build && electron-builder --linux",
+    "release:win": "npm run build && electron-builder --win --publish always"
   },
   "devDependencies": {
     "@iac/cards": "*",
     "electron": "45.6.1",
     "electron-builder": "^26.0.0",
-    "esbuild": "^0.28.0"
+    "esbuild": "^0.28.0",
+    "electron-updater": "^6.8.11"
   },
   "build": {
     "appId": "io.github.gabrieletartaglia1.iacommander",
@@ -62,6 +64,14 @@
       ],
       "category": "public.app-category.card-games",
       "icon": "build/icon.png"
-    }
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "gabrieletartaglia1-blip",
+        "repo": "IA-Commander",
+        "releaseType": "release"
+      }
+    ]
   }
 }

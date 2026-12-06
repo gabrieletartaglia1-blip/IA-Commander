@@ -82,3 +82,4 @@ code { background: var(--panel2); padding: 1px 5px; border-radius: 4px; }
 }
 .qty-input { width: 52px; padding: 1px 4px; text-align: center; }
 .progress { display: flex; flex-direction: column; gap: 6px; } .progress progress { width: 100%; accent-color: var(--accent); }
+.notice.update { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-left-color: var(--ok); }

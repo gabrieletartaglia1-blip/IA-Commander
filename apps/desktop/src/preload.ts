@@ -10,6 +10,13 @@ const bridge: DesktopBridge = {
     return () => ipcRenderer.removeListener('cards:progress', listener);
   },
   version: process.env.IAC_VERSION ?? '',
+  getUpdateStatus: () => ipcRenderer.invoke('update:get'),
+  onUpdateStatus: (cb) => {
+    const listener = (_e: unknown, s: Parameters<typeof cb>[0]) => cb(s);
+    ipcRenderer.on('update:status', listener);
+    return () => ipcRenderer.removeListener('update:status', listener);
+  },
+  installUpdate: () => ipcRenderer.invoke('update:install'),
 };
 
 contextBridge.exposeInMainWorld('iacDesktop', bridge);
