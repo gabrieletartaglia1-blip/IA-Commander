@@ -34,47 +34,100 @@ interface Source {
   produces: ManaSymbol[][];
 }
 
-/** Fonti di mana non TAPpate del giocatore. */
-export function manaSources(state: GameState, player: PlayerId): Source[] {
+/** Colori che le terre di questi giocatori potrebbero produrre (senza contare le abilità "dinamiche"). */
+function landColors(state: GameState, players: PlayerId[]): ManaSymbol[] {
+  const out = new Set<ManaSymbol>();
+  for (const perm of state.battlefield) {
+    if (!players.includes(perm.controller) || !/\bLand\b/.test(perm.obj.card.typeLine)) continue;
+    for (const a of scriptFor(perm.obj.card).manaAbilities) {
+      if (a.opponentLands || a.ownLands) continue;
+      const prod = a.commanderIdentity ? [state.players[perm.controller].colorIdentity as ManaSymbol[]] : a.produces;
+      for (const o of prod) for (const c of o) out.add(c);
+    }
+  }
+  return [...out];
+}
+
+/** Cosa produce davvero un'abilità di mana adesso (identità del comandante, terre degli avversari…). */
+export function abilityProduces(state: GameState, player: PlayerId, a: ManaAbility): ManaSymbol[][] {
   const p = state.players[player];
+  if (a.commanderIdentity) return a.produces.map(() => (p.colorIdentity.length ? [...p.colorIdentity] : (['C'] as ManaSymbol[])));
+  if (a.opponentLands || a.ownLands) {
+    const others = state.players.filter((x) => !x.lost && (a.ownLands ? x.id === player : x.id !== player)).map((x) => x.id);
+    const colors = landColors(state, others).filter((c) => a.ownLands || c !== 'C');
+    return colors.length ? a.produces.map(() => colors) : [];
+  }
+  return a.produces;
+}
+
+/** Può TAPpare questo permanente per mana adesso? (Le creature appena entrate no.) */
+export function canTapForMana(state: GameState, perm: Permanent): boolean {
+  if (perm.tapped) return false;
+  const isCreature = /\bCreature\b/.test(perm.obj.card.typeLine) && !/\bLand\b/.test(perm.obj.card.typeLine);
+  return !(isCreature && perm.enteredTurn === state.turn && !scriptFor(perm.obj.card).keywords.has('haste'));
+}
+
+/** Fonti di mana non TAPpate del giocatore. */
+export function manaSources(state: GameState, player: PlayerId, exclude?: Permanent): Source[] {
   const out: Source[] = [];
   for (const perm of state.battlefield) {
-    if (perm.controller !== player || perm.tapped) continue;
-    const isCreature = /\bCreature\b/.test(perm.obj.card.typeLine) && !/\bLand\b/.test(perm.obj.card.typeLine);
-    const sick = isCreature && perm.enteredTurn === state.turn && !scriptFor(perm.obj.card).keywords.has('haste');
-    if (sick) continue;
-    const abilities = scriptFor(perm.obj.card).manaAbilities;
+    if (perm.controller !== player || perm === exclude || !canTapForMana(state, perm)) continue;
     // Una sola abilità per permanente (serve un solo {T}): la più flessibile.
-    const best = [...abilities].sort((a, b) => flex(b) - flex(a))[0];
-    if (!best) continue;
-    const produces = best.commanderIdentity
-      ? best.produces.map(() => (p.colorIdentity.length ? [...p.colorIdentity] : (['C'] as ManaSymbol[])))
-      : best.produces;
-    out.push({ perm, ability: best, produces });
+    const options = scriptFor(perm.obj.card).manaAbilities
+      .map((ability) => ({ ability, produces: abilityProduces(state, player, ability) }))
+      .filter((x) => x.produces.length > 0)
+      .sort((a, b) => flex(b.produces, b.ability) - flex(a.produces, a.ability));
+    const best = options[0];
+    if (best) out.push({ perm, ability: best.ability, produces: best.produces });
   }
   return out;
 }
 
-function flex(a: ManaAbility): number {
-  return a.produces.reduce((s, x) => s + x.length, 0) * 10 + a.produces.length - a.genericCost * 5;
+function flex(produces: ManaSymbol[][], a: ManaAbility): number {
+  return produces.reduce((s, x) => s + x.length, 0) * 10 + produces.length - a.genericCost * 5;
 }
 
 export interface PaymentPlan {
   tap: Permanent[];
+  /** Indici del mana della riserva usato. */
+  pool: number[];
+}
+
+/** Usa prima il mana già nella riserva; restituisce il costo che resta. */
+function applyPool(pool: ManaSymbol[], cost: ManaCost): { rest: ManaCost; used: number[] } {
+  const used: number[] = [];
+  const free = () => pool.map((_, i) => i).filter((i) => !used.includes(i));
+  const pips: ManaSymbol[][] = [];
+  for (const pip of [...cost.pips].sort((a, b) => a.length - b.length)) {
+    const i = free().find((k) => pip.includes(pool[k]));
+    if (i === undefined) pips.push(pip);
+    else used.push(i);
+  }
+  let generic = cost.generic;
+  // Per il generico usa prima l'incolore, poi il resto.
+  const order = free().sort((a, b) => (pool[a] === 'C' ? 0 : 1) - (pool[b] === 'C' ? 0 : 1));
+  for (const i of order) {
+    if (generic <= 0) break;
+    used.push(i);
+    generic--;
+  }
+  return { rest: { generic, pips }, used };
 }
 
 /**
  * Trova quali fonti TAPpare per pagare un costo (algoritmo goloso):
  * prima i simboli colorati con le fonti meno flessibili, poi il generico.
  */
-export function planPayment(state: GameState, player: PlayerId, cost: ManaCost): PaymentPlan | undefined {
+export function planPayment(state: GameState, player: PlayerId, cost: ManaCost, exclude?: Permanent): PaymentPlan | undefined {
+  const { rest, used } = applyPool(state.players[player].manaPool ?? [], cost);
   // Due tentativi golosi: prima risparmiando le fonti con costo di attivazione, poi usandole per prime.
-  return tryPlan(state, player, cost, false) ?? tryPlan(state, player, cost, true);
+  const plan = tryPlan(state, player, rest, false, exclude) ?? tryPlan(state, player, rest, true, exclude);
+  return plan && { tap: plan.tap, pool: used };
 }
 
-function tryPlan(state: GameState, player: PlayerId, cost: ManaCost, filtersFirst: boolean): PaymentPlan | undefined {
+function tryPlan(state: GameState, player: PlayerId, cost: ManaCost, filtersFirst: boolean, exclude?: Permanent): { tap: Permanent[] } | undefined {
   const score = (s: Source) => baseScore(s) + (filtersFirst ? -s.ability.genericCost * 10 : s.ability.genericCost * 3);
-  const sources = manaSources(state, player);
+  const sources = manaSources(state, player, exclude);
   const used = new Set<Source>();
   // Mana in eccesso prodotto da fonti multiple, con la fonte che l'ha prodotto.
   const floating: { opt: ManaSymbol[]; from: Source }[] = [];
@@ -149,7 +202,7 @@ export function canPay(state: GameState, player: PlayerId, cost: ManaCost): bool
 
 /** Quanto mana può produrre in tutto (stima per l'IA). */
 export function availableMana(state: GameState, player: PlayerId): number {
-  return manaSources(state, player).reduce((n, s) => n + s.produces.length - s.ability.genericCost, 0);
+  return (state.players[player].manaPool?.length ?? 0) + manaSources(state, player).reduce((n, s) => n + s.produces.length - s.ability.genericCost, 0);
 }
 
 export function colorsOfSources(state: GameState, player: PlayerId): Set<ManaSymbol> {

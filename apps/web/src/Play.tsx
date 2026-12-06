@@ -22,11 +22,15 @@ import {
   scriptFor,
   setupFromDeck,
   stackTargetsNeeded,
+  activatableAbilities,
+  manaChoices,
+  mulliganBottom,
+  payLifeToEnterUntapped,
   targetedEffects,
   toughness,
   keywords,
 } from '@iac/engine';
-import type { Attack, Block, CardObject, Effect, GameState, Permanent, PlayerId, PlayerSetup, StackItem, TargetRef } from '@iac/engine';
+import type { ActivatedAbility, Attack, Block, CardObject, Effect, GameState, ManaSymbol, Permanent, PlayerId, PlayerSetup, StackItem, TargetRef } from '@iac/engine';
 import { CardPreview, ManaCost } from './Mana.tsx';
 import { playSound, useMuted } from './sound.ts';
 
@@ -129,7 +133,10 @@ function Setup({ decks, index, onStart, onBack }: { decks: Deck[]; index: CardIn
 
 type Mode =
   | { kind: 'idle' }
-  | { kind: 'target'; obj: CardObject; effects: Effect[]; chosen: TargetRef[]; resolving?: boolean }
+  | { kind: 'target'; obj: CardObject; effects: Effect[]; chosen: TargetRef[]; resolving?: boolean; activation?: { perm: number; index: number } }
+  | { kind: 'payLife'; obj: CardObject; n: number }
+  | { kind: 'menu'; perm: Permanent; mana: ManaSymbol[]; abilities: { index: number; ability: ActivatedAbility }[] }
+  | { kind: 'bottom'; cards: number[] }
   | { kind: 'attack'; attacks: Attack[]; defender: PlayerId }
   | { kind: 'block'; blocks: Block[]; selected?: number }
   | { kind: 'discard'; cards: number[] };
@@ -186,7 +193,7 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
       setMode({ kind: 'attack', attacks: [], defender: opp?.id ?? 1 });
     } else if (s.step === 'block' && mode.kind !== 'block') setMode({ kind: 'block', blocks: [] });
     else if (s.step === 'discard' && mode.kind !== 'discard') setMode({ kind: 'discard', cards: [] });
-    else if ((s.step === 'main1' || s.step === 'main2') && (mode.kind === 'attack' || mode.kind === 'block' || mode.kind === 'discard')) setMode({ kind: 'idle' });
+    else if ((s.step === 'main1' || s.step === 'main2') && (mode.kind === 'attack' || mode.kind === 'block' || mode.kind === 'discard' || mode.kind === 'bottom')) setMode({ kind: 'idle' });
     if (fast) setFast(false);
   });
 
@@ -210,11 +217,15 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
   const me = s.players[ME];
 
   const clickHand = (o: CardObject) => {
-    if (mode.kind === 'discard') {
+    if (mode.kind === 'discard' || mode.kind === 'bottom') {
       setMode({ ...mode, cards: mode.cards.includes(o.id) ? mode.cards.filter((x) => x !== o.id) : [...mode.cards, o.id] });
       return;
     }
-    if (lands.has(o.id)) return act({ type: 'playLand', card: o.id });
+    if (lands.has(o.id)) {
+      const n = payLifeToEnterUntapped(o);
+      if (n > 0) return setMode({ kind: 'payLife', obj: o, n });
+      return act({ type: 'playLand', card: o.id });
+    }
     if (castable.has(o.id)) {
       const effects = targetedEffects(o);
       if (effects.length === 0) return act({ type: 'cast', card: o.id });
@@ -225,7 +236,10 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
   const pickTarget = (t: TargetRef) => {
     if (mode.kind !== 'target') return;
     const chosen = [...mode.chosen, t];
-    if (chosen.length === mode.effects.length) act(mode.resolving ? { type: 'resolve', targets: chosen } : { type: 'cast', card: mode.obj.id, targets: chosen });
+    if (chosen.length === mode.effects.length) {
+      if (mode.activation) act({ type: 'activate', perm: mode.activation.perm, ability: mode.activation.index, targets: chosen });
+      else act(mode.resolving ? { type: 'resolve', targets: chosen } : { type: 'cast', card: mode.obj.id, targets: chosen });
+    }
     else setMode({ ...mode, chosen });
   };
   const skipTarget = () => {
@@ -239,6 +253,12 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
     const needs = stackTargetsNeeded(top);
     if (needs.length) setMode({ kind: 'target', obj: top.source, effects: needs, chosen: [], resolving: true });
     else act({ type: 'resolve' });
+  };
+
+  const activate = (perm: Permanent, index: number, ability: ActivatedAbility) => {
+    const needs = ability.effects.filter((e) => e.kind === 'attach' || e.kind === 'damage' || e.kind === 'destroy' || e.kind === 'exile' || e.kind === 'bounce');
+    if (needs.length) setMode({ kind: 'target', obj: perm.obj, effects: needs, chosen: [], activation: { perm: perm.obj.id, index } });
+    else act({ type: 'activate', perm: perm.obj.id, ability: index });
   };
 
   const currentEffect = mode.kind === 'target' ? mode.effects[mode.chosen.length] : undefined;
@@ -257,6 +277,13 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
     if (mode.kind === 'attack' && attackers.has(p.obj.id)) {
       const has = mode.attacks.some((a) => a.attacker === p.obj.id);
       setMode({ ...mode, attacks: has ? mode.attacks.filter((a) => a.attacker !== p.obj.id) : [...mode.attacks, { attacker: p.obj.id, defender: mode.defender }] });
+      return;
+    }
+    if ((mode.kind === 'idle' || mode.kind === 'menu') && myTurnToAct && p.controller === ME) {
+      const mana = manaChoices(s, ME, p);
+      const abilities = activatableAbilities(s, ME, p);
+      if (mana.length === 1 && !abilities.length) return act({ type: 'activateMana', perm: p.obj.id, choice: mana[0] });
+      if (mana.length || abilities.length) return setMode({ kind: 'menu', perm: p, mana, abilities });
       return;
     }
     if (mode.kind === 'block' && myTurnToAct) {
@@ -279,6 +306,7 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
     const c: string[] = [];
     if (mode.kind === 'target' && isTarget({ kind: 'perm', id: p.obj.id })) c.push('targetable');
     if (attackers.has(p.obj.id)) c.push('can-act');
+    if (mode.kind === 'menu' && mode.perm === p) c.push('selected');
     if (mode.kind === 'attack' && mode.attacks.some((a) => a.attacker === p.obj.id)) c.push('selected');
     if (s.attacks.some((a) => a.attacker === p.obj.id)) c.push('attacking');
     if (mode.kind === 'block') {
@@ -296,6 +324,7 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
     }
     const a = s.attacks.find((x) => x.attacker === p.obj.id);
     if (a) return `→ ${s.players[a.defender].name}`;
+    if (p.attachedTo !== undefined) return `⚙ ${findPerm(s, p.attachedTo)?.obj.card.name ?? ''}`;
     if (mode.kind === 'attack') {
       const m = mode.attacks.find((x) => x.attacker === p.obj.id);
       if (m) return `→ ${s.players[m.defender].name}`;
@@ -324,6 +353,7 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
           </span>
         </div>
       )}
+      <PhaseBar s={s} />
       {error && <p className="notice warn" onClick={() => setError(undefined)}>{error}</p>}
       <div className="table-grid">
         <div className="board">
@@ -360,7 +390,7 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
             onHover={setHover}
           />
           <div className="controls">
-            <Controls s={s} mode={mode} myTurn={myTurnToAct} act={act} setMode={setMode} skipTarget={skipTarget} resolveTop={resolveTop} />
+            <Controls s={s} mode={mode} myTurn={myTurnToAct} act={act} setMode={setMode} skipTarget={skipTarget} resolveTop={resolveTop} activate={activate} />
           </div>
           <div className="hand">
             {[...me.commandZone, ...me.hand].map((o) => {
@@ -368,7 +398,7 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
               const cls = [
                 'card-tile',
                 castable.has(o.id) || lands.has(o.id) ? 'can-act' : '',
-                mode.kind === 'discard' && mode.cards.includes(o.id) ? 'selected' : '',
+                (mode.kind === 'discard' || mode.kind === 'bottom') && mode.cards.includes(o.id) ? 'selected' : '',
                 mode.kind === 'target' && mode.obj.id === o.id ? 'selected' : '',
                 inCZ ? 'commander' : '',
               ].join(' ');
@@ -421,6 +451,8 @@ function stepLabel(s: GameState): string {
       return 'partita finita';
     case 'upkeep':
       return 'mantenimento';
+    case 'mulligan':
+      return 'mulligan';
     case 'end':
       return 'fine del turno';
   }
@@ -439,6 +471,7 @@ function Controls({
   setMode,
   skipTarget,
   resolveTop,
+  activate,
 }: {
   s: GameState;
   mode: Mode;
@@ -447,8 +480,61 @@ function Controls({
   setMode: (m: Mode) => void;
   skipTarget: () => void;
   resolveTop: () => void;
+  activate: (perm: Permanent, index: number, ability: ActivatedAbility) => void;
 }) {
   if (s.step === 'gameOver') return null;
+  if (s.step === 'mulligan' && myTurn) {
+    const p = s.players[ME];
+    const need = mulliganBottom(p);
+    if (mode.kind === 'bottom') {
+      return (
+        <>
+          <span>Scegli {need} {need === 1 ? 'carta' : 'carte'} da mettere in fondo al grimorio.</span>
+          <button className="primary" disabled={mode.cards.length !== need} onClick={() => act({ type: 'keep', bottom: mode.cards })}>
+            Tieni ({mode.cards.length}/{need})
+          </button>
+        </>
+      );
+    }
+    return (
+      <>
+        <span>
+          Mano iniziale{p.mulligans ? ` dopo ${p.mulligans} mulligan` : ''}: la tieni?{' '}
+          {p.mulligans === 0 ? 'Il primo mulligan è gratuito.' : need === 0 ? 'Questa mano la tieni intera; un altro mulligan ti costa una carta.' : `Se tieni metti ${need} ${need === 1 ? 'carta' : 'carte'} in fondo.`}
+        </span>
+        <button onClick={() => act({ type: 'mulligan' })}>Mulligan</button>
+        <button className="primary" onClick={() => (need ? setMode({ kind: 'bottom', cards: [] }) : act({ type: 'keep', bottom: [] }))}>Tieni</button>
+      </>
+    );
+  }
+  if (mode.kind === 'payLife') {
+    return (
+      <>
+        <span><b>{mode.obj.card.name}</b>: paghi {mode.n} punti vita per farla entrare stappata?</span>
+        <button className="primary" onClick={() => act({ type: 'playLand', card: mode.obj.id, payLife: true })}>Paga {mode.n} vita</button>
+        <button onClick={() => act({ type: 'playLand', card: mode.obj.id, payLife: false })}>Entra tappata</button>
+        <button onClick={() => setMode({ kind: 'idle' })}>Annulla</button>
+      </>
+    );
+  }
+  if (mode.kind === 'menu' && myTurn) {
+    return (
+      <>
+        <span><b>{mode.perm.obj.card.name}</b>:</span>
+        {mode.mana.map((c) => (
+          <button key={c} onClick={() => act({ type: 'activateMana', perm: mode.perm.obj.id, choice: c })}>
+            Aggiungi <span className={`pip pip-${c}`}>{c}</span>
+          </button>
+        ))}
+        {mode.abilities.map(({ index, ability }) => (
+          <button key={index} onClick={() => activate(mode.perm, index, ability)} title={ability.text}>
+            {ability.text.length > 60 ? `${ability.text.slice(0, 57)}…` : ability.text}
+          </button>
+        ))}
+        <button onClick={() => setMode({ kind: 'idle' })}>Annulla</button>
+      </>
+    );
+  }
   const top = s.stack[s.stack.length - 1];
   if (!myTurn) {
     if (top) return <span className="muted">In pila: {top.source.card.name}. {s.players[top.controller].name} la sta risolvendo…</span>;
@@ -468,12 +554,13 @@ function Controls({
   if (mode.kind === 'target') {
     const e = mode.effects[mode.chosen.length];
     const isSpell = !mode.resolving;
+    void isSpell;
     return (
       <>
         <span>
           <b>{mode.obj.card.name}</b>: scegli il bersaglio {mode.effects.length > 1 ? `${mode.chosen.length + 1} di ${mode.effects.length} ` : ''}({effectLabel(e)}). Clicca un giocatore o un permanente evidenziato.
         </span>
-        {!isSpell && <button onClick={skipTarget}>Nessun bersaglio</button>}
+        {mode.resolving && <button onClick={skipTarget}>Nessun bersaglio</button>}
         {!mode.resolving && <button onClick={() => setMode({ kind: 'idle' })}>Annulla</button>}
       </>
     );
@@ -483,7 +570,7 @@ function Controls({
     case 'main2':
       return (
         <>
-          <span className="muted">Clicca una terra per giocarla o una carta evidenziata per lanciarla.</span>
+          <span className="muted">Clicca una terra o una carta evidenziata in mano per giocarla; clicca un tuo permanente per TAPparlo per mana o usarne le abilità.</span>
           {s.step === 'main1' && <button onClick={() => act({ type: 'goToCombat' })}>Vai al combattimento</button>}
           <button className="primary" onClick={() => act({ type: 'endTurn' })}>Fine turno</button>
         </>
@@ -540,6 +627,8 @@ function effectLabel(e: Effect | undefined): string {
       return 'esilia';
     case 'bounce':
       return 'fai tornare in mano';
+    case 'attach':
+      return 'la creatura da equipaggiare';
     default:
       return '';
   }
@@ -593,6 +682,11 @@ function PlayerArea({
           </span>
         )}
         {p.lost && <span className="warn small">Eliminato ({p.lostReason})</span>}
+        {p.manaPool.length > 0 && (
+          <span className="pool" title="Mana nella riserva">
+            Riserva: {p.manaPool.map((c, i) => <span key={i} className={`pip pip-${c}`}>{c}</span>)}
+          </span>
+        )}
       </div>
       <div className="perms">
         {otherPerms.map((x) => (
@@ -600,12 +694,8 @@ function PlayerArea({
         ))}
       </div>
       <div className="perms lands">
-        {groupLands(landPerms).map(([name, list]) => (
-          <span key={name} className={`land-chip ${list.every((l) => l.tapped) ? 'tapped' : ''}`} onMouseEnter={() => onHover(list[0].obj)} onClick={() => onPerm(list[0])}>
-            {name}
-            {list.length > 1 && <b> ×{list.length}</b>}
-            {list.some((l) => l.tapped) && list.length > 1 && <span className="muted"> ({list.filter((l) => l.tapped).length} tappate)</span>}
-          </span>
+        {sortLands(landPerms).map((x) => (
+          <Perm key={x.obj.id} p={x} cls={permState(x)} info={blockInfo(x)} onClick={() => onPerm(x)} onHover={onHover} />
         ))}
       </div>
     </div>
@@ -620,10 +710,41 @@ function commanderName(s: GameState, id: number): string {
   return '?';
 }
 
-function groupLands(lands: Permanent[]): [string, Permanent[]][] {
-  const m = new Map<string, Permanent[]>();
-  for (const l of lands) m.set(l.obj.card.name, [...(m.get(l.obj.card.name) ?? []), l]);
-  return [...m];
+/** Terre ordinate per nome, così quelle uguali stanno vicine. */
+function sortLands(lands: Permanent[]): Permanent[] {
+  return [...lands].sort((a, b) => a.obj.card.name.localeCompare(b.obj.card.name) || a.obj.id - b.obj.id);
+}
+
+const PHASES: { label: string; steps: string[]; sub?: string[] }[] = [
+  { label: 'Inizio', steps: ['upkeep'], sub: ['Stap', 'Mantenimento', 'Acquisizione'] },
+  { label: 'Principale 1', steps: ['main1'] },
+  { label: 'Combattimento', steps: ['attack', 'block'], sub: ['Inizio', 'Attaccanti', 'Bloccanti', 'Danno', 'Fine'] },
+  { label: 'Principale 2', steps: ['main2'] },
+  { label: 'Finale', steps: ['end', 'discard'], sub: ['Fine turno', 'Cancellazione'] },
+];
+
+/** Le fasi del turno, con la fase e la sottofase attuali evidenziate. */
+function PhaseBar({ s }: { s: GameState }) {
+  if (s.step === 'mulligan' || s.step === 'gameOver') return null;
+  const subOf: Record<string, string> = { upkeep: 'Mantenimento', attack: 'Attaccanti', block: 'Bloccanti', end: 'Fine turno', discard: 'Cancellazione' };
+  return (
+    <div className="phases">
+      <span className="phase-player">{s.players[s.active].name}</span>
+      {PHASES.map((ph) => {
+        const on = ph.steps.includes(s.step);
+        return (
+          <div key={ph.label} className={`phase ${on ? 'on' : ''}`}>
+            <span className="phase-name">{ph.label}</span>
+            {ph.sub && (
+              <span className="subs">
+                {ph.sub.map((x) => <span key={x} className={on && subOf[s.step] === x ? 'sub on' : 'sub'}>{x}</span>)}
+              </span>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
 }
 
 function Perm({ p, cls, info, onClick, onHover }: { p: Permanent; cls: string[]; info?: string; onClick: () => void; onHover: (o: CardObject) => void }) {

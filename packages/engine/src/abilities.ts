@@ -21,6 +21,32 @@ export interface ManaAbility {
   produces: ManaSymbol[][];
   /** Colori dell'identità del comandante ("Command Tower", "Arcane Signet"). */
   commanderIdentity?: boolean;
+  /** Colori che le terre degli avversari potrebbero produrre ("Exotic Orchard", "Fellwar Stone"). */
+  opponentLands?: boolean;
+  /** Colori che le tue terre potrebbero produrre ("Reflecting Pool"). */
+  ownLands?: boolean;
+}
+
+/** Un'abilità attivata "costo: effetto" che non produce mana. */
+export interface ActivatedAbility {
+  /** Testo dell'abilità, per mostrarla. */
+  text: string;
+  /** Costo in mana (es. "{2}{G}"), vuoto se non c'è. */
+  mana: string;
+  tap: boolean;
+  sacrifice: boolean;
+  payLife: number;
+  discard: number;
+  effects: Effect[];
+  /** Solo come una stregoneria (es. Equipaggiare). */
+  sorcery: boolean;
+}
+
+/** Bonus che un Equipaggiamento dà alla creatura equipaggiata. */
+export interface EquipBonus {
+  power: number;
+  toughness: number;
+  keywords: Keyword[];
 }
 
 export type PermanentFilter =
@@ -32,7 +58,8 @@ export type PermanentFilter =
   | 'planeswalker'
   | 'nonland permanent'
   | 'permanent'
-  | 'land';
+  | 'land'
+  | 'creature you control';
 
 export type Effect =
   | { kind: 'draw'; n: number }
@@ -49,7 +76,9 @@ export type Effect =
   | { kind: 'token'; n: number; power: number; toughness: number; name: string; colors: Color[]; keywords: Keyword[] }
   | { kind: 'scry'; n: number }
   | { kind: 'loseLife'; n: number }
-  | { kind: 'counters'; n: number; on: 'self' | 'eachYours' };
+  | { kind: 'counters'; n: number; on: 'self' | 'eachYours' }
+  /** Equipaggiare: la fonte si attacca alla creatura bersaglio. */
+  | { kind: 'attach'; target: PermanentFilter };
 
 /** Quando si innesca un'abilità. */
 export type TriggerEvent = 'etb' | 'dies' | 'attacks' | 'upkeep' | 'endStep' | 'combatDamagePlayer';
@@ -72,7 +101,7 @@ export type EntersTappedUnless =
   | { kind: 'never' };
 
 export function effectNeedsTarget(e: Effect): boolean {
-  return (e.kind === 'damage') || e.kind === 'destroy' || e.kind === 'exile' || e.kind === 'bounce';
+  return e.kind === 'damage' || e.kind === 'destroy' || e.kind === 'exile' || e.kind === 'bounce' || e.kind === 'attach';
 }
 
 export interface CardScript {
@@ -89,6 +118,10 @@ export interface CardScript {
   entersTappedUnless?: EntersTappedUnless;
   /** Terre "dolorose": perdono 1 punto vita quando producono mana colorato. */
   painLand?: boolean;
+  /** Abilità attivate (non di mana). */
+  activated: ActivatedAbility[];
+  /** Se è un Equipaggiamento: cosa dà alla creatura. */
+  equipBonus?: EquipBonus;
   /** Righe che il motore non sa ancora eseguire. */
   unsupported: string[];
   /** Tutte le righe sono supportate. */
@@ -137,6 +170,12 @@ function parseManaAbility(line: string): ManaAbility | undefined {
   if (/^one mana of any color in your commander's color identity$/i.test(what)) {
     return { genericCost, produces: [[...COLORS]], commanderIdentity: true };
   }
+  if (/^one mana of any (color|type) that a land an opponent controls could produce$/i.test(what)) {
+    return { genericCost, produces: [[...COLORS]], opponentLands: true };
+  }
+  if (/^one mana of any (color|type) that a land you control could produce$/i.test(what)) {
+    return { genericCost, produces: [[...COLORS]], ownLands: true };
+  }
   return undefined;
 }
 
@@ -152,6 +191,7 @@ function filterFrom(s: string): PermanentFilter | undefined {
     'nonland permanent': 'nonland permanent',
     permanent: 'permanent',
     land: 'land',
+    'creature you control': 'creature you control',
   };
   return map[t];
 }
@@ -207,6 +247,56 @@ export function parseEffectSentence(sentence: string): Effect[] | undefined {
     return [{ kind: 'token', n: num(m[1]), power: Number(m[2]), toughness: Number(m[3]), colors: colorMap[m[4]], name: m[5].trim(), keywords: kws as Keyword[] }];
   }
   return undefined;
+}
+
+function parseEquipBonus(line: string): EquipBonus | undefined {
+  const l = line.replace(/\.$/, '');
+  let m = /^Equipped creature gets \+(\d+)\/\+(\d+)(?: and has (.+))?$/.exec(l);
+  if (m) {
+    const kws = m[3] ? parseKeywordList(m[3]) : [];
+    if (!kws) return undefined;
+    return { power: Number(m[1]), toughness: Number(m[2]), keywords: kws };
+  }
+  m = /^Equipped creature has (.+)$/.exec(l);
+  if (m) {
+    const kws = parseKeywordList(m[1]);
+    return kws ? { power: 0, toughness: 0, keywords: kws } : undefined;
+  }
+  return undefined;
+}
+
+function parseKeywordList(s: string): Keyword[] | undefined {
+  const parts = s.split(/,? and |, /).map((k) => k.trim().toLowerCase()).filter(Boolean);
+  return parts.every((k) => (KNOWN_KEYWORDS as readonly string[]).includes(k)) ? (parts as Keyword[]) : undefined;
+}
+
+/** "{2}, {T}, Sacrifice ~: Draw a card." e "Equip {2}". */
+function parseActivated(line: string): ActivatedAbility | undefined {
+  const equip = /^Equip \{(\d+)\}$/.exec(line.replace(/\.$/, ''));
+  if (equip) {
+    return { text: line, mana: `{${equip[1]}}`, tap: false, sacrifice: false, payLife: 0, discard: 0, sorcery: true, effects: [{ kind: 'attach', target: 'creature you control' }] };
+  }
+  const m = /^([^:"]+): (.+)$/.exec(line);
+  if (!m) return undefined;
+  const ab: ActivatedAbility = { text: line, mana: '', tap: false, sacrifice: false, payLife: 0, discard: 0, sorcery: false, effects: [] };
+  for (const part of m[1].split(/,\s*/)) {
+    const pt = part.trim();
+    if (/^(\{[0-9WUBRGC]+\})+$/.test(pt)) ab.mana += pt;
+    else if (pt === '{T}') ab.tap = true;
+    else if (pt === 'Sacrifice ~') ab.sacrifice = true;
+    else if (/^Pay (\d+) life$/.test(pt)) ab.payLife = Number(/\d+/.exec(pt)![0]);
+    else if (/^Discard a card$/.test(pt)) ab.discard = 1;
+    else return undefined;
+  }
+  let body = m[2];
+  if (/ Activate only as a sorcery\.$/.test(body)) {
+    ab.sorcery = true;
+    body = body.replace(/ Activate only as a sorcery\.$/, '');
+  }
+  const eff = parseEffects(body);
+  if (!eff) return undefined;
+  ab.effects = eff;
+  return ab;
 }
 
 const TRIGGERS: [RegExp, TriggerEvent[]][] = [
@@ -277,6 +367,7 @@ export function scriptFor(card: Card): CardScript {
     spellEffects: [],
     etbEffects: [],
     triggers: [],
+    activated: [],
     unsupported: [],
     fullySupported: true,
     hasX: /\{X\}/.test(face?.manaCost ?? card.manaCost),
@@ -313,6 +404,19 @@ export function scriptFor(card: Card): CardScript {
     if (mana) {
       script.manaAbilities.push(mana);
       if (pain) script.painLand = true;
+      continue;
+    }
+    const bonus = parseEquipBonus(line);
+    if (bonus) {
+      const b = (script.equipBonus ??= { power: 0, toughness: 0, keywords: [] });
+      b.power += bonus.power;
+      b.toughness += bonus.toughness;
+      b.keywords.push(...bonus.keywords);
+      continue;
+    }
+    const act = !isSpell ? parseActivated(line) : undefined;
+    if (act) {
+      script.activated.push(act);
       continue;
     }
     if (isSpell) {
