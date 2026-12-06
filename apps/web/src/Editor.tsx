@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { Card, CardIndex } from '@iac/cards';
-import { arePartners, canBeCommander, frontTypeLine, maxCopies } from '@iac/cards';
+import { arePartners, canBeCommander, canBeInCommandZone, canHavePartner, frontTypeLine, maxCopies } from '@iac/cards';
 import type { Deck } from '@iac/deck';
 import { addCard, exportDeckList, rename, setCommanders, setQty, validateDeck } from '@iac/deck';
 import { CardPreview, Identity, ManaCost } from './Mana.tsx';
@@ -36,12 +36,20 @@ export function Editor({ deck, index, onChange, onBack }: Props) {
   const v = useMemo(() => validateDeck(deck, index), [deck, index]);
   const cmdCards = deck.commanders.map((n) => index.get(n)).filter((c): c is Card => !!c);
   const choosingCommander = cmdCards.length === 0;
-  const canAddPartner = cmdCards.length === 1;
+  const canAddPartner = cmdCards.length === 1 && canHavePartner(cmdCards[0]);
 
   const results = useMemo(() => {
     if (choosingCommander) return index.search({ text: query, type: type || undefined, limit: 60 }, canBeCommander);
     return index.search({ text: query, type: type || undefined, withinIdentity: onlyIdentity ? v.identity : undefined, limit: 60 });
   }, [index, query, type, onlyIdentity, v.identity, choosingCommander]);
+
+  // I possibili secondi comandanti, anche di altri colori: allargano l'identità del mazzo.
+  const partnerResults = useMemo(() => {
+    if (!canAddPartner) return [];
+    const first = cmdCards[0];
+    return index.search({ text: query, limit: 12 }, (c) => canBeInCommandZone(c) && arePartners(first, c));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [index, query, canAddPartner, deck.commanders.join('|')]);
 
   const qtyOf = (name: string) => deck.cards.find((e) => e.name === name)?.qty ?? 0;
   const issuesFor = (name: string) => v.issues.filter((i) => i.card === name);
@@ -146,11 +154,25 @@ export function Editor({ deck, index, onChange, onBack }: Props) {
               </label>
             )}
           </div>
+          {partnerResults.length > 0 && (
+            <>
+              <h4 className="section-title">Secondo comandante</h4>
+              <ul className="results partners">
+                {partnerResults.map((c) => (
+                  <li key={c.id} className="card-row" onMouseEnter={() => setHover(c)}>
+                    <span className="name">{c.name}</span>
+                    <Identity colors={c.colorIdentity} />
+                    <button className="primary small" onClick={() => { onChange(setCommanders(deck, [...deck.commanders, c.name])); setQuery(''); }}>2° comandante</button>
+                  </li>
+                ))}
+              </ul>
+              <h4 className="section-title">Carte</h4>
+            </>
+          )}
           <ul className="results">
             {results.map((c) => {
               const inDeck = qtyOf(c.name);
               const full = inDeck >= maxCopies(c) || deck.commanders.includes(c.name);
-              const partnerOk = canAddPartner && canBeCommander(c) && arePartners(cmdCards[0], c);
               return (
                 <li key={c.id} className="card-row" onMouseEnter={() => setHover(c)}>
                   <span className="name">
@@ -159,14 +181,11 @@ export function Editor({ deck, index, onChange, onBack }: Props) {
                   </span>
                   <ManaCost cost={c.manaCost} />
                   {choosingCommander ? (
-                    <button className="primary small" onClick={() => onChange(setCommanders(deck, [c.name]))}>Comandante</button>
+                    <button className="primary small" onClick={() => { onChange(setCommanders(deck, [c.name])); setQuery(''); }}>Comandante</button>
                   ) : (
-                    <>
-                      {partnerOk && <button className="small" onClick={() => onChange(setCommanders(deck, [...deck.commanders, c.name]))}>2° comandante</button>}
-                      <button className="small" disabled={full} onClick={() => onChange(addCard(deck, c.name))}>
-                        {inDeck ? `+ (${inDeck})` : '+'}
-                      </button>
-                    </>
+                    <button className="small" disabled={full} onClick={() => onChange(addCard(deck, c.name))}>
+                      {inDeck ? `+ (${inDeck})` : '+'}
+                    </button>
                   )}
                 </li>
               );

@@ -1,5 +1,5 @@
 import type { Card, CardIndex, Color } from '@iac/cards';
-import { arePartners, canBeCommander, COLORS, maxCopies } from '@iac/cards';
+import { arePartners, canBeCommander, COLORS, isBackground, maxCopies } from '@iac/cards';
 import type { Deck } from './model.ts';
 
 export type IssueCode =
@@ -41,10 +41,19 @@ export function validateDeck(deck: Deck, index: CardIndex): Validation {
       continue;
     }
     cmdCards.push(c);
-    if (!canBeCommander(c)) issues.push({ code: 'not-a-commander', card: c.name, message: `${c.name} non può essere un comandante.` });
+    if (isBackground(c)) {
+      // Un Background va bene solo come secondo comandante: lo controlla la verifica della coppia.
+      if (deck.commanders.length === 1) {
+        issues.push({ code: 'not-a-commander', card: c.name, message: `${c.name} è un Background: può essere solo il secondo comandante, accanto a una creatura con "Choose a Background".` });
+      }
+    } else if (!canBeCommander(c)) {
+      issues.push({ code: 'not-a-commander', card: c.name, message: `${c.name} non può essere un comandante.` });
+    }
     if (c.legality === 'banned') issues.push({ code: 'banned', card: c.name, message: `${c.name} è bandita in Commander.` });
   }
-  if (cmdCards.length === 2 && !arePartners(cmdCards[0], cmdCards[1])) {
+  if (cmdCards.length === 2 && cmdCards.every(isBackground)) {
+    issues.push({ code: 'not-partners', message: 'Due Background non possono essere comandanti insieme: serve una creatura con "Choose a Background".' });
+  } else if (cmdCards.length === 2 && !arePartners(cmdCards[0], cmdCards[1])) {
     issues.push({
       code: 'not-partners',
       message: `${cmdCards[0].name} e ${cmdCards[1].name} non possono essere comandanti insieme.`,
