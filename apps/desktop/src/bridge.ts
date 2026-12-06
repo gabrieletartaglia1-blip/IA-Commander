@@ -13,10 +13,12 @@ export interface DesktopBridge {
   onUpdateStatus(cb: (s: UpdateStatus) => void): () => void;
   /** Chiude l'app, installa la versione scaricata e la riapre. */
   installUpdate(): Promise<void>;
+  /** Controlla subito se c'è una versione nuova. */
+  checkForUpdates(): Promise<void>;
 }
 
 export interface UpdateStatus {
-  state: 'idle' | 'checking' | 'downloading' | 'ready' | 'error';
+  state: 'idle' | 'checking' | 'latest' | 'downloading' | 'ready' | 'error';
   version?: string;
   percent?: number;
   message?: string;

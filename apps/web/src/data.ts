@@ -115,5 +115,5 @@ export function useAppUpdate() {
     void desktop.getUpdateStatus().then(setStatus);
     return desktop.onUpdateStatus(setStatus);
   }, []);
-  return { status, install: () => desktop?.installUpdate() };
+  return { status, install: () => desktop?.installUpdate(), check: () => desktop?.checkForUpdates() };
 }

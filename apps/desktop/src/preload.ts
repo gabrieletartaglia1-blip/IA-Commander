@@ -17,6 +17,7 @@ const bridge: DesktopBridge = {
     return () => ipcRenderer.removeListener('update:status', listener);
   },
   installUpdate: () => ipcRenderer.invoke('update:install'),
+  checkForUpdates: () => ipcRenderer.invoke('update:check'),
 };
 
 contextBridge.exposeInMainWorld('iacDesktop', bridge);
