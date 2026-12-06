@@ -12,6 +12,8 @@ export interface Deck {
   cards: DeckEntry[];
   /** Illustrazione scelta per carta: nome della carta → Scryfall id della stampa. */
   art?: Record<string, string>;
+  /** Da dove è stato importato (es. link al mazzo su Archidekt), per poterlo aggiornare. */
+  source?: string;
   createdAt: string;
   updatedAt: string;
 }

@@ -1,8 +1,9 @@
-import { app, BrowserWindow, ipcMain, shell } from 'electron';
+import { app, BrowserWindow, ipcMain, net, shell } from 'electron';
 import { existsSync } from 'node:fs';
 import { readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { syncCards } from '../../../packages/cards/src/node-sync.ts';
+import { fetchArchidektDeck, fetchArchidektDecks } from '../../../packages/deck/src/archidekt.ts';
 import { setupAutoUpdate } from './updater.ts';
 
 const cardsPath = () => join(app.getPath('userData'), 'cards.json');
@@ -26,6 +27,12 @@ ipcMain.handle('cards:sync', (event) => {
   })();
   return syncing;
 });
+
+// Archidekt: dal processo principale, perché la pagina non può chiamarlo (CORS).
+// net.fetch usa la rete di Chromium, come un normale browser.
+const netFetch = ((url: string, init?: RequestInit) => net.fetch(url, init)) as typeof fetch;
+ipcMain.handle('archidekt:list', (_e, user: string) => fetchArchidektDecks(String(user), netFetch));
+ipcMain.handle('archidekt:deck', (_e, id: number) => fetchArchidektDeck(Number(id), netFetch));
 
 function createWindow() {
   const win = new BrowserWindow({
