@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { CardIndex } from '@iac/cards';
 import type { ArchidektDeckSummary, Deck } from '@iac/deck';
-import { ARCHIDEKT_COMMANDER_FORMAT, deckFromList, newDeck } from '@iac/deck';
+import { ARCHIDEKT_COMMANDER_FORMAT, archidektDeckId, deckFromList, newDeck } from '@iac/deck';
 import { desktop } from './data.ts';
 
 interface Props {
@@ -12,7 +12,20 @@ interface Props {
 }
 
 const USER_KEY = 'iac.archidekt.user';
+
+/** Riscarica da Archidekt un mazzo importato e lo riallinea (nome, carte, comandanti, illustrazioni). */
+export async function resyncArchidekt(deck: Deck, index: CardIndex): Promise<Deck> {
+  const id = deck.source ? archidektDeckId(deck.source) : undefined;
+  if (!desktop || id === undefined) throw new Error('Questo mazzo non viene da Archidekt.');
+  const a = await desktop.archidektDeck(id);
+  return deckFromList({ ...deck, name: a.name, art: undefined }, a.list, index);
+}
+
+export const isFromArchidekt = (d: Deck) => !!desktop && !!d.source && archidektDeckId(d.source) !== undefined;
+
 const message = (e: unknown) => String(e instanceof Error ? e.message : e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+
+export { message as errorMessage };
 
 /** Importa i mazzi pubblici di un profilo Archidekt (solo app desktop). */
 export function ArchidektImport({ decks, index, onSave, onClose }: Props) {

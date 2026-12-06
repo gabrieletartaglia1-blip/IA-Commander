@@ -22,10 +22,14 @@ const RAW: RawArchidektDeck = {
     { name: 'Ramp', includedInDeck: true, isPremier: false },
     { name: 'Land', includedInDeck: true, isPremier: false },
     { name: 'Maybeboard', includedInDeck: false, isPremier: false },
+    { name: 'Sideboard', includedInDeck: true, isPremier: false },
   ],
   cards: [
     card('Tatyova, Benthic Druid', 1, ['Commander']),
-    card('Sol Ring', 1, ['Ramp', 'Maybeboard'], { uid: pid, collectorNumber: '464', edition: { editioncode: 'cmm' } }),
+    card('Sol Ring', 1, ['Ramp'], { uid: pid, collectorNumber: '464', edition: { editioncode: 'cmm' } }),
+    card('Doom Blade', 1, ['Ramp', 'Maybeboard']),
+    card('Lightning Bolt', 1, ['Sideboard']),
+    { ...card('Cultivate', 1, ['Ramp']), companion: true },
     card('Forest', 20, ['Land']),
     card('Island', 10, ['Land']),
     card('Rhystic Study', 1, ['Maybeboard']),
@@ -34,7 +38,7 @@ const RAW: RawArchidektDeck = {
 };
 
 describe('Archidekt', () => {
-  it('converte un mazzo: comandante, quantità, esclude maybeboard e carte tolte', () => {
+  it('converte un mazzo: comandante, quantità; esclude maybeboard, sideboard, compagno e carte tolte', () => {
     const a = parseArchidektDeck(RAW);
     expect(a.url).toBe('https://archidekt.com/decks/7031486');
     expect(a.list.commanders).toEqual(['Tatyova, Benthic Druid']);

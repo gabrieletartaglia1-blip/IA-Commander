@@ -177,3 +177,4 @@ code { background: var(--panel2); padding: 1px 5px; border-radius: 4px; }
 .stack-item img { width: 56px; border-radius: 4px; }
 .stack-text { white-space: pre-line; color: var(--text); opacity: .85; }
 .stack-body { display: flex; flex-direction: column; gap: 2px; }
+.rulebreaker { font-size: 12px; margin: 6px 0; border-left: 2px solid var(--accent); padding-left: 8px; }

@@ -32,6 +32,7 @@ describe('buildCardDb', () => {
     expect(needsRefresh(db, '2026-12-10')).toBe(false);
     expect(needsRefresh(db, '2027-01-10')).toBe(true);
     expect(needsRefresh({ asOf: AS_OF }, '2026-12-25')).toBe(true);
+    expect(needsRefresh({ asOf: AS_OF, builderVersion: 1 }, '2026-12-07')).toBe(true);
   });
 
   it('una carta che esce oggi è valida', () => {

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { CardIndex } from '@iac/cards';
 import type { Deck } from '@iac/deck';
 import { deckFromList, newDeck, parseDeckList, validateDeck } from '@iac/deck';
-import { ArchidektImport } from './ArchidektImport.tsx';
+import { ArchidektImport, errorMessage, isFromArchidekt, resyncArchidekt } from './ArchidektImport.tsx';
 import { Identity } from './Mana.tsx';
 
 interface Props {
@@ -16,6 +16,25 @@ interface Props {
 export function DeckList({ decks, index, onOpen, onSave, onRemove }: Props) {
   const [importing, setImporting] = useState(false);
   const [archidekt, setArchidekt] = useState(false);
+  const [syncing, setSyncing] = useState<Set<string>>(new Set());
+  const fromArchidekt = decks.filter(isFromArchidekt);
+
+  /** Riallinea con Archidekt i mazzi indicati, uno alla volta. */
+  const resync = async (list: Deck[]) => {
+    setSyncing(new Set(list.map((d) => d.id)));
+    const msgs: string[] = [];
+    for (const [i, d] of list.entries()) {
+      try {
+        if (i) await new Promise((r) => setTimeout(r, 700));
+        onSave(await resyncArchidekt(d, index));
+        msgs.push(`Aggiornato "${d.name}" da Archidekt.`);
+      } catch (e) {
+        msgs.push(`"${d.name}": ${errorMessage(e)}`);
+      }
+      setSyncing((s) => new Set([...s].filter((x) => x !== d.id)));
+    }
+    setErrors(msgs);
+  };
   const [text, setText] = useState('');
   const [name, setName] = useState('');
   const [errors, setErrors] = useState<string[]>([]);
@@ -45,10 +64,15 @@ export function DeckList({ decks, index, onOpen, onSave, onRemove }: Props) {
         <button className="primary" onClick={create}>+ Nuovo mazzo</button>
         <button onClick={() => setImporting((v) => !v)}>Importa lista</button>
         <button onClick={() => setArchidekt((v) => !v)}>Importa da Archidekt</button>
+        {fromArchidekt.length > 0 && (
+          <button disabled={syncing.size > 0} onClick={() => void resync(fromArchidekt)}>
+            {syncing.size ? `Aggiorno… (${syncing.size})` : `↻ Aggiorna da Archidekt (${fromArchidekt.length})`}
+          </button>
+        )}
       </div>
       {archidekt && <ArchidektImport decks={decks} index={index} onSave={onSave} onClose={() => setArchidekt(false)} />}
       {errors.length > 0 && (
-        <ul className="notice" onClick={() => setErrors([])}>
+        <ul className="notice" title="Clic per chiudere" onClick={() => setErrors([])}>
           {errors.map((e, i) => <li key={i}>{e}</li>)}
         </ul>
       )}
@@ -79,6 +103,19 @@ export function DeckList({ decks, index, onOpen, onSave, onRemove }: Props) {
                 <Identity colors={v.identity} />
                 <span className={v.legal ? 'ok' : 'warn'}>{v.legal ? 'Legale' : `${v.size}/100 · ${v.issues.length} ${v.issues.length === 1 ? 'problema' : 'problemi'}`}</span>
               </div>
+              {isFromArchidekt(d) && (
+                <button
+                  className="link"
+                  title="Riscarica il mazzo da Archidekt"
+                  disabled={syncing.has(d.id)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    void resync([d]);
+                  }}
+                >
+                  {syncing.has(d.id) ? 'Aggiorno…' : '↻ Archidekt'}
+                </button>
+              )}
               <button
                 className="link danger"
                 onClick={(e) => {

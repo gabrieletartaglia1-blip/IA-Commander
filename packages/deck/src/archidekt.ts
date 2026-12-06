@@ -85,6 +85,7 @@ interface RawCategory {
 
 interface RawDeckCard {
   quantity: number;
+  companion?: boolean;
   categories?: string[] | null;
   deletedAt?: string | null;
   card: {
@@ -110,9 +111,13 @@ export interface ArchidektDeck {
   list: ParsedList;
 }
 
+/** Categorie che su Archidekt non fanno parte del mazzo anche se non sono marcate. */
+const OUTSIDE_DECK = /^(maybe ?board|maybe|side ?board|considering|wishlist|acquire|companion)$/i;
+
 /**
- * Converte un mazzo Archidekt: la carta sta nel mazzo se la sua prima categoria
- * conta nel mazzo (non Maybeboard/Sideboard); è comandante se ha la categoria "Commander".
+ * Converte un mazzo Archidekt tenendo solo il main e i comandanti: una carta resta fuori
+ * se una sua categoria non conta nel mazzo (Maybeboard, Sideboard…) o se è il compagno.
+ * È comandante se ha la categoria "Commander".
  */
 export function parseArchidektDeck(raw: RawArchidektDeck): ArchidektDeck {
   const cats = new Map((raw.categories ?? []).map((c) => [c.name, c]));
@@ -120,8 +125,8 @@ export function parseArchidektDeck(raw: RawArchidektDeck): ArchidektDeck {
   for (const c of raw.cards) {
     if (c.deletedAt) continue;
     const categories = c.categories ?? [];
-    const primary = categories[0] ? cats.get(categories[0]) : undefined;
-    if (primary && primary.includedInDeck === false) continue;
+    if (c.companion) continue;
+    if (categories.some((n) => cats.get(n)?.includedInDeck === false || OUTSIDE_DECK.test(n.trim()))) continue;
     const name = c.card.oracleCard.name;
     const set = c.card.edition?.editioncode;
     if (set) list.printings[name] = { set: set.toLowerCase(), ...(c.card.collectorNumber && { num: c.card.collectorNumber }), ...(c.card.uid && { id: c.card.uid }) };
