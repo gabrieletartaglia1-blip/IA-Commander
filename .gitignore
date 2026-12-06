@@ -3,3 +3,4 @@ dist/
 .cache/
 apps/web/public/cards.json
 *.log
+*.tsbuildinfo

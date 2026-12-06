@@ -59,7 +59,8 @@ export function useCardData() {
           setData({ index: new CardIndex(db), sample: false });
           setLoading(false);
           // È uscito un set nuovo o i dati sono vecchi: aggiorno in sottofondo.
-          if (needsRefresh(db, todayUtc())) await desktopSync().catch(() => undefined);
+          // Anche se mancano le stampe (database di una versione precedente), per scegliere le illustrazioni.
+          if (needsRefresh(db, todayUtc()) || !db.sets) await desktopSync().catch(() => undefined);
           return;
         }
         try {

@@ -15,6 +15,25 @@ export interface CardFace {
   image?: string;
 }
 
+/**
+ * Una stampa (edizione) di una carta, per scegliere l'illustrazione.
+ * Le immagini: assenti se Scryfall non ne ha; `true` se l'URL è quello standard
+ * ricavabile dall'id (vedi printingImage); altrimenti l'URL completo.
+ */
+export interface Printing {
+  /** Scryfall id della stampa. */
+  id: string;
+  /** Codice del set, minuscolo (es. "cmm"). */
+  set: string;
+  /** Numero da collezione. */
+  num: string;
+  /** Lingua, solo se non è l'inglese. */
+  lang?: string;
+  img?: true | string;
+  /** Retro, per le carte a due facce. */
+  back?: true | string;
+}
+
 /** Una carta "oracle": una voce per ogni carta distinta, indipendente dalle ristampe. */
 export interface Card {
   /** Scryfall oracle_id */
@@ -38,6 +57,8 @@ export interface Card {
   /** Immagine (CDN Scryfall) della stampa più recente già uscita. */
   image?: string;
   edhrecRank?: number;
+  /** Tutte le stampe già uscite, dalla più recente. */
+  printings?: Printing[];
 }
 
 export interface CardDbFile {
@@ -49,6 +70,8 @@ export interface CardDbFile {
   sourceUpdatedAt?: string;
   /** Prossima uscita nota di un set (YYYY-MM-DD): da quel giorno il database va rigenerato. */
   nextRelease?: string;
+  /** Nomi dei set, per codice. Presente dai database che includono le stampe. */
+  sets?: Record<string, string>;
   cards: Card[];
 }
 
@@ -74,6 +97,8 @@ export interface ScryfallCard {
   layout: string;
   released_at: string;
   set: string;
+  set_name?: string;
+  collector_number?: string;
   set_type: string;
   games: string[];
   digital?: boolean;
