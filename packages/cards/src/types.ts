@@ -1,0 +1,94 @@
+/** Colori di Magic: W bianco, U blu, B nero, R rosso, G verde. */
+export type Color = 'W' | 'U' | 'B' | 'R' | 'G';
+export const COLORS: readonly Color[] = ['W', 'U', 'B', 'R', 'G'];
+
+export type CommanderLegality = 'legal' | 'banned';
+
+export interface CardFace {
+  name: string;
+  manaCost: string;
+  typeLine: string;
+  oracleText: string;
+  power?: string;
+  toughness?: string;
+  loyalty?: string;
+  image?: string;
+}
+
+/** Una carta "oracle": una voce per ogni carta distinta, indipendente dalle ristampe. */
+export interface Card {
+  /** Scryfall oracle_id */
+  id: string;
+  name: string;
+  manaCost: string;
+  cmc: number;
+  typeLine: string;
+  oracleText: string;
+  colors: Color[];
+  colorIdentity: Color[];
+  power?: string;
+  toughness?: string;
+  loyalty?: string;
+  keywords: string[];
+  layout: string;
+  faces?: CardFace[];
+  legality: CommanderLegality;
+  /** Data (YYYY-MM-DD) della prima uscita in un set cartaceo. */
+  firstReleased: string;
+  /** Immagine (CDN Scryfall) della stampa più recente già uscita. */
+  image?: string;
+  edhrecRank?: number;
+}
+
+export interface CardDbFile {
+  /** Versione del formato del file. */
+  format: 1;
+  /** Giorno di riferimento usato per escludere i set non ancora usciti. */
+  asOf: string;
+  generatedAt: string;
+  sourceUpdatedAt?: string;
+  cards: Card[];
+}
+
+/** Il sottoinsieme dei campi Scryfall che usiamo. */
+export interface ScryfallFace {
+  name: string;
+  mana_cost?: string;
+  type_line?: string;
+  oracle_text?: string;
+  colors?: Color[];
+  power?: string;
+  toughness?: string;
+  loyalty?: string;
+  oracle_id?: string;
+  image_uris?: { normal?: string };
+}
+
+export interface ScryfallCard {
+  id: string;
+  oracle_id?: string;
+  name: string;
+  lang: string;
+  layout: string;
+  released_at: string;
+  set: string;
+  set_type: string;
+  games: string[];
+  digital?: boolean;
+  promo?: boolean;
+  variation?: boolean;
+  mana_cost?: string;
+  cmc?: number;
+  type_line?: string;
+  oracle_text?: string;
+  colors?: Color[];
+  color_identity: Color[];
+  power?: string;
+  toughness?: string;
+  loyalty?: string;
+  keywords?: string[];
+  legalities: Record<string, string>;
+  card_faces?: ScryfallFace[];
+  image_uris?: { normal?: string };
+  edhrec_rank?: number;
+}

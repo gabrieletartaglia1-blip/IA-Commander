@@ -1,0 +1,136 @@
+import type { Card, CardDbFile, CardFace, Color, ScryfallCard } from './types.ts';
+import { COLORS } from './types.ts';
+
+/** Layout che non sono carte da mazzo. */
+const NON_DECK_LAYOUTS = new Set([
+  'token', 'double_faced_token', 'emblem', 'art_series', 'planar', 'scheme', 'vanguard', 'reversible_card',
+]);
+/** Tipi di set che non contano come "uscita" di una carta. */
+const IGNORED_SET_TYPES = new Set(['memorabilia', 'token', 'minigame', 'alchemy', 'funny']);
+
+export function oracleIdOf(c: ScryfallCard): string | undefined {
+  return c.oracle_id ?? c.card_faces?.[0]?.oracle_id;
+}
+
+/** Data di oggi in UTC, formato YYYY-MM-DD. */
+export function todayUtc(now = new Date()): string {
+  return now.toISOString().slice(0, 10);
+}
+
+function sortColors(cs: readonly Color[] | undefined): Color[] {
+  return COLORS.filter((c) => cs?.includes(c));
+}
+
+/** Una stampa conta come "uscita" se è cartacea, in un set vero e con data non futura. */
+export function isReleasedPaperPrinting(c: ScryfallCard, asOf: string): boolean {
+  return (
+    c.games.includes('paper') &&
+    !c.digital &&
+    !IGNORED_SET_TYPES.has(c.set_type) &&
+    !NON_DECK_LAYOUTS.has(c.layout) &&
+    c.released_at <= asOf
+  );
+}
+
+interface Group {
+  first: string;
+  best: ScryfallCard;
+}
+
+function betterRepresentative(a: ScryfallCard, b: ScryfallCard): ScryfallCard {
+  // Preferisce l'inglese, le stampe non promo e non varianti, poi la più recente.
+  const score = (c: ScryfallCard) => (c.lang === 'en' ? 4 : 0) + (c.promo ? 0 : 2) + (c.variation ? 0 : 1);
+  const sa = score(a);
+  const sb = score(b);
+  if (sa !== sb) return sa > sb ? a : b;
+  return a.released_at >= b.released_at ? a : b;
+}
+
+/**
+ * Raggruppa le stampe per carta e tiene solo le carte con almeno una stampa
+ * cartacea già uscita alla data `asOf` e legali (o bandite) in Commander.
+ */
+export class CardDbBuilder {
+  private groups = new Map<string, Group>();
+  readonly asOf: string;
+  constructor(asOf: string) {
+    this.asOf = asOf;
+  }
+
+  add(c: ScryfallCard): void {
+    if (!isReleasedPaperPrinting(c, this.asOf)) return;
+    const id = oracleIdOf(c);
+    if (!id) return;
+    const g = this.groups.get(id);
+    if (!g) {
+      this.groups.set(id, { first: c.released_at, best: c });
+    } else {
+      if (c.released_at < g.first) g.first = c.released_at;
+      g.best = betterRepresentative(g.best, c);
+    }
+  }
+
+  build(meta: { sourceUpdatedAt?: string; now?: Date } = {}): CardDbFile {
+    const cards: Card[] = [];
+    for (const [id, g] of this.groups) {
+      const card = toCard(id, g.best, g.first);
+      if (card) cards.push(card);
+    }
+    cards.sort((a, b) => a.name.localeCompare(b.name));
+    return {
+      format: 1,
+      asOf: this.asOf,
+      generatedAt: (meta.now ?? new Date()).toISOString(),
+      sourceUpdatedAt: meta.sourceUpdatedAt,
+      cards,
+    };
+  }
+}
+
+export function toCard(id: string, c: ScryfallCard, firstReleased: string): Card | undefined {
+  const leg = c.legalities.commander;
+  if (leg !== 'legal' && leg !== 'banned' && leg !== 'restricted') return undefined;
+  const faces: CardFace[] | undefined = c.card_faces?.map((f) => ({
+    name: f.name,
+    manaCost: f.mana_cost ?? '',
+    typeLine: f.type_line ?? '',
+    oracleText: f.oracle_text ?? '',
+    ...(f.power !== undefined && { power: f.power }),
+    ...(f.toughness !== undefined && { toughness: f.toughness }),
+    ...(f.loyalty !== undefined && { loyalty: f.loyalty }),
+    ...(f.image_uris?.normal && { image: f.image_uris.normal }),
+  }));
+  const front = c.card_faces?.[0];
+  const colors = c.colors ?? front?.colors ?? [];
+  const card: Card = {
+    id,
+    name: c.name,
+    manaCost: c.mana_cost ?? faces?.map((f) => f.manaCost).filter(Boolean).join(' // ') ?? '',
+    cmc: c.cmc ?? 0,
+    typeLine: c.type_line ?? faces?.map((f) => f.typeLine).join(' // ') ?? '',
+    oracleText: c.oracle_text ?? faces?.map((f) => f.oracleText).join('\n//\n') ?? '',
+    colors: sortColors(colors),
+    colorIdentity: sortColors(c.color_identity),
+    keywords: c.keywords ?? [],
+    layout: c.layout,
+    legality: leg === 'legal' ? 'legal' : 'banned',
+    firstReleased,
+  };
+  const power = c.power ?? front?.power;
+  const toughness = c.toughness ?? front?.toughness;
+  const loyalty = c.loyalty ?? front?.loyalty;
+  if (power !== undefined) card.power = power;
+  if (toughness !== undefined) card.toughness = toughness;
+  if (loyalty !== undefined) card.loyalty = loyalty;
+  if (faces && faces.length > 1) card.faces = faces;
+  const image = c.image_uris?.normal ?? faces?.[0]?.image;
+  if (image) card.image = image;
+  if (c.edhrec_rank !== undefined) card.edhrecRank = c.edhrec_rank;
+  return card;
+}
+
+export function buildCardDb(printings: Iterable<ScryfallCard>, asOf: string, now?: Date): CardDbFile {
+  const b = new CardDbBuilder(asOf);
+  for (const p of printings) b.add(p);
+  return b.build({ now });
+}
