@@ -189,7 +189,8 @@ function tryPlan(state: GameState, player: PlayerId, cost: ManaCost, filtersFirs
 
 /** Meno è flessibile, prima la usiamo. */
 function baseScore(s: Source): number {
-  return s.produces.reduce((n, o) => n + o.length, 0);
+  // I Tesori (si sacrificano) si usano per ultimi.
+  return s.produces.reduce((n, o) => n + o.length, 0) + (s.ability.sacrifice ? 100 : 0);
 }
 function genericScore(s: Source): number {
   const colorless = s.produces.every((o) => o.length === 1 && o[0] === 'C') ? -10 : 0;

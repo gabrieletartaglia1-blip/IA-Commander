@@ -238,6 +238,91 @@ describe('mulligan, mana a mano, abilità attivate', () => {
   });
 });
 
+describe('ondata 1: aure, statici, modali, ciclo, tesori, osservatori', () => {
+  const obj = (g: GameState, cd: Card, owner = 0) => ({ id: g.nextId++, card: cd, owner, isCommander: false });
+  const onField = (g: GameState, cd: Card, owner = 0) => {
+    const o = obj(g, cd, owner);
+    g.battlefield.push({ obj: o, controller: owner, tapped: false, enteredTurn: 0, damage: 0, deathtouched: false });
+    return o;
+  };
+  it('anthem e Aura che impedisce di attaccare', () => {
+    const anthem = card({ name: 'Inno', typeLine: 'Enchantment', oracleText: 'Creatures you control get +1/+1.' });
+    const pac = card({ name: 'Pace', manaCost: '{1}{W}', cmc: 2, typeLine: 'Enchantment — Aura', oracleText: 'Enchant creature\nEnchanted creature can\'t attack or block.' });
+    expect(scriptFor(anthem).fullySupported).toBe(true);
+    expect(scriptFor(pac).fullySupported).toBe(true);
+    const g = emptyGame();
+    const bears = put(g, 0, 'Grizzly Bears');
+    onField(g, anthem);
+    perform(g, 0, { type: 'endTurn' });
+    const b = findPerm(g, bears.id)!;
+    expect(power(b)).toBe(3);
+    // Un avversario mette l'Aura sull'orso.
+    const g2 = emptyGame();
+    const bears2 = put(g2, 1, 'Grizzly Bears');
+    put(g2, 0, 'Plains');
+    put(g2, 0, 'Plains');
+    const po = obj(g2, pac);
+    g2.players[0].hand.push(po);
+    perform(g2, 0, { type: 'cast', card: po.id, targets: [{ kind: 'perm', id: bears2.id }] });
+    perform(g2, 0, { type: 'resolve' });
+    expect(findPerm(g2, po.id)!.attachedTo).toBe(bears2.id);
+    expect(findPerm(g2, bears2.id)!.bonus?.cantAttackOrBlock).toBe(true);
+  });
+
+  it('magia modale: si sceglie il modo', () => {
+    const charm = card({ name: 'Fascino', manaCost: '{U}', cmc: 1, typeLine: 'Instant', oracleText: 'Choose one —\n• Draw two cards.\n• Destroy target artifact.' });
+    expect(scriptFor(charm).modes).toHaveLength(2);
+    const g = emptyGame();
+    put(g, 0, 'Island');
+    const o = obj(g, charm);
+    g.players[0].hand.push(o);
+    expect(() => perform(g, 0, { type: 'cast', card: o.id })).toThrow(/modo/);
+    perform(g, 0, { type: 'cast', card: o.id, mode: 0 });
+    perform(g, 0, { type: 'resolve' });
+    expect(g.players[0].hand.length).toBe(2);
+  });
+
+  it('ciclo, tesori, terreno, quando lanci, quando muore un\'altra creatura', () => {
+    const cyc = card({ name: 'Ciclabile', manaCost: '{5}', cmc: 5, typeLine: 'Creature — Beast', oracleText: 'Cycling {2}', power: '5', toughness: '5' });
+    const lf = card({ name: 'Terreno', typeLine: 'Creature — Elemental', oracleText: 'Landfall — Whenever a land you control enters, you gain 1 life.', power: '1', toughness: '1' });
+    const caster = card({ name: 'Lanciatore', typeLine: 'Creature — Human', oracleText: 'Whenever you cast a noncreature spell, create a Treasure token.', power: '1', toughness: '1' });
+    const watcher = card({ name: 'Osservatore', typeLine: 'Creature — Zombie', oracleText: 'Whenever another creature you control dies, draw a card.', power: '1', toughness: '1' });
+    for (const x of [cyc, lf, caster, watcher]) expect(scriptFor(x).fullySupported).toBe(true);
+    const g = emptyGame();
+    put(g, 0, 'Island');
+    put(g, 0, 'Island');
+    const cy = obj(g, cyc);
+    g.players[0].hand.push(cy);
+    perform(g, 0, { type: 'cycle', card: cy.id });
+    expect(g.players[0].graveyard.map((x) => x.id)).toContain(cy.id);
+    expect(g.players[0].hand.length).toBe(1);
+    onField(g, lf);
+    onField(g, caster);
+    onField(g, watcher);
+    const forest = obj(g, c('Forest'));
+    g.players[0].hand.push(forest);
+    perform(g, 0, { type: 'playLand', card: forest.id });
+    expect(g.stack).toHaveLength(1);
+    perform(g, 0, { type: 'resolve' });
+    expect(g.players[0].life).toBe(41);
+    // Una magia non creatura crea un Tesoro, usabile per pagare.
+    const bolt = obj(g, c('Lightning Bolt'));
+    put(g, 0, 'Mountain');
+    g.players[0].hand.push(bolt);
+    const bears = put(g, 0, 'Grizzly Bears');
+    perform(g, 0, { type: 'cast', card: bolt.id, targets: [{ kind: 'perm', id: bears.id }] });
+    expect(g.stack.map((x) => x.kind)).toEqual(['spell', 'trigger']);
+    perform(g, 0, { type: 'resolve' });
+    expect(g.battlefield.some((x) => x.obj.card.name === 'Tesoro (pedina)')).toBe(true);
+    const hand = g.players[0].hand.length;
+    perform(g, 0, { type: 'resolve' });
+    // L'orso muore: l'Osservatore fa pescare.
+    expect(g.stack).toHaveLength(1);
+    perform(g, 0, { type: 'resolve' });
+    expect(g.players[0].hand.length).toBe(hand + 1);
+  });
+});
+
 describe('partite intere tra IA', () => {
   it('quattro IA con mazzi casuali arrivano a un vincitore', () => {
     for (const seed of [1, 2, 3]) {

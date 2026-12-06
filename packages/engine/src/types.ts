@@ -11,6 +11,8 @@ export interface CardObject {
   isCommander: boolean;
   /** Immagine da mostrare (l'illustrazione scelta nel mazzo, se c'è). */
   image?: string;
+  /** Pedina che non è una creatura (es. Tesoro): sparisce se lascia il campo. */
+  isToken?: boolean;
   /** Parole chiave date da Equipaggiamenti (ricalcolate dal motore). */
   extraKeywords?: Keyword[];
   /** Pedina creata da un effetto. */
@@ -30,8 +32,10 @@ export interface Permanent {
   counters?: number;
   /** Equipaggiamento: la creatura (id dell'oggetto) a cui è attaccato. */
   attachedTo?: number;
-  /** Bonus totale dagli Equipaggiamenti attaccati (ricalcolato dal motore). */
+  /** Bonus totale da Equipaggiamenti, Aure, effetti statici e fino a fine turno (ricalcolato dal motore). */
   bonus?: EquipBonus;
+  /** Bonus fino alla fine del turno. */
+  tempBonus?: EquipBonus;
 }
 
 /** Un oggetto in pila: una magia o un'abilità innescata. */
@@ -99,7 +103,9 @@ export type Action =
   | { type: 'mulligan' }
   /** Tiene la mano mettendo in fondo le carte indicate (una per ogni mulligan dopo il primo). */
   | { type: 'keep'; bottom: number[] }
-  | { type: 'cast'; card: number; targets?: TargetRef[] }
+  | { type: 'cast'; card: number; targets?: TargetRef[]; /** Magie modali: il modo scelto. */ mode?: number }
+  /** Ciclo: scarta la carta pagando il costo e pesca (o cerca una base). */
+  | { type: 'cycle'; card: number }
   | { type: 'goToCombat' }
   | { type: 'declareAttackers'; attacks: Attack[] }
   | { type: 'declareBlockers'; blocks: Block[] }
