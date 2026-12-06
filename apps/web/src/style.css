@@ -83,3 +83,4 @@ code { background: var(--panel2); padding: 1px 5px; border-radius: 4px; }
 .qty-input { width: 52px; padding: 1px 4px; text-align: center; }
 .progress { display: flex; flex-direction: column; gap: 6px; } .progress progress { width: 100%; accent-color: var(--accent); }
 .notice.update { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-left-color: var(--ok); }
+.section-title { margin: 8px 0 4px; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .6px; } .results.partners { max-height: 30vh; border-bottom: 1px solid var(--line); margin-bottom: 6px; }

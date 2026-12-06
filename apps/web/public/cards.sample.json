@@ -1,7 +1,7 @@
 {
  "format": 1,
  "asOf": "2026-12-06",
- "generatedAt": "2026-12-06T17:37:21.283Z",
+ "generatedAt": "2026-12-06T19:33:11.951Z",
  "cards": [
   {
    "id": "oracle-arcane-signet",
@@ -38,6 +38,54 @@
    "edhrecRank": 30
   },
   {
+   "id": "oracle-bjorna-nightfall-alchemist",
+   "name": "Bjorna, Nightfall Alchemist",
+   "manaCost": "{U}{R}",
+   "cmc": 2,
+   "typeLine": "Legendary Creature — Human Wizard",
+   "oracleText": "Friends forever (You can have two commanders if both have friends forever.)",
+   "colors": [
+    "U",
+    "R"
+   ],
+   "colorIdentity": [
+    "U",
+    "R"
+   ],
+   "keywords": [
+    "Friends forever"
+   ],
+   "layout": "normal",
+   "legality": "legal",
+   "firstReleased": "2020-01-01",
+   "power": "1",
+   "toughness": "3"
+  },
+  {
+   "id": "oracle-cecily-haunted-mage",
+   "name": "Cecily, Haunted Mage",
+   "manaCost": "{2}{U}{R}",
+   "cmc": 4,
+   "typeLine": "Legendary Creature — Human Wizard",
+   "oracleText": "Partner—Friends forever (You can have two commanders if both have this ability.)",
+   "colors": [
+    "U",
+    "R"
+   ],
+   "colorIdentity": [
+    "U",
+    "R"
+   ],
+   "keywords": [
+    "Partner"
+   ],
+   "layout": "normal",
+   "legality": "legal",
+   "firstReleased": "2020-01-01",
+   "power": "2",
+   "toughness": "3"
+  },
+  {
    "id": "oracle-command-tower",
    "name": "Command Tower",
    "manaCost": "",
@@ -70,6 +118,24 @@
    "legality": "legal",
    "firstReleased": "2020-01-01",
    "edhrecRank": 40
+  },
+  {
+   "id": "oracle-criminal-past",
+   "name": "Criminal Past",
+   "manaCost": "{3}{B}",
+   "cmc": 4,
+   "typeLine": "Legendary Enchantment — Background",
+   "oracleText": "Commander creatures you own have menace and \"Whenever this creature attacks, you draw a card and you lose 1 life.\"",
+   "colors": [
+    "B"
+   ],
+   "colorIdentity": [
+    "B"
+   ],
+   "keywords": [],
+   "layout": "normal",
+   "legality": "legal",
+   "firstReleased": "2020-01-01"
   },
   {
    "id": "oracle-cultivate",
@@ -146,6 +212,28 @@
    "legality": "legal",
    "firstReleased": "2020-01-01",
    "edhrecRank": 150
+  },
+  {
+   "id": "oracle-ellie-vengeful-hunter",
+   "name": "Ellie, Vengeful Hunter",
+   "manaCost": "{1}{B}",
+   "cmc": 2,
+   "typeLine": "Legendary Creature — Human Survivor",
+   "oracleText": "Partner—Survivors (You can have two commanders if both have this ability.)",
+   "colors": [
+    "B"
+   ],
+   "colorIdentity": [
+    "B"
+   ],
+   "keywords": [
+    "Partner"
+   ],
+   "layout": "normal",
+   "legality": "legal",
+   "firstReleased": "2020-01-01",
+   "power": "2",
+   "toughness": "2"
   },
   {
    "id": "oracle-elvish-mystic",
@@ -239,6 +327,29 @@
    "legality": "legal",
    "firstReleased": "2020-01-01",
    "loyalty": "3"
+  },
+  {
+   "id": "oracle-joel-resolute-survivor",
+   "name": "Joel, Resolute Survivor",
+   "manaCost": "{3}{G}",
+   "cmc": 4,
+   "typeLine": "Legendary Creature — Human Survivor",
+   "oracleText": "Partner—Survivors (You can have two commanders if both have this ability.)\nMenace",
+   "colors": [
+    "G"
+   ],
+   "colorIdentity": [
+    "G"
+   ],
+   "keywords": [
+    "Partner",
+    "Menace"
+   ],
+   "layout": "normal",
+   "legality": "legal",
+   "firstReleased": "2020-01-01",
+   "power": "4",
+   "toughness": "4"
   },
   {
    "id": "oracle-kodama-s-reach",
@@ -363,7 +474,8 @@
     "G"
    ],
    "keywords": [
-    "Partner with"
+    "Partner with",
+    "Partner"
    ],
    "layout": "normal",
    "legality": "legal",
@@ -612,7 +724,8 @@
     "U"
    ],
    "keywords": [
-    "Partner with"
+    "Partner with",
+    "Partner"
    ],
    "layout": "normal",
    "legality": "legal",
@@ -658,7 +771,13 @@
    "colorIdentity": [
     "G"
    ],
-   "keywords": [],
+   "keywords": [
+    "Reach",
+    "Vigilance",
+    "Choose a background",
+    "Trample",
+    "Ward"
+   ],
    "layout": "normal",
    "legality": "legal",
    "firstReleased": "2020-01-01",

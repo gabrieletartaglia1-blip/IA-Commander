@@ -42,6 +42,22 @@ describe('validateDeck', () => {
   });
 });
 
+describe('comandanti con Background', () => {
+  it('accetta Wilson + un Background di un altro colore e allarga l\'identità', () => {
+    let d = setCommanders(newDeck('Wilson', 'w'), ['Wilson, Refined Grizzly', 'Criminal Past']);
+    d = addCard(d, 'Doom Blade');
+    d = addCard(d, 'Forest', 49);
+    d = addCard(d, 'Swamp', 48);
+    const v = validateDeck(d, idx);
+    expect(v.issues).toEqual([]);
+    expect(v.identity).toEqual(['B', 'G']);
+  });
+  it('rifiuta un Background da solo o due Background', () => {
+    expect(validateDeck(setCommanders(newDeck('x'), ['Criminal Past']), idx).issues.map((i) => i.code)).toContain('not-a-commander');
+    expect(validateDeck(setCommanders(newDeck('x'), ['Criminal Past', 'Raised by Giants']), idx).issues.map((i) => i.code)).toContain('not-partners');
+  });
+});
+
 describe('liste testuali', () => {
   it('legge i formati più comuni', () => {
     const p = parseDeckList(`Commander
