@@ -32,9 +32,9 @@ export function Identity({ colors }: { colors: Color[] }) {
 }
 
 /** Anteprima di una carta: immagine se disponibile, altrimenti il testo. */
-export function CardPreview({ card }: { card?: Card }) {
+export function CardPreview({ card, image = card?.image }: { card?: Card; image?: string }) {
   if (!card) return <div className="preview empty">Passa sopra una carta per vederla</div>;
-  if (card.image) return <img className="preview" src={card.image} alt={card.name} loading="lazy" />;
+  if (image) return <img className="preview" src={image} alt={card.name} loading="lazy" />;
   const faces = card.faces ?? [card];
   return (
     <div className="preview text">

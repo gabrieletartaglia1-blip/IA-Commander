@@ -1,7 +1,8 @@
 {
  "format": 1,
  "asOf": "2026-12-06",
- "generatedAt": "2026-12-06T19:33:11.951Z",
+ "generatedAt": "2026-12-06T19:47:58.706Z",
+ "sets": {},
  "cards": [
   {
    "id": "oracle-arcane-signet",
@@ -16,7 +17,14 @@
    "layout": "normal",
    "legality": "legal",
    "firstReleased": "2020-01-01",
-   "edhrecRank": 2
+   "edhrecRank": 2,
+   "printings": [
+    {
+     "id": "print-7",
+     "set": "tst",
+     "num": ""
+    }
+   ]
   },
   {
    "id": "oracle-beast-within",
@@ -35,7 +43,14 @@
    "layout": "normal",
    "legality": "legal",
    "firstReleased": "2020-01-01",
-   "edhrecRank": 30
+   "edhrecRank": 30,
+   "printings": [
+    {
+     "id": "print-15",
+     "set": "tst",
+     "num": ""
+    }
+   ]
   },
   {
    "id": "oracle-bjorna-nightfall-alchemist",
@@ -59,7 +74,14 @@
    "legality": "legal",
    "firstReleased": "2020-01-01",
    "power": "1",
-   "toughness": "3"
+   "toughness": "3",
+   "printings": [
+    {
+     "id": "print-36",
+     "set": "tst",
+     "num": ""
+    }
+   ]
   },
   {
    "id": "oracle-cecily-haunted-mage",
@@ -83,7 +105,14 @@
    "legality": "legal",
    "firstReleased": "2020-01-01",
    "power": "2",
-   "toughness": "3"
+   "toughness": "3",
+   "printings": [
+    {
+     "id": "print-35",
+     "set": "tst",
+     "num": ""
+    }
+   ]
   },
   {
    "id": "oracle-command-tower",
@@ -98,7 +127,14 @@
    "layout": "normal",
    "legality": "legal",
    "firstReleased": "2020-01-01",
-   "edhrecRank": 3
+   "edhrecRank": 3,
+   "printings": [
+    {
+     "id": "print-8",
+     "set": "tst",
+     "num": ""
+    }
+   ]
   },
   {
    "id": "oracle-counterspell",
@@ -117,7 +153,14 @@
    "layout": "normal",
    "legality": "legal",
    "firstReleased": "2020-01-01",
-   "edhrecRank": 40
+   "edhrecRank": 40,
+   "printings": [
+    {
+     "id": "print-11",
+     "set": "tst",
+     "num": ""
+    }
+   ]
   },
   {
    "id": "oracle-criminal-past",
@@ -135,7 +178,14 @@
    "keywords": [],
    "layout": "normal",
    "legality": "legal",
-   "firstReleased": "2020-01-01"
+   "firstReleased": "2020-01-01",
+   "printings": [
+    {
+     "id": "print-32",
+     "set": "tst",
+     "num": ""
+    }
+   ]
   },
   {
    "id": "oracle-cultivate",
@@ -154,7 +204,14 @@
    "layout": "normal",
    "legality": "legal",
    "firstReleased": "2020-01-01",
-   "edhrecRank": 10
+   "edhrecRank": 10,
+   "printings": [
+    {
+     "id": "print-10",
+     "set": "tst",
+     "num": ""
+    }
+   ]
   },
   {
    "id": "oracle-delver",
@@ -192,6 +249,13 @@
      "power": "3",
      "toughness": "2"
     }
+   ],
+   "printings": [
+    {
+     "id": "print-39",
+     "set": "tst",
+     "num": ""
+    }
    ]
   },
   {
@@ -211,7 +275,14 @@
    "layout": "normal",
    "legality": "legal",
    "firstReleased": "2020-01-01",
-   "edhrecRank": 150
+   "edhrecRank": 150,
+   "printings": [
+    {
+     "id": "print-14",
+     "set": "tst",
+     "num": ""
+    }
+   ]
   },
   {
    "id": "oracle-ellie-vengeful-hunter",
@@ -233,7 +304,14 @@
    "legality": "legal",
    "firstReleased": "2020-01-01",
    "power": "2",
-   "toughness": "2"
+   "toughness": "2",
+   "printings": [
+    {
+     "id": "print-34",
+     "set": "tst",
+     "num": ""
+    }
+   ]
   },
   {
    "id": "oracle-elvish-mystic",
@@ -254,7 +332,14 @@
    "firstReleased": "2020-01-01",
    "power": "1",
    "toughness": "1",
-   "edhrecRank": 200
+   "edhrecRank": 200,
+   "printings": [
+    {
+     "id": "print-18",
+     "set": "tst",
+     "num": ""
+    }
+   ]
   },
   {
    "id": "oracle-forest",
@@ -270,7 +355,14 @@
    "keywords": [],
    "layout": "normal",
    "legality": "legal",
-   "firstReleased": "2020-01-01"
+   "firstReleased": "2020-01-01",
+   "printings": [
+    {
+     "id": "print-5",
+     "set": "tst",
+     "num": ""
+    }
+   ]
   },
   {
    "id": "oracle-grizzly-bears",
@@ -291,7 +383,14 @@
    "firstReleased": "2020-01-01",
    "power": "2",
    "toughness": "2",
-   "edhrecRank": 20000
+   "edhrecRank": 20000,
+   "printings": [
+    {
+     "id": "print-17",
+     "set": "tst",
+     "num": ""
+    }
+   ]
   },
   {
    "id": "oracle-island",
@@ -307,7 +406,14 @@
    "keywords": [],
    "layout": "normal",
    "legality": "legal",
-   "firstReleased": "2020-01-01"
+   "firstReleased": "2020-01-01",
+   "printings": [
+    {
+     "id": "print-2",
+     "set": "tst",
+     "num": ""
+    }
+   ]
   },
   {
    "id": "oracle-jace-the-mind-sculptor",
@@ -326,7 +432,14 @@
    "layout": "normal",
    "legality": "legal",
    "firstReleased": "2020-01-01",
-   "loyalty": "3"
+   "loyalty": "3",
+   "printings": [
+    {
+     "id": "print-38",
+     "set": "tst",
+     "num": ""
+    }
+   ]
   },
   {
    "id": "oracle-joel-resolute-survivor",
@@ -349,7 +462,14 @@
    "legality": "legal",
    "firstReleased": "2020-01-01",
    "power": "4",
-   "toughness": "4"
+   "toughness": "4",
+   "printings": [
+    {
+     "id": "print-33",
+     "set": "tst",
+     "num": ""
+    }
+   ]
   },
   {
    "id": "oracle-kodama-s-reach",
@@ -368,7 +488,14 @@
    "layout": "normal",
    "legality": "legal",
    "firstReleased": "2020-01-01",
-   "edhrecRank": 15
+   "edhrecRank": 15,
+   "printings": [
+    {
+     "id": "print-20",
+     "set": "tst",
+     "num": ""
+    }
+   ]
   },
   {
    "id": "oracle-lightning-bolt",
@@ -387,7 +514,14 @@
    "layout": "normal",
    "legality": "legal",
    "firstReleased": "2020-01-01",
-   "edhrecRank": 90
+   "edhrecRank": 90,
+   "printings": [
+    {
+     "id": "print-13",
+     "set": "tst",
+     "num": ""
+    }
+   ]
   },
   {
    "id": "oracle-llanowar-elves",
@@ -408,7 +542,14 @@
    "firstReleased": "2020-01-01",
    "power": "1",
    "toughness": "1",
-   "edhrecRank": 120
+   "edhrecRank": 120,
+   "printings": [
+    {
+     "id": "print-9",
+     "set": "tst",
+     "num": ""
+    }
+   ]
   },
   {
    "id": "oracle-mana-crypt",
@@ -422,7 +563,14 @@
    "keywords": [],
    "layout": "normal",
    "legality": "banned",
-   "firstReleased": "2020-01-01"
+   "firstReleased": "2020-01-01",
+   "printings": [
+    {
+     "id": "print-23",
+     "set": "tst",
+     "num": ""
+    }
+   ]
   },
   {
    "id": "oracle-marwyn-the-nurturer",
@@ -442,7 +590,14 @@
    "legality": "legal",
    "firstReleased": "2020-01-01",
    "power": "1",
-   "toughness": "1"
+   "toughness": "1",
+   "printings": [
+    {
+     "id": "print-25",
+     "set": "tst",
+     "num": ""
+    }
+   ]
   },
   {
    "id": "oracle-mountain",
@@ -458,7 +613,14 @@
    "keywords": [],
    "layout": "normal",
    "legality": "legal",
-   "firstReleased": "2020-01-01"
+   "firstReleased": "2020-01-01",
+   "printings": [
+    {
+     "id": "print-4",
+     "set": "tst",
+     "num": ""
+    }
+   ]
   },
   {
    "id": "oracle-pir-imaginative-rascal",
@@ -481,7 +643,14 @@
    "legality": "legal",
    "firstReleased": "2020-01-01",
    "power": "1",
-   "toughness": "1"
+   "toughness": "1",
+   "printings": [
+    {
+     "id": "print-28",
+     "set": "tst",
+     "num": ""
+    }
+   ]
   },
   {
    "id": "oracle-plains",
@@ -497,7 +666,14 @@
    "keywords": [],
    "layout": "normal",
    "legality": "legal",
-   "firstReleased": "2020-01-01"
+   "firstReleased": "2020-01-01",
+   "printings": [
+    {
+     "id": "print-1",
+     "set": "tst",
+     "num": ""
+    }
+   ]
   },
   {
    "id": "oracle-raised-by-giants",
@@ -515,7 +691,14 @@
    "keywords": [],
    "layout": "normal",
    "legality": "legal",
-   "firstReleased": "2020-01-01"
+   "firstReleased": "2020-01-01",
+   "printings": [
+    {
+     "id": "print-31",
+     "set": "tst",
+     "num": ""
+    }
+   ]
   },
   {
    "id": "oracle-relentless-rats",
@@ -535,7 +718,14 @@
    "legality": "legal",
    "firstReleased": "2020-01-01",
    "power": "2",
-   "toughness": "2"
+   "toughness": "2",
+   "printings": [
+    {
+     "id": "print-21",
+     "set": "tst",
+     "num": ""
+    }
+   ]
   },
   {
    "id": "oracle-rhystic-study",
@@ -554,7 +744,14 @@
    "layout": "normal",
    "legality": "legal",
    "firstReleased": "2020-01-01",
-   "edhrecRank": 25
+   "edhrecRank": 25,
+   "printings": [
+    {
+     "id": "print-16",
+     "set": "tst",
+     "num": ""
+    }
+   ]
   },
   {
    "id": "oracle-seven-dwarves",
@@ -574,7 +771,14 @@
    "legality": "legal",
    "firstReleased": "2020-01-01",
    "power": "2",
-   "toughness": "2"
+   "toughness": "2",
+   "printings": [
+    {
+     "id": "print-22",
+     "set": "tst",
+     "num": ""
+    }
+   ]
   },
   {
    "id": "oracle-simic-signet",
@@ -592,7 +796,14 @@
    "layout": "normal",
    "legality": "legal",
    "firstReleased": "2020-01-01",
-   "edhrecRank": 300
+   "edhrecRank": 300,
+   "printings": [
+    {
+     "id": "print-19",
+     "set": "tst",
+     "num": ""
+    }
+   ]
   },
   {
    "id": "oracle-sol-ring",
@@ -607,7 +818,14 @@
    "layout": "normal",
    "legality": "legal",
    "firstReleased": "2020-01-01",
-   "edhrecRank": 1
+   "edhrecRank": 1,
+   "printings": [
+    {
+     "id": "print-6",
+     "set": "tst",
+     "num": ""
+    }
+   ]
   },
   {
    "id": "oracle-swamp",
@@ -623,7 +841,14 @@
    "keywords": [],
    "layout": "normal",
    "legality": "legal",
-   "firstReleased": "2020-01-01"
+   "firstReleased": "2020-01-01",
+   "printings": [
+    {
+     "id": "print-3",
+     "set": "tst",
+     "num": ""
+    }
+   ]
   },
   {
    "id": "oracle-swords-to-plowshares",
@@ -642,7 +867,14 @@
    "layout": "normal",
    "legality": "legal",
    "firstReleased": "2020-01-01",
-   "edhrecRank": 12
+   "edhrecRank": 12,
+   "printings": [
+    {
+     "id": "print-12",
+     "set": "tst",
+     "num": ""
+    }
+   ]
   },
   {
    "id": "oracle-tatyova-benthic-druid",
@@ -665,7 +897,14 @@
    "firstReleased": "2020-01-01",
    "power": "3",
    "toughness": "3",
-   "edhrecRank": 900
+   "edhrecRank": 900,
+   "printings": [
+    {
+     "id": "print-24",
+     "set": "tst",
+     "num": ""
+    }
+   ]
   },
   {
    "id": "oracle-teferi-temporal-archmage",
@@ -684,7 +923,14 @@
    "layout": "normal",
    "legality": "legal",
    "firstReleased": "2020-01-01",
-   "loyalty": "5"
+   "loyalty": "5",
+   "printings": [
+    {
+     "id": "print-37",
+     "set": "tst",
+     "num": ""
+    }
+   ]
   },
   {
    "id": "oracle-thrasios-triton-hero",
@@ -708,7 +954,14 @@
    "legality": "legal",
    "firstReleased": "2020-01-01",
    "power": "1",
-   "toughness": "3"
+   "toughness": "3",
+   "printings": [
+    {
+     "id": "print-26",
+     "set": "tst",
+     "num": ""
+    }
+   ]
   },
   {
    "id": "oracle-toothy-imaginary-friend",
@@ -731,7 +984,14 @@
    "legality": "legal",
    "firstReleased": "2020-01-01",
    "power": "1",
-   "toughness": "1"
+   "toughness": "1",
+   "printings": [
+    {
+     "id": "print-29",
+     "set": "tst",
+     "num": ""
+    }
+   ]
   },
   {
    "id": "oracle-tymna-the-weaver",
@@ -756,7 +1016,14 @@
    "legality": "legal",
    "firstReleased": "2020-01-01",
    "power": "2",
-   "toughness": "2"
+   "toughness": "2",
+   "printings": [
+    {
+     "id": "print-27",
+     "set": "tst",
+     "num": ""
+    }
+   ]
   },
   {
    "id": "oracle-wilson-refined-grizzly",
@@ -782,7 +1049,14 @@
    "legality": "legal",
    "firstReleased": "2020-01-01",
    "power": "2",
-   "toughness": "2"
+   "toughness": "2",
+   "printings": [
+    {
+     "id": "print-30",
+     "set": "tst",
+     "num": ""
+    }
+   ]
   }
  ]
 }

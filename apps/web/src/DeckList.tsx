@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { CardIndex } from '@iac/cards';
 import type { Deck } from '@iac/deck';
-import { addCard, newDeck, parseDeckList, setCommanders, validateDeck } from '@iac/deck';
+import { deckFromList, newDeck, parseDeckList, validateDeck } from '@iac/deck';
 import { Identity } from './Mana.tsx';
 
 interface Props {
@@ -26,10 +26,7 @@ export function DeckList({ decks, index, onOpen, onSave, onRemove }: Props) {
 
   const doImport = () => {
     const p = parseDeckList(text);
-    const resolve = (n: string) => index.get(n)?.name ?? n;
-    let d = newDeck(name.trim() || 'Mazzo importato');
-    d = setCommanders(d, p.commanders.map(resolve));
-    for (const e of p.cards) d = addCard(d, resolve(e.name), e.qty);
+    const d = deckFromList(newDeck(name.trim() || 'Mazzo importato'), p, index);
     onSave(d);
     setImporting(false);
     setText('');

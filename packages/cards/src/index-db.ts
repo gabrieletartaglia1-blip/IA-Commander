@@ -1,4 +1,5 @@
-import type { Card, CardDbFile, Color } from './types.ts';
+import { printingImage } from './build.ts';
+import type { Card, CardDbFile, Color, Printing } from './types.ts';
 
 /** Normalizza un nome per la ricerca: minuscole, senza accenti né punteggiatura. */
 export function normalizeName(s: string): string {
@@ -48,6 +49,34 @@ export class CardIndex {
 
   get(name: string): Card | undefined {
     return this.byName.get(normalizeName(name));
+  }
+
+  /** Il database contiene le stampe? (i database vecchi no) */
+  get hasPrintings(): boolean {
+    return !!this.db.sets;
+  }
+
+  setName(code: string): string {
+    return this.db.sets?.[code] ?? code.toUpperCase();
+  }
+
+  printing(card: Card, printingId: string | undefined): Printing | undefined {
+    return printingId ? card.printings?.find((p) => p.id === printingId) : undefined;
+  }
+
+  /** Cerca una stampa per set e numero da collezione (come in "1 Sol Ring (CMM) 464"). */
+  findPrinting(card: Card, set: string, num?: string): Printing | undefined {
+    const s = set.toLowerCase();
+    const inSet = card.printings?.filter((p) => p.set === s) ?? [];
+    return (num && inSet.find((p) => p.num.toLowerCase() === num.toLowerCase())) || inSet[0];
+  }
+
+  /** Immagine della carta: della stampa scelta se c'è, altrimenti quella predefinita. */
+  image(card: Card, printingId?: string, face: 0 | 1 = 0): string | undefined {
+    const p = this.printing(card, printingId);
+    if (p) return printingImage(p, face) ?? (face === 0 ? card.image : undefined);
+    if (face === 1) return card.faces?.[1]?.image;
+    return card.image;
   }
 
   search(q: SearchQuery, accept: (c: Card) => boolean = () => true): Card[] {

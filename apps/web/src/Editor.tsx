@@ -2,7 +2,8 @@ import { useMemo, useState } from 'react';
 import type { Card, CardIndex } from '@iac/cards';
 import { arePartners, canBeCommander, canBeInCommandZone, canHavePartner, frontTypeLine, maxCopies } from '@iac/cards';
 import type { Deck } from '@iac/deck';
-import { addCard, exportDeckList, rename, setCommanders, setQty, validateDeck } from '@iac/deck';
+import { addCard, exportDeckList, rename, setArt, setCommanders, setQty, validateDeck } from '@iac/deck';
+import { ArtPicker } from './ArtPicker.tsx';
 import { CardPreview, Identity, ManaCost } from './Mana.tsx';
 
 const GROUPS = ['Creature', 'Planeswalker', 'Battle', 'Instant', 'Sorcery', 'Artifact', 'Enchantment', 'Land'] as const;
@@ -32,6 +33,20 @@ export function Editor({ deck, index, onChange, onBack }: Props) {
   const [onlyIdentity, setOnlyIdentity] = useState(true);
   const [hover, setHover] = useState<Card>();
   const [copied, setCopied] = useState(false);
+  /** Carta di cui si sta scegliendo l'illustrazione. */
+  const [picking, setPicking] = useState<Card>();
+  const artOf = (c: Card | undefined) => (c ? deck.art?.[c.name] : undefined);
+
+  const artButton = (card: Card | undefined) =>
+    card ? (
+      <button
+        className={`link art-btn ${artOf(card) ? 'chosen' : ''}`}
+        title={artOf(card) ? 'Illustrazione scelta: cambiala' : 'Scegli l\'illustrazione'}
+        onClick={() => setPicking(card)}
+      >
+        🖌
+      </button>
+    ) : null;
 
   const v = useMemo(() => validateDeck(deck, index), [deck, index]);
   const cmdCards = deck.commanders.map((n) => index.get(n)).filter((c): c is Card => !!c);
@@ -67,7 +82,7 @@ export function Editor({ deck, index, onChange, onBack }: Props) {
   }, [deck.cards, index]);
 
   const copy = async () => {
-    await navigator.clipboard?.writeText(exportDeckList(deck));
+    await navigator.clipboard?.writeText(exportDeckList(deck, index));
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);
   };
@@ -90,6 +105,7 @@ export function Editor({ deck, index, onChange, onBack }: Props) {
             <div key={n} className="card-row commander" onMouseEnter={() => setHover(index.get(n))}>
               <span className="name">{n}</span>
               <ManaCost cost={index.get(n)?.manaCost ?? ''} />
+              {artButton(index.get(n))}
               <button className="link" title="Togli comandante" onClick={() => onChange(setCommanders(deck, deck.commanders.filter((x) => x !== n)))}>✕</button>
             </div>
           ))}
@@ -129,6 +145,7 @@ export function Editor({ deck, index, onChange, onBack }: Props) {
                   </span>
                   <span className="name">{e.name}</span>
                   <ManaCost cost={e.card?.manaCost ?? ''} />
+                  {artButton(e.card)}
                 </div>
               ))}
             </div>
@@ -195,9 +212,21 @@ export function Editor({ deck, index, onChange, onBack }: Props) {
         </div>
 
         <div className="col preview-col">
-          <CardPreview card={hover} />
+          <CardPreview card={hover} image={hover && index.image(hover, artOf(hover))} />
+          {hover && (deck.commanders.includes(hover.name) || qtyOf(hover.name) > 0) && (
+            <button className="small art-change" onClick={() => setPicking(hover)}>🖌 Cambia illustrazione</button>
+          )}
         </div>
       </div>
+      {picking && (
+        <ArtPicker
+          card={picking}
+          index={index}
+          current={artOf(picking)}
+          onPick={(id) => onChange(setArt(deck, picking.name, id))}
+          onClose={() => setPicking(undefined)}
+        />
+      )}
     </section>
   );
 }

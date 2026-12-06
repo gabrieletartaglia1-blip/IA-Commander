@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildCardDb, CardIndex } from '@iac/cards';
 import { SAMPLE } from '../../cards/test/fixtures.ts';
-import { addCard, exportDeckList, newDeck, parseDeckList, setCommanders, validateDeck } from '../src/index.ts';
+import { addCard, deckFromList, exportDeckList, newDeck, parseDeckList, setArt, setCommanders, setQty, validateDeck } from '../src/index.ts';
 
 const idx = new CardIndex(buildCardDb(SAMPLE, '2026-12-06'));
 
@@ -90,5 +90,35 @@ Sideboard
 
   it('riconosce *CMDR*', () => {
     expect(parseDeckList('1 Marwyn, the Nurturer *CMDR*\n1 Forest').commanders).toEqual(['Marwyn, the Nurturer']);
+  });
+});
+
+describe('illustrazioni scelte', () => {
+  const pid = 'dddd4444-0000-0000-0000-000000000004';
+  const solRing = SAMPLE.find((c) => c.name === 'Sol Ring')!;
+  const reprint = { ...solRing, id: pid, set: 'cmm', set_name: 'Commander Masters', collector_number: '464', released_at: '2023-08-04' };
+  const artIdx = new CardIndex(buildCardDb([...SAMPLE, reprint], '2026-12-06'));
+
+  it('legge "(SET) numero" e le marcature come *F*', () => {
+    const p = parseDeckList('1 Sol Ring (CMM) 464 *F*\n1 Tatyova, Benthic Druid (C21) 12 *CMDR*');
+    expect(p.cards).toEqual([{ name: 'Sol Ring', qty: 1 }]);
+    expect(p.commanders).toEqual(['Tatyova, Benthic Druid']);
+    expect(p.printings['Sol Ring']).toEqual({ set: 'cmm', num: '464' });
+  });
+
+  it('importa, esporta e reimporta la stampa scelta', () => {
+    const d = deckFromList(newDeck('x', 'x'), parseDeckList('Commander\n1 Tatyova, Benthic Druid\nDeck\n1 sol ring (CMM) 464\n10 Forest'), artIdx);
+    expect(d.art).toEqual({ 'Sol Ring': pid });
+    const text = exportDeckList(d, artIdx);
+    expect(text).toContain('1 Sol Ring (CMM) 464');
+    expect(deckFromList(newDeck('y', 'y'), parseDeckList(text), artIdx).art).toEqual(d.art);
+  });
+
+  it('setArt sceglie e azzera; togliere la carta toglie la scelta', () => {
+    let d = addCard(newDeck('x', 'x'), 'Sol Ring');
+    d = setArt(d, 'Sol Ring', pid);
+    expect(d.art).toEqual({ 'Sol Ring': pid });
+    expect(setArt(d, 'Sol Ring', undefined).art).toBeUndefined();
+    expect(setQty(d, 'Sol Ring', 0).art).toBeUndefined();
   });
 });

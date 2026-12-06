@@ -81,3 +81,55 @@ describe('CardIndex.search', () => {
     expect(idx.search({ text: 'counter target spell' }).map((c) => c.name)).toEqual(['Counterspell']);
   });
 });
+
+describe('stampe e illustrazioni', () => {
+  const id1 = 'aaaa1111-0000-0000-0000-000000000001';
+  const id2 = 'bbbb2222-0000-0000-0000-000000000002';
+  const old = sc({
+    id: id1, name: 'Art Card', set: 'lea', set_name: 'Limited Edition Alpha', collector_number: '10', released_at: '1993-08-05',
+    image_uris: { normal: `https://cards.scryfall.io/normal/front/a/a/${id1}.jpg?123` },
+  });
+  const promo = sc({
+    id: id2, name: 'Art Card', oracle_id: old.oracle_id, set: 'pxyz', set_name: 'Promo XYZ', collector_number: '2★', released_at: '2024-01-01', promo: true, lang: 'ja',
+    image_uris: { normal: 'https://example.org/altro.jpg' },
+  });
+  const future = sc({ name: 'Art Card', oracle_id: old.oracle_id, set: 'fut', collector_number: '1', released_at: '2027-03-01' });
+  const db = buildCardDb([old, promo, future], AS_OF);
+  const idx = new CardIndex(db);
+  const card = idx.get('Art Card')!;
+
+  it('tiene tutte le stampe già uscite, dalla più recente, e i nomi dei set', () => {
+    expect(card.printings?.map((p) => p.set)).toEqual(['pxyz', 'lea']);
+    expect(card.printings?.[0]).toMatchObject({ num: '2★', lang: 'ja' });
+    expect(db.sets).toMatchObject({ lea: 'Limited Edition Alpha', pxyz: 'Promo XYZ' });
+    expect(db.sets?.fut).toBeUndefined();
+  });
+
+  it('salva in forma compatta gli URL standard e ricostruisce le immagini', () => {
+    expect(card.printings?.[1].img).toBe(true);
+    expect(idx.image(card, id1)).toBe(`https://cards.scryfall.io/normal/front/a/a/${id1}.jpg`);
+    expect(idx.image(card, id2)).toBe('https://example.org/altro.jpg');
+    expect(idx.image(card, undefined)).toBe(card.image);
+  });
+
+  it('trova una stampa per set e numero', () => {
+    expect(idx.findPrinting(card, 'LEA', '10')?.id).toBe(id1);
+    expect(idx.findPrinting(card, 'pxyz')?.id).toBe(id2);
+    expect(idx.findPrinting(card, 'fut', '1')).toBeUndefined();
+  });
+
+  it('carte a due facce: fronte e retro della stampa', () => {
+    const id = 'cccc3333-0000-0000-0000-000000000003';
+    const dfc = sc({
+      id, name: 'Day // Night', layout: 'transform', set: 'abc', collector_number: '5',
+      card_faces: [
+        { name: 'Day', image_uris: { normal: `https://cards.scryfall.io/normal/front/c/c/${id}.jpg?1` } },
+        { name: 'Night', image_uris: { normal: `https://cards.scryfall.io/normal/back/c/c/${id}.jpg?1` } },
+      ],
+    });
+    const i = new CardIndex(buildCardDb([dfc], AS_OF));
+    const c = i.get('Day // Night')!;
+    expect(c.printings?.[0]).toMatchObject({ img: true, back: true });
+    expect(i.image(c, id, 1)).toBe(`https://cards.scryfall.io/normal/back/c/c/${id}.jpg`);
+  });
+});

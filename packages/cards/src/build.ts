@@ -1,4 +1,4 @@
-import type { Card, CardDbFile, CardFace, Color, ScryfallCard } from './types.ts';
+import type { Card, CardDbFile, CardFace, Color, Printing, ScryfallCard } from './types.ts';
 import { COLORS } from './types.ts';
 
 /** Layout che non sono carte da mazzo. */
@@ -35,6 +35,43 @@ export function isReleasedPaperPrinting(c: ScryfallCard, asOf: string): boolean 
 interface Group {
   first: string;
   best: ScryfallCard;
+  printings: { p: Printing; date: string }[];
+}
+
+const SCRYFALL_IMAGES = 'https://cards.scryfall.io/normal/';
+
+/** URL standard dell'immagine di una stampa Scryfall (senza il parametro anti-cache, che è facoltativo). */
+export function standardImageUrl(id: string, side: 'front' | 'back' = 'front'): string {
+  return `${SCRYFALL_IMAGES}${side}/${id[0]}/${id[1]}/${id}.jpg`;
+}
+
+function compactImage(url: string | undefined, id: string, side: 'front' | 'back'): true | string | undefined {
+  if (!url) return undefined;
+  return url.split('?')[0] === standardImageUrl(id, side) ? true : url;
+}
+
+/** Immagine di una stampa: fronte (0) o retro (1). */
+export function printingImage(p: Printing, face: 0 | 1 = 0): string | undefined {
+  const v = face === 0 ? p.img : p.back;
+  if (v === true) return standardImageUrl(p.id, face === 0 ? 'front' : 'back');
+  return v;
+}
+
+export function toPrinting(c: ScryfallCard): Printing {
+  const front = c.image_uris?.normal ?? c.card_faces?.[0]?.image_uris?.normal;
+  const back = c.image_uris ? undefined : c.card_faces?.[1]?.image_uris?.normal;
+  const p: Printing = { id: c.id, set: c.set, num: c.collector_number ?? '' };
+  if (c.lang && c.lang !== 'en') p.lang = c.lang;
+  const img = compactImage(front, c.id, 'front');
+  if (img) p.img = img;
+  const b = compactImage(back, c.id, 'back');
+  if (b) p.back = b;
+  return p;
+}
+
+/** Confronta numeri da collezione in modo naturale ("2" prima di "10"). */
+function byNumber(a: string, b: string): number {
+  return a.localeCompare(b, 'en', { numeric: true });
 }
 
 function betterRepresentative(a: ScryfallCard, b: ScryfallCard): ScryfallCard {
@@ -54,6 +91,7 @@ export class CardDbBuilder {
   private groups = new Map<string, Group>();
   /** Prima data di uscita futura vista: quando arriva, conviene risincronizzare. */
   private nextRelease: string | undefined;
+  private sets = new Map<string, string>();
   readonly asOf: string;
   constructor(asOf: string) {
     this.asOf = asOf;
@@ -66,12 +104,15 @@ export class CardDbBuilder {
     if (!isReleasedPaperPrinting(c, this.asOf)) return;
     const id = oracleIdOf(c);
     if (!id) return;
+    const printing = { p: toPrinting(c), date: c.released_at };
+    if (c.set_name) this.sets.set(c.set, c.set_name);
     const g = this.groups.get(id);
     if (!g) {
-      this.groups.set(id, { first: c.released_at, best: c });
+      this.groups.set(id, { first: c.released_at, best: c, printings: [printing] });
     } else {
       if (c.released_at < g.first) g.first = c.released_at;
       g.best = betterRepresentative(g.best, c);
+      g.printings.push(printing);
     }
   }
 
@@ -79,7 +120,10 @@ export class CardDbBuilder {
     const cards: Card[] = [];
     for (const [id, g] of this.groups) {
       const card = toCard(id, g.best, g.first);
-      if (card) cards.push(card);
+      if (!card) continue;
+      g.printings.sort((a, b) => b.date.localeCompare(a.date) || a.p.set.localeCompare(b.p.set) || byNumber(a.p.num, b.p.num));
+      card.printings = g.printings.map((x) => x.p);
+      cards.push(card);
     }
     cards.sort((a, b) => a.name.localeCompare(b.name));
     return {
@@ -88,6 +132,7 @@ export class CardDbBuilder {
       generatedAt: (meta.now ?? new Date()).toISOString(),
       sourceUpdatedAt: meta.sourceUpdatedAt,
       ...(this.nextRelease && { nextRelease: this.nextRelease }),
+      sets: Object.fromEntries([...this.sets].sort(([a], [b]) => a.localeCompare(b))),
       cards,
     };
   }
