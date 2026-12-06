@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import type { Card, CardIndex } from '@iac/cards';
+import type { CardIndex } from '@iac/cards';
 import type { Deck } from '@iac/deck';
 import { validateDeck } from '@iac/deck';
 import {
@@ -21,12 +21,14 @@ import {
   runAI,
   scriptFor,
   setupFromDeck,
+  stackTargetsNeeded,
   targetedEffects,
   toughness,
   keywords,
 } from '@iac/engine';
-import type { Attack, Block, CardObject, Effect, GameState, Permanent, PlayerId, PlayerSetup, TargetRef } from '@iac/engine';
+import type { Attack, Block, CardObject, Effect, GameState, Permanent, PlayerId, PlayerSetup, StackItem, TargetRef } from '@iac/engine';
 import { CardPreview, ManaCost } from './Mana.tsx';
+import { playSound, useMuted } from './sound.ts';
 
 const RANDOM = 'random';
 const AI_NAMES = ['Aurora', 'Brando', 'Cora'];
@@ -127,19 +129,24 @@ function Setup({ decks, index, onStart, onBack }: { decks: Deck[]; index: CardIn
 
 type Mode =
   | { kind: 'idle' }
-  | { kind: 'target'; obj: CardObject; effects: Effect[]; chosen: TargetRef[] }
+  | { kind: 'target'; obj: CardObject; effects: Effect[]; chosen: TargetRef[]; resolving?: boolean }
   | { kind: 'attack'; attacks: Attack[]; defender: PlayerId }
   | { kind: 'block'; blocks: Block[]; selected?: number }
   | { kind: 'discard'; cards: number[] };
 
 const AI_DELAY = 280;
+/** Quanto resta visibile in pila ciò che risolve l'IA. */
+const STACK_DELAY = 1100;
 
 function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; onQuit: () => void }) {
   const [, tick] = useReducer((x: number) => x + 1, 0);
   const [mode, setMode] = useState<Mode>({ kind: 'idle' });
   const [error, setError] = useState<string>();
-  const [hover, setHover] = useState<Card>();
+  const [hover, setHoverObj] = useState<CardObject>();
+  const setHover = setHoverObj;
   const [fast, setFast] = useState(false);
+  const [muted, setMuted] = useMuted();
+  const seenStack = useRef(new Set<number>());
   const logRef = useRef<HTMLOListElement>(null);
   const s = game;
   const myTurnToAct = s.step !== 'gameOver' && s.waitingFor === ME;
@@ -154,13 +161,26 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
         setError(`Errore dell'IA: ${(e as Error).message}`);
       }
       tick();
-    }, fast ? 0 : AI_DELAY);
+    }, fast ? 0 : s.stack.length ? STACK_DELAY : AI_DELAY);
     return () => clearTimeout(t);
+  });
+
+  // Un suono per ogni carta non terra che entra in pila (lanciata o che si attiva).
+  useEffect(() => {
+    for (const it of s.stack) {
+      if (seenStack.current.has(it.id)) continue;
+      seenStack.current.add(it.id);
+      if (!muted && !isLand(it.source)) playSound(it.kind === 'spell' ? 'cast' : 'trigger');
+    }
   });
 
   // Quando tocca a me, preparo la modalità giusta.
   useEffect(() => {
     if (!myTurnToAct) return;
+    if (s.stack.length) {
+      if (fast) setFast(false);
+      return;
+    }
     if (s.step === 'attack' && mode.kind !== 'attack') {
       const opp = s.players.find((p) => p.id !== ME && !p.lost);
       setMode({ kind: 'attack', attacks: [], defender: opp?.id ?? 1 });
@@ -205,14 +225,20 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
   const pickTarget = (t: TargetRef) => {
     if (mode.kind !== 'target') return;
     const chosen = [...mode.chosen, t];
-    if (chosen.length === mode.effects.length) act({ type: 'cast', card: mode.obj.id, targets: chosen });
+    if (chosen.length === mode.effects.length) act(mode.resolving ? { type: 'resolve', targets: chosen } : { type: 'cast', card: mode.obj.id, targets: chosen });
     else setMode({ ...mode, chosen });
   };
   const skipTarget = () => {
-    // Le abilità "quando entra" possono restare senza bersaglio.
+    // Le abilità innescate possono restare senza bersaglio: quell'effetto non fa nulla.
     if (mode.kind !== 'target') return;
-    const chosen = mode.chosen;
-    act({ type: 'cast', card: mode.obj.id, targets: chosen });
+    act({ type: 'resolve', targets: mode.chosen });
+  };
+  const top = s.stack[s.stack.length - 1];
+  const resolveTop = () => {
+    if (!top) return;
+    const needs = stackTargetsNeeded(top);
+    if (needs.length) setMode({ kind: 'target', obj: top.source, effects: needs, chosen: [], resolving: true });
+    else act({ type: 'resolve' });
   };
 
   const currentEffect = mode.kind === 'target' ? mode.effects[mode.chosen.length] : undefined;
@@ -287,6 +313,7 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
           Turno {s.turn} · tocca a <b>{s.players[s.active].name}</b> · {stepLabel(s)}
         </span>
         {!myTurnToAct && s.step !== 'gameOver' && <button className="small" onClick={() => setFast(true)}>Avanti veloce ⏩</button>}
+        <button className="small link" onClick={() => setMuted(!muted)} title={muted ? 'Attiva i suoni' : 'Disattiva i suoni'}>{muted ? '🔇 Suoni spenti' : '🔊 Suoni'}</button>
       </div>
       {s.step === 'gameOver' && (
         <div className="notice update">
@@ -321,6 +348,7 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
               />
             ))}
           </div>
+          <StackPanel s={s} onHover={setHover} />
           <PlayerArea
             s={s}
             id={ME}
@@ -332,7 +360,7 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
             onHover={setHover}
           />
           <div className="controls">
-            <Controls s={s} mode={mode} myTurn={myTurnToAct} act={act} setMode={setMode} skipTarget={skipTarget} />
+            <Controls s={s} mode={mode} myTurn={myTurnToAct} act={act} setMode={setMode} skipTarget={skipTarget} resolveTop={resolveTop} />
           </div>
           <div className="hand">
             {[...me.commandZone, ...me.hand].map((o) => {
@@ -345,12 +373,19 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
                 inCZ ? 'commander' : '',
               ].join(' ');
               return (
-                <button key={o.id} className={cls} onClick={() => clickHand(o)} onMouseEnter={() => setHover(o.card)}>
-                  <span className="tile-top">
-                    <span className="tile-name">{o.card.name}</span>
-                    <ManaCost cost={o.card.faces?.[0]?.manaCost ?? o.card.manaCost} />
-                  </span>
-                  <span className="tile-type muted">{inCZ ? `Zona di comando${commanderTax(me, o) ? ` · tassa +${commanderTax(me, o)}` : ''}` : shortType(o)}</span>
+                <button key={o.id} className={cls + (o.image ? ' with-image' : '')} onClick={() => clickHand(o)} onMouseEnter={() => setHover(o)} title={o.card.name}>
+                  {o.image ? (
+                    <img src={o.image} alt={o.card.name} loading="lazy" draggable={false} />
+                  ) : (
+                    <>
+                      <span className="tile-top">
+                        <span className="tile-name">{o.card.name}</span>
+                        <ManaCost cost={o.card.faces?.[0]?.manaCost ?? o.card.manaCost} />
+                      </span>
+                      <span className="tile-type muted">{shortType(o)}</span>
+                    </>
+                  )}
+                  {inCZ && <span className="tile-badge">Zona di comando{commanderTax(me, o) ? ` · tassa +${commanderTax(me, o)}` : ''}</span>}
                   {!scriptFor(o.card).fullySupported && <span className="tile-warn" title="Alcune abilità di questa carta non sono ancora gestite">⚠</span>}
                 </button>
               );
@@ -358,7 +393,7 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
           </div>
         </div>
         <aside className="side">
-          <CardPreview card={hover} />
+          <CardPreview card={hover?.card} image={hover?.image ?? hover?.card.image} />
           <ol className="log" ref={logRef}>
             {s.log.map((l, i) => (
               <li key={i} className={l.text.startsWith('—') ? 'turn' : ''}>{l.text}</li>
@@ -384,6 +419,10 @@ function stepLabel(s: GameState): string {
       return 'scarto';
     case 'gameOver':
       return 'partita finita';
+    case 'upkeep':
+      return 'mantenimento';
+    case 'end':
+      return 'fine del turno';
   }
 }
 
@@ -399,6 +438,7 @@ function Controls({
   act,
   setMode,
   skipTarget,
+  resolveTop,
 }: {
   s: GameState;
   mode: Mode;
@@ -406,19 +446,35 @@ function Controls({
   act: (a: Parameters<typeof perform>[2]) => void;
   setMode: (m: Mode) => void;
   skipTarget: () => void;
+  resolveTop: () => void;
 }) {
   if (s.step === 'gameOver') return null;
-  if (!myTurn) return <span className="muted">Aspetta: sta giocando {s.players[s.waitingFor].name}…</span>;
+  const top = s.stack[s.stack.length - 1];
+  if (!myTurn) {
+    if (top) return <span className="muted">In pila: {top.source.card.name}. {s.players[top.controller].name} la sta risolvendo…</span>;
+    return <span className="muted">Aspetta: sta giocando {s.players[s.waitingFor].name}…</span>;
+  }
+  if (top && !(mode.kind === 'target' && mode.resolving)) {
+    return (
+      <>
+        <span>
+          In cima alla pila: <b>{top.source.card.name}</b> ({top.kind === 'spell' ? 'magia' : 'abilità innescata'}).
+          {top.unsupported && ' Questa abilità non è ancora gestita: si risolverà senza effetto.'}
+        </span>
+        <button className="primary" onClick={resolveTop}>Risolvi</button>
+      </>
+    );
+  }
   if (mode.kind === 'target') {
     const e = mode.effects[mode.chosen.length];
-    const isSpell = /\b(Instant|Sorcery)\b/.test(mode.obj.card.typeLine);
+    const isSpell = !mode.resolving;
     return (
       <>
         <span>
           <b>{mode.obj.card.name}</b>: scegli il bersaglio {mode.effects.length > 1 ? `${mode.chosen.length + 1} di ${mode.effects.length} ` : ''}({effectLabel(e)}). Clicca un giocatore o un permanente evidenziato.
         </span>
         {!isSpell && <button onClick={skipTarget}>Nessun bersaglio</button>}
-        <button onClick={() => setMode({ kind: 'idle' })}>Annulla</button>
+        {!mode.resolving && <button onClick={() => setMode({ kind: 'idle' })}>Annulla</button>}
       </>
     );
   }
@@ -512,7 +568,7 @@ function PlayerArea({
   onPerm: (p: Permanent) => void;
   permState: (p: Permanent) => string[];
   blockInfo: (p: Permanent) => string | undefined;
-  onHover: (c: Card) => void;
+  onHover: (o: CardObject) => void;
 }) {
   const p = s.players[id];
   const perms = s.battlefield.filter((x) => x.controller === id);
@@ -529,7 +585,7 @@ function PlayerArea({
           ✋{p.hand.length} · 📚{p.library.length} · ⚰{p.graveyard.length}
         </span>
         {p.commandZone.map((o) => (
-          <span key={o.id} className="cz" onMouseEnter={() => onHover(o.card)}>👑 {o.card.name}</span>
+          <span key={o.id} className="cz" onMouseEnter={() => onHover(o)}>👑 {o.card.name}</span>
         ))}
         {cmdDmg.length > 0 && (
           <span className="small warn" title="Danni da comandante subiti">
@@ -545,10 +601,10 @@ function PlayerArea({
       </div>
       <div className="perms lands">
         {groupLands(landPerms).map(([name, list]) => (
-          <span key={name} className={`land-chip ${list.every((l) => l.tapped) ? 'tapped' : ''}`} onMouseEnter={() => onHover(list[0].obj.card)} onClick={() => onPerm(list[0])}>
+          <span key={name} className={`land-chip ${list.every((l) => l.tapped) ? 'tapped' : ''}`} onMouseEnter={() => onHover(list[0].obj)} onClick={() => onPerm(list[0])}>
             {name}
             {list.length > 1 && <b> ×{list.length}</b>}
-            {list.some((l) => l.tapped) && list.length > 1 && <span className="muted"> ({list.filter((l) => !l.tapped).length} stappate)</span>}
+            {list.some((l) => l.tapped) && list.length > 1 && <span className="muted"> ({list.filter((l) => l.tapped).length} tappate)</span>}
           </span>
         ))}
       </div>
@@ -570,13 +626,19 @@ function groupLands(lands: Permanent[]): [string, Permanent[]][] {
   return [...m];
 }
 
-function Perm({ p, cls, info, onClick, onHover }: { p: Permanent; cls: string[]; info?: string; onClick: () => void; onHover: (c: Card) => void }) {
+function Perm({ p, cls, info, onClick, onHover }: { p: Permanent; cls: string[]; info?: string; onClick: () => void; onHover: (o: CardObject) => void }) {
   const kws = [...keywords(p.obj)];
   const creature = isCreature(p.obj);
   return (
-    <button className={['perm', p.tapped ? 'tapped' : '', p.obj.isCommander ? 'commander' : '', ...cls].join(' ')} onClick={onClick} onMouseEnter={() => onHover(p.obj.card)}>
-      <span className="tile-name">{p.obj.card.name}</span>
-      {kws.length > 0 && <span className="kw muted">{kws.join(', ')}</span>}
+    <button
+      className={['perm', p.tapped ? 'tapped' : '', p.obj.isCommander ? 'commander' : '', p.obj.image ? 'with-image' : '', ...cls].join(' ')}
+      onClick={onClick}
+      onMouseEnter={() => onHover(p.obj)}
+      title={p.obj.card.name}
+    >
+      {p.obj.image ? <img src={p.obj.image} alt={p.obj.card.name} loading="lazy" draggable={false} /> : <span className="tile-name">{p.obj.card.name}</span>}
+      {!p.obj.image && kws.length > 0 && <span className="kw muted">{kws.join(', ')}</span>}
+      {(p.counters ?? 0) > 0 && <span className="counters">+{p.counters}</span>}
       {info && <span className="perm-info">{info}</span>}
       {creature && (
         <span className="pt">
@@ -587,4 +649,36 @@ function Perm({ p, cls, info, onClick, onHover }: { p: Permanent; cls: string[];
       {!p.obj.token && !scriptFor(p.obj.card).fullySupported && <span className="tile-warn" title="Alcune abilità non sono ancora gestite">⚠</span>}
     </button>
   );
+}
+
+function StackPanel({ s, onHover }: { s: GameState; onHover: (o: CardObject) => void }) {
+  return (
+    <div className={`stack ${s.stack.length ? 'busy' : ''}`}>
+      <div className="stack-title">Pila {s.stack.length ? `(${s.stack.length})` : '· vuota'}</div>
+      {[...s.stack].reverse().map((it, i) => (
+        <StackRow key={it.id} it={it} s={s} top={i === 0} onHover={onHover} />
+      ))}
+    </div>
+  );
+}
+
+function StackRow({ it, s, top, onHover }: { it: StackItem; s: GameState; top: boolean; onHover: (o: CardObject) => void }) {
+  const targets = (it.targets ?? []).map((t) => (t.kind === 'player' ? s.players[t.id].name : findPerm(s, t.id)?.obj.card.name ?? '—'));
+  return (
+    <div className={`stack-item ${top ? 'top' : ''} ${it.unsupported ? 'unsupported' : ''}`} onMouseEnter={() => onHover(it.source)}>
+      {it.source.image && <img src={it.source.image} alt="" loading="lazy" />}
+      <div className="stack-body">
+        <div>
+          <b>{it.source.card.name}</b> <span className="muted small">· {it.kind === 'spell' ? 'magia' : 'abilità innescata'} di {s.players[it.controller].name}</span>
+        </div>
+        <div className="stack-text small">{it.kind === 'trigger' ? it.text : shortText(it.text)}</div>
+        {targets.length > 0 && <div className="small">Bersagli: {targets.join(', ')}</div>}
+        {it.unsupported && <div className="small warn">Non ancora gestita: si risolve senza effetto.</div>}
+      </div>
+    </div>
+  );
+}
+
+function shortText(t: string): string {
+  return t.length > 160 ? `${t.slice(0, 157)}…` : t;
 }

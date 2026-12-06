@@ -155,3 +155,25 @@ code { background: var(--panel2); padding: 1px 5px; border-radius: 4px; }
 .import.archidekt .row input:not([type]) { flex: 1; }
 .archidekt-list { list-style: none; padding: 0; margin: 0; max-height: 50vh; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
 .archidekt-list label { cursor: pointer; }
+
+/* ————— partita: immagini e pila ————— */
+.card-tile.with-image { width: 128px; padding: 0; border-radius: 9px; overflow: visible; background: none; }
+.card-tile.with-image img { width: 100%; display: block; border-radius: 8px; }
+.tile-badge { position: absolute; left: 4px; right: 4px; bottom: 4px; font-size: 10px; background: rgba(0,0,0,.75); color: var(--accent); border-radius: 4px; padding: 1px 4px; text-align: center; }
+.perm.with-image { width: 92px; padding: 0; border-radius: 7px; background: none; transition: transform .15s; }
+.player.compact .perm.with-image { width: 70px; max-width: 70px; padding: 0; }
+.perm.with-image img { width: 100%; display: block; border-radius: 6px; }
+.perm.with-image.tapped { transform: rotate(90deg) scale(.82); opacity: .75; margin: 0 10px; }
+.perm.with-image .pt { position: absolute; right: 3px; bottom: 3px; background: rgba(0,0,0,.8); border-radius: 4px; padding: 0 4px; font-size: 12px; }
+.perm.with-image .perm-info { position: absolute; left: 3px; top: 3px; right: 3px; background: rgba(0,0,0,.8); border-radius: 4px; padding: 0 3px; }
+.counters { position: absolute; left: 3px; bottom: 3px; background: var(--ok); color: #111; border-radius: 4px; padding: 0 4px; font-size: 11px; font-weight: 700; }
+.perm:not(.with-image) .counters { position: static; }
+.stack { background: var(--panel); border: 1px dashed var(--line); border-radius: 12px; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
+.stack.busy { border: 1px solid var(--accent); }
+.stack-title { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .6px; }
+.stack-item { display: flex; gap: 10px; align-items: flex-start; background: var(--panel2); border-radius: 8px; padding: 6px; opacity: .8; }
+.stack-item.top { opacity: 1; box-shadow: 0 0 0 1px var(--accent); }
+.stack-item.unsupported { box-shadow: 0 0 0 1px var(--warn); }
+.stack-item img { width: 56px; border-radius: 4px; }
+.stack-text { white-space: pre-line; color: var(--text); opacity: .85; }
+.stack-body { display: flex; flex-direction: column; gap: 2px; }

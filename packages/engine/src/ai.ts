@@ -3,10 +3,10 @@
  * ragiona sul tavolo a quattro (chi è la minaccia, chi è più debole).
  */
 import type { Effect } from './abilities.ts';
-import { scriptFor } from './abilities.ts';
+import { effectNeedsTarget, scriptFor } from './abilities.ts';
 import {
   canBlock, castableCards, colorsOf, costOf, creaturesOf, findPerm, hasKw, isCreature, isLand, isType, legalTargets,
-  MAX_HAND, opponents, perform, playableLands, possibleAttackers, power, targetedEffects, toughness,
+  MAX_HAND, opponents, perform, playableLands, possibleAttackers, power, stackTargetsNeeded, targetedEffects, toughness,
 } from './game.ts';
 import { availableMana } from './mana.ts';
 import type { Action, Attack, Block, CardObject, GameState, Permanent, PlayerId, TargetRef } from './types.ts';
@@ -114,6 +114,8 @@ function castOptions(state: GameState, me: PlayerId): Option[] {
       score += bt.v;
     }
     if (!ok) continue;
+    // Le abilità "quando entra" con bersaglio valgono quanto il miglior bersaglio di adesso.
+    if (!isSpell) for (const e of s.etbEffects.filter(effectNeedsTarget)) score += bestTarget(state, me, e)?.v ?? 0;
     for (const e of (isSpell ? s.spellEffects : s.etbEffects)) score += effectScore(state, me, e);
     if (isCreature(obj)) {
       const p = parseInt(obj.card.power ?? '0', 10) || 0;
@@ -232,6 +234,11 @@ function chooseDiscard(state: GameState, me: PlayerId): number[] {
 
 /** La prossima azione dell'IA per il giocatore `me`. */
 export function decide(state: GameState, me: PlayerId): Action {
+  const top = state.stack[state.stack.length - 1];
+  if (top) {
+    const targets = stackTargetsNeeded(top).map((e) => bestTarget(state, me, e)?.t).filter((t): t is TargetRef => !!t);
+    return { type: 'resolve', targets };
+  }
   switch (state.step) {
     case 'main1':
     case 'main2': {
@@ -263,7 +270,7 @@ export function runAI(state: GameState, maxActions = 2000): number {
       perform(state, me, action);
     } catch {
       // Se una scelta risulta illegale, ripiega su un'azione sempre valida.
-      action = state.step === 'attack' ? { type: 'declareAttackers', attacks: [] } : state.step === 'block' ? { type: 'declareBlockers', blocks: [] } : state.step === 'discard' ? { type: 'discard', cards: chooseDiscard(state, me) } : { type: 'endTurn' };
+      action = state.stack.length ? { type: 'resolve' } : state.step === 'attack' ? { type: 'declareAttackers', attacks: [] } : state.step === 'block' ? { type: 'declareBlockers', blocks: [] } : state.step === 'discard' ? { type: 'discard', cards: chooseDiscard(state, me) } : { type: 'endTurn' };
       perform(state, me, action);
     }
     n++;
