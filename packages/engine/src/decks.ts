@@ -15,7 +15,7 @@ export function setupFromDeck(deck: Deck, index: CardIndex, name: string, isHuma
     const c = index.get(e.name);
     if (c) for (let i = 0; i < e.qty; i++) cards.push(c);
   }
-  return { name, isHuman, commanders, cards };
+  return { name, isHuman, commanders, cards, ...(deck.art && { art: deck.art }) };
 }
 
 /** Quante carte del mazzo il motore sa giocare con tutte le abilità. */

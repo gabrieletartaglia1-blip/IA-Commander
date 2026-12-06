@@ -47,7 +47,29 @@ export type Effect =
   | { kind: 'destroyAll'; filter: 'creatures' }
   | { kind: 'searchBasics'; n: number; toBattlefield: number; tapped: boolean }
   | { kind: 'token'; n: number; power: number; toughness: number; name: string; colors: Color[]; keywords: Keyword[] }
-  | { kind: 'scry'; n: number };
+  | { kind: 'scry'; n: number }
+  | { kind: 'loseLife'; n: number }
+  | { kind: 'counters'; n: number; on: 'self' | 'eachYours' };
+
+/** Quando si innesca un'abilità. */
+export type TriggerEvent = 'etb' | 'dies' | 'attacks' | 'upkeep' | 'endStep' | 'combatDamagePlayer';
+
+export interface Trigger {
+  event: TriggerEvent;
+  effects: Effect[];
+  /** Testo originale dell'abilità (normalizzato). */
+  text: string;
+  /** false se il motore riconosce quando si innesca ma non sa ancora cosa fa. */
+  supported: boolean;
+}
+
+export type EntersTappedUnless =
+  | { kind: 'otherLandsAtLeast'; n: number }
+  | { kind: 'otherLandsAtMost'; n: number }
+  | { kind: 'basicLandsAtLeast'; n: number }
+  | { kind: 'controlLandType'; types: string[] }
+  | { kind: 'payLife'; n: number }
+  | { kind: 'never' };
 
 export function effectNeedsTarget(e: Effect): boolean {
   return (e.kind === 'damage') || e.kind === 'destroy' || e.kind === 'exile' || e.kind === 'bounce';
@@ -59,8 +81,14 @@ export interface CardScript {
   entersTapped: boolean;
   /** Effetti di istantanei e stregonerie. */
   spellEffects: Effect[];
-  /** "Quando … entra" */
+  /** "Quando … entra" (solo gli effetti riconosciuti, per comodità). */
   etbEffects: Effect[];
+  /** Abilità innescate, anche quelle non ancora eseguibili (per mostrarle in pila). */
+  triggers: Trigger[];
+  /** "Entra tappata a meno che…" */
+  entersTappedUnless?: EntersTappedUnless;
+  /** Terre "dolorose": perdono 1 punto vita quando producono mana colorato. */
+  painLand?: boolean;
   /** Righe che il motore non sa ancora eseguire. */
   unsupported: string[];
   /** Tutte le righe sono supportate. */
@@ -134,6 +162,13 @@ export function parseEffectSentence(sentence: string): Effect[] | undefined {
   let m: RegExpExecArray | null;
   if ((m = new RegExp(`^(?:You )?[Dd]raw ${NUM_RE} cards?$`).exec(s))) return [{ kind: 'draw', n: num(m[1]) }];
   if ((m = new RegExp(`^(?:You )?[Gg]ain ${NUM_RE} life$`).exec(s))) return [{ kind: 'gainLife', n: num(m[1]) }];
+  if ((m = new RegExp(`^(?:You )?[Ll]ose ${NUM_RE} life$`).exec(s))) return [{ kind: 'loseLife', n: num(m[1]) }];
+  if ((m = new RegExp(`^Each opponent loses ${NUM_RE} life and you gain ${NUM_RE} life$`).exec(s))) return [{ kind: 'eachOpponentLoses', n: num(m[1]) }, { kind: 'gainLife', n: num(m[2]) }];
+  if ((m = new RegExp(`^You draw ${NUM_RE} cards? and (?:you )?lose ${NUM_RE} life$`).exec(s))) return [{ kind: 'draw', n: num(m[1]) }, { kind: 'loseLife', n: num(m[2]) }];
+  if ((m = new RegExp(`^[Pp]ut ${NUM_RE} \\+1/\\+1 counters? on ~$`).exec(s))) return [{ kind: 'counters', n: num(m[1]), on: 'self' }];
+  if ((m = new RegExp(`^[Pp]ut ${NUM_RE} \\+1/\\+1 counters? on each creature you control$`).exec(s))) return [{ kind: 'counters', n: num(m[1]), on: 'eachYours' }];
+  if ((m = new RegExp(`^(?:Scry|Surveil) ${NUM_RE}$`).exec(s))) return [{ kind: 'scry', n: num(m[1]) }];
+  if (/^You may draw a card$/i.test(s)) return [{ kind: 'draw', n: 1 }];
   if ((m = new RegExp(`^Each opponent loses ${NUM_RE} life$`).exec(s))) return [{ kind: 'eachOpponentLoses', n: num(m[1]) }];
   if ((m = new RegExp(`^~ deals ${NUM_RE} damage to (any target|target creature|target player|target opponent|target creature or planeswalker|target player or planeswalker|target opponent or planeswalker)$`).exec(s))) {
     const t = m[2];
@@ -153,7 +188,6 @@ export function parseEffectSentence(sentence: string): Effect[] | undefined {
     return f ? [{ kind: 'bounce', target: f }] : undefined;
   }
   if (/^Destroy all creatures(?:\. They can't be regenerated)?$/.test(s)) return [{ kind: 'destroyAll', filter: 'creatures' }];
-  if ((m = new RegExp(`^Scry ${NUM_RE}$`).exec(s))) return [{ kind: 'scry', n: num(m[1]) }];
   // Cultivate / Kodama's Reach
   if (/^Search your library for up to two basic land cards, reveal those cards, put one onto the battlefield tapped and the other into your hand, then shuffle$/.test(s)) {
     return [{ kind: 'searchBasics', n: 2, toBattlefield: 1, tapped: true }];
@@ -172,6 +206,43 @@ export function parseEffectSentence(sentence: string): Effect[] | undefined {
     if (!kws.every((k) => (KNOWN_KEYWORDS as readonly string[]).includes(k))) return undefined;
     return [{ kind: 'token', n: num(m[1]), power: Number(m[2]), toughness: Number(m[3]), colors: colorMap[m[4]], name: m[5].trim(), keywords: kws as Keyword[] }];
   }
+  return undefined;
+}
+
+const TRIGGERS: [RegExp, TriggerEvent[]][] = [
+  [/^When(?:ever)? ~ enters(?: the battlefield)? or attacks, (.+)$/, ['etb', 'attacks']],
+  [/^When(?:ever)? ~ enters(?: the battlefield)? or dies, (.+)$/, ['etb', 'dies']],
+  [/^When(?:ever)? ~ enters(?: the battlefield)?, (.+)$/, ['etb']],
+  [/^When(?:ever)? ~ dies, (.+)$/, ['dies']],
+  [/^Whenever ~ attacks, (.+)$/, ['attacks']],
+  [/^At the beginning of your upkeep, (.+)$/, ['upkeep']],
+  [/^At the beginning of your end step, (.+)$/, ['endStep']],
+  [/^Whenever ~ deals combat damage to a player, (.+)$/, ['combatDamagePlayer']],
+];
+
+/** "Quando ~ entra, …": riconosce il momento; gli effetti sono undefined se non li sa eseguire. */
+function parseTrigger(line: string): { events: TriggerEvent[]; effects?: Effect[] } | undefined {
+  for (const [re, events] of TRIGGERS) {
+    const m = re.exec(line);
+    if (!m) continue;
+    const body = m[1].charAt(0).toUpperCase() + m[1].slice(1);
+    return { events, effects: parseEffects(body) };
+  }
+  return undefined;
+}
+
+const WORD_NUM = '(one|two|three|four|five|\\d+)';
+function parseEntersTappedUnless(line: string): EntersTappedUnless | undefined {
+  let m: RegExpExecArray | null;
+  const l = line.replace(/\.$/, '');
+  if (/^~ enters( the battlefield)? tapped unless you have two or more opponents$/.test(l)) return { kind: 'never' };
+  if ((m = new RegExp(`^~ enters( the battlefield)? tapped unless you control ${WORD_NUM} or more other lands$`).exec(l))) return { kind: 'otherLandsAtLeast', n: num(m[2]) };
+  if ((m = new RegExp(`^~ enters( the battlefield)? tapped unless you control ${WORD_NUM} or fewer other lands$`).exec(l))) return { kind: 'otherLandsAtMost', n: num(m[2]) };
+  if ((m = new RegExp(`^~ enters( the battlefield)? tapped unless you control ${WORD_NUM} or more basic lands$`).exec(l))) return { kind: 'basicLandsAtLeast', n: num(m[2]) };
+  if ((m = /^~ enters( the battlefield)? tapped unless you control an? (Plains|Island|Swamp|Mountain|Forest)(?:,? or an? (Plains|Island|Swamp|Mountain|Forest))?$/.exec(l))) {
+    return { kind: 'controlLandType', types: [m[2], m[3]].filter(Boolean) as string[] };
+  }
+  if ((m = /^As ~ enters( the battlefield)?, you may pay (\d+) life\. If you don't, it enters( the battlefield)? tapped$/.exec(l))) return { kind: 'payLife', n: Number(m[2]) };
   return undefined;
 }
 
@@ -205,6 +276,7 @@ export function scriptFor(card: Card): CardScript {
     entersTapped: false,
     spellEffects: [],
     etbEffects: [],
+    triggers: [],
     unsupported: [],
     fullySupported: true,
     hasX: /\{X\}/.test(face?.manaCost ?? card.manaCost),
@@ -230,12 +302,19 @@ export function scriptFor(card: Card): CardScript {
       script.entersTapped = true;
       continue;
     }
-    const mana = parseManaAbility(line);
-    if (mana) {
-      script.manaAbilities.push(mana);
+    const unless = parseEntersTappedUnless(line);
+    if (unless) {
+      script.entersTappedUnless = unless;
       continue;
     }
-    // Basi "({T}: Add {G}.)" sono già state tolte con il testo di richiamo.
+    // Terre dolorose: "{T}: Add {R} or {G}. ~ deals 1 damage to you."
+    const pain = /^(.+?\.) ~ deals 1 damage to you\.?$/.exec(line);
+    const mana = parseManaAbility(pain ? pain[1] : line);
+    if (mana) {
+      script.manaAbilities.push(mana);
+      if (pain) script.painLand = true;
+      continue;
+    }
     if (isSpell) {
       const eff = parseEffects(line);
       if (eff) {
@@ -243,12 +322,11 @@ export function scriptFor(card: Card): CardScript {
         continue;
       }
     } else {
-      const etb = /^When(?:ever)? ~ enters(?: the battlefield)?, (.+)$/.exec(line);
-      if (etb) {
-        const body = etb[1].charAt(0).toUpperCase() + etb[1].slice(1);
-        const eff = parseEffects(body);
-        if (eff) {
-          script.etbEffects.push(...eff);
+      const trig = parseTrigger(line);
+      if (trig) {
+        for (const event of trig.events) script.triggers.push({ event, effects: trig.effects ?? [], text: line, supported: !!trig.effects });
+        if (trig.effects) {
+          if (trig.events.includes('etb')) script.etbEffects.push(...trig.effects);
           continue;
         }
       }

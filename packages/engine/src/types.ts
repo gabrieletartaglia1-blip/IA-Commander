@@ -1,5 +1,5 @@
 import type { Card, Color } from '@iac/cards';
-import type { Keyword } from './abilities.ts';
+import type { Effect, Keyword } from './abilities.ts';
 
 export type PlayerId = number;
 
@@ -9,6 +9,8 @@ export interface CardObject {
   card: Card;
   owner: PlayerId;
   isCommander: boolean;
+  /** Immagine da mostrare (l'illustrazione scelta nel mazzo, se c'è). */
+  image?: string;
   /** Pedina creata da un effetto. */
   token?: { power: number; toughness: number; colors: Color[]; keywords: Keyword[] };
 }
@@ -22,6 +24,23 @@ export interface Permanent {
   damage: number;
   /** Ha subito danno da una fonte con tocco letale. */
   deathtouched: boolean;
+  /** Segnalini +1/+1. */
+  counters?: number;
+}
+
+/** Un oggetto in pila: una magia o un'abilità innescata. */
+export interface StackItem {
+  id: number;
+  kind: 'spell' | 'trigger';
+  source: CardObject;
+  controller: PlayerId;
+  effects: Effect[];
+  /** Bersagli scelti (magie: al lancio; abilità: alla risoluzione). */
+  targets?: TargetRef[];
+  /** Testo dell'abilità, da mostrare. */
+  text: string;
+  /** L'abilità si innesca ma il motore non sa ancora cosa fa: si risolve senza effetto. */
+  unsupported?: boolean;
 }
 
 export interface PlayerState {
@@ -46,7 +65,7 @@ export interface PlayerState {
   colorIdentity: Color[];
 }
 
-export type Step = 'main1' | 'attack' | 'block' | 'main2' | 'discard' | 'gameOver';
+export type Step = 'upkeep' | 'main1' | 'attack' | 'block' | 'main2' | 'end' | 'discard' | 'gameOver';
 
 export interface Attack {
   attacker: number; // id dell'oggetto
@@ -67,7 +86,9 @@ export type Action =
   | { type: 'declareAttackers'; attacks: Attack[] }
   | { type: 'declareBlockers'; blocks: Block[] }
   | { type: 'endTurn' }
-  | { type: 'discard'; cards: number[] };
+  | { type: 'discard'; cards: number[] }
+  /** Risolve l'oggetto in cima alla pila (lo fa chi lo controlla); i bersagli servono per le abilità innescate. */
+  | { type: 'resolve'; targets?: TargetRef[] };
 
 export interface LogEntry {
   turn: number;
@@ -87,6 +108,8 @@ export interface GameState {
   /** Difensori che devono ancora dichiarare i bloccanti, in ordine. */
   pendingBlockers: PlayerId[];
   blocks: Block[];
+  /** La pila: l'ultimo elemento è in cima. */
+  stack: StackItem[];
   nextId: number;
   rngState: number;
   log: LogEntry[];

@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import type { Card } from '@iac/cards';
 import {
-  castableCards, createGame, creaturesOf, decide, findPerm, perform, planPayment, parseCost, randomDeck, runAI,
+  castableCards, createGame, creaturesOf, decide, findPerm, perform, planPayment, parseCost, randomDeck, runAI, scriptFor,
   type GameState, type PlayerSetup,
 } from '../src/index.ts';
 import { testIndex as idx } from './abilities.test.ts';
 
 const c = (n: string): Card => idx.get(n)!;
+const card = (p: Partial<Card> & { name: string; typeLine: string; oracleText: string }): Card => ({
+  id: p.name, manaCost: '', cmc: 0, colors: [], colorIdentity: [], keywords: [], layout: 'normal', legality: 'legal', firstReleased: '2020-01-01', ...p,
+});
 const many = (n: string, k: number) => Array.from({ length: k }, () => c(n));
 
 function setup(name: string, isHuman: boolean, commander: string, cards: Card[]): PlayerSetup {
@@ -63,6 +66,9 @@ describe('partita', () => {
     const p = g.players[0];
     const cmd = p.commandZone[0];
     perform(g, 0, { type: 'cast', card: cmd.id });
+    expect(g.stack.map((x) => x.source.id)).toEqual([cmd.id]);
+    expect(findPerm(g, cmd.id)).toBeUndefined();
+    perform(g, 0, { type: 'resolve' });
     expect(findPerm(g, cmd.id)).toBeDefined();
     // Viene distrutto: torna nella zona di comando, e ora costa 2 in più.
     g.players[1].hand.push({ id: g.nextId++, card: c('Doom Blade'), owner: 1, isCommander: false });
@@ -116,9 +122,12 @@ describe('partita', () => {
     const cult = { id: g.nextId++, card: c('Cultivate'), owner: 0, isCommander: false };
     g.players[0].hand.push(bolt, cult);
     perform(g, 0, { type: 'cast', card: bolt.id, targets: [{ kind: 'perm', id: bears.id }] });
+    expect(castableCards(g, 0)).toEqual([]); // con la pila piena non si lancia a velocità stregoneria
+    perform(g, 0, { type: 'resolve' });
     expect(findPerm(g, bears.id)).toBeUndefined();
     expect(g.players[1].graveyard.some((o) => o.card.name === 'Grizzly Bears')).toBe(true);
     perform(g, 0, { type: 'cast', card: cult.id });
+    perform(g, 0, { type: 'resolve' });
     expect(g.battlefield.filter((x) => x.controller === 0).length).toBe(5);
   });
 
@@ -132,6 +141,37 @@ describe('partita', () => {
     perform(g, 0, { type: 'declareAttackers', attacks: [{ attacker: angel.id, defender: 1 }] });
     // L'angelo vola: nessuno può bloccarlo, quindi nessun blocco.
     expect(decide(g, 1)).toEqual({ type: 'declareBlockers', blocks: [] });
+  });
+});
+
+describe('pila e abilità innescate', () => {
+  it('le abilità "quando entra" vanno in pila, anche quelle non gestite', () => {
+    const g = emptyGame();
+    for (let i = 0; i < 5; i++) put(g, 0, 'Island');
+    const md = { id: g.nextId++, card: c('Mulldrifter'), owner: 0, isCommander: false };
+    g.players[0].hand.push(md);
+    const hand = g.players[0].hand.length;
+    perform(g, 0, { type: 'cast', card: md.id });
+    perform(g, 0, { type: 'resolve' });
+    expect(g.stack.length).toBe(1);
+    expect(g.stack[0].kind).toBe('trigger');
+    perform(g, 0, { type: 'resolve' });
+    expect(g.players[0].hand.length).toBe(hand - 1 + 2);
+    expect(g.stack.length).toBe(0);
+  });
+
+  it('muore, attacca, mantenimento e fine turno', () => {
+    const s = scriptFor(card({ name: 'Prova', typeLine: 'Creature — Test', oracleText: 'When this creature dies, draw a card.\nWhenever this creature attacks, each opponent loses 1 life.\nAt the beginning of your upkeep, you gain 2 life.\nAt the beginning of your end step, put a +1/+1 counter on this creature.\nWhenever this creature deals combat damage to a player, scry 2.' }));
+    expect(s.triggers.map((t) => t.event)).toEqual(['dies', 'attacks', 'upkeep', 'endStep', 'combatDamagePlayer']);
+    expect(s.fullySupported).toBe(true);
+  });
+
+  it('terre che entrano tappate a condizione', () => {
+    expect(scriptFor(card({ name: 'Fast', typeLine: 'Land', oracleText: 'This land enters tapped unless you control two or fewer other lands.\n{T}: Add {R} or {W}.' })).entersTappedUnless).toEqual({ kind: 'otherLandsAtMost', n: 2 });
+    expect(scriptFor(card({ name: 'Check', typeLine: 'Land', oracleText: 'This land enters tapped unless you control a Mountain or a Forest.\n{T}: Add {R} or {G}.' })).entersTappedUnless).toEqual({ kind: 'controlLandType', types: ['Mountain', 'Forest'] });
+    const pain = scriptFor(card({ name: 'Pain', typeLine: 'Land', oracleText: '{T}: Add {C}.\n{T}: Add {R} or {G}. This land deals 1 damage to you.' }));
+    expect(pain.painLand).toBe(true);
+    expect(pain.fullySupported).toBe(true);
   });
 });
 
