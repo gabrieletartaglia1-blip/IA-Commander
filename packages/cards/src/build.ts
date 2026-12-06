@@ -52,12 +52,17 @@ function betterRepresentative(a: ScryfallCard, b: ScryfallCard): ScryfallCard {
  */
 export class CardDbBuilder {
   private groups = new Map<string, Group>();
+  /** Prima data di uscita futura vista: quando arriva, conviene risincronizzare. */
+  private nextRelease: string | undefined;
   readonly asOf: string;
   constructor(asOf: string) {
     this.asOf = asOf;
   }
 
   add(c: ScryfallCard): void {
+    if (c.released_at > this.asOf && isReleasedPaperPrinting(c, '9999-12-31')) {
+      if (!this.nextRelease || c.released_at < this.nextRelease) this.nextRelease = c.released_at;
+    }
     if (!isReleasedPaperPrinting(c, this.asOf)) return;
     const id = oracleIdOf(c);
     if (!id) return;
@@ -82,6 +87,7 @@ export class CardDbBuilder {
       asOf: this.asOf,
       generatedAt: (meta.now ?? new Date()).toISOString(),
       sourceUpdatedAt: meta.sourceUpdatedAt,
+      ...(this.nextRelease && { nextRelease: this.nextRelease }),
       cards,
     };
   }

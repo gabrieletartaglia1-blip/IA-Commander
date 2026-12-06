@@ -1,0 +1,23 @@
+name: App desktop
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run dist:win -w ia-commander
+      - uses: actions/upload-artifact@v5
+        with:
+          name: IA-Commander-Windows
+          path: apps/desktop/release/*.exe

@@ -2,16 +2,22 @@
   "name": "ia-commander",
   "private": true,
   "type": "module",
-  "workspaces": ["packages/*", "apps/*"],
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
   "scripts": {
     "dev": "npm run dev -w @iac/web",
     "build": "npm run build -w @iac/web",
     "test": "vitest run",
     "typecheck": "tsc -b",
-    "sync-cards": "node packages/cards/scripts/sync.ts"
+    "sync-cards": "node packages/cards/scripts/sync.ts",
+    "desktop": "npm start -w ia-commander",
+    "dist:win": "npm run dist:win -w ia-commander"
   },
   "devDependencies": {
     "typescript": "^5.9.3",
-    "vitest": "^5.1.2", "@types/node": "^22.0.0"
+    "vitest": "^5.1.2",
+    "@types/node": "^22.0.0"
   }
 }

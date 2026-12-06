@@ -47,6 +47,8 @@ export interface CardDbFile {
   asOf: string;
   generatedAt: string;
   sourceUpdatedAt?: string;
+  /** Prossima uscita nota di un set (YYYY-MM-DD): da quel giorno il database va rigenerato. */
+  nextRelease?: string;
   cards: Card[];
 }
 
@@ -91,4 +93,11 @@ export interface ScryfallCard {
   card_faces?: ScryfallFace[];
   image_uris?: { normal?: string };
   edhrec_rank?: number;
+}
+
+/** Il database va rigenerato? Sì se è uscito un set nuovo o se è più vecchio di `maxAgeDays`. */
+export function needsRefresh(db: Pick<CardDbFile, 'asOf' | 'nextRelease'>, today: string, maxAgeDays = 14): boolean {
+  if (db.nextRelease && today >= db.nextRelease) return true;
+  const age = (Date.parse(today) - Date.parse(db.asOf)) / 86_400_000;
+  return age >= maxAgeDays;
 }

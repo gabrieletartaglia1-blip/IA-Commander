@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { CardDbFile } from '@iac/cards';
-import { CardIndex } from '@iac/cards';
+import { CardIndex, needsRefresh } from '@iac/cards';
 import type { Deck } from '@iac/deck';
 
 export interface CardData {
@@ -9,40 +9,91 @@ export interface CardData {
   sample: boolean;
 }
 
+export interface SyncProgress {
+  phase: 'meta' | 'download' | 'done';
+  loaded: number;
+  total?: number;
+}
+
+interface DesktopBridge {
+  getCards(): Promise<string | null>;
+  syncCards(): Promise<string>;
+  onSyncProgress(cb: (p: SyncProgress) => void): () => void;
+  version: string;
+}
+
+/** Presente solo nell'app desktop. */
+export const desktop: DesktopBridge | undefined = (window as unknown as { iacDesktop?: DesktopBridge }).iacDesktop;
+
 async function fetchDb(file: string, reload: boolean): Promise<CardDbFile | undefined> {
   const res = await fetch(`./${file}`, { cache: reload ? 'no-cache' : 'default' });
   if (!res.ok || !(res.headers.get('content-type') ?? '').includes('json')) return undefined;
   return (await res.json()) as CardDbFile;
 }
 
+const todayUtc = () => new Date().toISOString().slice(0, 10);
+
 export function useCardData() {
   const [data, setData] = useState<CardData>();
   const [error, setError] = useState<string>();
   const [loading, setLoading] = useState(true);
+  const [progress, setProgress] = useState<SyncProgress>();
+
+  useEffect(() => desktop?.onSyncProgress(setProgress), []);
+
+  const loadSample = useCallback(async (reload: boolean) => {
+    const sample = await fetchDb('cards.sample.json', reload);
+    if (!sample) throw new Error('Nessun database delle carte trovato.');
+    setData({ index: new CardIndex(sample), sample: true });
+  }, []);
+
+  const desktopSync = useCallback(async () => {
+    setProgress({ phase: 'meta', loaded: 0 });
+    try {
+      const json = await desktop!.syncCards();
+      setData({ index: new CardIndex(JSON.parse(json) as CardDbFile), sample: false });
+    } finally {
+      setProgress(undefined);
+    }
+  }, []);
 
   const load = useCallback(async (reload = false) => {
     setLoading(true);
     setError(undefined);
     try {
+      if (desktop) {
+        const saved = reload ? null : await desktop.getCards();
+        if (saved) {
+          const db = JSON.parse(saved) as CardDbFile;
+          setData({ index: new CardIndex(db), sample: false });
+          setLoading(false);
+          // È uscito un set nuovo o i dati sono vecchi: aggiorno in sottofondo.
+          if (needsRefresh(db, todayUtc())) await desktopSync().catch(() => undefined);
+          return;
+        }
+        try {
+          await desktopSync();
+        } catch (e) {
+          setError(`Non riesco a scaricare le carte (${String(e instanceof Error ? e.message : e).replace(/^Error invoking remote method '[^']+': /, '')}). Controlla la connessione e premi "Aggiorna carte".`);
+          if (!reload) await loadSample(false);
+        }
+        return;
+      }
       const full = await fetchDb('cards.json', reload).catch(() => undefined);
       if (full) setData({ index: new CardIndex(full), sample: false });
-      else {
-        const sample = await fetchDb('cards.sample.json', reload);
-        if (!sample) throw new Error('Nessun database delle carte trovato.');
-        setData({ index: new CardIndex(sample), sample: true });
-      }
+      else await loadSample(reload);
     } catch (e) {
       setError(String(e instanceof Error ? e.message : e));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [desktopSync, loadSample]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
-  return { data, error, loading, reload: () => load(true) };
+  return { data, error, loading: loading || !!progress, progress, reload: () => load(true) };
 }
 
 const KEY = 'iac.decks.v1';
