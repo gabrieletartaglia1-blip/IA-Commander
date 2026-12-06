@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildCardDb, CardIndex } from '@iac/cards';
-import { SAMPLE } from '../../cards/test/fixtures.ts';
+import { SAMPLE, sc } from '../../cards/test/fixtures.ts';
 import { addCard, deckFromList, exportDeckList, newDeck, parseDeckList, setArt, setCommanders, setQty, validateDeck } from '../src/index.ts';
 
 const idx = new CardIndex(buildCardDb(SAMPLE, '2026-12-06'));
@@ -120,5 +120,49 @@ describe('illustrazioni scelte', () => {
     expect(d.art).toEqual({ 'Sol Ring': pid });
     expect(setArt(d, 'Sol Ring', undefined).art).toBeUndefined();
     expect(setQty(d, 'Sol Ring', 0).art).toBeUndefined();
+  });
+});
+
+describe('Rulebreaker', () => {
+  const extra = [
+    sc({ name: 'Maular, the Next Evolution', mana_cost: '{3}{G}', cmc: 4, type_line: 'Legendary Creature — Dinosaur Mutant', colors: ['G'], color_identity: ['G'], keywords: ['Rulebreaker'],
+      oracle_text: 'Rulebreaker — A deck with this commander can have creature cards with mana value 7 or greater of any color identity and any basic land cards.\nWhenever a creature you control with mana value 7 or greater attacks, double its power and toughness until end of turn.' }),
+    sc({ name: 'Big Blue Thing', mana_cost: '{6}{U}', cmc: 7, type_line: 'Creature — Leviathan', colors: ['U'], color_identity: ['U'] }),
+    sc({ name: 'Small Blue Thing', mana_cost: '{U}', cmc: 1, type_line: 'Creature — Fish', colors: ['U'], color_identity: ['U'] }),
+    sc({ name: 'Tolabow, Loch Rascal', mana_cost: '{1}{U}', cmc: 2, type_line: 'Legendary Creature — Otter', colors: ['U'], color_identity: ['U'], keywords: ['Rulebreaker'],
+      oracle_text: "Rulebreaker — If Tolabow, Loch Rascal is your commander, the color identity of instant and sorcery cards in your deck can include one color of your choice not in your commander's color identity, and your deck can have any basic land cards." }),
+    sc({ name: 'Whtz, the Bibliophile', mana_cost: '{2}{U}', cmc: 3, type_line: 'Legendary Creature — Bird', colors: ['U'], color_identity: ['U'], keywords: ['Rulebreaker'],
+      oracle_text: 'Rulebreaker — A deck with this commander has no maximum deck size.' }),
+    sc({ name: 'Magar of the Magic Strings', mana_cost: '{1}{B}{R}', cmc: 3, type_line: 'Legendary Creature — Minotaur Performer', set: 'unf', set_type: 'funny', colors: ['B', 'R'], color_identity: ['B', 'R'] }),
+  ];
+  const ridx = new CardIndex(buildCardDb([...SAMPLE, ...extra], '2026-12-06'));
+  const deckOf = (cmd: string, cards: [string, number][]) => {
+    let d = setCommanders(newDeck('r', 'r'), [cmd]);
+    for (const [n, q] of cards) d = addCard(d, n, q);
+    return d;
+  };
+  const codes = (d: ReturnType<typeof deckOf>) => validateDeck(d, ridx).issues.map((i) => `${i.code}:${i.card ?? ''}`);
+
+  it('Maular: creature da 7+ e terre base di qualsiasi colore', () => {
+    const d = deckOf('Maular, the Next Evolution', [['Big Blue Thing', 1], ['Island', 50], ['Forest', 48]]);
+    expect(codes(d)).toEqual([]);
+    expect(codes(addCard(d, 'Small Blue Thing'))).toContain('off-identity:Small Blue Thing');
+  });
+
+  it('Tolabow: istantanei e stregonerie di un solo colore in più', () => {
+    const ok = deckOf('Tolabow, Loch Rascal', [['Lightning Bolt', 1], ['Island', 97], ['Mountain', 1]]);
+    expect(codes(ok)).toEqual([]);
+    const two = addCard(setQty(ok, 'Island', 96), 'Doom Blade');
+    expect(codes(two).filter((c) => c.startsWith('off-identity'))).toHaveLength(1);
+    expect(codes(addCard(setQty(ok, 'Island', 96), 'Llanowar Elves'))).toContain('off-identity:Llanowar Elves');
+  });
+
+  it('Whtz: nessun massimo, ma almeno 100 carte', () => {
+    expect(codes(deckOf('Whtz, the Bibliophile', [['Island', 150]]))).toEqual([]);
+    expect(codes(deckOf('Whtz, the Bibliophile', [['Island', 50]]))).toContain('wrong-size:');
+  });
+
+  it('le carte legali degli Un-set (es. Magar) ci sono', () => {
+    expect(ridx.get('Magar of the Magic Strings')?.legality).toBe('legal');
   });
 });

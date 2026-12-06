@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { arePartners, buildCardDb, canBeCommander, canHavePartner, CardIndex, isBackground, maxCopies } from '../src/index.ts';
+import type { Card } from '../src/index.ts';
+import { arePartners, buildCardDb, canBeCommander, canHavePartner, CardIndex, deckBuildingRules, isBackground, maxCopies } from '../src/index.ts';
 import { SAMPLE } from './fixtures.ts';
 
 const idx = new CardIndex(buildCardDb(SAMPLE, '2026-12-06'));
 const c = (n: string) => idx.get(n)!;
+const toCardForTest = (name: string, typeLine: string): Card => ({
+  id: name, name, manaCost: '', cmc: 0, typeLine, oracleText: '', colors: [], colorIdentity: ['R'], keywords: [], layout: 'normal', legality: 'legal', firstReleased: '2020-01-01',
+});
 
 describe('regole delle carte', () => {
   it('riconosce chi può essere comandante', () => {
@@ -41,5 +45,37 @@ describe('regole delle carte', () => {
     expect(arePartners(c('Joel, Resolute Survivor'), c('Cecily, Haunted Mage'))).toBe(false);
     expect(arePartners(c('Cecily, Haunted Mage'), c('Bjorna, Nightfall Alchemist'))).toBe(true); // vecchio e nuovo Friends forever
     expect(arePartners(c('Pir, Imaginative Rascal'), c('Tymna the Weaver'))).toBe(false); // Partner with non è Partner
+  });
+});
+
+describe('deckBuildingRules (Rulebreaker)', () => {
+  const cmd = (text: string) => ({ ...toCardForTest('Cmd', 'Legendary Creature — Test'), oracleText: text });
+  const card = (typeLine: string, cmc = 2, manaCost = '{1}{R}') => ({ ...toCardForTest('X', typeLine), cmc, manaCost });
+  const rules = (t: string) => deckBuildingRules([cmd(t)]);
+
+  it('legge i testi Rulebreaker reali', () => {
+    const angel = rules('Rulebreaker — A deck with this commander can have Angel cards of any color identity and any basic land cards.');
+    expect(angel.allowsOffIdentity(card('Creature — Angel'))).toBe(true);
+    expect(angel.allowsOffIdentity(card('Basic Land — Mountain'))).toBe(true);
+    expect(angel.allowsOffIdentity(card('Creature — Human'))).toBe(false);
+
+    const forge = rules('Rulebreaker — A deck with this commander can have artifact creature and Equipment cards of any color identity and any basic land cards.');
+    expect(forge.allowsOffIdentity(card('Artifact Creature — Golem'))).toBe(true);
+    expect(forge.allowsOffIdentity(card('Artifact — Equipment'))).toBe(true);
+    expect(forge.allowsOffIdentity(card('Artifact'))).toBe(false);
+
+    const aura = rules('Rulebreaker — A deck with this commander can have Aura cards of any color identity and any basic land cards.');
+    expect(aura.allowsOffIdentity(card('Enchantment — Aura'))).toBe(true);
+
+    const phy = rules('Rulebreaker — A deck with this commander can have Phyrexian cards of any color identity and any basic land cards.');
+    expect(phy.allowsOffIdentity(card('Creature — Phyrexian Horror'))).toBe(true);
+    expect(phy.allowsOffIdentity(card('Instant', 1, '{R/P}'))).toBe(true);
+    expect(phy.allowsOffIdentity(card('Instant'))).toBe(false);
+
+    const lands = rules('Rulebreaker — A deck with this commander can have any land cards.');
+    expect(lands.allowsOffIdentity(card('Land'))).toBe(true);
+    expect(lands.allowsOffIdentity(card('Creature — Elf'))).toBe(false);
+
+    expect(rules('Flying').rulebreakers).toEqual([]);
   });
 });

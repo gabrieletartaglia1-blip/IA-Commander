@@ -100,3 +100,78 @@ export function arePartners(a: Card, b: Card): boolean {
 export function canHavePartner(c: Card): boolean {
   return partnerKinds(c).some((k) => k.kind !== 'background');
 }
+
+/**
+ * Regole di costruzione speciali date dai comandanti con "Rulebreaker".
+ * Le leggiamo dal testo, così valgono anche per le carte future scritte allo stesso modo.
+ */
+export interface DeckBuildingRules {
+  /** Testi Rulebreaker trovati, per mostrarli. */
+  rulebreakers: string[];
+  /** La carta può stare nel mazzo anche se è fuori dall'identità di colore. */
+  allowsOffIdentity(card: Card): boolean;
+  /** Tipi di carta che possono avere un colore in più (uno solo, a scelta, per tutto il mazzo). */
+  extraColorTypes: string[];
+  /** Nessun massimo di carte: il mazzo deve averne almeno 100. */
+  noMaxSize: boolean;
+}
+
+function rulebreakerTexts(c: Card): string[] {
+  const texts = [c.oracleText, ...(c.faces?.map((f) => f.oracleText) ?? [])];
+  const out = new Set<string>();
+  for (const t of texts) for (const line of t.split('\n')) if (/^Rulebreaker\b/i.test(line.trim())) out.add(line.trim());
+  return [...out];
+}
+
+/** "creature cards with mana value 7 or greater", "artifact creature and Equipment cards", "Phyrexian cards"… */
+function cardPredicate(desc: string): (c: Card) => boolean {
+  let d = desc.replace(/\bcards?\b/gi, ' ');
+  let minMv: number | undefined;
+  const mv = /with mana value (\d+) or greater/i.exec(d);
+  if (mv) {
+    minMv = Number(mv[1]);
+    d = d.replace(mv[0], ' ');
+  }
+  const phrases = d.split(/\s+and\s+|,\s*(?:or\s+)?|\s+or\s+/i).map((p) => p.trim().split(/\s+/).filter(Boolean)).filter((p) => p.length);
+  return (c) => {
+    if (minMv !== undefined && c.cmc < minMv) return false;
+    if (!phrases.length) return true;
+    const type = c.typeLine.toLowerCase();
+    return phrases.some((words) =>
+      words.every((w) => {
+        const lw = w.toLowerCase();
+        if (new RegExp(`\\b${lw}\\b`).test(type)) return true;
+        // Una carta "Phyrexian" è anche una con mana phyrexiano nel costo.
+        return lw === 'phyrexian' && /\/P\}/i.test(c.manaCost);
+      }),
+    );
+  };
+}
+
+export function deckBuildingRules(commanders: Card[]): DeckBuildingRules {
+  const allow: ((c: Card) => boolean)[] = [];
+  const extraColorTypes: string[] = [];
+  let noMaxSize = false;
+  const texts = commanders.flatMap(rulebreakerTexts);
+  for (const t of texts) {
+    if (/no maximum deck size/i.test(t)) noMaxSize = true;
+    if (/any basic land cards/i.test(t)) allow.push(isBasicLand);
+    if (/can have any land cards/i.test(t)) allow.push((c) => /\bLand\b/.test(frontTypeLine(c)));
+    const m = /can have (.+?) of any color identity/i.exec(t);
+    if (m) allow.push(cardPredicate(m[1]));
+    const x = /color identity of (.+?) cards in your deck can include one color/i.exec(t);
+    if (x) extraColorTypes.push(...x[1].split(/\s+and\s+|,\s*|\s+or\s+/i).map((s) => s.trim()).filter(Boolean));
+  }
+  return {
+    rulebreakers: texts,
+    allowsOffIdentity: (c) => allow.some((f) => f(c)),
+    extraColorTypes,
+    noMaxSize,
+  };
+}
+
+/** La carta è di uno dei tipi indicati (es. "instant", "sorcery")? */
+export function hasAnyType(c: Card, types: string[]): boolean {
+  const t = c.typeLine.toLowerCase();
+  return types.some((x) => new RegExp(`\\b${x.toLowerCase()}\\b`).test(t));
+}
