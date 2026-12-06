@@ -1,4 +1,5 @@
 import type { SyncProgress } from '../../../packages/cards/src/node-sync.ts';
+import type { ArchidektDeck, ArchidektDeckSummary } from '../../../packages/deck/src/archidekt.ts';
 
 /** Le funzioni che l'app desktop espone alla pagina come window.iacDesktop. */
 export interface DesktopBridge {
@@ -15,6 +16,10 @@ export interface DesktopBridge {
   installUpdate(): Promise<void>;
   /** Controlla subito se c'è una versione nuova. */
   checkForUpdates(): Promise<void>;
+  /** I mazzi pubblici di un utente Archidekt (nome o link al profilo). */
+  archidektDecks(user: string): Promise<ArchidektDeckSummary[]>;
+  /** Un mazzo Archidekt, già convertito in lista. */
+  archidektDeck(id: number): Promise<ArchidektDeck>;
 }
 
 export interface UpdateStatus {

@@ -18,6 +18,8 @@ const bridge: DesktopBridge = {
   },
   installUpdate: () => ipcRenderer.invoke('update:install'),
   checkForUpdates: () => ipcRenderer.invoke('update:check'),
+  archidektDecks: (user) => ipcRenderer.invoke('archidekt:list', user),
+  archidektDeck: (id) => ipcRenderer.invoke('archidekt:deck', id),
 };
 
 contextBridge.exposeInMainWorld('iacDesktop', bridge);

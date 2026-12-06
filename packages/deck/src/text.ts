@@ -5,6 +5,8 @@ import type { Deck, DeckEntry } from './model.ts';
 export interface PrintingRef {
   set: string;
   num?: string;
+  /** Scryfall id della stampa, se noto (es. da Archidekt). */
+  id?: string;
 }
 
 export interface ParsedList {
@@ -82,7 +84,7 @@ export function deckFromList(base: Deck, p: ParsedList, index: CardIndex): Deck 
   const art: Record<string, string> = {};
   for (const [raw, ref] of Object.entries(p.printings)) {
     const card = index.get(raw);
-    const pr = card && index.findPrinting(card, ref.set, ref.num);
+    const pr = card && ((ref.id && index.printing(card, ref.id)) || index.findPrinting(card, ref.set, ref.num));
     if (card && pr) art[card.name] = pr.id;
   }
   const cards: DeckEntry[] = [];

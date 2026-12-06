@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { CardIndex } from '@iac/cards';
 import type { Deck } from '@iac/deck';
 import { deckFromList, newDeck, parseDeckList, validateDeck } from '@iac/deck';
+import { ArchidektImport } from './ArchidektImport.tsx';
 import { Identity } from './Mana.tsx';
 
 interface Props {
@@ -14,6 +15,7 @@ interface Props {
 
 export function DeckList({ decks, index, onOpen, onSave, onRemove }: Props) {
   const [importing, setImporting] = useState(false);
+  const [archidekt, setArchidekt] = useState(false);
   const [text, setText] = useState('');
   const [name, setName] = useState('');
   const [errors, setErrors] = useState<string[]>([]);
@@ -42,7 +44,9 @@ export function DeckList({ decks, index, onOpen, onSave, onRemove }: Props) {
         <h2>I tuoi mazzi</h2>
         <button className="primary" onClick={create}>+ Nuovo mazzo</button>
         <button onClick={() => setImporting((v) => !v)}>Importa lista</button>
+        <button onClick={() => setArchidekt((v) => !v)}>Importa da Archidekt</button>
       </div>
+      {archidekt && <ArchidektImport decks={decks} index={index} onSave={onSave} onClose={() => setArchidekt(false)} />}
       {errors.length > 0 && (
         <ul className="notice" onClick={() => setErrors([])}>
           {errors.map((e, i) => <li key={i}>{e}</li>)}
