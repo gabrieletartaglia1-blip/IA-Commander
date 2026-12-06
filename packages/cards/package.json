@@ -1,0 +1,8 @@
+{
+  "name": "@iac/cards",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": { "stream-json": "^1.9.1" }
+}

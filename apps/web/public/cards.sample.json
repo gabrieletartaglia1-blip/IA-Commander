@@ -1,0 +1,669 @@
+{
+ "format": 1,
+ "asOf": "2026-12-06",
+ "generatedAt": "2026-12-06T17:37:21.283Z",
+ "cards": [
+  {
+   "id": "oracle-arcane-signet",
+   "name": "Arcane Signet",
+   "manaCost": "{2}",
+   "cmc": 2,
+   "typeLine": "Artifact",
+   "oracleText": "{T}: Add one mana of any color in your commander's color identity.",
+   "colors": [],
+   "colorIdentity": [],
+   "keywords": [],
+   "layout": "normal",
+   "legality": "legal",
+   "firstReleased": "2020-01-01",
+   "edhrecRank": 2
+  },
+  {
+   "id": "oracle-beast-within",
+   "name": "Beast Within",
+   "manaCost": "{2}{G}",
+   "cmc": 3,
+   "typeLine": "Instant",
+   "oracleText": "Destroy target permanent. Its controller creates a 3/3 green Beast creature token.",
+   "colors": [
+    "G"
+   ],
+   "colorIdentity": [
+    "G"
+   ],
+   "keywords": [],
+   "layout": "normal",
+   "legality": "legal",
+   "firstReleased": "2020-01-01",
+   "edhrecRank": 30
+  },
+  {
+   "id": "oracle-command-tower",
+   "name": "Command Tower",
+   "manaCost": "",
+   "cmc": 0,
+   "typeLine": "Land",
+   "oracleText": "{T}: Add one mana of any color in your commander's color identity.",
+   "colors": [],
+   "colorIdentity": [],
+   "keywords": [],
+   "layout": "normal",
+   "legality": "legal",
+   "firstReleased": "2020-01-01",
+   "edhrecRank": 3
+  },
+  {
+   "id": "oracle-counterspell",
+   "name": "Counterspell",
+   "manaCost": "{U}{U}",
+   "cmc": 2,
+   "typeLine": "Instant",
+   "oracleText": "Counter target spell.",
+   "colors": [
+    "U"
+   ],
+   "colorIdentity": [
+    "U"
+   ],
+   "keywords": [],
+   "layout": "normal",
+   "legality": "legal",
+   "firstReleased": "2020-01-01",
+   "edhrecRank": 40
+  },
+  {
+   "id": "oracle-cultivate",
+   "name": "Cultivate",
+   "manaCost": "{2}{G}",
+   "cmc": 3,
+   "typeLine": "Sorcery",
+   "oracleText": "Search your library for up to two basic land cards, reveal those cards, put one onto the battlefield tapped and the other into your hand, then shuffle.",
+   "colors": [
+    "G"
+   ],
+   "colorIdentity": [
+    "G"
+   ],
+   "keywords": [],
+   "layout": "normal",
+   "legality": "legal",
+   "firstReleased": "2020-01-01",
+   "edhrecRank": 10
+  },
+  {
+   "id": "oracle-delver",
+   "name": "Delver of Secrets // Insectile Aberration",
+   "manaCost": "{U}",
+   "cmc": 1,
+   "typeLine": "Creature — Human Wizard // Creature — Human Insect",
+   "oracleText": "At the beginning of your upkeep, look at the top card of your library. You may reveal that card. If an instant or sorcery card is revealed this way, transform Delver of Secrets.\n//\nFlying",
+   "colors": [
+    "U"
+   ],
+   "colorIdentity": [
+    "U"
+   ],
+   "keywords": [],
+   "layout": "transform",
+   "legality": "legal",
+   "firstReleased": "2020-01-01",
+   "power": "1",
+   "toughness": "1",
+   "faces": [
+    {
+     "name": "Delver of Secrets",
+     "manaCost": "{U}",
+     "typeLine": "Creature — Human Wizard",
+     "oracleText": "At the beginning of your upkeep, look at the top card of your library. You may reveal that card. If an instant or sorcery card is revealed this way, transform Delver of Secrets.",
+     "power": "1",
+     "toughness": "1"
+    },
+    {
+     "name": "Insectile Aberration",
+     "manaCost": "",
+     "typeLine": "Creature — Human Insect",
+     "oracleText": "Flying",
+     "power": "3",
+     "toughness": "2"
+    }
+   ]
+  },
+  {
+   "id": "oracle-doom-blade",
+   "name": "Doom Blade",
+   "manaCost": "{1}{B}",
+   "cmc": 2,
+   "typeLine": "Instant",
+   "oracleText": "Destroy target nonblack creature.",
+   "colors": [
+    "B"
+   ],
+   "colorIdentity": [
+    "B"
+   ],
+   "keywords": [],
+   "layout": "normal",
+   "legality": "legal",
+   "firstReleased": "2020-01-01",
+   "edhrecRank": 150
+  },
+  {
+   "id": "oracle-elvish-mystic",
+   "name": "Elvish Mystic",
+   "manaCost": "{G}",
+   "cmc": 1,
+   "typeLine": "Creature — Elf Druid",
+   "oracleText": "{T}: Add {G}.",
+   "colors": [
+    "G"
+   ],
+   "colorIdentity": [
+    "G"
+   ],
+   "keywords": [],
+   "layout": "normal",
+   "legality": "legal",
+   "firstReleased": "2020-01-01",
+   "power": "1",
+   "toughness": "1",
+   "edhrecRank": 200
+  },
+  {
+   "id": "oracle-forest",
+   "name": "Forest",
+   "manaCost": "",
+   "cmc": 0,
+   "typeLine": "Basic Land — Forest",
+   "oracleText": "({T}: Add {G}.)",
+   "colors": [],
+   "colorIdentity": [
+    "G"
+   ],
+   "keywords": [],
+   "layout": "normal",
+   "legality": "legal",
+   "firstReleased": "2020-01-01"
+  },
+  {
+   "id": "oracle-grizzly-bears",
+   "name": "Grizzly Bears",
+   "manaCost": "{1}{G}",
+   "cmc": 2,
+   "typeLine": "Creature — Bear",
+   "oracleText": "",
+   "colors": [
+    "G"
+   ],
+   "colorIdentity": [
+    "G"
+   ],
+   "keywords": [],
+   "layout": "normal",
+   "legality": "legal",
+   "firstReleased": "2020-01-01",
+   "power": "2",
+   "toughness": "2",
+   "edhrecRank": 20000
+  },
+  {
+   "id": "oracle-island",
+   "name": "Island",
+   "manaCost": "",
+   "cmc": 0,
+   "typeLine": "Basic Land — Island",
+   "oracleText": "({T}: Add {U}.)",
+   "colors": [],
+   "colorIdentity": [
+    "U"
+   ],
+   "keywords": [],
+   "layout": "normal",
+   "legality": "legal",
+   "firstReleased": "2020-01-01"
+  },
+  {
+   "id": "oracle-jace-the-mind-sculptor",
+   "name": "Jace, the Mind Sculptor",
+   "manaCost": "{2}{U}{U}",
+   "cmc": 4,
+   "typeLine": "Legendary Planeswalker — Jace",
+   "oracleText": "+2: Look at the top card of target player's library. You may put that card on the bottom of that player's library.",
+   "colors": [
+    "U"
+   ],
+   "colorIdentity": [
+    "U"
+   ],
+   "keywords": [],
+   "layout": "normal",
+   "legality": "legal",
+   "firstReleased": "2020-01-01",
+   "loyalty": "3"
+  },
+  {
+   "id": "oracle-kodama-s-reach",
+   "name": "Kodama's Reach",
+   "manaCost": "{2}{G}",
+   "cmc": 3,
+   "typeLine": "Sorcery — Arcane",
+   "oracleText": "Search your library for up to two basic land cards, reveal those cards, put one onto the battlefield tapped and the other into your hand, then shuffle.",
+   "colors": [
+    "G"
+   ],
+   "colorIdentity": [
+    "G"
+   ],
+   "keywords": [],
+   "layout": "normal",
+   "legality": "legal",
+   "firstReleased": "2020-01-01",
+   "edhrecRank": 15
+  },
+  {
+   "id": "oracle-lightning-bolt",
+   "name": "Lightning Bolt",
+   "manaCost": "{R}",
+   "cmc": 1,
+   "typeLine": "Instant",
+   "oracleText": "Lightning Bolt deals 3 damage to any target.",
+   "colors": [
+    "R"
+   ],
+   "colorIdentity": [
+    "R"
+   ],
+   "keywords": [],
+   "layout": "normal",
+   "legality": "legal",
+   "firstReleased": "2020-01-01",
+   "edhrecRank": 90
+  },
+  {
+   "id": "oracle-llanowar-elves",
+   "name": "Llanowar Elves",
+   "manaCost": "{G}",
+   "cmc": 1,
+   "typeLine": "Creature — Elf Druid",
+   "oracleText": "{T}: Add {G}.",
+   "colors": [
+    "G"
+   ],
+   "colorIdentity": [
+    "G"
+   ],
+   "keywords": [],
+   "layout": "normal",
+   "legality": "legal",
+   "firstReleased": "2020-01-01",
+   "power": "1",
+   "toughness": "1",
+   "edhrecRank": 120
+  },
+  {
+   "id": "oracle-mana-crypt",
+   "name": "Mana Crypt",
+   "manaCost": "{0}",
+   "cmc": 0,
+   "typeLine": "Artifact",
+   "oracleText": "At the beginning of your upkeep, flip a coin. If you lose the flip, Mana Crypt deals 3 damage to you.\n{T}: Add {C}{C}.",
+   "colors": [],
+   "colorIdentity": [],
+   "keywords": [],
+   "layout": "normal",
+   "legality": "banned",
+   "firstReleased": "2020-01-01"
+  },
+  {
+   "id": "oracle-marwyn-the-nurturer",
+   "name": "Marwyn, the Nurturer",
+   "manaCost": "{2}{G}",
+   "cmc": 3,
+   "typeLine": "Legendary Creature — Elf Druid",
+   "oracleText": "Whenever another Elf you control enters, put a +1/+1 counter on Marwyn.\n{T}: Add an amount of {G} equal to Marwyn's power.",
+   "colors": [
+    "G"
+   ],
+   "colorIdentity": [
+    "G"
+   ],
+   "keywords": [],
+   "layout": "normal",
+   "legality": "legal",
+   "firstReleased": "2020-01-01",
+   "power": "1",
+   "toughness": "1"
+  },
+  {
+   "id": "oracle-mountain",
+   "name": "Mountain",
+   "manaCost": "",
+   "cmc": 0,
+   "typeLine": "Basic Land — Mountain",
+   "oracleText": "({T}: Add {R}.)",
+   "colors": [],
+   "colorIdentity": [
+    "R"
+   ],
+   "keywords": [],
+   "layout": "normal",
+   "legality": "legal",
+   "firstReleased": "2020-01-01"
+  },
+  {
+   "id": "oracle-pir-imaginative-rascal",
+   "name": "Pir, Imaginative Rascal",
+   "manaCost": "{2}{G}",
+   "cmc": 3,
+   "typeLine": "Legendary Creature — Human",
+   "oracleText": "Partner with Toothy, Imaginary Friend (When this creature enters, target player may put Toothy into their hand from their library, then shuffle.)\nIf one or more counters would be put on a permanent your team controls, that many plus one of each of those kinds of counters are put on that permanent instead.",
+   "colors": [
+    "G"
+   ],
+   "colorIdentity": [
+    "G"
+   ],
+   "keywords": [
+    "Partner with"
+   ],
+   "layout": "normal",
+   "legality": "legal",
+   "firstReleased": "2020-01-01",
+   "power": "1",
+   "toughness": "1"
+  },
+  {
+   "id": "oracle-plains",
+   "name": "Plains",
+   "manaCost": "",
+   "cmc": 0,
+   "typeLine": "Basic Land — Plains",
+   "oracleText": "({T}: Add {W}.)",
+   "colors": [],
+   "colorIdentity": [
+    "W"
+   ],
+   "keywords": [],
+   "layout": "normal",
+   "legality": "legal",
+   "firstReleased": "2020-01-01"
+  },
+  {
+   "id": "oracle-raised-by-giants",
+   "name": "Raised by Giants",
+   "manaCost": "{5}{G}",
+   "cmc": 6,
+   "typeLine": "Legendary Enchantment — Background",
+   "oracleText": "Commander creatures you own have base power and toughness 10/10 and are Giants in addition to their other types.",
+   "colors": [
+    "G"
+   ],
+   "colorIdentity": [
+    "G"
+   ],
+   "keywords": [],
+   "layout": "normal",
+   "legality": "legal",
+   "firstReleased": "2020-01-01"
+  },
+  {
+   "id": "oracle-relentless-rats",
+   "name": "Relentless Rats",
+   "manaCost": "{1}{B}{B}",
+   "cmc": 3,
+   "typeLine": "Creature — Rat",
+   "oracleText": "Relentless Rats gets +1/+1 for each other creature on the battlefield named Relentless Rats.\nA deck can have any number of cards named Relentless Rats.",
+   "colors": [
+    "B"
+   ],
+   "colorIdentity": [
+    "B"
+   ],
+   "keywords": [],
+   "layout": "normal",
+   "legality": "legal",
+   "firstReleased": "2020-01-01",
+   "power": "2",
+   "toughness": "2"
+  },
+  {
+   "id": "oracle-rhystic-study",
+   "name": "Rhystic Study",
+   "manaCost": "{2}{U}",
+   "cmc": 3,
+   "typeLine": "Enchantment",
+   "oracleText": "Whenever an opponent casts a spell, you may draw a card unless that player pays {1}.",
+   "colors": [
+    "U"
+   ],
+   "colorIdentity": [
+    "U"
+   ],
+   "keywords": [],
+   "layout": "normal",
+   "legality": "legal",
+   "firstReleased": "2020-01-01",
+   "edhrecRank": 25
+  },
+  {
+   "id": "oracle-seven-dwarves",
+   "name": "Seven Dwarves",
+   "manaCost": "{1}{R}{R}",
+   "cmc": 3,
+   "typeLine": "Creature — Dwarf",
+   "oracleText": "Seven Dwarves gets +1/+1 for each other creature named Seven Dwarves you control.\nA deck can have up to seven cards named Seven Dwarves.",
+   "colors": [
+    "R"
+   ],
+   "colorIdentity": [
+    "R"
+   ],
+   "keywords": [],
+   "layout": "normal",
+   "legality": "legal",
+   "firstReleased": "2020-01-01",
+   "power": "2",
+   "toughness": "2"
+  },
+  {
+   "id": "oracle-simic-signet",
+   "name": "Simic Signet",
+   "manaCost": "{2}",
+   "cmc": 2,
+   "typeLine": "Artifact",
+   "oracleText": "{1}, {T}: Add {G}{U}.",
+   "colors": [],
+   "colorIdentity": [
+    "U",
+    "G"
+   ],
+   "keywords": [],
+   "layout": "normal",
+   "legality": "legal",
+   "firstReleased": "2020-01-01",
+   "edhrecRank": 300
+  },
+  {
+   "id": "oracle-sol-ring",
+   "name": "Sol Ring",
+   "manaCost": "{1}",
+   "cmc": 1,
+   "typeLine": "Artifact",
+   "oracleText": "{T}: Add {C}{C}.",
+   "colors": [],
+   "colorIdentity": [],
+   "keywords": [],
+   "layout": "normal",
+   "legality": "legal",
+   "firstReleased": "2020-01-01",
+   "edhrecRank": 1
+  },
+  {
+   "id": "oracle-swamp",
+   "name": "Swamp",
+   "manaCost": "",
+   "cmc": 0,
+   "typeLine": "Basic Land — Swamp",
+   "oracleText": "({T}: Add {B}.)",
+   "colors": [],
+   "colorIdentity": [
+    "B"
+   ],
+   "keywords": [],
+   "layout": "normal",
+   "legality": "legal",
+   "firstReleased": "2020-01-01"
+  },
+  {
+   "id": "oracle-swords-to-plowshares",
+   "name": "Swords to Plowshares",
+   "manaCost": "{W}",
+   "cmc": 1,
+   "typeLine": "Instant",
+   "oracleText": "Exile target creature. Its controller gains life equal to its power.",
+   "colors": [
+    "W"
+   ],
+   "colorIdentity": [
+    "W"
+   ],
+   "keywords": [],
+   "layout": "normal",
+   "legality": "legal",
+   "firstReleased": "2020-01-01",
+   "edhrecRank": 12
+  },
+  {
+   "id": "oracle-tatyova-benthic-druid",
+   "name": "Tatyova, Benthic Druid",
+   "manaCost": "{3}{G}{U}",
+   "cmc": 5,
+   "typeLine": "Legendary Creature — Merfolk Druid",
+   "oracleText": "Landfall — Whenever a land you control enters, you gain 1 life and draw a card.",
+   "colors": [
+    "U",
+    "G"
+   ],
+   "colorIdentity": [
+    "U",
+    "G"
+   ],
+   "keywords": [],
+   "layout": "normal",
+   "legality": "legal",
+   "firstReleased": "2020-01-01",
+   "power": "3",
+   "toughness": "3",
+   "edhrecRank": 900
+  },
+  {
+   "id": "oracle-teferi-temporal-archmage",
+   "name": "Teferi, Temporal Archmage",
+   "manaCost": "{4}{U}{U}",
+   "cmc": 6,
+   "typeLine": "Legendary Planeswalker — Teferi",
+   "oracleText": "+1: Look at the top two cards of your library. Put one of them into your hand and the other on the bottom of your library.\n−1: Untap up to four target permanents.\n−10: You get an emblem with \"You may activate loyalty abilities of planeswalkers you control on any player's turn any time you could cast an instant.\"\nTeferi, Temporal Archmage can be your commander.",
+   "colors": [
+    "U"
+   ],
+   "colorIdentity": [
+    "U"
+   ],
+   "keywords": [],
+   "layout": "normal",
+   "legality": "legal",
+   "firstReleased": "2020-01-01",
+   "loyalty": "5"
+  },
+  {
+   "id": "oracle-thrasios-triton-hero",
+   "name": "Thrasios, Triton Hero",
+   "manaCost": "{G}{U}",
+   "cmc": 2,
+   "typeLine": "Legendary Creature — Merfolk Wizard",
+   "oracleText": "{4}: Scry 1, then reveal the top card of your library. If it's a land card, put it onto the battlefield tapped. Otherwise, draw a card.\nPartner (You can have two commanders if both have partner.)",
+   "colors": [
+    "U",
+    "G"
+   ],
+   "colorIdentity": [
+    "U",
+    "G"
+   ],
+   "keywords": [
+    "Partner"
+   ],
+   "layout": "normal",
+   "legality": "legal",
+   "firstReleased": "2020-01-01",
+   "power": "1",
+   "toughness": "3"
+  },
+  {
+   "id": "oracle-toothy-imaginary-friend",
+   "name": "Toothy, Imaginary Friend",
+   "manaCost": "{3}{U}",
+   "cmc": 4,
+   "typeLine": "Legendary Creature — Illusion",
+   "oracleText": "Partner with Pir, Imaginative Rascal (When this creature enters, target player may put Pir into their hand from their library, then shuffle.)\nWhenever you draw a card, put a +1/+1 counter on Toothy.\nWhen Toothy leaves the battlefield, draw a card for each +1/+1 counter on it.",
+   "colors": [
+    "U"
+   ],
+   "colorIdentity": [
+    "U"
+   ],
+   "keywords": [
+    "Partner with"
+   ],
+   "layout": "normal",
+   "legality": "legal",
+   "firstReleased": "2020-01-01",
+   "power": "1",
+   "toughness": "1"
+  },
+  {
+   "id": "oracle-tymna-the-weaver",
+   "name": "Tymna the Weaver",
+   "manaCost": "{1}{W}{B}",
+   "cmc": 3,
+   "typeLine": "Legendary Creature — Human Cleric",
+   "oracleText": "Lifelink\nAt the beginning of each of your postcombat main phases, you may pay X life, where X is the number of opponents that were dealt combat damage this turn. If you do, draw X cards.\nPartner (You can have two commanders if both have partner.)",
+   "colors": [
+    "W",
+    "B"
+   ],
+   "colorIdentity": [
+    "W",
+    "B"
+   ],
+   "keywords": [
+    "Lifelink",
+    "Partner"
+   ],
+   "layout": "normal",
+   "legality": "legal",
+   "firstReleased": "2020-01-01",
+   "power": "2",
+   "toughness": "2"
+  },
+  {
+   "id": "oracle-wilson-refined-grizzly",
+   "name": "Wilson, Refined Grizzly",
+   "manaCost": "{1}{G}",
+   "cmc": 2,
+   "typeLine": "Legendary Creature — Bear Warrior",
+   "oracleText": "Vigilance, reach, trample\nWard {2}\nChoose a Background (You can have a Background as a second commander.)",
+   "colors": [
+    "G"
+   ],
+   "colorIdentity": [
+    "G"
+   ],
+   "keywords": [],
+   "layout": "normal",
+   "legality": "legal",
+   "firstReleased": "2020-01-01",
+   "power": "2",
+   "toughness": "2"
+  }
+ ]
+}

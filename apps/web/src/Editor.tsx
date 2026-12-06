@@ -1,0 +1,184 @@
+import { useMemo, useState } from 'react';
+import type { Card, CardIndex } from '@iac/cards';
+import { arePartners, canBeCommander, frontTypeLine, maxCopies } from '@iac/cards';
+import type { Deck } from '@iac/deck';
+import { addCard, exportDeckList, rename, setCommanders, setQty, validateDeck } from '@iac/deck';
+import { CardPreview, Identity, ManaCost } from './Mana.tsx';
+
+const GROUPS = ['Creature', 'Planeswalker', 'Battle', 'Instant', 'Sorcery', 'Artifact', 'Enchantment', 'Land'] as const;
+const GROUP_IT: Record<string, string> = {
+  Creature: 'Creature', Planeswalker: 'Planeswalker', Battle: 'Battaglie', Instant: 'Istantanei', Sorcery: 'Stregonerie',
+  Artifact: 'Artefatti', Enchantment: 'Incantesimi', Land: 'Terre', Other: 'Altro', Unknown: 'Non trovate',
+};
+
+function groupOf(c: Card | undefined): string {
+  if (!c) return 'Unknown';
+  const t = frontTypeLine(c);
+  // Una terra-creatura conta come terra; un artefatto-creatura come creatura.
+  if (/\bLand\b/.test(t)) return 'Land';
+  return GROUPS.find((g) => new RegExp(`\\b${g}\\b`).test(t)) ?? 'Other';
+}
+
+interface Props {
+  deck: Deck;
+  index: CardIndex;
+  onChange: (d: Deck) => void;
+  onBack: () => void;
+}
+
+export function Editor({ deck, index, onChange, onBack }: Props) {
+  const [query, setQuery] = useState('');
+  const [type, setType] = useState('');
+  const [onlyIdentity, setOnlyIdentity] = useState(true);
+  const [hover, setHover] = useState<Card>();
+  const [copied, setCopied] = useState(false);
+
+  const v = useMemo(() => validateDeck(deck, index), [deck, index]);
+  const cmdCards = deck.commanders.map((n) => index.get(n)).filter((c): c is Card => !!c);
+  const choosingCommander = cmdCards.length === 0;
+  const canAddPartner = cmdCards.length === 1;
+
+  const results = useMemo(() => {
+    if (choosingCommander) return index.search({ text: query, type: type || undefined, limit: 60 }, canBeCommander);
+    return index.search({ text: query, type: type || undefined, withinIdentity: onlyIdentity ? v.identity : undefined, limit: 60 });
+  }, [index, query, type, onlyIdentity, v.identity, choosingCommander]);
+
+  const qtyOf = (name: string) => deck.cards.find((e) => e.name === name)?.qty ?? 0;
+  const issuesFor = (name: string) => v.issues.filter((i) => i.card === name);
+
+  const grouped = useMemo(() => {
+    const m = new Map<string, { name: string; qty: number; card?: Card }[]>();
+    for (const e of deck.cards) {
+      const card = index.get(e.name);
+      const g = groupOf(card);
+      if (!m.has(g)) m.set(g, []);
+      m.get(g)!.push({ ...e, card });
+    }
+    for (const list of m.values()) list.sort((a, b) => (a.card?.cmc ?? 0) - (b.card?.cmc ?? 0) || a.name.localeCompare(b.name));
+    return [...GROUPS, 'Other', 'Unknown'].filter((g) => m.has(g)).map((g) => ({ group: g, entries: m.get(g)! }));
+  }, [deck.cards, index]);
+
+  const copy = async () => {
+    await navigator.clipboard?.writeText(exportDeckList(deck));
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  };
+
+  return (
+    <section className="editor">
+      <div className="toolbar">
+        <button onClick={onBack}>← Mazzi</button>
+        <input className="deck-title" value={deck.name} onChange={(e) => onChange(rename(deck, e.target.value))} />
+        <Identity colors={v.identity} />
+        <span className={v.legal ? 'ok' : 'warn'}>{v.size}/100</span>
+        <button onClick={copy}>{copied ? 'Copiata!' : 'Copia lista'}</button>
+      </div>
+
+      <div className="columns">
+        <div className="col deck-col">
+          <h3>Comandante</h3>
+          {deck.commanders.length === 0 && <p className="muted">Cerca a destra e scegli il comandante.</p>}
+          {deck.commanders.map((n) => (
+            <div key={n} className="card-row commander" onMouseEnter={() => setHover(index.get(n))}>
+              <span className="name">{n}</span>
+              <ManaCost cost={index.get(n)?.manaCost ?? ''} />
+              <button className="link" title="Togli comandante" onClick={() => onChange(setCommanders(deck, deck.commanders.filter((x) => x !== n)))}>✕</button>
+            </div>
+          ))}
+
+          {v.issues.length > 0 && (
+            <details className="issues" open={v.issues.length <= 6}>
+              <summary>{v.issues.length === 1 ? '1 problema' : `${v.issues.length} problemi`} di legalità</summary>
+              <ul>{v.issues.map((i, k) => <li key={k}>{i.message}</li>)}</ul>
+            </details>
+          )}
+          {v.legal && <p className="ok">Mazzo legale per Commander.</p>}
+
+          {grouped.map(({ group, entries }) => (
+            <div key={group} className="group">
+              <h4>{GROUP_IT[group] ?? group} ({entries.reduce((s, e) => s + e.qty, 0)})</h4>
+              {entries.map((e) => (
+                <div
+                  key={e.name}
+                  className={`card-row ${issuesFor(e.name).length ? 'bad' : ''}`}
+                  title={issuesFor(e.name).map((i) => i.message).join('\n')}
+                  onMouseEnter={() => setHover(e.card)}
+                >
+                  <span className="qty">
+                    <button className="link" onClick={() => onChange(setQty(deck, e.name, e.qty - 1))}>−</button>
+                    {e.card && maxCopies(e.card) > 1 ? (
+                      <input
+                        className="qty-input"
+                        type="number"
+                        min={0}
+                        value={e.qty}
+                        onChange={(ev) => onChange(setQty(deck, e.name, Math.max(0, Number(ev.target.value) || 0)))}
+                      />
+                    ) : (
+                      e.qty
+                    )}
+                    {e.card && maxCopies(e.card) > 1 && <button className="link" onClick={() => onChange(setQty(deck, e.name, e.qty + 1))}>+</button>}
+                  </span>
+                  <span className="name">{e.name}</span>
+                  <ManaCost cost={e.card?.manaCost ?? ''} />
+                </div>
+              ))}
+            </div>
+          ))}
+        </div>
+
+        <div className="col search-col">
+          <div className="search-bar">
+            <input
+              autoFocus
+              placeholder={choosingCommander ? 'Cerca un comandante…' : 'Cerca per nome o testo…'}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+            <select value={type} onChange={(e) => setType(e.target.value)}>
+              <option value="">Tutti i tipi</option>
+              {GROUPS.map((g) => <option key={g} value={g}>{GROUP_IT[g]}</option>)}
+              <option value="Legendary">Leggendarie</option>
+            </select>
+            {!choosingCommander && (
+              <label className="check">
+                <input type="checkbox" checked={onlyIdentity} onChange={(e) => setOnlyIdentity(e.target.checked)} /> Solo colori del comandante
+              </label>
+            )}
+          </div>
+          <ul className="results">
+            {results.map((c) => {
+              const inDeck = qtyOf(c.name);
+              const full = inDeck >= maxCopies(c) || deck.commanders.includes(c.name);
+              const partnerOk = canAddPartner && canBeCommander(c) && arePartners(cmdCards[0], c);
+              return (
+                <li key={c.id} className="card-row" onMouseEnter={() => setHover(c)}>
+                  <span className="name">
+                    {c.name}
+                    {c.legality === 'banned' && <em className="warn"> bandita</em>}
+                  </span>
+                  <ManaCost cost={c.manaCost} />
+                  {choosingCommander ? (
+                    <button className="primary small" onClick={() => onChange(setCommanders(deck, [c.name]))}>Comandante</button>
+                  ) : (
+                    <>
+                      {partnerOk && <button className="small" onClick={() => onChange(setCommanders(deck, [...deck.commanders, c.name]))}>2° comandante</button>}
+                      <button className="small" disabled={full} onClick={() => onChange(addCard(deck, c.name))}>
+                        {inDeck ? `+ (${inDeck})` : '+'}
+                      </button>
+                    </>
+                  )}
+                </li>
+              );
+            })}
+            {results.length === 0 && <li className="muted">Nessuna carta trovata.</li>}
+          </ul>
+        </div>
+
+        <div className="col preview-col">
+          <CardPreview card={hover} />
+        </div>
+      </div>
+    </section>
+  );
+}

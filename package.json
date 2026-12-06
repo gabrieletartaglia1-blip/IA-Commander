@@ -1,0 +1,17 @@
+{
+  "name": "ia-commander",
+  "private": true,
+  "type": "module",
+  "workspaces": ["packages/*", "apps/*"],
+  "scripts": {
+    "dev": "npm run dev -w @iac/web",
+    "build": "npm run build -w @iac/web",
+    "test": "vitest run",
+    "typecheck": "tsc -b",
+    "sync-cards": "node packages/cards/scripts/sync.ts"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2", "@types/node": "^22.0.0"
+  }
+}

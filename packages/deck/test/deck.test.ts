@@ -1,0 +1,78 @@
+import { describe, expect, it } from 'vitest';
+import { buildCardDb, CardIndex } from '@iac/cards';
+import { SAMPLE } from '../../cards/test/fixtures.ts';
+import { addCard, exportDeckList, newDeck, parseDeckList, setCommanders, validateDeck } from '../src/index.ts';
+
+const idx = new CardIndex(buildCardDb(SAMPLE, '2026-12-06'));
+
+function tatyovaDeck() {
+  let d = setCommanders(newDeck('Tatyova', 'd1'), ['Tatyova, Benthic Druid']);
+  for (const n of ['Sol Ring', 'Arcane Signet', 'Command Tower', 'Cultivate', 'Counterspell', 'Rhystic Study', "Kodama's Reach", 'Simic Signet', 'Llanowar Elves']) d = addCard(d, n);
+  d = addCard(d, 'Forest', 45);
+  d = addCard(d, 'Island', 45);
+  return d;
+}
+
+describe('validateDeck', () => {
+  it('accetta un mazzo legale da 100 carte', () => {
+    const v = validateDeck(tatyovaDeck(), idx);
+    expect(v.issues).toEqual([]);
+    expect(v.legal).toBe(true);
+    expect(v.identity).toEqual(['U', 'G']);
+  });
+
+  it('segnala carte fuori identità, bandite, doppie e il numero sbagliato', () => {
+    let d = tatyovaDeck();
+    d = addCard(d, 'Lightning Bolt');
+    d = addCard(d, 'Mana Crypt');
+    d = addCard(d, 'Sol Ring');
+    const codes = validateDeck(d, idx).issues.map((i) => i.code).sort();
+    expect(codes).toEqual(['banned', 'off-identity', 'too-many-copies', 'wrong-size'].sort());
+  });
+
+  it('segnala carte sconosciute o non ancora uscite', () => {
+    const v = validateDeck(addCard(tatyovaDeck(), 'Carta Del Futuro'), idx);
+    expect(v.issues.some((i) => i.code === 'unknown-card')).toBe(true);
+  });
+
+  it('controlla i comandanti', () => {
+    expect(validateDeck(setCommanders(newDeck('x'), ['Grizzly Bears']), idx).issues.map((i) => i.code)).toContain('not-a-commander');
+    expect(validateDeck(setCommanders(newDeck('x'), ['Tatyova, Benthic Druid', 'Thrasios, Triton Hero']), idx).issues.map((i) => i.code)).toContain('not-partners');
+    expect(validateDeck(setCommanders(newDeck('x'), ['Thrasios, Triton Hero', 'Tymna the Weaver']), idx).identity).toEqual(['W', 'U', 'B', 'G']);
+  });
+});
+
+describe('liste testuali', () => {
+  it('legge i formati più comuni', () => {
+    const p = parseDeckList(`Commander
+1 Tatyova, Benthic Druid
+
+Deck
+1x Sol Ring
+1 Cultivate (M21) 172
+Counterspell
+30 Forest
+1 Forest
+Sideboard
+1 Lightning Bolt`);
+    expect(p.commanders).toEqual(['Tatyova, Benthic Druid']);
+    expect(p.cards).toEqual([
+      { name: 'Sol Ring', qty: 1 },
+      { name: 'Cultivate', qty: 1 },
+      { name: 'Counterspell', qty: 1 },
+      { name: 'Forest', qty: 31 },
+    ]);
+    expect(p.errors).toEqual([]);
+  });
+
+  it('esporta e reimporta senza perdite', () => {
+    const d = tatyovaDeck();
+    const p = parseDeckList(exportDeckList(d));
+    expect(p.commanders).toEqual(d.commanders);
+    expect(p.cards.length).toBe(d.cards.length);
+  });
+
+  it('riconosce *CMDR*', () => {
+    expect(parseDeckList('1 Marwyn, the Nurturer *CMDR*\n1 Forest').commanders).toEqual(['Marwyn, the Nurturer']);
+  });
+});
