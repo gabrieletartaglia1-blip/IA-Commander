@@ -9,9 +9,8 @@
   "scripts": {
     "build": "npm run build -w @iac/web && node build.mjs",
     "start": "npm run build && electron .",
-    "dist:win": "npm run build && electron-builder --win",
-    "dist:linux": "npm run build && electron-builder --linux",
-    "release:win": "npm run build && electron-builder --win --publish always"
+    "dist:win": "npm run build && electron-builder --win --publish never",
+    "dist:linux": "npm run build && electron-builder --linux"
   },
   "devDependencies": {
     "@iac/cards": "*",
