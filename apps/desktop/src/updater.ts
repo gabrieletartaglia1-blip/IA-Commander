@@ -18,7 +18,10 @@ export function setupAutoUpdate(getTarget: () => WebContents | undefined): void 
 
   ipcMain.handle('update:get', () => last);
   ipcMain.handle('update:install', () => autoUpdater.quitAndInstall());
-  ipcMain.handle('update:check', () => (app.isPackaged || process.env.IAC_UPDATE_TEST ? autoUpdater.checkForUpdates().then(() => undefined) : undefined));
+  ipcMain.handle('update:check', async () => {
+    if (!app.isPackaged && !process.env.IAC_UPDATE_TEST) return send({ state: 'latest' });
+    await autoUpdater.checkForUpdates().catch(() => undefined); // l'errore arriva dall'evento 'error'
+  });
 
   // In sviluppo non c'è nulla da aggiornare, salvo il test (IAC_UPDATE_TEST + dev-app-update.yml).
   const testing = !!process.env.IAC_UPDATE_TEST;
@@ -28,11 +31,12 @@ export function setupAutoUpdate(getTarget: () => WebContents | undefined): void 
   autoUpdater.autoDownload = true;
   autoUpdater.autoInstallOnAppQuit = true;
   autoUpdater.on('checking-for-update', () => send({ state: 'checking' }));
-  autoUpdater.on('update-not-available', () => send({ state: 'idle' }));
+  autoUpdater.on('update-not-available', () => send({ state: 'latest' }));
   autoUpdater.on('update-available', (info) => send({ state: 'downloading', version: info.version, percent: 0 }));
   autoUpdater.on('download-progress', (p) => send({ state: 'downloading', version: last.version, percent: p.percent }));
   autoUpdater.on('update-downloaded', (info) => send({ state: 'ready', version: info.version }));
-  autoUpdater.on('error', (e) => send({ state: 'error', message: e?.message ?? String(e) }));
+  // Solo la prima riga: il resto sono intestazioni HTTP e stack.
+  autoUpdater.on('error', (e) => send({ state: 'error', message: String(e?.message ?? e).split('\n')[0].slice(0, 300) }));
 
   const check = () => autoUpdater.checkForUpdates().catch(() => undefined);
   setTimeout(check, testing ? 500 : 5_000);

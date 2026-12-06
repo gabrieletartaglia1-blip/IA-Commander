@@ -28,6 +28,12 @@ export function App() {
           <button className="primary" onClick={update.install}>Riavvia e aggiorna</button>
         </div>
       )}
+      {update.status.state === 'error' && (
+        <div className="notice warn update">
+          <span>Non riesco a controllare gli aggiornamenti: {update.status.message}</span>
+          <button onClick={update.check}>Riprova</button>
+        </div>
+      )}
       {update.status.state === 'downloading' && (
         <p className="notice muted">
           Scarico la versione {update.status.version} in sottofondo… {Math.round(update.status.percent ?? 0)}%
@@ -52,7 +58,14 @@ export function App() {
       <footer className="muted">
         Dati delle carte da <a href="https://scryfall.com" target="_blank" rel="noreferrer">Scryfall</a>. IA Commander è un progetto non ufficiale e gratuito,
         non affiliato a Wizards of the Coast. Magic: The Gathering è un marchio di Wizards of the Coast LLC.
-        {desktop?.version && ` · Versione ${desktop.version}`}
+        {desktop?.version && (
+          <>
+            {' · '}Versione {desktop.version}{' · '}
+            <button className="link" onClick={update.check} disabled={update.status.state === 'checking' || update.status.state === 'downloading'}>
+              {update.status.state === 'checking' ? 'Controllo…' : update.status.state === 'latest' ? 'Hai già l’ultima versione' : 'Controlla aggiornamenti'}
+            </button>
+          </>
+        )}
       </footer>
     </div>
   );
