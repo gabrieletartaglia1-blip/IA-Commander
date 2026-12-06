@@ -6,7 +6,7 @@ import type { Effect } from './abilities.ts';
 import { effectNeedsTarget, scriptFor } from './abilities.ts';
 import {
   canBlock, castableCards, colorsOf, costOf, creaturesOf, findPerm, hasKw, isCreature, isLand, isType, legalTargets,
-  MAX_HAND, opponents, perform, playableLands, possibleAttackers, power, stackTargetsNeeded, targetedEffects, toughness,
+  MAX_HAND, activatableAbilities, mulliganBottom, opponents, perform, playableLands, possibleAttackers, power, stackTargetsNeeded, targetedEffects, toughness,
 } from './game.ts';
 import { availableMana } from './mana.ts';
 import type { Action, Attack, Block, CardObject, GameState, Permanent, PlayerId, TargetRef } from './types.ts';
@@ -232,6 +232,58 @@ function chooseDiscard(state: GameState, me: PlayerId): number[] {
   return sorted.slice(0, n).map((o) => o.id);
 }
 
+/** Mulligan: tiene 2-5 terre (dopo due mulligan tiene comunque). */
+function chooseMulligan(state: GameState, me: PlayerId): Action {
+  const p = state.players[me];
+  const lands = p.hand.filter(isLand).length;
+  if (p.mulligans < 2 && (lands < 2 || lands > 5)) return { type: 'mulligan' };
+  const n = mulliganBottom(p);
+  // In fondo: terre in eccesso se ne ha tante, altrimenti le magie più care.
+  const sorted = [...p.hand].sort((a, b) => keepValue(b, lands) - keepValue(a, lands));
+  return { type: 'keep', bottom: sorted.slice(sorted.length - n).map((o) => o.id) };
+}
+function keepValue(o: CardObject, lands: number): number {
+  if (isLand(o)) return lands > 3 ? 2 : 10;
+  return 8 - o.card.cmc;
+}
+
+/** Abilità attivate che vale la pena usare (equipaggiare, pescare…). */
+function activationOptions(state: GameState, me: PlayerId): Option[] {
+  const out: Option[] = [];
+  for (const perm of state.battlefield) {
+    if (perm.controller !== me) continue;
+    for (const { index, ability } of activatableAbilities(state, me, perm)) {
+      let score = -1 - (ability.sacrifice ? permValue(perm) : 0) - ability.payLife * 0.3 - ability.discard * 2;
+      const targets: TargetRef[] = [];
+      let ok = true;
+      for (const e of ability.effects) {
+        if (e.kind === 'attach') {
+          // Equipaggia la creatura migliore che non ha già questo equipaggiamento.
+          const best = creaturesOf(state, me).filter((c) => perm.attachedTo !== c.obj.id).sort((a, b) => permValue(b) - permValue(a))[0];
+          if (!best) ok = false;
+          else {
+            targets.push({ kind: 'perm', id: best.obj.id });
+            score += perm.attachedTo === undefined ? 4 : -5;
+          }
+          continue;
+        }
+        if (effectNeedsTarget(e)) {
+          const bt = bestTarget(state, me, e);
+          if (!bt) ok = false;
+          else {
+            targets.push(bt.t);
+            score += bt.v;
+          }
+          continue;
+        }
+        score += effectScore(state, me, e);
+      }
+      if (ok && score > 1.5) out.push({ action: { type: 'activate', perm: perm.obj.id, ability: index, targets }, score });
+    }
+  }
+  return out.sort((a, b) => b.score - a.score);
+}
+
 /** La prossima azione dell'IA per il giocatore `me`. */
 export function decide(state: GameState, me: PlayerId): Action {
   const top = state.stack[state.stack.length - 1];
@@ -240,12 +292,16 @@ export function decide(state: GameState, me: PlayerId): Action {
     return { type: 'resolve', targets };
   }
   switch (state.step) {
+    case 'mulligan':
+      return chooseMulligan(state, me);
     case 'main1':
     case 'main2': {
       const land = chooseLand(state, me);
       if (land) return { type: 'playLand', card: land.id };
       const opt = castOptions(state, me)[0];
       if (opt) return opt.action;
+      const act = activationOptions(state, me)[0];
+      if (act) return act.action;
       if (state.step === 'main1') return { type: 'goToCombat' };
       return { type: 'endTurn' };
     }
@@ -270,7 +326,7 @@ export function runAI(state: GameState, maxActions = 2000): number {
       perform(state, me, action);
     } catch {
       // Se una scelta risulta illegale, ripiega su un'azione sempre valida.
-      action = state.stack.length ? { type: 'resolve' } : state.step === 'attack' ? { type: 'declareAttackers', attacks: [] } : state.step === 'block' ? { type: 'declareBlockers', blocks: [] } : state.step === 'discard' ? { type: 'discard', cards: chooseDiscard(state, me) } : { type: 'endTurn' };
+      action = state.step === 'mulligan' ? { type: 'keep', bottom: state.players[me].hand.slice(0, mulliganBottom(state.players[me])).map((o) => o.id) } : state.stack.length ? { type: 'resolve' } : state.step === 'attack' ? { type: 'declareAttackers', attacks: [] } : state.step === 'block' ? { type: 'declareBlockers', blocks: [] } : state.step === 'discard' ? { type: 'discard', cards: chooseDiscard(state, me) } : { type: 'endTurn' };
       perform(state, me, action);
     }
     n++;

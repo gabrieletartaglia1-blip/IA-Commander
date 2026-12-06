@@ -161,9 +161,8 @@ code { background: var(--panel2); padding: 1px 5px; border-radius: 4px; }
 .card-tile.with-image img { width: 100%; display: block; border-radius: 8px; }
 .tile-badge { position: absolute; left: 4px; right: 4px; bottom: 4px; font-size: 10px; background: rgba(0,0,0,.75); color: var(--accent); border-radius: 4px; padding: 1px 4px; text-align: center; }
 .perm.with-image { width: 92px; padding: 0; border-radius: 7px; background: none; transition: transform .15s; }
-.player.compact .perm.with-image { width: 70px; max-width: 70px; padding: 0; }
 .perm.with-image img { width: 100%; display: block; border-radius: 6px; }
-.perm.with-image.tapped { transform: rotate(90deg) scale(.82); opacity: .75; margin: 0 10px; }
+
 .perm.with-image .pt { position: absolute; right: 3px; bottom: 3px; background: rgba(0,0,0,.8); border-radius: 4px; padding: 0 4px; font-size: 12px; }
 .perm.with-image .perm-info { position: absolute; left: 3px; top: 3px; right: 3px; background: rgba(0,0,0,.8); border-radius: 4px; padding: 0 3px; }
 .counters { position: absolute; left: 3px; bottom: 3px; background: var(--ok); color: #111; border-radius: 4px; padding: 0 4px; font-size: 11px; font-weight: 700; }
@@ -178,3 +177,24 @@ code { background: var(--panel2); padding: 1px 5px; border-radius: 4px; }
 .stack-text { white-space: pre-line; color: var(--text); opacity: .85; }
 .stack-body { display: flex; flex-direction: column; gap: 2px; }
 .rulebreaker { font-size: 12px; margin: 6px 0; border-left: 2px solid var(--accent); padding-left: 8px; }
+
+/* ————— partita: campo a immagini, fasi, riserva ————— */
+.perm.with-image { --w: 92px; width: var(--w); max-width: none; height: calc(var(--w) * 1.395); }
+.player.compact .perm.with-image { --w: 62px; width: var(--w); max-width: none; height: calc(var(--w) * 1.395); }
+.perms.lands .perm.with-image { --w: 64px; }
+.player.compact .perms.lands .perm.with-image { --w: 46px; }
+.perm.with-image img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+/* Tappata: la carta ruota di 90° e occupa lo spazio in orizzontale. */
+.player .perms .perm.with-image.tapped { transform: none; opacity: 1; margin: 0; width: calc(var(--w) * 1.395); height: var(--w); }
+.player .perms .perm.with-image.tapped img { inset: auto; left: 50%; top: 50%; width: var(--w); height: calc(var(--w) * 1.395); transform: translate(-50%, -50%) rotate(90deg); filter: brightness(.75); }
+.perm:not(.with-image).tapped { transform: none; opacity: .55; font-style: italic; }
+.perm:not(.with-image).tapped::after { content: 'tappata'; font-size: 10px; color: var(--muted); }
+.perms.lands .perm:not(.with-image) { font-size: 11px; padding: 2px 6px; }
+.phases { display: flex; gap: 6px; align-items: stretch; flex-wrap: wrap; margin-bottom: 10px; }
+.phase-player { align-self: center; font-weight: 700; color: var(--accent); margin-right: 4px; }
+.phase { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 4px 10px; display: flex; flex-direction: column; gap: 2px; opacity: .55; }
+.phase.on { opacity: 1; border-color: var(--accent); }
+.phase-name { font-size: 12px; font-weight: 600; }
+.subs { display: flex; gap: 6px; font-size: 10px; color: var(--muted); }
+.sub.on { color: var(--accent); font-weight: 700; }
+.pool { display: inline-flex; gap: 3px; align-items: center; font-size: 12px; }

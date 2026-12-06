@@ -1,5 +1,5 @@
 import type { Card, Color } from '@iac/cards';
-import type { Effect, Keyword } from './abilities.ts';
+import type { Effect, EquipBonus, Keyword, ManaSymbol } from './abilities.ts';
 
 export type PlayerId = number;
 
@@ -11,6 +11,8 @@ export interface CardObject {
   isCommander: boolean;
   /** Immagine da mostrare (l'illustrazione scelta nel mazzo, se c'è). */
   image?: string;
+  /** Parole chiave date da Equipaggiamenti (ricalcolate dal motore). */
+  extraKeywords?: Keyword[];
   /** Pedina creata da un effetto. */
   token?: { power: number; toughness: number; colors: Color[]; keywords: Keyword[] };
 }
@@ -26,12 +28,16 @@ export interface Permanent {
   deathtouched: boolean;
   /** Segnalini +1/+1. */
   counters?: number;
+  /** Equipaggiamento: la creatura (id dell'oggetto) a cui è attaccato. */
+  attachedTo?: number;
+  /** Bonus totale dagli Equipaggiamenti attaccati (ricalcolato dal motore). */
+  bonus?: EquipBonus;
 }
 
 /** Un oggetto in pila: una magia o un'abilità innescata. */
 export interface StackItem {
   id: number;
-  kind: 'spell' | 'trigger';
+  kind: 'spell' | 'trigger' | 'ability';
   source: CardObject;
   controller: PlayerId;
   effects: Effect[];
@@ -63,9 +69,14 @@ export interface PlayerState {
   /** Ha provato a pescare da un grimorio vuoto. */
   drewFromEmpty: boolean;
   colorIdentity: Color[];
+  /** Mana prodotto e non ancora speso (si svuota a ogni cambio di fase). */
+  manaPool: ManaSymbol[];
+  /** Mulligan fatti e se ha già tenuto la mano. */
+  mulligans: number;
+  kept: boolean;
 }
 
-export type Step = 'upkeep' | 'main1' | 'attack' | 'block' | 'main2' | 'end' | 'discard' | 'gameOver';
+export type Step = 'mulligan' | 'upkeep' | 'main1' | 'attack' | 'block' | 'main2' | 'end' | 'discard' | 'gameOver';
 
 export interface Attack {
   attacker: number; // id dell'oggetto
@@ -80,7 +91,14 @@ export interface Block {
 export type TargetRef = { kind: 'player'; id: PlayerId } | { kind: 'perm'; id: number };
 
 export type Action =
-  | { type: 'playLand'; card: number }
+  | { type: 'playLand'; card: number; /** Per le terre "puoi pagare N punti vita": undefined = decide il motore. */ payLife?: boolean }
+  /** TAPpa una fonte di mana: il mana va nella riserva. `choice`: il colore, se l'abilità ne offre più d'uno. */
+  | { type: 'activateMana'; perm: number; choice?: ManaSymbol }
+  /** Attiva un'abilità non di mana (indice in CardScript.activated). */
+  | { type: 'activate'; perm: number; ability: number; targets?: TargetRef[] }
+  | { type: 'mulligan' }
+  /** Tiene la mano mettendo in fondo le carte indicate (una per ogni mulligan dopo il primo). */
+  | { type: 'keep'; bottom: number[] }
   | { type: 'cast'; card: number; targets?: TargetRef[] }
   | { type: 'goToCombat' }
   | { type: 'declareAttackers'; attacks: Attack[] }

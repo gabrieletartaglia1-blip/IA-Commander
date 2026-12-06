@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Card } from '@iac/cards';
 import {
-  castableCards, createGame, creaturesOf, decide, findPerm, perform, planPayment, parseCost, randomDeck, runAI, scriptFor,
+  activatableAbilities, castableCards, createGame, creaturesOf, decide, findPerm, manaChoices, perform, planPayment, parseCost, power, randomDeck, runAI, scriptFor,
   type GameState, type PlayerSetup,
 } from '../src/index.ts';
 import { testIndex as idx } from './abilities.test.ts';
@@ -172,6 +172,69 @@ describe('pila e abilità innescate', () => {
     const pain = scriptFor(card({ name: 'Pain', typeLine: 'Land', oracleText: '{T}: Add {C}.\n{T}: Add {R} or {G}. This land deals 1 damage to you.' }));
     expect(pain.painLand).toBe(true);
     expect(pain.fullySupported).toBe(true);
+  });
+});
+
+describe('mulligan, mana a mano, abilità attivate', () => {
+  it('mulligan Commander: il primo è gratuito, poi una carta in fondo', () => {
+    const decks = [0, 1, 2, 3].map((i) => setup(`G${i}`, false, 'Tatyova, Benthic Druid', many('Forest', 99)));
+    const g = createGame(decks, 7);
+    expect(g.step).toBe('mulligan');
+    const first = g.waitingFor;
+    perform(g, first, { type: 'mulligan' });
+    expect(g.players[first].hand.length).toBe(7);
+    expect(() => perform(g, first, { type: 'keep', bottom: [g.players[first].hand[0].id] })).toThrow();
+    perform(g, first, { type: 'mulligan' });
+    perform(g, first, { type: 'keep', bottom: [g.players[first].hand[0].id] });
+    expect(g.players[first].hand.length).toBe(6);
+    expect(g.waitingFor).not.toBe(first);
+    for (let i = 0; i < 3; i++) perform(g, g.waitingFor, { type: 'keep', bottom: [] });
+    expect(g.step).toBe('main1');
+    expect(g.waitingFor).toBe(first);
+  });
+
+  it('shock land: il giocatore sceglie se pagare 2 vita', () => {
+    const shock = card({ name: 'Shock', typeLine: 'Land — Forest Island', oracleText: '({T}: Add {G} or {U}.)\nAs this land enters, you may pay 2 life. If you don\'t, it enters tapped.' });
+    for (const pay of [true, false]) {
+      const g = emptyGame();
+      const o = { id: g.nextId++, card: shock, owner: 0, isCommander: false };
+      g.players[0].hand.push(o);
+      perform(g, 0, { type: 'playLand', card: o.id, payLife: pay });
+      expect(findPerm(g, o.id)!.tapped).toBe(!pay);
+      expect(g.players[0].life).toBe(pay ? 38 : 40);
+    }
+  });
+
+  it('Exotic Orchard produce i colori delle terre avversarie; mana nella riserva', () => {
+    const orchard = card({ name: 'Exotic Orchard', typeLine: 'Land', oracleText: '{T}: Add one mana of any color that a land an opponent controls could produce.' });
+    const g = emptyGame();
+    const o = { id: g.nextId++, card: orchard, owner: 0, isCommander: false };
+    g.battlefield.push({ obj: o, controller: 0, tapped: false, enteredTurn: 0, damage: 0, deathtouched: false });
+    expect(manaChoices(g, 0, findPerm(g, o.id)!)).toEqual([]);
+    put(g, 1, 'Island');
+    put(g, 2, 'Mountain');
+    expect(manaChoices(g, 0, findPerm(g, o.id)!).sort()).toEqual(['R', 'U']);
+    perform(g, 0, { type: 'activateMana', perm: o.id, choice: 'R' });
+    expect(g.players[0].manaPool).toEqual(['R']);
+    const bolt = { id: g.nextId++, card: c('Lightning Bolt'), owner: 0, isCommander: false };
+    g.players[0].hand.push(bolt);
+    perform(g, 0, { type: 'cast', card: bolt.id, targets: [{ kind: 'player', id: 1 }] });
+    expect(g.players[0].manaPool).toEqual([]);
+  });
+
+  it('Equipaggiare dà il bonus alla creatura', () => {
+    const sword = card({ name: 'Spada', typeLine: 'Artifact — Equipment', oracleText: 'Equipped creature gets +2/+0 and has trample.\nEquip {1}' });
+    expect(scriptFor(sword).fullySupported).toBe(true);
+    const g = emptyGame();
+    put(g, 0, 'Forest');
+    const bears = put(g, 0, 'Grizzly Bears');
+    const so = { id: g.nextId++, card: sword, owner: 0, isCommander: false };
+    g.battlefield.push({ obj: so, controller: 0, tapped: false, enteredTurn: 0, damage: 0, deathtouched: false });
+    const opts = activatableAbilities(g, 0, findPerm(g, so.id)!);
+    expect(opts).toHaveLength(1);
+    perform(g, 0, { type: 'activate', perm: so.id, ability: 0, targets: [{ kind: 'perm', id: bears.id }] });
+    perform(g, 0, { type: 'resolve' });
+    expect(power(findPerm(g, bears.id)!)).toBe(4);
   });
 });
 
