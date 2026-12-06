@@ -25,12 +25,24 @@ Senza `sync-cards` l'app usa un piccolo pool di esempio (`cards.sample.json`).
 
 Opzioni di `sync-cards`: `--as-of AAAA-MM-GG` per usare un'altra data di riferimento, `--input file.json` per usare un file bulk già scaricato, `--out percorso`.
 
+## App desktop (Windows)
+
+L'app desktop (Electron) scarica da sola le carte al primo avvio, le salva sul computer e le aggiorna quando esce un nuovo set (o premendo "Aggiorna carte"). I mazzi restano salvati sul computer.
+
+```bash
+npm run desktop     # avvia l'app desktop in sviluppo
+npm run dist:win    # crea l'installer in apps/desktop/release/ (su Linux serve wine)
+```
+
+L'installer per Windows si può anche far costruire a GitHub: scheda **Actions → App desktop → Run workflow**, poi scarica l'artefatto `IA-Commander-Windows`.
+
 ## Struttura
 
 ```
 packages/cards   tipi delle carte, generazione del database, regole di costruzione
 packages/deck    modello del mazzo, import/export testo, validazione Commander
-apps/web         app React (Vite); manifest PWA presente, modalità offline in una fase successiva
+apps/web         app React (Vite), usata sia nel browser sia nell'app desktop
+apps/desktop     guscio Electron: finestra, salvataggio carte, pacchetto Windows
 ```
 
 ```bash

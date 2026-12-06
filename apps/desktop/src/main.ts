@@ -1,0 +1,78 @@
+import { app, BrowserWindow, ipcMain, shell } from 'electron';
+import { existsSync } from 'node:fs';
+import { readFile, rename, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { syncCards } from '../../../packages/cards/src/node-sync.ts';
+
+const cardsPath = () => join(app.getPath('userData'), 'cards.json');
+let syncing: Promise<string> | undefined;
+
+ipcMain.handle('cards:get', async () => (existsSync(cardsPath()) ? readFile(cardsPath(), 'utf8') : null));
+
+ipcMain.handle('cards:sync', (event) => {
+  // Una sola sincronizzazione alla volta.
+  syncing ??= (async () => {
+    try {
+      const db = await syncCards({ inputPath: process.env.IAC_BULK_FILE, onProgress: (p) => event.sender.send('cards:progress', p) });
+      const json = JSON.stringify(db);
+      const tmp = `${cardsPath()}.tmp`;
+      await writeFile(tmp, json);
+      await rename(tmp, cardsPath());
+      return json;
+    } finally {
+      syncing = undefined;
+    }
+  })();
+  return syncing;
+});
+
+function createWindow() {
+  const win = new BrowserWindow({
+    width: 1400,
+    height: 900,
+    minWidth: 900,
+    minHeight: 600,
+    backgroundColor: '#14161c',
+    title: 'IA Commander',
+    autoHideMenuBar: true,
+    show: false,
+    webPreferences: {
+      preload: join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+  win.setMenuBarVisibility(false);
+  win.once('ready-to-show', () => win.show());
+  // I link esterni (Scryfall, ecc.) si aprono nel browser.
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (url.startsWith('https://')) void shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  win.webContents.on('will-navigate', (e, url) => {
+    if (!url.startsWith('file://')) {
+      e.preventDefault();
+      if (url.startsWith('https://')) void shell.openExternal(url);
+    }
+  });
+  void win.loadFile(join(__dirname, '../web/index.html'));
+}
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    const w = BrowserWindow.getAllWindows()[0];
+    if (w) {
+      if (w.isMinimized()) w.restore();
+      w.focus();
+    }
+  });
+  app.whenReady().then(() => {
+    process.env.IAC_VERSION = app.getVersion();
+    createWindow();
+    app.on('activate', () => BrowserWindow.getAllWindows().length === 0 && createWindow());
+  });
+  app.on('window-all-closed', () => process.platform !== 'darwin' && app.quit());
+}

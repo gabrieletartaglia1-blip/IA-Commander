@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { DeckList } from './DeckList.tsx';
 import { Editor } from './Editor.tsx';
-import { useCardData, useDecks } from './data.ts';
+import { desktop, useCardData, useDecks } from './data.ts';
 
 export function App() {
-  const { data, error, loading, reload } = useCardData();
+  const { data, error, loading, progress, reload } = useCardData();
   const { decks, save, remove } = useDecks();
   const [openId, setOpenId] = useState<string>();
   const open = decks.find((d) => d.id === openId);
@@ -19,11 +19,19 @@ export function App() {
             {data.sample && ' · pool di esempio'}
           </span>
         )}
-        <button onClick={reload} disabled={loading}>{loading ? 'Carico…' : 'Aggiorna carte'}</button>
+        <button onClick={reload} disabled={loading}>{loading ? 'Aggiorno…' : 'Aggiorna carte'}</button>
       </header>
-      {data?.sample && (
+      {progress && (
+        <div className="notice progress">
+          {progress.phase === 'meta' ? 'Contatto Scryfall…' : `Scarico le carte da Scryfall: ${(progress.loaded / 1e6).toFixed(0)}${progress.total ? ` di ${(progress.total / 1e6).toFixed(0)}` : ''} MB`}
+          {progress.total ? <progress max={progress.total} value={progress.loaded} /> : <progress />}
+          {!data && <div className="muted">È il primo avvio: serve qualche minuto, poi le carte restano sul computer.</div>}
+        </div>
+      )}
+      {data?.sample && !progress && (
         <p className="notice">
-          Stai usando un piccolo pool di carte di esempio. Per avere tutte le carte uscite esegui <code>npm run sync-cards</code>.
+          Stai usando un piccolo pool di carte di esempio.{' '}
+          {desktop ? 'Premi "Aggiorna carte" per scaricare tutte le carte uscite.' : <>Per avere tutte le carte uscite esegui <code>npm run sync-cards</code>.</>}
         </p>
       )}
       {error && <p className="notice warn">{error}</p>}

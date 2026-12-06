@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildCardDb, CardIndex } from '../src/index.ts';
+import { buildCardDb, CardIndex, needsRefresh } from '../src/index.ts';
 import { sc, SAMPLE } from './fixtures.ts';
 
 const AS_OF = '2026-12-06';
@@ -19,6 +19,19 @@ describe('buildCardDb', () => {
     const db = buildCardDb([future, old], AS_OF);
     expect(db.cards).toHaveLength(1);
     expect(db.cards[0].firstReleased).toBe('2019-05-01');
+  });
+
+  it('ricorda la prossima uscita e dice quando aggiornare', () => {
+    const db = buildCardDb([
+      sc({ name: 'Old Card' }),
+      sc({ name: 'Soon', released_at: '2027-01-10' }),
+      sc({ name: 'Later', released_at: '2027-02-20' }),
+      sc({ name: 'Arena Soon', released_at: '2026-12-20', games: ['arena'], digital: true }),
+    ], AS_OF);
+    expect(db.nextRelease).toBe('2027-01-10');
+    expect(needsRefresh(db, '2026-12-10')).toBe(false);
+    expect(needsRefresh(db, '2027-01-10')).toBe(true);
+    expect(needsRefresh({ asOf: AS_OF }, '2026-12-25')).toBe(true);
   });
 
   it('una carta che esce oggi è valida', () => {
