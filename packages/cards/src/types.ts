@@ -70,6 +70,8 @@ export interface CardDbFile {
   sourceUpdatedAt?: string;
   /** Prossima uscita nota di un set (YYYY-MM-DD): da quel giorno il database va rigenerato. */
   nextRelease?: string;
+  /** Versione delle regole con cui è stato generato: se è più vecchia di CARD_DB_BUILDER_VERSION va rigenerato. */
+  builderVersion?: number;
   /** Nomi dei set, per codice. Presente dai database che includono le stampe. */
   sets?: Record<string, string>;
   cards: Card[];
@@ -120,8 +122,12 @@ export interface ScryfallCard {
   edhrec_rank?: number;
 }
 
+/** Sale quando cambiano le regole di generazione (2: carte legali degli Un-set). */
+export const CARD_DB_BUILDER_VERSION = 2;
+
 /** Il database va rigenerato? Sì se è uscito un set nuovo o se è più vecchio di `maxAgeDays`. */
-export function needsRefresh(db: Pick<CardDbFile, 'asOf' | 'nextRelease'>, today: string, maxAgeDays = 14): boolean {
+export function needsRefresh(db: Pick<CardDbFile, 'asOf' | 'nextRelease' | 'builderVersion'>, today: string, maxAgeDays = 14): boolean {
+  if ((db.builderVersion ?? 1) < CARD_DB_BUILDER_VERSION) return true;
   if (db.nextRelease && today >= db.nextRelease) return true;
   const age = (Date.parse(today) - Date.parse(db.asOf)) / 86_400_000;
   return age >= maxAgeDays;

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { Card, CardIndex } from '@iac/cards';
-import { arePartners, canBeCommander, canBeInCommandZone, canHavePartner, frontTypeLine, maxCopies } from '@iac/cards';
+import { arePartners, canBeCommander, canBeInCommandZone, canHavePartner, frontTypeLine, hasAnyType, maxCopies } from '@iac/cards';
 import type { Deck } from '@iac/deck';
 import { addCard, exportDeckList, rename, setArt, setCommanders, setQty, validateDeck } from '@iac/deck';
 import { ArtPicker } from './ArtPicker.tsx';
@@ -55,8 +55,13 @@ export function Editor({ deck, index, onChange, onBack }: Props) {
 
   const results = useMemo(() => {
     if (choosingCommander) return index.search({ text: query, type: type || undefined, limit: 60 }, canBeCommander);
-    return index.search({ text: query, type: type || undefined, withinIdentity: onlyIdentity ? v.identity : undefined, limit: 60 });
-  }, [index, query, type, onlyIdentity, v.identity, choosingCommander]);
+    // Dentro l'identità, o ammessa da un Rulebreaker del comandante.
+    const fits = (c: Card) => {
+      const outside = c.colorIdentity.filter((col) => !v.identity.includes(col));
+      return !outside.length || v.rules.allowsOffIdentity(c) || (outside.length === 1 && hasAnyType(c, v.rules.extraColorTypes));
+    };
+    return index.search({ text: query, type: type || undefined, limit: 60 }, onlyIdentity ? fits : undefined);
+  }, [index, query, type, onlyIdentity, v.identity, v.rules, choosingCommander]);
 
   // I possibili secondi comandanti, anche di altri colori: allargano l'identità del mazzo.
   const partnerResults = useMemo(() => {
@@ -93,7 +98,7 @@ export function Editor({ deck, index, onChange, onBack }: Props) {
         <button onClick={onBack}>← Mazzi</button>
         <input className="deck-title" value={deck.name} onChange={(e) => onChange(rename(deck, e.target.value))} />
         <Identity colors={v.identity} />
-        <span className={v.legal ? 'ok' : 'warn'}>{v.size}/100</span>
+        <span className={v.legal ? 'ok' : 'warn'}>{v.size}/100{v.rules.noMaxSize && '+'}</span>
         <button onClick={copy}>{copied ? 'Copiata!' : 'Copia lista'}</button>
       </div>
 
@@ -110,6 +115,7 @@ export function Editor({ deck, index, onChange, onBack }: Props) {
             </div>
           ))}
 
+          {v.rules.rulebreakers.map((t) => <p key={t} className="muted rulebreaker">{t}</p>)}
           {v.issues.length > 0 && (
             <details className="issues" open={v.issues.length <= 6}>
               <summary>{v.issues.length === 1 ? '1 problema' : `${v.issues.length} problemi`} di legalità</summary>

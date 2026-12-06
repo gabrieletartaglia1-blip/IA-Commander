@@ -1,12 +1,15 @@
 import type { Card, CardDbFile, CardFace, Color, Printing, ScryfallCard } from './types.ts';
-import { COLORS } from './types.ts';
+import { CARD_DB_BUILDER_VERSION, COLORS } from './types.ts';
 
 /** Layout che non sono carte da mazzo. */
 const NON_DECK_LAYOUTS = new Set([
   'token', 'double_faced_token', 'emblem', 'art_series', 'planar', 'scheme', 'vanguard', 'reversible_card',
 ]);
-/** Tipi di set che non contano come "uscita" di una carta. */
-const IGNORED_SET_TYPES = new Set(['memorabilia', 'token', 'minigame', 'alchemy', 'funny']);
+/**
+ * Tipi di set che non contano come "uscita" di una carta. I set "funny" (Un-set, ecc.) contano:
+ * alcune loro carte sono legali in Commander, e lo decide il campo legalities di Scryfall.
+ */
+const IGNORED_SET_TYPES = new Set(['memorabilia', 'token', 'minigame', 'alchemy']);
 
 export function oracleIdOf(c: ScryfallCard): string | undefined {
   return c.oracle_id ?? c.card_faces?.[0]?.oracle_id;
@@ -128,6 +131,7 @@ export class CardDbBuilder {
     cards.sort((a, b) => a.name.localeCompare(b.name));
     return {
       format: 1,
+      builderVersion: CARD_DB_BUILDER_VERSION,
       asOf: this.asOf,
       generatedAt: (meta.now ?? new Date()).toISOString(),
       sourceUpdatedAt: meta.sourceUpdatedAt,
