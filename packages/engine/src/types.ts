@@ -40,6 +40,20 @@ export interface CardObject {
   /** Trasformata: `card` è il retro, qui la carta originale (e la sua immagine). */
   front?: Card;
   frontImage?: string;
+  /** Lanciata con Conferire: è un'Aura finché è attaccata. */
+  bestowed?: boolean;
+  /** Riconfigurare: attaccata, non è una creatura. */
+  reconfigured?: boolean;
+  /** Lanciata con Curvatura / Lampo di guerra / pagando la Prole. */
+  warped?: boolean;
+  blitzed?: boolean;
+  offspringPaid?: boolean;
+  /** Colori di mana spesi per lanciarla (Bagliore). */
+  colorsSpent?: number;
+  /** Copia della magia preparata: l'id della creatura che la prepara. */
+  prepCopyOf?: number;
+  /** Pedina copia di Myriad: va in esilio a fine combattimento. */
+  myriad?: boolean;
   /** Pedina creata da un effetto. */
   token?: { power: number; toughness: number; colors: Color[]; keywords: Keyword[] };
 }
@@ -80,6 +94,10 @@ export interface Permanent {
   holding?: number[];
   /** Controllore prima che un'Aura lo rubasse. */
   stolenFrom?: PlayerId;
+  /** Bonus "fino al tuo prossimo turno" (scade all'inizio del turno di `until`). */
+  ntBonus?: { power: number; toughness: number; keywords: Keyword[]; until: PlayerId };
+  /** Abilità ottenute in modo permanente (es. "gains flying" senza durata). */
+  permKw?: Keyword[];
   /** Aura che incanta un giocatore (Maledizioni). */
   enchantedPlayer?: PlayerId;
   /** Forza/costituzione calcolate (caratteristiche definite, soglia). */
@@ -106,6 +124,16 @@ export interface Permanent {
   threatenedFrom?: PlayerId;
   /** Abilità "una volta per turno": indice -> turno in cui è stata usata. */
   usedTurn?: Record<number, number>;
+  /** Segnalini storditore. */
+  stun?: number;
+  /** Segnalini con un nome (spora, carica…). */
+  named?: Record<string, number>;
+  /** Lampo di guerra: si sacrifica a fine turno. */
+  blitzed?: boolean;
+  /** Curvatura: va in esilio a fine turno. */
+  warped?: boolean;
+  /** Preparata: si può lanciare la copia della magia. */
+  prepared?: boolean;
 }
 
 /** Un oggetto in pila: una magia o un'abilità innescata. */
@@ -121,6 +149,8 @@ export interface StackItem {
   text: string;
   /** L'abilità si innesca ma il motore non sa ancora cosa fa: si risolve senza effetto. */
   unsupported?: boolean;
+  /** Il giocatore dell'evento ("that player"). */
+  subjectPlayer?: PlayerId;
   /** X pagata. */
   x?: number;
   /** Lanciata con flashback: va in esilio invece che nel cimitero. */
@@ -143,20 +173,23 @@ export interface StackItem {
   copy?: boolean;
   /** Costo di mantenimento da pagare, altrimenti si sacrifica il permanente. */
   upkeep?: { perm: number; cost: string; what: string };
+  /** L'oggetto che ha innescato l'abilità (la creatura che è entrata…). */
+  subject?: number;
 }
 
 /** Scelte del giocatore umano che il motore non fa al posto suo. */
 export type Choice =
   | { kind: 'type'; perm: number }
-  | { kind: 'color'; perm: number }
+  /** Un colore: per un permanente, o (mana) da aggiungere alla riserva tra `options`. */
+  | { kind: 'color'; perm: number; mana?: boolean; options?: ('W' | 'U' | 'B' | 'R' | 'G')[] }
   | { kind: 'protector'; perm: number; options: PlayerId[] }
   /** Una carta (o nessuna, se facoltativa) da una zona: in mano, in cima al grimorio o sul campo. */
-  | { kind: 'card'; ids: number[]; zone: 'library' | 'graveyard' | 'exile'; dest: 'hand' | 'top' | 'battlefield'; optional?: boolean; shuffle?: boolean }
+  | { kind: 'card'; ids: number[]; zone: 'library' | 'graveyard' | 'exile' | 'hand'; dest: 'hand' | 'top' | 'battlefield' | 'discard'; optional?: boolean; from?: PlayerId; thenDraw?: number; shuffle?: boolean; tapped?: boolean; max?: number; rest?: { ids: number[]; to: 'bottom' | 'graveyard' } }
   | { kind: 'discard'; n: number }
   /** Un permanente da sacrificare (facoltativo): Sfruttare. */
-  | { kind: 'sacrifice'; perm: number; ids: number[]; why: 'exploit' }
+  | { kind: 'sacrifice'; perm: number; ids: number[]; why: 'exploit' | 'edict' | 'vraska' | 'devour'; n?: number }
   /** Sì o no. */
-  | { kind: 'yesno'; perm: number; why: 'unleash' | 'explore' | 'extort' };
+  | { kind: 'yesno'; perm: number; why: 'unleash' | 'explore' | 'extort' | 'riot' | 'graft'; other?: number };
 
 export interface PlayerState {
   id: PlayerId;
@@ -227,6 +260,8 @@ export type Action =
       targets?: TargetRef[];
       /** Permanenti scelti per il costo: chi equipaggia, chi va in stazione, cosa sacrificare. */
       choose?: number[];
+      /** Abilità "−X" dei planeswalker: il valore di X. */
+      x?: number;
     }
   | { type: 'mulligan' }
   /** Tiene la mano mettendo in fondo le carte indicate (una per ogni mulligan dopo il primo). */
@@ -255,7 +290,18 @@ export type Action =
       entwine?: boolean;
       /** Fuga: le carte del cimitero da esiliare. */
       exile?: number[];
+      /** Conferire, Curvatura, Lampo di guerra, Prole. */
+      bestow?: boolean;
+      warp?: boolean;
+      blitz?: boolean;
+      offspring?: boolean;
+      /** Vittima: la creatura sacrificata per copiare la magia. */
+      casualty?: number;
+      /** Patteggiare: il permanente sacrificato. */
+      bargain?: number;
     }
+  /** Trasmutare: scarta la carta pagando il costo e cerca una carta con lo stesso valore di mana. */
+  | { type: 'transmute'; card: number }
   /** Predire: esilia a faccia in giù pagando {2}. */
   | { type: 'foretell'; card: number }
   /** Ninjutsu: rimetti in mano un attaccante non bloccato e metti questa carta al suo posto. */
@@ -321,11 +367,23 @@ export interface GameState {
   priority?: { item: number; passed: PlayerId[] };
   /** Pescate rimandate al prossimo mantenimento. */
   delayedDraws?: { player: PlayerId; n: number }[];
+  /** Emblemi dei giocatori. */
+  emblems?: { player: PlayerId; obj: CardObject }[];
+  /** Turni extra da giocare (in ordine). */
+  extraTurns?: PlayerId[];
+  /** Le magie creatura di questo giocatore non possono essere neutralizzate in questo turno. */
+  uncounterable?: { player: PlayerId; turn: number }[];
+  /** Effetti rimandati alla fine del turno ("At the beginning of the next end step…"). */
+  delayedEnd?: { player: PlayerId; untapLands: number }[];
+  /** Permanenti fuori fase: tornano al prossimo turno del loro controllore. */
+  phased?: Permanent[];
   /** Carte sospese (segnalini tempo) e carte complottate (dal turno indicato). */
   suspended?: { player: PlayerId; obj: number; time: number }[];
   plotted?: { player: PlayerId; obj: number; turn: number }[];
   /** Carte predette (esiliate a faccia in giù) e il turno in cui lo sono state. */
   foretold?: { player: PlayerId; obj: number; turn: number }[];
+  /** Curvatura: carte esiliate a fine turno, da rilanciare in un turno successivo. */
+  warped?: { player: PlayerId; obj: number; turn: number }[];
   /** Turno in cui tutto il danno da combattimento è prevenuto. */
   preventCombatTurn?: number;
   /** Magie con Ripresa in esilio, da rilanciare al prossimo mantenimento di chi le ha lanciate. */
