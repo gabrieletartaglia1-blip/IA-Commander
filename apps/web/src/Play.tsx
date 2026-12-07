@@ -42,6 +42,8 @@ import {
   creaturesOf,
   sacrificeCandidates,
   stationCandidates,
+  unearthable,
+  planCast,
 } from '@iac/engine';
 import type { ActivatedAbility, Attack, Block, CardObject, Effect, GameState, ManaSymbol, Permanent, PlayerId, PlayerSetup, StackItem, TargetRef } from '@iac/engine';
 import { CardPreview, ManaCost } from './Mana.tsx';
@@ -177,6 +179,7 @@ interface CastOpts {
   kicked?: boolean;
   buyback?: boolean;
   sacrifice?: number;
+  evoke?: boolean;
 }
 
 const AI_DELAY = 280;
@@ -258,6 +261,7 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
   const lands = new Set(playableLands(s, ME).map((o) => o.id));
   const cyclable = new Set(cyclableCards(s, ME).map((o) => o.id));
   const morphable = new Set(morphCastable(s, ME).map((o) => o.id));
+  const unearthIds = new Set(unearthable(s, ME).map((o) => o.id));
   const me = s.players[ME];
 
   const clickHand = (o: CardObject) => {
@@ -270,10 +274,11 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
       if (n > 0) return setMode({ kind: 'payLife', obj: o, n });
       return act({ type: 'playLand', card: o.id });
     }
+    if (unearthIds.has(o.id) && !castable.has(o.id)) return act({ type: 'unearth', card: o.id });
     const canCycle = cyclable.has(o.id);
     const sc = scriptFor(o.card);
     const morph = morphable.has(o.id);
-    const choices = modeCount(o) > 0 || sc.xCount > 0 || !!sc.kicker || !!sc.buyback || morph;
+    const choices = modeCount(o) > 0 || sc.xCount > 0 || !!sc.kicker || !!sc.buyback || morph || !!sc.evoke;
     if (castable.has(o.id) && !canCycle && !choices) return castWith(o);
     if (castable.has(o.id) || canCycle || morph) setMode({ kind: 'handMenu', obj: o, castable: castable.has(o.id), cyclable: canCycle, x: maxX(s, ME, o), kicked: false, morph });
   };
@@ -285,7 +290,7 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
       return setMode({ kind: 'pick', title: `${o.card.name}: scegli la creatura da sacrificare`, cands, chosen: [], done: ([id]) => castWith(o, castMode, { ...opts, sacrifice: id }) });
     }
     const effects = targetedEffects(o, castMode, opts.kicked);
-    const extra = { ...(castMode !== undefined && { mode: castMode }), ...(opts.x && { x: opts.x }), ...(opts.kicked && { kicked: true }), ...(opts.buyback && { buyback: true }), ...(opts.sacrifice !== undefined && { sacrifice: opts.sacrifice }) };
+    const extra = { ...(castMode !== undefined && { mode: castMode }), ...(opts.x && { x: opts.x }), ...(opts.kicked && { kicked: true }), ...(opts.buyback && { buyback: true }), ...(opts.sacrifice !== undefined && { sacrifice: opts.sacrifice }), ...(opts.evoke && { evoke: true }) };
     if (effects.length === 0) return act({ type: 'cast', card: o.id, ...extra });
     setMode({ kind: 'target', obj: o, effects, chosen: [], castMode, cast: opts });
   };
@@ -296,7 +301,7 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
     if (chosen.length === mode.effects.length) {
       if (mode.activation) act({ type: 'activate', perm: mode.activation.perm, ability: mode.activation.index, targets: chosen, ...(mode.activation.choose && { choose: mode.activation.choose }) });
       else if (mode.resolving) act({ type: 'resolve', targets: chosen, ...(mode.resolveMode !== undefined && { mode: mode.resolveMode }) });
-      else act({ type: 'cast', card: mode.obj.id, targets: chosen, ...(mode.castMode !== undefined && { mode: mode.castMode }), ...(mode.cast?.x && { x: mode.cast.x }), ...(mode.cast?.kicked && { kicked: true }), ...(mode.cast?.buyback && { buyback: true }), ...(mode.cast?.sacrifice !== undefined && { sacrifice: mode.cast.sacrifice }) });
+      else act({ type: 'cast', card: mode.obj.id, targets: chosen, ...(mode.castMode !== undefined && { mode: mode.castMode }), ...(mode.cast?.x && { x: mode.cast.x }), ...(mode.cast?.kicked && { kicked: true }), ...(mode.cast?.buyback && { buyback: true }), ...(mode.cast?.sacrifice !== undefined && { sacrifice: mode.cast.sacrifice }), ...(mode.cast?.evoke && { evoke: true }) });
     }
     else setMode({ ...mode, chosen });
   };
@@ -483,12 +488,12 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
             <Controls s={s} mode={mode} myTurn={myTurnToAct} act={act} setMode={setMode} skipTarget={skipTarget} resolveTop={resolveTop} resolveWithMode={resolveWithMode} activate={activate} castWith={castWith} />
           </div>
           <div className="hand">
-            {[...me.commandZone, ...me.hand, ...me.graveyard.filter((o) => castable.has(o.id))].map((o) => {
+            {[...me.commandZone, ...me.hand, ...me.graveyard.filter((o) => castable.has(o.id) || unearthIds.has(o.id))].map((o) => {
               const inCZ = me.commandZone.includes(o);
               const inGY = me.graveyard.includes(o);
               const cls = [
                 'card-tile',
-                castable.has(o.id) || lands.has(o.id) || cyclable.has(o.id) || morphable.has(o.id) ? 'can-act' : '',
+                castable.has(o.id) || lands.has(o.id) || cyclable.has(o.id) || morphable.has(o.id) || unearthIds.has(o.id) ? 'can-act' : '',
                 (mode.kind === 'discard' || mode.kind === 'bottom') && mode.cards.includes(o.id) ? 'selected' : '',
                 mode.kind === 'target' && mode.obj.id === o.id ? 'selected' : '',
                 inCZ ? 'commander' : '',
@@ -507,7 +512,8 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
                     </>
                   )}
                   {inCZ && <span className="tile-badge">Zona di comando{commanderTax(me, o) ? ` · tassa +${commanderTax(me, o)}` : ''}</span>}
-                  {inGY && <span className="tile-badge">Flashback dal cimitero {scriptFor(o.card).flashback}</span>}
+                  {inGY && castable.has(o.id) && <span className="tile-badge">Flashback dal cimitero {scriptFor(o.card).flashback}</span>}
+                  {inGY && !castable.has(o.id) && <span className="tile-badge">Dissotterra {scriptFor(o.card).unearth}</span>}
                   {!scriptFor(o.card).fullySupported && <span className="tile-warn" title="Alcune abilità di questa carta non sono ancora gestite">⚠</span>}
                 </button>
               );
@@ -633,7 +639,8 @@ function Controls({
             <input type="checkbox" checked={mode.kicked} onChange={(e) => setMode({ ...mode, kicked: e.target.checked, x: maxX(s, ME, mode.obj, e.target.checked) })} /> Kicker {sc.kicker}
           </label>
         )}
-        {mode.castable && !n && <button className="primary" onClick={() => castWith(mode.obj, undefined, opts)}>Lancia</button>}
+        {mode.castable && !n && (!sc.evoke || !!planCast(s, ME, mode.obj, opts)) && <button className="primary" onClick={() => castWith(mode.obj, undefined, opts)}>Lancia</button>}
+        {mode.castable && sc.evoke && !!planCast(s, ME, mode.obj, { evoke: true }) && <button onClick={() => castWith(mode.obj, undefined, { evoke: true })}>Evoca {sc.evoke}</button>}
         {mode.castable && Array.from({ length: n }, (_, i) => {
           const label = modeLabel(mode.obj, i);
           return (

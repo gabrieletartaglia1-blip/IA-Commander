@@ -110,6 +110,16 @@ export interface SelfStatics {
   noMaxHand?: boolean;
   /** "Puoi giocare una terra aggiuntiva in ciascuno dei tuoi turni." */
   extraLand?: number;
+  /** "Non può essere bloccata da più di una creatura." */
+  maxBlockers?: number;
+  /** "Se è stata potenziata, entra con N segnalini +1/+1." */
+  kickedCounters?: number;
+  /** Svanire N: entra con N segnalini tempo. */
+  vanishing?: number;
+  /** Fama N. */
+  renown?: number;
+  /** Sete di sangue N. */
+  bloodthirst?: number;
 }
 
 /** Effetto statico sulle tue creature ("Creatures you control get +1/+1"). */
@@ -146,6 +156,7 @@ export type PermanentFilter =
   | 'nonland permanent'
   | 'permanent'
   | 'land'
+  | 'artifact or creature'
   | 'creature you control';
 
 export type Effect =
@@ -153,6 +164,16 @@ export type Effect =
   | { kind: 'gainLife'; n: number }
   /** "Puoi giocare una terra aggiuntiva in questo turno." */
   | { kind: 'extraLand' }
+  /** "Rimetti ~ in mano al proprietario" (dal cimitero, dopo che è morta). */
+  | { kind: 'returnSelfToHand' }
+  /** Prende il controllo di un permanente fino a fine turno, lo STAPpa e gli dà rapidità. */
+  | { kind: 'threaten'; target: PermanentFilter }
+  /** Previene i prossimi N danni a un bersaglio in questo turno. */
+  | { kind: 'prevent'; n: number; target: 'any' | 'creature' }
+  /** Mostruosità N. */
+  | { kind: 'monstrosity'; n: number }
+  /** Sacrifica ~ (Evocare). */
+  | { kind: 'sacrificeSelf' }
   | { kind: 'eachOpponentLoses'; n: number }
   | { kind: 'damage'; n: number; target: 'any' | 'creature' | 'player' | 'opponent' }
   | { kind: 'damageEachOpponent'; n: number }
@@ -200,7 +221,7 @@ export type TriggerEvent =
   /** Eventi su altri oggetti: una terra entra, lanci una magia, una creatura muore o entra. */
   | 'landfall' | 'cast' | 'creatureDies' | 'creatureEtb'
   /** Guadagni punti vita; una Classe raggiunge un livello. */
-  | 'gainLife' | 'levelReached' | 'sacrifice';
+  | 'gainLife' | 'levelReached' | 'sacrifice' | 'monstrous';
 
 /** Per gli eventi su altri oggetti: di chi devono essere e se contano anche questo permanente. */
 export interface TriggerFilter {
@@ -248,7 +269,7 @@ export type EntersTappedUnless =
 export function effectNeedsTarget(e: Effect): boolean {
   if (e.kind === 'pump') return !!e.target;
   if (e.kind === 'counters') return e.on === 'target';
-  return e.kind === 'counter' || e.kind === 'damage' || e.kind === 'destroy' || e.kind === 'exile' || e.kind === 'bounce' || e.kind === 'attach' || e.kind === 'tap' || e.kind === 'untap';
+  return e.kind === 'counter' || e.kind === 'damage' || e.kind === 'threaten' || e.kind === 'prevent' || e.kind === 'destroy' || e.kind === 'exile' || e.kind === 'bounce' || e.kind === 'attach' || e.kind === 'tap' || e.kind === 'untap';
 }
 
 export interface CardScript {
@@ -299,6 +320,16 @@ export interface CardScript {
   delve?: boolean;
   /** Improvvisare: artefatti TAPpati pagano il generico. */
   improvise?: boolean;
+  /** Evocare: costo alternativo, si sacrifica quando entra. */
+  evoke?: string;
+  /** Cascata (quante volte). */
+  cascade?: number;
+  /** Ripresa: dalla mano, si esilia e si rilancia al tuo prossimo mantenimento. */
+  rebound?: boolean;
+  /** Dissotterrare: costo per riportarla dal cimitero per un turno. */
+  unearth?: string;
+  /** Arma vivente: entra con un Germe 0/0 a cui si attacca. */
+  livingWeapon?: boolean;
   /** Sezioni a soglia (Stazione, Level up, Classi). */
   tiers?: Tier[];
   /** Stazione: diventa una creatura artefatto da N segnalini carica. */
@@ -386,6 +417,7 @@ function filterFrom(s: string): PermanentFilter | undefined {
     artifact: 'artifact',
     enchantment: 'enchantment',
     'artifact or enchantment': 'artifact or enchantment',
+    'artifact or creature': 'artifact or creature',
     planeswalker: 'planeswalker',
     'nonland permanent': 'nonland permanent',
     permanent: 'permanent',
@@ -402,6 +434,12 @@ export function parseEffectSentence(sentence: string): Effect[] | undefined {
   if ((m = new RegExp(`^(?:You )?[Dd]raw ${NUM_RE} cards?$`).exec(s))) return [{ kind: 'draw', n: num(m[1]) }];
   if ((m = new RegExp(`^(?:You )?[Gg]ain ${NUM_RE} life$`).exec(s))) return [{ kind: 'gainLife', n: num(m[1]) }];
   if (/^You may play an additional land this turn$/.test(s)) return [{ kind: 'extraLand' }];
+  if (/^[Rr]eturn ~ to its owner's hand$/.test(s)) return [{ kind: 'returnSelfToHand' }];
+  if ((m = /^Gain control of target (creature|artifact or creature|artifact|permanent) until end of turn\. Untap (?:that (?:creature|permanent|artifact)|it)\. (?:It|That creature) gains haste until end of turn$/.exec(s))) {
+    return [{ kind: 'threaten', target: filterFrom(m[1])! }];
+  }
+  if ((m = new RegExp(`^Prevent the next ${NUM_RE} damage that would be dealt to (any target|target creature) this turn$`).exec(s))) return [{ kind: 'prevent', n: num(m[1]), target: m[2] === 'any target' ? 'any' : 'creature' }];
+  if ((m = /^Monstrosity (\d+|X)$/.exec(s))) return [{ kind: 'monstrosity', n: num(m[1]) }];
   if ((m = new RegExp(`^(?:You )?[Ll]ose ${NUM_RE} life$`).exec(s))) return [{ kind: 'loseLife', n: num(m[1]) }];
   if ((m = new RegExp(`^Each opponent loses ${NUM_RE} life and you gain ${NUM_RE} life$`).exec(s))) return [{ kind: 'eachOpponentLoses', n: num(m[1]) }, { kind: 'gainLife', n: num(m[2]) }];
   if ((m = new RegExp(`^You draw ${NUM_RE} cards? and (?:you )?lose ${NUM_RE} life$`).exec(s))) return [{ kind: 'draw', n: num(m[1]) }, { kind: 'loseLife', n: num(m[2]) }];
@@ -584,6 +622,8 @@ const TRIGGERS: [RegExp, TriggerEvent[]][] = [
   [/^When(?:ever)? ~ enters(?: the battlefield)? or dies, (.+)$/, ['etb', 'dies']],
   [/^When(?:ever)? ~ enters(?: the battlefield)?, (.+)$/, ['etb']],
   [/^When(?:ever)? ~ dies, (.+)$/, ['dies']],
+  [/^When ~ is put into a graveyard from the battlefield, (.+)$/, ['dies']],
+  [/^When ~ becomes monstrous, (.+)$/, ['monstrous']],
   [/^Whenever ~ attacks, (.+)$/, ['attacks']],
   [/^At the beginning of your upkeep, (.+)$/, ['upkeep']],
   [/^At the beginning of your end step, (.+)$/, ['endStep']],
@@ -646,6 +686,9 @@ function kwList(s: string): Keyword[] | undefined {
 /** Più frasi separate da punto: tutte devono essere riconosciute. */
 function parseEffects(text: string): Effect[] | undefined {
   // Prima prova la riga intera (alcune forme contengono più frasi), poi frase per frase.
+  // "It deals/gets …" all'inizio è la carta stessa; "… counter on it" solo se non c'è un bersaglio a cui riferirsi.
+  text = text.replace(/^[Ii]t (deals|gets|gains)\b/, '~ $1');
+  if (!/\btarget\b/.test(text)) text = text.replace(/ counters? on it\b/g, (x) => x.replace(/it$/, '~'));
   const whole = parseEffectSentence(text);
   if (whole) return whole;
   const sentences = text.split(/(?<=\.)\s+/).filter(Boolean);
@@ -762,6 +805,18 @@ export function scriptFor(card: Card): CardScript {
     if (l0 === 'You may look at the top card of your library any time') return;
     if (l0 === '~ can block only creatures with flying') { st.blockOnlyFlyers = true; return; }
     if ((sm = /^~ can't be blocked by creatures with power (\d+) or less$/.exec(l0))) { st.evadePowerAtMost = Number(sm[1]); return; }
+    if (l0 === "~ can't be blocked by more than one creature") { st.maxBlockers = 1; return; }
+    if ((sm = new RegExp(`^If ~ was kicked, it enters(?: the battlefield)? with ${NUM_RE} \\+1/\\+1 counters? on it$`).exec(l0)) && !isSpell) { st.kickedCounters = num(sm[1]); return; }
+    if ((sm = /^(Vanishing|Renown|Bloodthirst) (\d+)$/.exec(l0))) {
+      const k = sm[1] === 'Vanishing' ? 'vanishing' : sm[1] === 'Renown' ? 'renown' : 'bloodthirst';
+      st[k] = Number(sm[2]);
+      return;
+    }
+    if ((sm = /^Evoke ((?:\{[0-9WUBRGC]\})+)$/.exec(l0))) { script.evoke = sm[1]; return; }
+    if ((sm = /^Unearth ((?:\{[0-9WUBRGC]\})+)$/.exec(l0))) { script.unearth = sm[1]; return; }
+    if (l0 === 'Cascade') { script.cascade = (script.cascade ?? 0) + 1; return; }
+    if (l0 === 'Rebound' && isSpell) { script.rebound = true; return; }
+    if (l0 === 'Living weapon') { script.livingWeapon = true; return; }
     if ((sm = new RegExp(`^~ enters(?: the battlefield)? with ${NUM_RE} -1/-1 counters? on it$`).exec(l0))) { st.entersWithCounters = -num(sm[1]); return; }
     if ((sm = /^Protection from (white|blue|black|red|green)(?: and from (white|blue|black|red|green))?$/.exec(l0))) {
       const map: Record<string, Color> = { white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' };

@@ -50,7 +50,8 @@ describe('lettura delle abilità', () => {
   });
   it('abilità quando entra e terre che entrano TAPpate', () => {
     expect(s('Mulldrifter').etbEffects).toEqual([{ kind: 'draw', n: 2 }]);
-    expect(s('Mulldrifter').unsupported).toEqual(['Evoke {2}{U}']);
+    expect(s('Mulldrifter').unsupported).toEqual([]);
+    expect(s('Mulldrifter').evoke).toBe('{2}{U}');
     expect(s('Temple of Mystery').entersTapped).toBe(true);
     expect(s('Temple of Mystery').manaAbilities[0].produces).toEqual([['G', 'U']]);
   });
