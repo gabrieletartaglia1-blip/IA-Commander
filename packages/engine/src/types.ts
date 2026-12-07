@@ -15,6 +15,8 @@ export interface CardObject {
   isToken?: boolean;
   /** Parole chiave date da Equipaggiamenti (ricalcolate dal motore). */
   extraKeywords?: Keyword[];
+  /** Tornata come incantesimo (Glimmer): non è più una creatura. */
+  glimmer?: boolean;
   /** Lanciata pagando il kicker. */
   kicked?: boolean;
   /** La X pagata quando è stata lanciata. */
@@ -175,21 +177,23 @@ export interface StackItem {
   upkeep?: { perm: number; cost: string; what: string };
   /** L'oggetto che ha innescato l'abilità (la creatura che è entrata…). */
   subject?: number;
+  /** Ondata 9: quantità dell'evento ("that much life"). */
+  amount?: number;
 }
 
 /** Scelte del giocatore umano che il motore non fa al posto suo. */
 export type Choice =
-  | { kind: 'type'; perm: number }
+  | { kind: 'type'; perm: number; w9?: string }
   /** Un colore: per un permanente, o (mana) da aggiungere alla riserva tra `options`. */
-  | { kind: 'color'; perm: number; mana?: boolean; options?: ('W' | 'U' | 'B' | 'R' | 'G')[] }
+  | { kind: 'color'; perm: number; mana?: boolean; options?: ('W' | 'U' | 'B' | 'R' | 'G')[]; w9?: 'nykthos' | 'threeTree' }
   | { kind: 'protector'; perm: number; options: PlayerId[] }
   /** Una carta (o nessuna, se facoltativa) da una zona: in mano, in cima al grimorio o sul campo. */
-  | { kind: 'card'; ids: number[]; zone: 'library' | 'graveyard' | 'exile' | 'hand'; dest: 'hand' | 'top' | 'battlefield' | 'discard'; optional?: boolean; from?: PlayerId; thenDraw?: number; shuffle?: boolean; tapped?: boolean; max?: number; rest?: { ids: number[]; to: 'bottom' | 'graveyard' } }
+  | { kind: 'card'; ids: number[]; zone: 'library' | 'graveyard' | 'exile' | 'hand'; dest: 'hand' | 'top' | 'battlefield' | 'discard' | 'graveyard'; optional?: boolean; from?: PlayerId; thenDraw?: number; shuffle?: boolean; tapped?: boolean; max?: number; rest?: { ids: number[]; to: 'bottom' | 'graveyard' }; ordered?: boolean; exact?: number; anyGrave?: boolean; control?: PlayerId; landsField?: boolean; shareType?: boolean }
   | { kind: 'discard'; n: number }
   /** Un permanente da sacrificare (facoltativo): Sfruttare. */
-  | { kind: 'sacrifice'; perm: number; ids: number[]; why: 'exploit' | 'edict' | 'vraska' | 'devour'; n?: number }
+  | { kind: 'sacrifice'; perm: number; ids: number[]; why: 'exploit' | 'edict' | 'vraska' | 'devour' | 'flickerEnd' | 'phaseOut' | 'proliferate'; n?: number }
   /** Sì o no. */
-  | { kind: 'yesno'; perm: number; why: 'unleash' | 'explore' | 'extort' | 'riot' | 'graft'; other?: number };
+  | { kind: 'yesno'; perm: number; why: 'unleash' | 'explore' | 'extort' | 'riot' | 'graft' | 'tax' | 'shuffle' | 'mayDraw' | 'search'; other?: number; cost?: number; then?: string; owner?: PlayerId };
 
 export interface PlayerState {
   id: PlayerId;
@@ -210,6 +214,8 @@ export interface PlayerState {
   lostReason?: string;
   /** Ha provato a pescare da un grimorio vuoto. */
   drewFromEmpty: boolean;
+  /** Laboratory Maniac: ha pescato da un grimorio vuoto e vince. */
+  labWin?: boolean;
   colorIdentity: Color[];
   /** Mana prodotto e non ancora speso (si svuota a ogni cambio di fase). */
   manaPool: ManaSymbol[];
@@ -302,6 +308,8 @@ export type Action =
     }
   /** Trasmutare: scarta la carta pagando il costo e cerca una carta con lo stesso valore di mana. */
   | { type: 'transmute'; card: number }
+  /** Canalizzare (o "{N}: metti ~ dalla mano sul campo"): abilità della carta in mano. */
+  | { type: 'channel'; card: number }
   /** Predire: esilia a faccia in giù pagando {2}. */
   | { type: 'foretell'; card: number }
   /** Ninjutsu: rimetti in mano un attaccante non bloccato e metti questa carta al suo posto. */
@@ -341,6 +349,29 @@ export interface LogEntry {
   turn: number;
   player?: PlayerId;
   text: string;
+}
+
+/** Stato dell'ondata 9 (regole varie che durano un turno o la partita). */
+export interface W9State {
+  /** Punti vita al controllo precedente (per "perde punti vita" / "guadagna punti vita"). */
+  life?: number[];
+  /** Carte pescate in questo turno, per giocatore. */
+  draws?: Record<number, number>;
+  drawsTurn?: number;
+  /** "Puoi lanciare magie come se avessero lampo" per un turno. */
+  flash?: { player: PlayerId; turn: number }[];
+  /** "Gli avversari non possono lanciare magie in questo turno". */
+  silence?: { player: PlayerId; turn: number; noncreature?: boolean }[];
+  /** "Non hai limite massimo di carte in mano per il resto della partita". */
+  noMaxHand?: PlayerId[];
+  /** Abilità "una volta per turno": chiave = id permanente + testo, valore = turno. */
+  once?: Record<string, number>;
+  /** Pedine create in questo turno, per giocatore. */
+  tokensTurn?: Record<number, number>;
+  /** Creature da far tornare alla fine del turno (Eerie Interlude). */
+  returnAtEnd?: { player: PlayerId; obj: number }[];
+  /** Ultimo permanente sacrificato come costo: la sua forza. */
+  lastSacPower?: number;
 }
 
 export interface GameState {
@@ -391,6 +422,7 @@ export interface GameState {
   /** Magie lanciate da ciascun giocatore in questo turno e in quello prima (licantropi, giorno/notte). */
   castsThisTurn?: Record<number, number>;
   castsLastTurn?: Record<number, number>;
+  w9?: W9State;
   /** Chi era il giocatore attivo nel turno prima. */
   prevActive?: PlayerId;
   /** Giorno o notte (solo dopo che una carta con giorno/notte è entrata). */

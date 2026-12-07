@@ -1886,3 +1886,224 @@ describe('ondata 8', () => {
     expect(g.attacks.length).toBe(3);
   });
 });
+
+describe('ondata 9', () => {
+  const obj = (g: GameState, cd: Card, owner = 0): CardObject => ({ id: g.nextId++, card: cd, owner, isCommander: false });
+  const onField = (g: GameState, cd: Card, owner = 0) => {
+    const o = obj(g, cd, owner);
+    g.battlefield.push({ obj: o, controller: owner, tapped: false, enteredTurn: 0, damage: 0, deathtouched: false });
+    return o;
+  };
+  const inHand = (g: GameState, cd: Card, owner = 0) => {
+    const o = obj(g, cd, owner);
+    g.players[owner].hand.push(o);
+    return o;
+  };
+  const lands = (g: GameState, name: string, n: number, owner = 0) => {
+    for (let i = 0; i < n; i++) put(g, owner, name);
+  };
+  const resolveAll = (g: GameState) => {
+    for (let i = 0; i < 50 && g.stack.length && !g.stack.at(-1)!.choice; i++) perform(g, g.waitingFor, g.stack.at(-1)!.controller === g.waitingFor ? { type: 'resolve' } : { type: 'pass' });
+  };
+  const bear = (name = 'Orso', pw = '2') => card({ name, typeLine: 'Creature — Bear', oracleText: '', power: pw, toughness: pw });
+  const art = (name: string, oracleText: string, typeLine = 'Artifact') => card({ name, typeLine, oracleText });
+  const perm = (g: GameState, o: CardObject) => findPerm(g, o.id)!;
+
+  it('riconosce le nuove righe', () => {
+    const lines: [string, string][] = [
+      ['Sorcery', 'Search your library for a basic land card, put it onto the battlefield tapped, then shuffle.'],
+      ['Instant', 'Search your library for a card, then shuffle and put that card on top.'],
+      ['Instant', 'Counter target instant spell.'],
+      ['Instant', 'Destroy target creature. Its controller creates a 3/3 green Phyrexian Beast creature token.'],
+      ['Land', '{T}: Add {C}{C}. Prova deals 2 damage to you.'],
+      ['Legendary Land', '{T}: Add {G} for each creature you control.'],
+      ['Enchantment', 'Creatures you control have "{T}: Add one mana of any color."'],
+      ['Creature — Cat', 'Creature spells you cast with power 4 or greater cost {2} less to cast.'],
+      ['Enchantment', 'Creatures can\'t attack you unless their controller pays {2} for each creature they control that\'s attacking you.'],
+      ['Creature — Human', 'Each opponent can\'t draw more than one card each turn.'],
+      ['Creature — Human', 'If you would draw a card while your library has no cards in it, you win the game instead.'],
+      ['Legendary Creature — Phyrexian', 'Other creatures you control get +2/+2.\nCreatures your opponents control get -2/-2.'],
+      ['Enchantment', 'If a source you control would deal damage to a permanent or player, it deals triple that damage to that permanent or player instead.'],
+      ['Creature — Vampire', 'If an opponent would lose life during your turn, they lose twice that much life instead.'],
+      ['Instant', 'If you control a commander, you may cast Prova without paying its mana cost.\nCounter target noncreature spell.'],
+      ['Instant', 'Draw three cards, then put two cards from your hand on top of your library in any order.'],
+      ['Sorcery', 'Proliferate.'],
+      ['Legendary Land', 'Channel — {1}{U}, Discard Prova: Return target artifact, creature, enchantment, or planeswalker to its owner\'s hand. This ability costs {1} less to activate for each legendary creature you control.'],
+      ['Enchantment', 'You may play lands from your graveyard.'],
+      ['Creature — Human', 'Whenever one or more other creatures die, draw a card. This ability triggers only once each turn.'],
+      ['Creature — Human', 'Magecraft — Whenever you cast or copy an instant or sorcery spell, draw a card.'],
+      ['Land', 'When Prova enters, exile target player\'s graveyard.'],
+    ];
+    const bad = lines.flatMap(([typeLine, oracleText]) => scriptFor(card({ name: 'Prova', typeLine, oracleText, power: '1', toughness: '1' })).unsupported);
+    expect(bad).toEqual([]);
+  });
+
+  it('Ricerca: l\'IA mette una terra base sul campo; tu scegli la carta', () => {
+    const g = emptyGame();
+    lands(g, 'Forest', 2);
+    const sp = inHand(g, card({ name: 'Raccolto', manaCost: '{1}{G}', cmc: 2, typeLine: 'Sorcery', oracleText: 'Search your library for a basic land card, put it onto the battlefield tapped, then shuffle.' }));
+    perform(g, 0, { type: 'cast', card: sp.id });
+    resolveAll(g);
+    expect(g.battlefield.filter((x) => x.controller === 0).length).toBe(3);
+    expect(g.battlefield.some((x) => x.controller === 0 && x.tapped && x.obj.id !== sp.id && x.enteredTurn === g.turn)).toBe(true);
+
+    g.players[0].isHuman = true;
+    lands(g, 'Forest', 2);
+    const sp2 = inHand(g, card({ name: 'Raccolto 2', manaCost: '{1}{G}', cmc: 2, typeLine: 'Sorcery', oracleText: 'Search your library for a basic land card, put it onto the battlefield tapped, then shuffle.' }));
+    perform(g, 0, { type: 'cast', card: sp2.id });
+    resolveAll(g);
+    const ch = g.stack.at(-1)!.choice!;
+    expect(ch.kind).toBe('card');
+    const before = g.battlefield.length;
+    perform(g, 0, { type: 'resolve', pick: [(ch as { ids: number[] }).ids[0]] });
+    expect(g.battlefield.length).toBe(before + 1);
+  });
+
+  it('Brainstorm: rimetti due carte in cima nell\'ordine scelto', () => {
+    const g = emptyGame();
+    g.players[0].isHuman = true;
+    lands(g, 'Island', 1);
+    const a = inHand(g, bear('A'));
+    const b = inHand(g, bear('B'));
+    const sp = inHand(g, card({ name: 'Tempesta', manaCost: '{U}', cmc: 1, typeLine: 'Instant', oracleText: 'Draw three cards, then put two cards from your hand on top of your library in any order.' }));
+    perform(g, 0, { type: 'cast', card: sp.id });
+    resolveAll(g);
+    expect(() => perform(g, 0, { type: 'resolve', pick: [a.id] })).toThrow();
+    perform(g, 0, { type: 'resolve', pick: [b.id, a.id] });
+    expect(g.players[0].library[0]).toBe(b);
+    expect(g.players[0].library[1]).toBe(a);
+  });
+
+  it('Danno triplicato, perdita di vita doppia, tassa d\'attacco', () => {
+    const g = emptyGame();
+    onField(g, art('Emancipazione', 'If a source you control would deal damage to a permanent or player, it deals triple that damage to that permanent or player instead.', 'Enchantment'));
+    lands(g, 'Mountain', 1);
+    const bolt = inHand(g, card({ name: 'Fulmine', manaCost: '{R}', cmc: 1, typeLine: 'Instant', oracleText: 'Fulmine deals 3 damage to any target.' }));
+    perform(g, 0, { type: 'cast', card: bolt.id, targets: [{ kind: 'player', id: 1 }] });
+    resolveAll(g);
+    expect(g.players[1].life).toBe(40 - 9);
+
+    const g2 = emptyGame();
+    onField(g2, card({ name: 'Vampiro', typeLine: 'Creature — Vampire', oracleText: 'If an opponent would lose life during your turn, they lose twice that much life instead.', power: '2', toughness: '2' }));
+    checkStateBased(g2);
+    g2.players[2].life -= 3;
+    checkStateBased(g2);
+    expect(g2.players[2].life).toBe(34);
+
+    const g3 = emptyGame();
+    onField(g3, art('Prigione', "Creatures can't attack you unless their controller pays {2} for each creature they control that's attacking you.", 'Enchantment'), 1);
+    const att = onField(g3, bear('Attaccante'));
+    g3.step = 'main1';
+    perform(g3, 0, { type: 'goToCombat' });
+    g3.players[0].isHuman = true;
+    expect(() => perform(g3, 0, { type: 'declareAttackers', attacks: [{ attacker: att.id, defender: 1 }] })).toThrow();
+    lands(g3, 'Plains', 2);
+    perform(g3, 0, { type: 'declareAttackers', attacks: [{ attacker: att.id, defender: 1 }] });
+    expect(g3.battlefield.filter((x) => x.controller === 0 && x.tapped && x.obj.card.name === 'Plains').length).toBe(2);
+  });
+
+  it('Mana speciale: Tomba, Culla, Rito, riduzione di costo', () => {
+    const g = emptyGame();
+    const tomb = onField(g, card({ name: 'Tomba', typeLine: 'Land', oracleText: '{T}: Add {C}{C}. Tomba deals 2 damage to you.' }));
+    perform(g, 0, { type: 'activateMana', perm: tomb.id });
+    expect(g.players[0].manaPool.length).toBe(2);
+    expect(g.players[0].life).toBe(38);
+    const cradle = onField(g, card({ name: 'Culla', typeLine: 'Legendary Land', oracleText: '{T}: Add {G} for each creature you control.' }));
+    onField(g, bear('A'));
+    onField(g, bear('B'));
+    onField(g, bear('C'));
+    expect(manaChoices(g, 0, perm(g, cradle))).toEqual(['G']);
+    perform(g, 0, { type: 'activateMana', perm: cradle.id });
+    expect(g.players[0].manaPool.filter((m) => m === 'G').length).toBe(3);
+    onField(g, art('Rito', 'Creatures you control have "{T}: Add one mana of any color."', 'Enchantment'));
+    const bears = g.battlefield.filter((x) => x.obj.card.name.length === 1);
+    expect(manaChoices(g, 0, bears[0]).length).toBe(5);
+
+    const g2 = emptyGame();
+    onField(g2, card({ name: 'Gatto', typeLine: 'Creature — Cat', oracleText: 'Creature spells you cast with power 4 or greater cost {2} less to cast.', power: '3', toughness: '3' }));
+    lands(g2, 'Forest', 2);
+    const big = inHand(g2, card({ name: 'Grosso', manaCost: '{3}{G}', cmc: 4, typeLine: 'Creature — Beast', oracleText: '', power: '5', toughness: '5' }));
+    expect(castableCards(g2, 0)).toContain(big);
+  });
+
+  it('Narset, Laboratory Maniac, Elesh Norn, magia gratis col comandante', () => {
+    const g = emptyGame();
+    onField(g, card({ name: 'Narset', typeLine: 'Creature — Human', oracleText: "Each opponent can't draw more than one card each turn.", power: '1', toughness: '1' }), 1);
+    const sp = inHand(g, card({ name: 'Pesca', manaCost: '', cmc: 0, typeLine: 'Sorcery', oracleText: 'Draw three cards.' }));
+    const n0 = g.players[0].hand.length;
+    perform(g, 0, { type: 'cast', card: sp.id });
+    resolveAll(g);
+    expect(g.players[0].hand.length).toBe(n0 - 1 + 1);
+
+    const g2 = emptyGame();
+    onField(g2, card({ name: 'Maniaco', typeLine: 'Creature — Human', oracleText: 'If you would draw a card while your library has no cards in it, you win the game instead.', power: '1', toughness: '1' }));
+    g2.players[0].library = [];
+    const sp2 = inHand(g2, card({ name: 'Pesca', manaCost: '', cmc: 0, typeLine: 'Sorcery', oracleText: 'Draw a card.' }));
+    perform(g2, 0, { type: 'cast', card: sp2.id });
+    resolveAll(g2);
+    expect(g2.winner).toBe(0);
+
+    const g3 = emptyGame();
+    onField(g3, card({ name: 'Norn', typeLine: 'Legendary Creature — Phyrexian', oracleText: 'Other creatures you control get +2/+2.\nCreatures your opponents control get -2/-2.', power: '4', toughness: '7' }));
+    const mine = onField(g3, bear('Mio'));
+    const theirs = onField(g3, bear('Loro', '3'), 1);
+    checkStateBased(g3);
+    expect(power(perm(g3, mine))).toBe(4);
+    expect(power(perm(g3, theirs))).toBe(1);
+
+    const g4 = emptyGame();
+    const cmd = onField(g4, bear('Comandante'));
+    cmd.isCommander = true;
+    const free = inHand(g4, card({ name: 'Guardia', manaCost: '{2}{U}', cmc: 3, typeLine: 'Instant', oracleText: 'If you control a commander, you may cast Guardia without paying its mana cost.\nDraw a card.' }));
+    g4.stack.push({ id: g4.nextId++, kind: 'trigger', source: cmd, controller: 1, effects: [], text: 'x' });
+    g4.waitingFor = 0;
+    expect(castableCards(g4, 0)).toContain(free);
+  });
+
+  it('Canalizzare, proliferare a scelta, terre dal cimitero, neutralizzazione speciale', () => {
+    const g = emptyGame();
+    g.players[0].isHuman = true;
+    lands(g, 'Island', 2);
+    const target = onField(g, bear('Bersaglio'), 1);
+    const ch = inHand(g, card({ name: 'Otawara', typeLine: 'Legendary Land', oracleText: "{T}: Add {U}.\nChannel — {3}{U}, Discard Otawara: Return target artifact, creature, enchantment, or planeswalker to its owner's hand. This ability costs {1} less to activate for each legendary creature you control." }));
+    expect(() => perform(g, 0, { type: 'channel', card: ch.id })).toThrow();
+    lands(g, 'Island', 2);
+    perform(g, 0, { type: 'channel', card: ch.id });
+    expect(g.players[0].graveyard).toContain(ch);
+    perform(g, 0, { type: 'resolve', targets: [{ kind: 'perm', id: target.id }] });
+    expect(findPerm(g, target.id)).toBeFalsy();
+    expect(g.players[1].hand).toContain(target);
+
+    const g2 = emptyGame();
+    g2.players[0].isHuman = true;
+    const a = onField(g2, bear('A'));
+    const b = onField(g2, bear('B'));
+    perm(g2, a).counters = 1;
+    perm(g2, b).counters = 1;
+    const pro = inHand(g2, card({ name: 'Crescita', manaCost: '', cmc: 0, typeLine: 'Sorcery', oracleText: 'Proliferate.' }));
+    perform(g2, 0, { type: 'cast', card: pro.id });
+    resolveAll(g2);
+    perform(g2, 0, { type: 'resolve', pick: [a.id] });
+    expect(perm(g2, a).counters).toBe(2);
+    expect(perm(g2, b).counters).toBe(1);
+
+    const g3 = emptyGame();
+    onField(g3, art('Ricordo', 'You may play lands from your graveyard.', 'Enchantment'));
+    const land = obj(g3, c('Forest'));
+    g3.players[0].graveyard.push(land);
+    perform(g3, 0, { type: 'playLand', card: land.id });
+    expect(findPerm(g3, land.id)).toBeTruthy();
+
+    const g4 = emptyGame();
+    lands(g4, 'Island', 1);
+    const theirSpell = obj(g4, card({ name: 'Istantaneo', typeLine: 'Instant', oracleText: 'Draw a card.' }), 1);
+    g4.stack.push({ id: g4.nextId++, kind: 'spell', source: theirSpell, controller: 1, effects: [{ kind: 'draw', n: 1 }], text: '' });
+    g4.waitingFor = 0;
+    const cnt = inHand(g4, card({ name: 'Nega', manaCost: '{U}', cmc: 1, typeLine: 'Instant', oracleText: 'Counter target instant spell.' }));
+    const sid = g4.stack[0].id;
+    perform(g4, 0, { type: 'cast', card: cnt.id, targets: [{ kind: 'stack', id: sid }] });
+    resolveAll(g4);
+    expect(g4.players[1].graveyard).toContain(theirSpell);
+  });
+
+});
