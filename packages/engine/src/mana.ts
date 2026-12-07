@@ -53,6 +53,9 @@ function landColors(state: GameState, players: PlayerId[]): ManaSymbol[] {
 /** Cosa produce davvero un'abilità di mana adesso (identità del comandante, terre degli avversari…). */
 export function abilityProduces(state: GameState, player: PlayerId, a: ManaAbility, perm?: Permanent): ManaSymbol[][] {
   const p = state.players[player];
+  const n9 = produces9(state, player, a, perm);
+  if (n9) return extras9(state, player, perm, n9);
+  if (a.produces.length && !a.chosenColor && !a.commanderIdentity && !a.opponentLands && !a.ownLands) return extras9(state, player, perm, a.produces);
   if (a.chosenColor) return perm?.chosenColor ? a.produces.map(() => [perm.chosenColor as ManaSymbol]) : [];
   if (a.commanderIdentity) return a.produces.map(() => (p.colorIdentity.length ? [...p.colorIdentity] : (['C'] as ManaSymbol[])));
   if (a.opponentLands || a.ownLands) {
@@ -76,7 +79,7 @@ export function manaSources(state: GameState, player: PlayerId, exclude?: Perman
   for (const perm of state.battlefield) {
     if (perm.controller !== player || perm === exclude || !canTapForMana(state, perm)) continue;
     // Una sola abilità per permanente (serve un solo {T}): la più flessibile.
-    const options = scriptFor(perm.obj.card).manaAbilities
+    const options = manaAbilitiesOf(state, perm)
       .filter((a) => gateOpenFor(perm.obj, a.gate))
       .map((ability) => ({ ability, produces: abilityProduces(state, player, ability, perm) }))
       .filter((x) => x.produces.length > 0)
@@ -243,3 +246,146 @@ export function colorsOfSources(state: GameState, player: PlayerId): Set<ManaSym
 }
 
 export type { Color };
+
+// ————— Ondata 9: mana condizionale, per quantità, concesso ed extra —————
+
+const ALL_COLORS: ManaSymbol[] = ['W', 'U', 'B', 'R', 'G'];
+const NUMS: Record<string, number> = { two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7 };
+const tl = (p: Permanent) => (p.obj.token ? 'Token Creature' : p.obj.card.faces?.[0]?.typeLine ?? p.obj.card.typeLine);
+const isCre = (p: Permanent) => /\bCreature\b/.test(tl(p));
+const powerOf = (p: Permanent) => (p.obj.token ? p.obj.token.power : parseInt(p.obj.card.power ?? '0', 10) || 0) + (p.counters ?? 0) + (p.bonus?.power ?? 0);
+const w9Of = (p: Permanent) => (p.obj.token ? undefined : scriptFor(p.obj.card).statics.w9);
+
+/** "Activate only if you control …". */
+function requires9(state: GameState, player: PlayerId, req: string): boolean {
+  const mine = state.battlefield.filter((x) => x.controller === player);
+  let m: RegExpExecArray | null;
+  if ((m = /^(two|three|four|five|six|seven) or more (lands|artifacts|creatures)$/.exec(req))) {
+    const t = { lands: 'Land', artifacts: 'Artifact', creatures: 'Creature' }[m[2]]!;
+    return mine.filter((x) => new RegExp(`\\b${t}\\b`).test(tl(x))).length >= NUMS[m[1]];
+  }
+  if (req === 'a creature with power 4 or greater') return mine.some((x) => isCre(x) && powerOf(x) >= 4);
+  return req.split(/ or (?=an? )/).some((piece) => {
+    const w = piece.replace(/^an? /, '');
+    const word = w.charAt(0).toUpperCase() + w.slice(1);
+    return mine.some((x) => new RegExp(`\\b${word}\\b`).test(tl(x)) || (/^(Plains|Island|Swamp|Mountain|Forest)$/.test(word) && landHasType9(state, x, word)));
+  });
+}
+
+/** Tipi di terra concessi (Urborg, Prismatic Omen). */
+function landHasType9(state: GameState, land: Permanent, t: string): boolean {
+  if (!/\bLand\b/.test(tl(land))) return false;
+  if (new RegExp(`\\b${t}\\b`).test(tl(land))) return true;
+  return state.battlefield.some((w) => {
+    const f = w9Of(w);
+    return !!f && (f.landType === t || (f.allLandTypes && w.controller === land.controller));
+  });
+}
+
+function devotion9(state: GameState, player: PlayerId, c: string): number {
+  return state.battlefield.filter((x) => x.controller === player && !x.obj.token).reduce((n, x) => n + (x.obj.card.manaCost.match(new RegExp(`\\{(?:${c}|${c}/[WUBRGP]|[WUBRG]/${c}|2/${c})\\}`, 'g')) ?? []).length, 0);
+}
+
+/** Quanto vale "for each …" / "X is …" in un'abilità di mana. */
+export function manaCount9(state: GameState, player: PlayerId, what: string, perm?: Permanent): number {
+  const mine = state.battlefield.filter((x) => x.controller === player);
+  const plural = (w: string) => w.replace(/(?:s|es)$/, '').replace(/^Elve$/, 'Elf');
+  let m: RegExpExecArray | null;
+  if ((m = /^(basic )?(Plains|Island|Swamp|Mountain|Forest) you control$/.exec(what))) return mine.filter((x) => landHasType9(state, x, m![2]) && (!m![1] || /\bBasic\b/.test(tl(x)))).length;
+  if (/^(?:the number of )?\+1\/\+1 counters? on ~$/.test(what)) return Math.max(0, perm?.counters ?? 0);
+  if ((m = /^(?:the number of )?(charge|descent) counters? on ~$/.exec(what))) return m[1] === 'charge' ? perm?.obj.charge ?? perm?.named?.charge ?? 0 : perm?.named?.[m[1]] ?? 0;
+  if ((m = /^(?:the number of )?(\w+?)s? on the battlefield$/.exec(what))) {
+    const t = m[1] === 'creature' ? 'Creature' : plural(m[1]);
+    return state.battlefield.filter((x) => new RegExp(`\\b${t}\\b`).test(tl(x))).length;
+  }
+  if ((m = /^(?:the number of )?(\w+?) you control$/.exec(what))) {
+    const w = plural(m[1]);
+    const t = w.charAt(0).toUpperCase() + w.slice(1);
+    return mine.filter((x) => new RegExp(`\\b${t}\\b`).test(tl(x))).length;
+  }
+  if (what === 'tapped land your opponents control') return state.battlefield.filter((x) => x.controller !== player && x.tapped && /\bLand\b/.test(tl(x))).length;
+  if (what === 'the greatest power among creatures you control') return Math.max(0, ...mine.filter(isCre).map(powerOf));
+  if (what === 'the total power of creatures you control') return mine.filter(isCre).reduce((n, x) => n + Math.max(0, powerOf(x)), 0);
+  if (what === "~'s power") return perm ? Math.max(0, powerOf(perm)) : 0;
+  if ((m = /^your devotion to (white|blue|black|red|green)$/.exec(what))) return devotion9(state, player, { white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' }[m[1]]!);
+  if (what === 'colors among permanents you control') return new Set(mine.flatMap((x) => (x.obj.token ? x.obj.token.colors : x.obj.card.colors))).size;
+  if (what === 'the total mana value of historic permanents you control') return mine.filter((x) => /\b(Legendary|Artifact|Saga)\b/.test(tl(x))).reduce((n, x) => n + x.obj.card.cmc, 0);
+  return 0;
+}
+
+/** Produzione di un'abilità di mana dell'ondata 9 (undefined: abilità normale). */
+function produces9(state: GameState, player: PlayerId, a: ManaAbility, perm?: Permanent): ManaSymbol[][] | undefined {
+  if (a.requires && !requires9(state, player, a.requires)) return [];
+  if (a.perCount) {
+    const n = manaCount9(state, player, a.perCount, perm);
+    if (a.perCount === 'colors among permanents you control') {
+      const cols = [...new Set(state.battlefield.filter((x) => x.controller === player).flatMap((x) => (x.obj.token ? x.obj.token.colors : x.obj.card.colors)))] as ManaSymbol[];
+      return cols.map((c) => [c]);
+    }
+    return Array.from({ length: n }, () => [...a.produces[0]]);
+  }
+  if (a.tron) {
+    const mine = state.battlefield.filter((x) => x.controller === player);
+    const kinds = ['Mine', 'Power-Plant', 'Tower'].filter((k) => mine.some((x) => new RegExp(`Urza's ${k}`).test(tl(x))));
+    const own = ['Mine', 'Power-Plant', 'Tower'].find((k) => perm && new RegExp(`Urza's ${k}`).test(tl(perm)));
+    return kinds.filter((k) => k !== own).length >= 2 ? Array.from({ length: a.tron }, () => ['C'] as ManaSymbol[]) : a.produces;
+  }
+  if (a.among) {
+    const legend = state.battlefield.filter((x) => x.controller === player && /\bLegendary\b/.test(tl(x)) && (a.among === 'legendary permanents' || /\b(Creature|Planeswalker)\b/.test(tl(x))));
+    const cols = [...new Set(legend.flatMap((x) => (x.obj.token ? x.obj.token.colors : x.obj.card.colors)))] as ManaSymbol[];
+    return cols.length ? [cols] : [];
+  }
+  return undefined;
+}
+
+/** Mana extra quando si TAPpa una terra (Crypt Ghast, Mirari's Wake, Wild Growth…). */
+function extras9(state: GameState, player: PlayerId, perm: Permanent | undefined, prod: ManaSymbol[][]): ManaSymbol[][] {
+  if (!perm || !prod.length) return prod;
+  const out = [...prod];
+  const land = /\bLand\b/.test(tl(perm));
+  for (const w of state.battlefield) {
+    const f = w9Of(w)?.extraManaOnTap;
+    if (!f) continue;
+    if (f.enchanted) {
+      if (w.attachedTo !== perm.obj.id) continue;
+      out.push(f.add === 'G' ? ['G'] : w.chosenColor ? [w.chosenColor as ManaSymbol] : [...ALL_COLORS]);
+      continue;
+    }
+    if (w.controller !== player) continue;
+    if (f.land === 'C') {
+      if (prod.some((o) => o.length === 1 && o[0] === 'C')) out.push(['C']);
+    } else if (!land) continue;
+    else if (f.add === 'same' && f.land === 'land') out.push([...prod[0]]);
+    else if (f.add === 'chosen') {
+      if (w.chosenColor && prod.some((o) => o.includes(w.chosenColor as ManaSymbol))) out.push([w.chosenColor as ManaSymbol]);
+    } else if (f.land !== 'land' && landHasType9(state, perm, f.land)) out.push([f.add as ManaSymbol]);
+  }
+  return out;
+}
+
+/** Abilità di mana concesse da altri permanenti (Cryptolith Rite, Chromatic Lantern, Urborg…). */
+function granted9(state: GameState, perm: Permanent): ManaAbility[] {
+  const out: ManaAbility[] = [];
+  const land = /\bLand\b/.test(tl(perm));
+  for (const w of state.battlefield) {
+    const f = w9Of(w);
+    if (!f) continue;
+    const mine = w.controller === perm.controller;
+    if (mine && f.grantMana === 'lands' && land) out.push({ genericCost: 0, produces: [[...ALL_COLORS]] });
+    if (mine && f.grantMana === 'creatures' && isCre(perm)) out.push({ genericCost: 0, produces: [[...ALL_COLORS]] });
+    if (mine && f.grantMana === 'tokens' && (perm.obj.token || perm.obj.isToken)) out.push({ genericCost: 0, produces: [['G']] });
+    if (mine && f.grantMana === 'countered' && isCre(perm) && ((perm.counters ?? 0) !== 0 || Object.values(perm.named ?? {}).some((n) => n > 0))) out.push({ genericCost: 0, produces: [['G']] });
+    if (land && (f.landType || (f.allLandTypes && mine))) {
+      const types = f.allLandTypes ? ['W', 'U', 'B', 'R', 'G'] : [{ Plains: 'W', Island: 'U', Swamp: 'B', Mountain: 'R', Forest: 'G' }[f.landType!]!];
+      out.push({ genericCost: 0, produces: [types as ManaSymbol[]] });
+    }
+  }
+  return out;
+}
+
+/** Tutte le abilità di mana di un permanente, comprese quelle concesse. */
+export function manaAbilitiesOf(state: GameState, perm: Permanent): ManaAbility[] {
+  const own = scriptFor(perm.obj.card).manaAbilities;
+  const g = granted9(state, perm);
+  return g.length ? [...own, ...g] : own;
+}

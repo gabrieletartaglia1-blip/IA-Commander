@@ -135,13 +135,14 @@ export function stackThreat(state: GameState, me: PlayerId, it: StackItem): numb
 /** Sceglie il bersaglio migliore per un effetto mirato. */
 function bestTarget(state: GameState, me: PlayerId, e: Effect, source?: CardObject): { t: TargetRef; v: number } | undefined {
   const opts = legalTargets(state, me, e, source);
-  if (e.kind === 'counter') {
+  if (e.kind === 'c9') return bestTarget9(state, me, e, opts);
+  if (e.kind === 'counter' || e.kind === 'counterSpecial') {
     let best: { t: TargetRef; v: number } | undefined;
     for (const t of opts) {
       const it = state.stack.find((x) => x.id === t.id);
       if (!it) continue;
       // "A meno che paghi {N}": inutile se l'avversario può pagare.
-      if (e.unless && planPayment(state, it.controller, { generic: e.unless, pips: [] })) continue;
+      if (e.kind === 'counter' && e.unless && planPayment(state, it.controller, { generic: e.unless, pips: [] })) continue;
       const v = stackThreat(state, me, it) - 4;
       if (v > 0 && (!best || v > best.v)) best = { t, v };
     }
@@ -559,16 +560,19 @@ function aiPick(state: GameState, me: PlayerId, c: Choice): (number | string)[] 
         const land = cards.find((o) => isLand(o) && state.battlefield.filter((x) => x.controller === me && isLand(x.obj)).length >= 6);
         return land ? [land.id] : [];
       }
-      const zone = c.zone === 'library' ? p.library : c.zone === 'graveyard' ? p.graveyard : p.exile;
-      const best = zone.filter((o) => c.ids.includes(o.id)).sort((a, b) => b.card.cmc - a.card.cmc)[0];
-      return best ? [best.id] : [];
+      const zone = c.anyGrave ? state.players.flatMap((x) => x.graveyard) : c.zone === 'library' ? p.library : c.zone === 'graveyard' ? p.graveyard : c.zone === 'hand' ? p.hand : p.exile;
+      const ranked = zone.filter((o) => c.ids.includes(o.id)).sort((a, b) => (c.zone === 'hand' ? a.card.cmc - b.card.cmc : b.card.cmc - a.card.cmc));
+      if (c.exact !== undefined) return ranked.slice(0, c.exact).map((o) => o.id);
+      return ranked[0] ? [ranked[0].id] : [];
     }
     case 'discard':
       return [...p.hand].sort((a, b) => a.card.cmc - b.card.cmc).slice(0, c.n).map((o) => o.id);
     case 'sacrifice':
+      if (c.why === 'edict') return c.ids.map((id) => findPerm(state, id)).filter((x): x is Permanent => !!x).sort((a, b) => permValue(a) - permValue(b)).slice(0, c.n ?? 1).map((x) => x.obj.id);
       if (c.why === 'devour') return c.ids.map((id) => findPerm(state, id)).filter((x): x is Permanent => !!x && (!!x.obj.token || !!x.obj.isToken) && power(x) <= 1).map((x) => x.obj.id);
       return [];
     case 'yesno':
+      if (c.why === 'tax') return planPayment(state, me, { generic: c.cost ?? 1, pips: [] }) ? ['yes'] : ['no'];
       return c.why === 'explore' || c.why === 'graft' ? [] : ['yes'];
   }
 }
@@ -675,3 +679,31 @@ export function runAI(state: GameState, maxActions = 2000): number {
 }
 
 export { colorsOf };
+
+/** Bersagli per gli effetti dell'ondata 9. */
+function bestTarget9(state: GameState, me: PlayerId, e: Effect & { kind: 'c9' }, opts: TargetRef[]): { t: TargetRef; v: number } | undefined {
+  const friendly = ['flicker', 'permGains', 'pumpX', 'unblockable', 'copyToken'].includes(e.id);
+  let best: { t: TargetRef; v: number } | undefined;
+  for (const t of opts) {
+    let v = -Infinity;
+    if (t.kind === 'stack') {
+      const it = state.stack.find((x) => x.id === t.id);
+      if (!it || it.controller === me) continue;
+      v = stackThreat(state, me, it) - 3;
+    } else if (t.kind === 'player') {
+      if (t.id === me) continue;
+      const o = state.players[t.id];
+      v = 1 + threat(state, me, t.id) * 0.05 + (e.id === 'exileGraveyard' ? o.graveyard.length * 0.1 : 0) + (e.id === 'oppMayDraw' ? -threat(state, me, t.id) * 0.1 : 0);
+    } else {
+      const p = findPerm(state, t.id);
+      if (!p) continue;
+      const mine = p.controller === me;
+      if (friendly !== mine) continue;
+      if (e.id === 'flicker' && (p.obj.token || p.obj.isToken)) continue;
+      if (e.id === 'unblockable' && (p.tapped || state.active !== me)) continue;
+      v = friendly ? (isCreature(p.obj) ? power(p) + permValue(p) * 0.2 : 1) : permValue(p) + threat(state, me, p.controller) * 0.05;
+    }
+    if (v > 0 && (!best || v > best.v)) best = { t, v };
+  }
+  return best;
+}
