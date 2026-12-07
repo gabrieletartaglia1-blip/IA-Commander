@@ -15,6 +15,12 @@ describe('regole delle carte', () => {
     expect(canBeCommander(c('Teferi, Temporal Archmage'))).toBe(true);
     expect(canBeCommander(c('Jace, the Mind Sculptor'))).toBe(false);
     expect(canBeCommander(c('Grizzly Bears'))).toBe(false);
+    const ship = (typeLine: string, power?: string) =>
+      ({ id: 'x', name: 'Nave', manaCost: '{3}', cmc: 3, typeLine, oracleText: 'Station', colors: [], colorIdentity: [], keywords: [], layout: 'normal', legality: 'legal', firstReleased: '2025-08-01', ...(power && { power, toughness: '5' }) }) as Parameters<typeof canBeCommander>[0];
+    expect(canBeCommander(ship('Legendary Artifact — Spacecraft', '5'))).toBe(true);
+    expect(canBeCommander(ship('Legendary Artifact — Vehicle', '4'))).toBe(true);
+    expect(canBeCommander(ship('Legendary Artifact — Spacecraft'))).toBe(false);
+    expect(canBeCommander(ship('Artifact — Vehicle', '4'))).toBe(false);
   });
   it('conta le copie permesse', () => {
     expect(maxCopies(c('Forest'))).toBe(Infinity);

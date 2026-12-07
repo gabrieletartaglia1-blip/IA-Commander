@@ -13,7 +13,21 @@ export const KNOWN_KEYWORDS = [
   'double strike', 'menace', 'defender', 'indestructible', 'hexproof', 'flash', 'shroud',
   'shadow', 'fear', 'intimidate', 'horsemanship', 'infect', 'wither', 'prowess', 'exalted', 'changeling', 'devoid',
   'swampwalk', 'islandwalk', 'forestwalk', 'mountainwalk', 'plainswalk', 'flanking', 'persist',
+  'undying', 'split second', 'evolve',
 ] as const;
+
+/** Da quale soglia in su vale una parte del testo (segnalini carica o livello). */
+export interface Gate {
+  min: number;
+  max?: number;
+}
+
+/** Una sezione a soglia: parole chiave e forza/costituzione che valgono lì. */
+export interface Tier extends Gate {
+  keywords: Keyword[];
+  power?: number;
+  toughness?: number;
+}
 
 /** Valore segnaposto per "X" negli effetti: diventa la X pagata quando la magia si risolve. */
 export const X_N = -9999;
@@ -32,6 +46,8 @@ export interface ManaAbility {
   ownLands?: boolean;
   /** Si sacrifica per produrre mana (Tesori). */
   sacrifice?: boolean;
+  /** Solo da questa soglia in su (Stazione). */
+  gate?: Gate;
 }
 
 /** Un'abilità attivata "costo: effetto" che non produce mana. */
@@ -51,6 +67,12 @@ export interface ActivatedAbility {
   crew?: number;
   /** Abilità di fedeltà dei planeswalker: segnalini da aggiungere (+1) o togliere (-2). */
   loyalty?: number;
+  /** Stazione: TAPpa un'altra creatura per mettere segnalini carica. */
+  station?: boolean;
+  /** Classe: porta la Classe a questo livello (dal livello precedente). */
+  classLevel?: number;
+  /** Utilizzabile solo da questa soglia in su. */
+  gate?: Gate;
 }
 
 /** Bonus che un Equipaggiamento dà alla creatura equipaggiata. */
@@ -80,12 +102,30 @@ export interface SelfStatics {
   evadePowerAtMost?: number;
   /** "Può bloccare solo creature con volare." */
   blockOnlyFlyers?: boolean;
+  /** "Non hai limite massimo di carte in mano." */
+  noMaxHand?: boolean;
 }
 
 /** Effetto statico sulle tue creature ("Creatures you control get +1/+1"). */
 export interface Anthem extends EquipBonus {
   /** "Other creatures…": non questa. */
   others: boolean;
+  /** Solo da questa soglia in su (Classi). */
+  gate?: Gate;
+}
+
+/** Il valore che sblocca le sezioni a soglia: segnalini carica, segnalini livello o livello della Classe. */
+export function tierValueOf(o: { card: Card; charge?: number; level?: number; token?: unknown }): number {
+  if (o.token) return 0;
+  const s = scriptFor(o.card);
+  if (s.levelKind === 'class') return o.level ?? 1;
+  if (s.levelKind === 'level') return o.level ?? 0;
+  return o.charge ?? 0;
+}
+export function gateOpenFor(o: { card: Card; charge?: number; level?: number; token?: unknown }, g?: Gate): boolean {
+  if (!g) return true;
+  const v = tierValueOf(o);
+  return v >= g.min && (g.max === undefined || v <= g.max);
 }
 
 export type SpellFilter = 'spell' | 'noncreature spell' | 'creature spell' | 'instant or sorcery spell' | 'artifact or enchantment spell';
@@ -123,6 +163,12 @@ export type Effect =
   | { kind: 'mill'; n: number }
   /** Pedine artefatto con abilità (Cibo, Indizio). */
   | { kind: 'artifactToken'; token: 'Food' | 'Clue'; n: number }
+  /** Stazione: segnalini carica pari alla forza della creatura TAPpata. */
+  | { kind: 'station'; n?: number }
+  /** Un segnalino livello (Level up) o il livello successivo (Classi). */
+  | { kind: 'levelCounter' }
+  /** Pesca all'inizio del prossimo mantenimento. */
+  | { kind: 'delayedDraw'; n: number }
   /** Equipaggiare: la fonte si attacca alla creatura bersaglio. */
   | { kind: 'attach'; target: PermanentFilter }
   | { kind: 'treasure'; n: number }
@@ -144,7 +190,9 @@ export type Effect =
 export type TriggerEvent =
   | 'etb' | 'dies' | 'attacks' | 'upkeep' | 'endStep' | 'combatDamagePlayer'
   /** Eventi su altri oggetti: una terra entra, lanci una magia, una creatura muore o entra. */
-  | 'landfall' | 'cast' | 'creatureDies' | 'creatureEtb';
+  | 'landfall' | 'cast' | 'creatureDies' | 'creatureEtb'
+  /** Guadagni punti vita; una Classe raggiunge un livello. */
+  | 'gainLife' | 'levelReached';
 
 /** Per gli eventi su altri oggetti: di chi devono essere e se contano anche questo permanente. */
 export interface TriggerFilter {
@@ -170,6 +218,8 @@ export interface Trigger {
   ifKicked?: boolean;
   /** Abilità modale ("choose one —"): scelta quando si risolve. */
   modal?: Modal;
+  /** Solo da questa soglia in su. */
+  gate?: Gate;
 }
 
 /** Magia o abilità modale: i modi e le combinazioni che si possono scegliere. */
@@ -241,6 +291,17 @@ export interface CardScript {
   delve?: boolean;
   /** Improvvisare: artefatti TAPpati pagano il generico. */
   improvise?: boolean;
+  /** Sezioni a soglia (Stazione, Level up, Classi). */
+  tiers?: Tier[];
+  /** Stazione: diventa una creatura artefatto da N segnalini carica. */
+  station?: { creatureAt: number };
+  /** Livelli: segnalini livello (Level up) o livello della Classe. */
+  levelKind?: 'level' | 'class';
+  /** Morph/Megamorph/Camuffare: costo per girarla a faccia in su. */
+  morph?: { mana: string; mega?: boolean };
+  echo?: string;
+  cumulativeUpkeep?: string;
+  buyback?: string;
   /** Ciclo: costo in mana; `landcycling`: cerca una base invece di pescare. */
   cycling?: { mana: string; landcycling?: boolean };
   /** Righe che il motore non sa ancora eseguire. */
@@ -263,7 +324,7 @@ export function normalizeText(card: Card, text: string, faceName?: string): stri
   const names = [card.name, faceName, card.name.split(' // ')[0], card.name.split(',')[0]].filter(Boolean) as string[];
   let t = text.replace(/\([^)]*\)/g, '');
   for (const n of names.sort((a, b) => b.length - a.length)) t = t.split(n).join('~');
-  t = t.replace(/\bthis (creature|artifact|enchantment|land|permanent|spell|planeswalker|card|aura|equipment|vehicle)\b/gi, '~');
+  t = t.replace(/\bthis (creature|artifact|enchantment|land|permanent|spell|planeswalker|card|aura|equipment|vehicle|class|spacecraft|saga)\b/gi, '~');
   return t
     .split('\n')
     .map((l) => l.trim())
@@ -365,6 +426,7 @@ export function parseEffectSentence(sentence: string): Effect[] | undefined {
     return kws ? [{ kind: 'pump', power: 0, toughness: 0, keywords: kws, self: true }] : undefined;
   }
   if (/^Regenerate ~$/.test(s)) return [{ kind: 'regenerate' }];
+  if ((m = new RegExp(`^[Dd]raw ${NUM_RE} cards? at the beginning of the next turn's upkeep$`).exec(s))) return [{ kind: 'delayedDraw', n: num(m[1]) }];
   if ((m = /^Counter target (spell|noncreature spell|creature spell|instant or sorcery spell|artifact or enchantment spell)(?: unless its controller pays \{(\d+)\})?$/.exec(s))) {
     return [{ kind: 'counter', filter: m[1] as SpellFilter, ...(m[2] && { unless: Number(m[2]) }) }];
   }
@@ -518,6 +580,7 @@ const WATCHERS: [RegExp, TriggerEvent, (m: RegExpExecArray) => TriggerFilter][] 
   [/^Whenever (a|another) (nontoken )?creature you control dies, (.+)$/, 'creatureDies', (m) => ({ whose: 'you', other: m[1] === 'another', nontoken: !!m[2] })],
   [/^Whenever (a|another) (nontoken )?creature dies, (.+)$/, 'creatureDies', (m) => ({ whose: 'any', other: m[1] === 'another', nontoken: !!m[2] })],
   [/^Whenever a creature an opponent controls dies, (.+)$/, 'creatureDies', () => ({ whose: 'opponent' })],
+  [/^Whenever you gain life, (.+)$/, 'gainLife', () => ({ whose: 'you' })],
   [/^Whenever (a|another) (nontoken )?creature (?:you control )?enters(?: the battlefield)?(?: under your control)?, (.+)$/, 'creatureEtb', (m) => ({ whose: 'you', other: m[1] === 'another', nontoken: !!m[2] })],
 ];
 
@@ -655,78 +718,83 @@ export function scriptFor(card: Card): CardScript {
     if (new RegExp(`\\b${type}\\b`).test(typeLine)) script.manaAbilities.push({ genericCost: 0, produces: [[color]] });
   }
   const isSpell = /\b(Instant|Sorcery)\b/.test(typeLine);
-  for (const raw of lines) {
+  const handleLine = (raw: string): void => {
     const line = raw.replace(/\s+/g, ' ');
     // Parole chiave: "Flying, vigilance"
     const kws = line.toLowerCase().split(/,\s*/);
     if (kws.every((k) => (KNOWN_KEYWORDS as readonly string[]).includes(k) || /^ward \{\d+\}$/.test(k) || /^ward—/.test(k))) {
-      for (const k of kws) if ((KNOWN_KEYWORDS as readonly string[]).includes(k)) script.keywords.add(k as Keyword);
-      continue;
+      for (const k of kws) if ((KNOWN_KEYWORDS as readonly string[]).includes(k)) kwTarget.add(k as Keyword);
+      return;
     }
     // Righe che non cambiano il gioco per il motore
-    if (/^(Partner|Partner with .+|Partner—.+|Friends forever|Choose a Background|Doctor's companion|~ can be your commander\.?)$/i.test(line)) continue;
-    if (/^A deck can have (any number|up to \w+) of cards named ~\.?$/i.test(line) || /^A deck can have (any number|up to \w+) cards named ~\.?$/i.test(line)) continue;
+    if (/^(Partner|Partner with .+|Partner—.+|Friends forever|Choose a Background|Doctor's companion|~ can be your commander\.?)$/i.test(line)) return;
+    if (/^A deck can have (any number|up to \w+) of cards named ~\.?$/i.test(line) || /^A deck can have (any number|up to \w+) cards named ~\.?$/i.test(line)) return;
     if (/^This spell can't be countered\.?$/i.test(line) || /^~ can't be countered\.?$/i.test(line)) {
       script.uncounterable = true;
-      continue;
+      return;
     }
     // Regole del permanente stesso.
     const st = script.statics;
     const l0 = line.replace(/\.$/, '');
     let sm: RegExpExecArray | null;
-    if (l0 === "~ can't block") { st.cantBlock = true; continue; }
-    if (l0 === "~ can't be blocked") { st.unblockable = true; continue; }
-    if (l0 === '~ attacks each combat if able') { st.mustAttack = true; continue; }
-    if (l0 === "~ doesn't untap during your untap step") { st.noUntap = true; continue; }
-    if (l0 === 'You may choose not to untap ~ during your untap step') continue;
-    if (l0 === 'You may look at the top card of your library any time') continue;
-    if (l0 === '~ can block only creatures with flying') { st.blockOnlyFlyers = true; continue; }
-    if ((sm = /^~ can't be blocked by creatures with power (\d+) or less$/.exec(l0))) { st.evadePowerAtMost = Number(sm[1]); continue; }
-    if ((sm = new RegExp(`^~ enters(?: the battlefield)? with ${NUM_RE} -1/-1 counters? on it$`).exec(l0))) { st.entersWithCounters = -num(sm[1]); continue; }
+    if (l0 === "~ can't block") { st.cantBlock = true; return; }
+    if (l0 === "~ can't be blocked") { st.unblockable = true; return; }
+    if (l0 === '~ attacks each combat if able') { st.mustAttack = true; return; }
+    if (l0 === "~ doesn't untap during your untap step") { st.noUntap = true; return; }
+    if (l0 === 'You may choose not to untap ~ during your untap step') return;
+    if (l0 === 'You may look at the top card of your library any time') return;
+    if (l0 === '~ can block only creatures with flying') { st.blockOnlyFlyers = true; return; }
+    if ((sm = /^~ can't be blocked by creatures with power (\d+) or less$/.exec(l0))) { st.evadePowerAtMost = Number(sm[1]); return; }
+    if ((sm = new RegExp(`^~ enters(?: the battlefield)? with ${NUM_RE} -1/-1 counters? on it$`).exec(l0))) { st.entersWithCounters = -num(sm[1]); return; }
     if ((sm = /^Protection from (white|blue|black|red|green)(?: and from (white|blue|black|red|green))?$/.exec(l0))) {
       const map: Record<string, Color> = { white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' };
       script.protection = [...(script.protection ?? []), ...[sm[1], sm[2]].filter(Boolean).map((c) => map[c])];
-      continue;
+      return;
     }
-    if (l0 === 'Delve') { script.delve = true; continue; }
-    if (l0 === 'Improvise') { script.improvise = true; continue; }
-    if (/^Exile ~$/.test(l0) && isSpell) { script.selfExile = true; continue; }
+    if (l0 === 'Delve') { script.delve = true; return; }
+    if (l0 === 'You have no maximum hand size') { st.noMaxHand = true; return; }
+    if ((sm = /^(Morph|Megamorph|Disguise) ((?:\{[0-9WUBRGC]\})+)$/.exec(l0))) { script.morph = { mana: sm[2], ...(sm[1] === 'Megamorph' && { mega: true }) }; return; }
+    if ((sm = /^Echo ((?:\{[0-9WUBRGC]\})+)$/.exec(l0))) { script.echo = sm[1]; return; }
+    if ((sm = /^Cumulative upkeep ((?:\{[0-9WUBRGC]\})+)$/.exec(l0))) { script.cumulativeUpkeep = sm[1]; return; }
+    if ((sm = /^Buyback ((?:\{[0-9WUBRGC]\})+)$/.exec(l0))) { script.buyback = sm[1]; return; }
+    if (l0 === 'Improvise') { script.improvise = true; return; }
+    if (/^Exile ~$/.test(l0) && isSpell) { script.selfExile = true; return; }
     if ((sm = /^(Bushido|Toxic) (\d+)$/.exec(l0))) {
       if (sm[1] === 'Bushido') st.bushido = Number(sm[2]);
       else st.toxic = Number(sm[2]);
-      continue;
+      return;
     }
     if ((sm = new RegExp(`^~ enters(?: the battlefield)? with ${NUM_RE} \\+1/\\+1 counters? on it$`).exec(l0))) {
       st.entersWithCounters = num(sm[1]);
-      continue;
+      return;
     }
     // Costi alternativi e aggiuntivi.
-    if ((sm = /^Flashback ((?:\{[0-9WUBRGC]\})+)$/.exec(l0))) { script.flashback = sm[1]; continue; }
-    if ((sm = /^Kicker ((?:\{[0-9WUBRGC]\})+)$/.exec(l0))) { script.kicker = sm[1]; continue; }
-    if (l0 === 'Convoke') { script.convoke = true; continue; }
-    if (l0 === 'Affinity for artifacts') { script.affinityArtifacts = true; continue; }
-    if (/^As an additional cost to cast ~, sacrifice a creature$/.test(l0)) { script.sacrificeCreature = true; continue; }
+    if ((sm = /^Flashback ((?:\{[0-9WUBRGC]\})+)$/.exec(l0))) { script.flashback = sm[1]; return; }
+    if ((sm = /^Kicker ((?:\{[0-9WUBRGC]\})+)$/.exec(l0))) { script.kicker = sm[1]; return; }
+    if (l0 === 'Convoke') { script.convoke = true; return; }
+    if (l0 === 'Affinity for artifacts') { script.affinityArtifacts = true; return; }
+    if (/^As an additional cost to cast ~, sacrifice a creature$/.test(l0)) { script.sacrificeCreature = true; return; }
     if ((sm = /^If ~ was kicked, (.+?)( instead)?$/.exec(l0)) && isSpell) {
       const eff = parseEffects(sm[1].charAt(0).toUpperCase() + sm[1].slice(1));
       if (eff) {
         script.kickedEffects = eff;
         script.kickedReplaces = !!sm[2];
-        continue;
+        return;
       }
     }
     if ((sm = /^When ~ enters(?: the battlefield)?, if it was kicked, (.+)$/.exec(l0)) && !isSpell) {
       const eff = parseEffects(sm[1].charAt(0).toUpperCase() + sm[1].slice(1));
       script.triggers.push({ event: 'etb', effects: eff ?? [], text: line, supported: !!eff, ifKicked: true });
-      if (eff) continue;
+      if (eff) return;
     }
     if (/^~ enters( the battlefield)? tapped\.?$/.test(line)) {
       script.entersTapped = true;
-      continue;
+      return;
     }
     const unless = parseEntersTappedUnless(line);
     if (unless) {
       script.entersTappedUnless = unless;
-      continue;
+      return;
     }
     // Terre dolorose: "{T}: Add {R} or {G}. ~ deals 1 damage to you."
     const pain = /^(.+?\.) ~ deals 1 damage to you\.?$/.exec(line);
@@ -734,34 +802,34 @@ export function scriptFor(card: Card): CardScript {
     if (mana) {
       script.manaAbilities.push(mana);
       if (pain) script.painLand = true;
-      continue;
+      return;
     }
-    const enchant = /^Enchant (creature|creature you control|land|artifact|permanent)$/.exec(line);
+    const enchant = /^Enchant (creature|creature you control|land|artifact|permanent|artifact or creature)$/.exec(line);
     if (enchant) {
       script.enchant = filterFrom(enchant[1]);
-      continue;
+      return;
     }
     const anthem = parseAnthem(line);
     if (anthem) {
       script.anthems.push(anthem);
-      continue;
+      return;
     }
     const cyc = /^(Basic landcycling|Landcycling|Cycling) ((?:\{[0-9WUBRGC]\})+)$/.exec(line);
     if (cyc) {
       script.cycling = { mana: cyc[2], ...(cyc[1] !== 'Cycling' && { landcycling: true }) };
-      continue;
+      return;
     }
     const modal = parseModal(raw);
     if (modal && isSpell && modal.head === '') {
       script.modes = modal.modal.modes;
       script.modeChoices = modal.modal.choices;
-      continue;
+      return;
     }
     if (modal && !isSpell) {
       const head = parseTrigger(`${modal.head} draw a card`);
       if (head) {
         for (const event of head.events) script.triggers.push({ event, effects: [], text: line, supported: true, modal: modal.modal });
-        continue;
+        return;
       }
     }
     const bonus = parseEquipBonus(line);
@@ -774,35 +842,106 @@ export function scriptFor(card: Card): CardScript {
       if (bonus.cantBlock) b.cantBlock = true;
       if (bonus.unblockable) b.unblockable = true;
       if (bonus.noUntap) b.noUntap = true;
-      continue;
+      return;
     }
     const act = !isSpell ? parseActivated(line) : undefined;
     if (act) {
       script.activated.push(act);
-      continue;
+      return;
     }
     if (isSpell) {
       const eff = parseEffects(line);
       if (eff) {
         script.spellEffects.push(...eff);
-        continue;
+        return;
       }
     } else {
       const w = parseWatcher(line);
       if (w) {
         script.triggers.push({ event: w.event, filter: w.filter, effects: w.effects ?? [], text: line, supported: !!w.effects });
-        if (w.effects) continue;
+        if (w.effects) return;
       }
       const trig = w ? undefined : parseTrigger(line);
       if (trig) {
         for (const event of trig.events) script.triggers.push({ event, effects: trig.effects ?? [], text: line, supported: !!trig.effects });
         if (trig.effects) {
           if (trig.events.includes('etb')) script.etbEffects.push(...trig.effects);
-          continue;
+          return;
         }
       }
     }
     script.unsupported.push(raw);
+  };
+  // Sezioni a soglia (Stazione "N+ |", livelli "LEVEL a-b", Classi "Level N"): le righe che seguono valgono da lì in su.
+  let gate: Gate | undefined;
+  let kwTarget: Set<Keyword> = script.keywords;
+  const rawText = face ? face.oracleText : card.oracleText;
+  for (const raw0 of lines) {
+    let raw = raw0;
+    const l1 = raw.replace(/\.$/, '');
+    let gm: RegExpExecArray | null;
+    if (l1 === 'Station') {
+      const at = /It's an artifact creature at (\d+)\+/.exec(rawText);
+      script.station = { creatureAt: at ? Number(at[1]) : 0 };
+      script.activated.push({ text: 'Stazione: TAPpa un’altra tua creatura, segnalini carica pari alla sua forza', mana: '', tap: false, sacrifice: false, payLife: 0, discard: 0, sorcery: true, station: true, effects: [{ kind: 'station' }] });
+      continue;
+    }
+    if ((gm = /^(?:Level up|Level Up) ((?:\{[0-9WUBRGC]\})+)$/.exec(l1))) {
+      script.activated.push({ text: raw, mana: gm[1], tap: false, sacrifice: false, payLife: 0, discard: 0, sorcery: true, effects: [{ kind: 'levelCounter' }] });
+      script.levelKind = 'level';
+      continue;
+    }
+    if ((gm = /^LEVEL (\d+)-(\d+)$/.exec(l1)) || (gm = /^LEVEL (\d+)\+$/.exec(l1))) {
+      gate = { min: Number(gm[1]), ...(gm[2] && { max: Number(gm[2]) }) };
+      script.tiers = [...(script.tiers ?? []), { ...gate, keywords: [] }];
+      kwTarget = new Set();
+      continue;
+    }
+    if ((gm = /^((?:\{[0-9WUBRGC]\})+): Level (\d+)$/.exec(l1))) {
+      const lv = Number(gm[2]);
+      script.activated.push({ text: raw, mana: gm[1], tap: false, sacrifice: false, payLife: 0, discard: 0, sorcery: true, classLevel: lv, effects: [{ kind: 'levelCounter' }] });
+      script.levelKind = 'class';
+      gate = { min: lv };
+      script.tiers = [...(script.tiers ?? []), { ...gate, keywords: [] }];
+      kwTarget = new Set();
+      continue;
+    }
+    if ((gm = /^(\d+)\+ \| (.+)$/s.exec(raw))) {
+      gate = { min: Number(gm[1]) };
+      if (!script.tiers?.some((t) => t.min === gate!.min)) script.tiers = [...(script.tiers ?? []), { ...gate, keywords: [] }];
+      kwTarget = new Set();
+      raw = gm[2];
+    }
+    const tier = gate && script.tiers?.find((t) => t.min === gate!.min && t.max === gate!.max);
+    if ((gm = /^When ~ becomes level (\d+), (.+)$/.exec(raw.replace(/\s+/g, ' ')))) {
+      const effects = parseEffects(gm[2].charAt(0).toUpperCase() + gm[2].slice(1));
+      script.triggers.push({ event: 'levelReached', gate: { min: Number(gm[1]) }, effects: effects ?? [], text: raw, supported: !!effects });
+      if (effects) continue;
+      script.unsupported.push(raw);
+      continue;
+    }
+    if (tier && (gm = /^(\d+)\/(\d+)$/.exec(raw.trim()))) {
+      tier.power = Number(gm[1]);
+      tier.toughness = Number(gm[2]);
+      continue;
+    }
+    const nT = script.triggers.length;
+    const nA = script.activated.length;
+    const nM = script.manaAbilities.length;
+    const nAn = script.anthems.length;
+    const nU = script.unsupported.length;
+    const before = JSON.stringify([script.statics, script.equipBonus, script.spellEffects, script.entersTapped, script.enchant]);
+    handleLine(raw);
+    if (gate) {
+      for (const t of script.triggers.slice(nT)) t.gate = gate;
+      for (const a of script.activated.slice(nA)) a.gate = gate;
+      for (const a of script.manaAbilities.slice(nM)) a.gate = gate;
+      for (const a of script.anthems.slice(nAn)) a.gate = gate;
+      // Altre regole dentro una soglia non le sappiamo ancora limitare: meglio dirlo.
+      if (script.unsupported.length === nU && JSON.stringify([script.statics, script.equipBonus, script.spellEffects, script.entersTapped, script.enchant]) !== before) script.unsupported.push(raw);
+      if (tier) tier.keywords.push(...kwTarget);
+      kwTarget = new Set();
+    }
   }
   // Una X che non viene dal costo ("dove X è…") non la sappiamo ancora calcolare.
   const allEffects = [...script.spellEffects, ...script.triggers.flatMap((t) => t.effects), ...script.activated.flatMap((a) => a.effects), ...(script.modes ?? []).flat(), ...(script.kickedEffects ?? [])];

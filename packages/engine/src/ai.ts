@@ -5,7 +5,7 @@
 import type { Effect } from './abilities.ts';
 import { X_N, effectNeedsTarget, scriptFor, withX } from './abilities.ts';
 import {
-  canBlock, castableCards, colorsOf, costOf, creaturesOf, crewPick, findPerm, hasKw, isCreature, isLand, isType, legalTargets,
+  canBlock, canTurnFaceUp, castableCards, colorsOf, costOf, creaturesOf, crewPick, morphCastable, stationCrew, findPerm, hasKw, isCreature, isLand, isType, legalTargets,
   MAX_HAND, activatableAbilities, maxX, modalEffects, modeCount, mulliganBottom, mustAttack, opponents, perform, planCast, playableLands,
   possibleAttackers, power, spellEffectsOf, stackTargetsNeeded, toughness,
 } from './game.ts';
@@ -52,6 +52,16 @@ function effectScore(state: GameState, me: PlayerId, e: Effect): number {
       return -0.5;
     case 'monarch':
       return state.monarch === me ? 0 : 5;
+    case 'delayedDraw':
+      return 2 * e.n;
+    case 'levelCounter':
+      return 2;
+    case 'station':
+      return (e.n ?? 0) * 0.6;
+    case 'mill':
+      return 0.2 * e.n;
+    case 'artifactToken':
+      return 1.5 * e.n;
     case 'counters':
       return e.n * (e.on === 'self' ? 1 : creaturesOf(state, me).length * 0.8);
     case 'scry':
@@ -398,6 +408,18 @@ function activationOptions(state: GameState, me: PlayerId): Option[] {
       const targets: TargetRef[] = [];
       let ok = true;
       for (const e of ability.effects) {
+        if (e.kind === 'station') {
+          // Stazione: TAPpa una creatura che comunque non attaccherebbe (appena entrata) o se il turno è finito per lei.
+          const c = stationCrew(state, perm);
+          if (!c) {
+            ok = false;
+            continue;
+          }
+          const st = scriptFor(perm.obj.card).station;
+          const becomes = st && (perm.obj.charge ?? 0) < st.creatureAt && (perm.obj.charge ?? 0) + power(c) >= st.creatureAt;
+          score += power(c) * 0.8 + (becomes ? 4 : 0) - (c.enteredTurn < state.turn && state.step === 'main1' ? power(c) * 1.2 : 0);
+          continue;
+        }
         if (e.kind === 'crew') {
           // Equipaggia solo prima di attaccare, se il Veicolo vale più di chi lo equipaggia.
           const crew = crewPick(state, perm, ability.crew ?? 0) ?? [];
@@ -469,6 +491,11 @@ export function decide(state: GameState, me: PlayerId): Action {
       if (opt) return opt.action;
       const act = activationOptions(state, me)[0];
       if (act) return act.action;
+      // Morph: gira le creature a faccia in giù se può, altrimenti ne lancia una se non ha di meglio.
+      const fd = state.battlefield.find((p) => p.controller === me && canTurnFaceUp(state, me, p));
+      if (fd) return { type: 'turnFaceUp', perm: fd.obj.id };
+      const morph = state.turn >= 3 ? morphCastable(state, me)[0] : undefined;
+      if (morph) return { type: 'cast', card: morph.id, faceDown: true };
       if (state.step === 'main1') return { type: 'goToCombat' };
       return { type: 'endTurn' };
     }

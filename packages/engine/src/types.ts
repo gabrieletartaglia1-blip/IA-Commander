@@ -21,6 +21,12 @@ export interface CardObject {
   xPaid?: number;
   /** Veicolo equipaggiato: è una creatura fino a fine turno. */
   crewed?: boolean;
+  /** Segnalini carica (Stazione). */
+  charge?: number;
+  /** Livello (Level up: segnalini livello; Classi: livello attuale). */
+  level?: number;
+  /** A faccia in giù (Morph, Camuffare): una creatura 2/2 senza nome né abilità. */
+  faceDown?: boolean;
   /** Pedina creata da un effetto. */
   token?: { power: number; toughness: number; colors: Color[]; keywords: Keyword[] };
 }
@@ -46,6 +52,10 @@ export interface Permanent {
   regen?: number;
   /** Planeswalker: segnalini fedeltà. */
   loyalty?: number;
+  /** Eco ancora da pagare al prossimo mantenimento. */
+  echoDue?: boolean;
+  /** Segnalini età (mantenimento cumulativo). */
+  age?: number;
   /** Turno in cui ha già usato un'abilità di fedeltà. */
   loyaltyUsedTurn?: number;
 }
@@ -69,6 +79,10 @@ export interface StackItem {
   flashback?: boolean;
   /** Abilità modale: il modo si sceglie quando si risolve. */
   modal?: Modal;
+  /** Lanciata con buyback: torna in mano. */
+  buyback?: boolean;
+  /** Lanciata a faccia in giù. */
+  faceDown?: boolean;
 }
 
 export interface PlayerState {
@@ -136,7 +150,13 @@ export type Action =
       x?: number;
       /** Paga anche il kicker. */
       kicked?: boolean;
+      /** Paga anche il buyback. */
+      buyback?: boolean;
+      /** Lancia a faccia in giù per {3} (Morph, Camuffare). */
+      faceDown?: boolean;
     }
+  /** Gira a faccia in su una creatura a faccia in giù pagando il suo costo. */
+  | { type: 'turnFaceUp'; perm: number }
   /** Ciclo: scarta la carta pagando il costo e pesca (o cerca una base). */
   | { type: 'cycle'; card: number }
   | { type: 'goToCombat' }
@@ -177,4 +197,6 @@ export interface GameState {
   monarch?: PlayerId;
   /** Priorità sull'oggetto in cima alla pila: chi ha già passato. */
   priority?: { item: number; passed: PlayerId[] };
+  /** Pescate rimandate al prossimo mantenimento. */
+  delayedDraws?: { player: PlayerId; n: number }[];
 }

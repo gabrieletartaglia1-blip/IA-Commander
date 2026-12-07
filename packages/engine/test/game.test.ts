@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Card } from '@iac/cards';
 import {
-  activatableAbilities, canBlock, legalTargets, castableCards, createGame, creaturesOf, decide, findPerm, isCreature, manaChoices, maxX, modeCount, perform, planPayment, parseCost, power, randomDeck, runAI, scriptFor,
-  type GameState, type PlayerSetup,
+  activatableAbilities, canBlock, keywords, legalTargets, castableCards, createGame, creaturesOf, decide, findPerm, isCreature, manaChoices, maxX, modeCount, perform, planPayment, parseCost, power, randomDeck, runAI, scriptFor,
+  type CardObject, type GameState, type PlayerSetup,
 } from '../src/index.ts';
 import { testIndex as idx } from './abilities.test.ts';
 
@@ -631,6 +631,142 @@ describe('ondata 3: risposte, contromagie, planeswalker, protezione', () => {
     const sc = inHand(g2, dig);
     perform(g2, 0, { type: 'cast', card: sc.id });
     expect(g2.players[0].exile).toHaveLength(3);
+  });
+});
+
+describe('ondata 4: stazione, livelli, classi, morph, eco e altro', () => {
+  const obj = (g: GameState, cd: Card, owner = 0): CardObject => ({ id: g.nextId++, card: cd, owner, isCommander: false });
+  const onField = (g: GameState, cd: Card, owner = 0, enteredTurn = 0) => {
+    const o = obj(g, cd, owner);
+    g.battlefield.push({ obj: o, controller: owner, tapped: false, enteredTurn, damage: 0, deathtouched: false });
+    return o;
+  };
+  const inHand = (g: GameState, cd: Card, owner = 0) => {
+    const o = obj(g, cd, owner);
+    g.players[owner].hand.push(o);
+    return o;
+  };
+  const lands = (g: GameState, name: string, n: number, owner = 0) => {
+    for (let i = 0; i < n; i++) put(g, owner, name);
+  };
+
+  it('stazione: segnalini carica, soglie e creatura a N+', () => {
+    const ship = card({
+      name: 'Nave', manaCost: '{3}', cmc: 3, typeLine: 'Legendary Artifact — Spacecraft', power: '5', toughness: '5',
+      oracleText: "Station (Tap another creature you control: Put charge counters equal to its power on this Spacecraft. Station only as a sorcery. It's an artifact creature at 6+.)\n3+ | {T}: Add {C}.\n6+ | Flying",
+    });
+    const sc = scriptFor(ship);
+    expect(sc.station?.creatureAt).toBe(6);
+    const g = emptyGame();
+    const sh = onField(g, ship);
+    put(g, 0, 'Grizzly Bears', 1);
+    put(g, 0, 'Grizzly Bears', 1);
+    const P = findPerm(g, sh.id)!;
+    expect(isCreature(sh)).toBe(false);
+    perform(g, 0, { type: 'activate', perm: sh.id, ability: 0 });
+    perform(g, 0, { type: 'resolve' });
+    expect(sh.charge).toBe(2);
+    perform(g, 0, { type: 'activate', perm: sh.id, ability: 0 });
+    perform(g, 0, { type: 'resolve' });
+    expect(sh.charge).toBe(4);
+    expect(isCreature(sh)).toBe(false);
+    expect(manaChoices(g, 0, P)).toEqual(['C']);
+    perform(g, 0, { type: 'endTurn' });
+    expect(power(P)).toBe(5);
+  });
+
+  it('level up e Classi', () => {
+    const lv = card({
+      name: 'Apprendista', manaCost: '{G}', cmc: 1, typeLine: 'Creature — Human', power: '1', toughness: '1',
+      oracleText: 'Level up {1}\nLEVEL 1-2\n3/3\nLEVEL 3+\n5/5\nTrample',
+    });
+    const cls = card({
+      name: 'Classe', manaCost: '{G}', cmc: 1, typeLine: 'Enchantment — Class',
+      oracleText: "(Gain the next level as a sorcery to add its ability.)\nWhen this Class enters, you gain 1 life.\n{1}: Level 2\nWhen this Class becomes level 2, draw a card.\n{2}: Level 3\nCreatures you control have trample.",
+    });
+    expect(scriptFor(lv).fullySupported).toBe(true);
+    expect(scriptFor(cls).fullySupported).toBe(true);
+    const g = emptyGame();
+    lands(g, 'Forest', 6);
+    const a = onField(g, lv);
+    const A = findPerm(g, a.id)!;
+    expect(power(A)).toBe(1);
+    perform(g, 0, { type: 'activate', perm: a.id, ability: 0 });
+    perform(g, 0, { type: 'resolve' });
+    expect(power(A)).toBe(3);
+    for (let i = 0; i < 2; i++) {
+      perform(g, 0, { type: 'activate', perm: a.id, ability: 0 });
+      perform(g, 0, { type: 'resolve' });
+    }
+    expect(power(A)).toBe(5);
+    expect(keywords(a).has('trample')).toBe(true);
+    const c2 = onField(g, cls);
+    const hand = g.players[0].hand.length;
+    const lvl2 = activatableAbilities(g, 0, findPerm(g, c2.id)!);
+    expect(lvl2.map((x) => x.ability.classLevel)).toEqual([2]);
+    perform(g, 0, { type: 'activate', perm: c2.id, ability: lvl2[0].index });
+    perform(g, 0, { type: 'resolve' });
+    expect(c2.level).toBe(2);
+    perform(g, 0, { type: 'resolve' });
+    expect(g.players[0].hand.length).toBe(hand + 1);
+    // Il Livello 3 (travolgere a tutte le tue creature) non vale ancora.
+    const orso = put(g, 0, 'Grizzly Bears');
+    perform(g, 0, { type: 'endTurn' });
+    expect(keywords(orso).has('trample')).toBe(false);
+  });
+
+  it('morph: a faccia in giù per {3}, poi si gira; megamorph mette un segnalino', () => {
+    const m = card({ name: 'Mutaforma', manaCost: '{5}{G}', cmc: 6, typeLine: 'Creature — Beast', power: '5', toughness: '5', oracleText: 'Trample\nMegamorph {2}{G}' });
+    expect(scriptFor(m).fullySupported).toBe(true);
+    const g = emptyGame();
+    lands(g, 'Forest', 3);
+    const o = inHand(g, m);
+    expect(castableCards(g, 0)).toHaveLength(0);
+    perform(g, 0, { type: 'cast', card: o.id, faceDown: true });
+    perform(g, 0, { type: 'resolve' });
+    const P = findPerm(g, o.id)!;
+    expect(power(P)).toBe(2);
+    expect(keywords(o).has('trample')).toBe(false);
+    lands(g, 'Forest', 3);
+    perform(g, 0, { type: 'turnFaceUp', perm: o.id });
+    expect(power(P)).toBe(6);
+    expect(keywords(o).has('trample')).toBe(true);
+  });
+
+  it('immortale, eco, pescata rimandata, nessun limite di mano, secondo fendente', () => {
+    const und = card({ name: 'Immortale', typeLine: 'Creature — Zombie', oracleText: 'Undying', power: '2', toughness: '1' });
+    const echo = card({ name: 'Eco', manaCost: '{2}{R}', cmc: 3, typeLine: 'Creature — Beast', oracleText: 'Echo {2}{R}', power: '4', toughness: '4' });
+    const later = card({ name: 'Dopo', manaCost: '{U}', cmc: 1, typeLine: 'Instant', oracleText: 'Draw a card at the beginning of the next turn’s upkeep.'.replace('’', "'") });
+    const split = card({ name: 'Fendente', manaCost: '{R}', cmc: 1, typeLine: 'Instant', oracleText: 'Split second\nFendente deals 2 damage to any target.' });
+    for (const x of [und, echo, later, split]) expect(scriptFor(x).fullySupported).toBe(true);
+    const g = emptyGame();
+    const u = onField(g, und);
+    lands(g, 'Mountain', 3);
+    const bolt = inHand(g, c('Lightning Bolt'));
+    perform(g, 0, { type: 'cast', card: bolt.id, targets: [{ kind: 'perm', id: u.id }] });
+    perform(g, 0, { type: 'resolve' });
+    expect(findPerm(g, u.id)?.counters).toBe(1);
+    // Secondo fendente: l'avversario con una contromagia non può rispondere.
+    const cs = card({ name: 'No', manaCost: '{U}', cmc: 1, typeLine: 'Instant', oracleText: 'Counter target spell.' });
+    inHand(g, cs, 1);
+    put(g, 1, 'Island');
+    const f = inHand(g, split);
+    perform(g, 0, { type: 'cast', card: f.id, targets: [{ kind: 'player', id: 1 }] });
+    expect(g.waitingFor).toBe(0);
+    perform(g, 0, { type: 'resolve' });
+    // Eco: al prossimo mantenimento si paga o si sacrifica (qui senza mana: sacrificata).
+    const g2 = emptyGame();
+    const e = onField(g2, echo);
+    findPerm(g2, e.id)!.echoDue = true;
+    lands(g2, 'Island', 1);
+    const d = inHand(g2, later);
+    perform(g2, 0, { type: 'cast', card: d.id });
+    perform(g2, 0, { type: 'resolve' });
+    const hand = g2.players[0].hand.length;
+    perform(g2, 0, { type: 'endTurn' });
+    runAI(g2, 5);
+    expect(g2.players[0].hand.length).toBeGreaterThanOrEqual(hand);
+    expect(g2.log.some((l) => /pesca 1 carta \(rimandata\)/.test(l.text))).toBe(true);
   });
 });
 
