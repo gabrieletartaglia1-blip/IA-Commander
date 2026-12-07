@@ -76,6 +76,16 @@ export function canTapForMana(state: GameState, perm: Permanent): boolean {
 /** Fonti di mana non TAPpate del giocatore. */
 export function manaSources(state: GameState, player: PlayerId, exclude?: Permanent): Source[] {
   const out: Source[] = [];
+  W9S = w9List(state);
+  try {
+    manaSources0(state, player, exclude, out);
+  } finally {
+    W9S = undefined;
+  }
+  return out;
+}
+
+function manaSources0(state: GameState, player: PlayerId, exclude: Permanent | undefined, out: Source[]) {
   for (const perm of state.battlefield) {
     if (perm.controller !== player || perm === exclude || !canTapForMana(state, perm)) continue;
     // Una sola abilità per permanente (serve un solo {T}): la più flessibile.
@@ -87,7 +97,6 @@ export function manaSources(state: GameState, player: PlayerId, exclude?: Perman
     const best = options[0];
     if (best) out.push({ perm, ability: best.ability, produces: best.produces });
   }
-  return out;
 }
 
 function flex(produces: ManaSymbol[][], a: ManaAbility): number {
@@ -255,6 +264,9 @@ const tl = (p: Permanent) => (p.obj.token ? 'Token Creature' : p.obj.card.faces?
 const isCre = (p: Permanent) => /\bCreature\b/.test(tl(p));
 const powerOf = (p: Permanent) => (p.obj.token ? p.obj.token.power : parseInt(p.obj.card.power ?? '0', 10) || 0) + (p.counters ?? 0) + (p.bonus?.power ?? 0);
 const w9Of = (p: Permanent) => (p.obj.token ? undefined : scriptFor(p.obj.card).statics.w9);
+/** I permanenti con regole dell'ondata 9 (calcolati una volta per manaSources). */
+let W9S: Permanent[] | undefined;
+const w9List = (state: GameState) => W9S ?? state.battlefield.filter((w) => w9Of(w));
 
 /** "Activate only if you control …". */
 function requires9(state: GameState, player: PlayerId, req: string): boolean {
@@ -341,9 +353,11 @@ function produces9(state: GameState, player: PlayerId, a: ManaAbility, perm?: Pe
 /** Mana extra quando si TAPpa una terra (Crypt Ghast, Mirari's Wake, Wild Growth…). */
 function extras9(state: GameState, player: PlayerId, perm: Permanent | undefined, prod: ManaSymbol[][]): ManaSymbol[][] {
   if (!perm || !prod.length) return prod;
+  const list = w9List(state);
+  if (!list.length) return prod;
   const out = [...prod];
   const land = /\bLand\b/.test(tl(perm));
-  for (const w of state.battlefield) {
+  for (const w of list) {
     const f = w9Of(w)?.extraManaOnTap;
     if (!f) continue;
     if (f.enchanted) {
@@ -365,9 +379,11 @@ function extras9(state: GameState, player: PlayerId, perm: Permanent | undefined
 
 /** Abilità di mana concesse da altri permanenti (Cryptolith Rite, Chromatic Lantern, Urborg…). */
 function granted9(state: GameState, perm: Permanent): ManaAbility[] {
+  const list = w9List(state);
+  if (!list.length) return [];
   const out: ManaAbility[] = [];
   const land = /\bLand\b/.test(tl(perm));
-  for (const w of state.battlefield) {
+  for (const w of list) {
     const f = w9Of(w);
     if (!f) continue;
     const mine = w.controller === perm.controller;

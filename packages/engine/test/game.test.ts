@@ -1274,7 +1274,8 @@ describe('partite intere tra IA', () => {
       expect(g.players.filter((p) => !p.lost)).toHaveLength(1);
       expect(creaturesOf(g, g.winner!).length).toBeGreaterThanOrEqual(0);
     }
-  });
+    // Tre partite intere: sui runner Windows di GitHub servono più dei 5 secondi predefiniti.
+  }, 30000);
 });
 
 describe('ondata 7 e scelte tue', () => {
