@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Card } from '@iac/cards';
 import {
-  activatableAbilities, canBlock, castableCards, createGame, creaturesOf, decide, findPerm, isCreature, manaChoices, maxX, modeCount, perform, planPayment, parseCost, power, randomDeck, runAI, scriptFor,
+  activatableAbilities, canBlock, legalTargets, castableCards, createGame, creaturesOf, decide, findPerm, isCreature, manaChoices, maxX, modeCount, perform, planPayment, parseCost, power, randomDeck, runAI, scriptFor,
   type GameState, type PlayerSetup,
 } from '../src/index.ts';
 import { testIndex as idx } from './abilities.test.ts';
@@ -492,6 +492,145 @@ describe('ondata 2: X, parole chiave, restrizioni, costi alternativi, equipaggio
     perform(g, 0, { type: 'endTurn' });
     expect(g.players[0].hand.length).toBe(hand + 1);
     expect(isCreature(v)).toBe(false);
+  });
+});
+
+describe('ondata 3: risposte, contromagie, planeswalker, protezione', () => {
+  const obj = (g: GameState, cd: Card, owner = 0) => ({ id: g.nextId++, card: cd, owner, isCommander: false });
+  const onField = (g: GameState, cd: Card, owner = 0) => {
+    const o = obj(g, cd, owner);
+    g.battlefield.push({ obj: o, controller: owner, tapped: false, enteredTurn: 0, damage: 0, deathtouched: false });
+    return o;
+  };
+  const inHand = (g: GameState, cd: Card, owner = 0) => {
+    const o = obj(g, cd, owner);
+    g.players[owner].hand.push(o);
+    return o;
+  };
+  const lands = (g: GameState, name: string, n: number, owner = 0) => {
+    for (let i = 0; i < n; i++) put(g, owner, name);
+  };
+
+  it('un avversario risponde con una contromagia; "a meno che paghi" si paga se si può', () => {
+    const cs = card({ name: 'No', manaCost: '{U}{U}', cmc: 2, typeLine: 'Instant', oracleText: 'Counter target spell.', colors: ['U'] });
+    const tax = card({ name: 'Forse', manaCost: '{U}', cmc: 1, typeLine: 'Instant', oracleText: 'Counter target spell unless its controller pays {2}.', colors: ['U'] });
+    expect(scriptFor(cs).fullySupported).toBe(true);
+    const g = emptyGame();
+    lands(g, 'Forest', 6);
+    lands(g, 'Island', 3, 1);
+    const no = inHand(g, cs, 1);
+    const bears = inHand(g, c('Grizzly Bears'));
+    perform(g, 0, { type: 'cast', card: bears.id });
+    expect(g.waitingFor).toBe(1);
+    expect(() => perform(g, 1, { type: 'resolve' })).toThrow();
+    perform(g, 1, { type: 'cast', card: no.id, targets: [{ kind: 'stack', id: g.stack[0].id }] });
+    expect(g.stack).toHaveLength(2);
+    perform(g, 1, { type: 'resolve' });
+    expect(g.stack).toHaveLength(0);
+    expect(g.players[0].graveyard.map((o) => o.id)).toContain(bears.id);
+    // Seconda magia: con {2} liberi il lanciatore paga.
+    const fz = inHand(g, tax, 1);
+    const b2 = inHand(g, c('Grizzly Bears'));
+    perform(g, 0, { type: 'cast', card: b2.id });
+    perform(g, 1, { type: 'cast', card: fz.id, targets: [{ kind: 'stack', id: g.stack[0].id }] });
+    perform(g, 1, { type: 'resolve' });
+    perform(g, 0, { type: 'resolve' });
+    expect(findPerm(g, b2.id)).toBeDefined();
+  });
+
+  it("l'IA neutralizza una magia pericolosa e passa su quelle piccole", () => {
+    const cs = card({ name: 'No', manaCost: '{U}{U}', cmc: 2, typeLine: 'Instant', oracleText: 'Counter target spell.', colors: ['U'] });
+    const wrath = card({ name: 'Ira', manaCost: '{2}{W}{W}', cmc: 4, typeLine: 'Sorcery', oracleText: 'Destroy all creatures.', colors: ['W'] });
+    const g = emptyGame();
+    lands(g, 'Plains', 4);
+    lands(g, 'Forest', 2);
+    lands(g, 'Island', 2, 1);
+    inHand(g, cs, 1);
+    for (let i = 0; i < 3; i++) put(g, 1, 'Grizzly Bears');
+    const b = inHand(g, c('Grizzly Bears'));
+    perform(g, 0, { type: 'cast', card: b.id });
+    expect(decide(g, 1)).toEqual({ type: 'pass' });
+    perform(g, 1, { type: 'pass' });
+    perform(g, 0, { type: 'resolve' });
+    const w = inHand(g, wrath);
+    perform(g, 0, { type: 'cast', card: w.id });
+    expect(decide(g, 1)).toMatchObject({ type: 'cast' });
+  });
+
+  it('planeswalker: fedeltà, una abilità per turno, attaccato perde fedeltà', () => {
+    const pw = card({ name: 'Viandante', manaCost: '{2}', cmc: 2, typeLine: 'Legendary Planeswalker — Test', loyalty: '3', oracleText: '+1: You gain 2 life.\n−2: Viandante deals 3 damage to any target.' });
+    expect(scriptFor(pw).fullySupported).toBe(true);
+    const g = emptyGame();
+    lands(g, 'Forest', 2);
+    const v = inHand(g, pw);
+    perform(g, 0, { type: 'cast', card: v.id });
+    perform(g, 0, { type: 'resolve' });
+    const p = findPerm(g, v.id)!;
+    expect(p.loyalty).toBe(3);
+    perform(g, 0, { type: 'activate', perm: v.id, ability: 0 });
+    perform(g, 0, { type: 'resolve' });
+    expect(p.loyalty).toBe(4);
+    expect(g.players[0].life).toBe(42);
+    expect(activatableAbilities(g, 0, p)).toHaveLength(0);
+    // L'avversario attacca il planeswalker.
+    perform(g, 0, { type: 'endTurn' });
+    const atk = put(g, 1, 'Grizzly Bears');
+    g.active = 1;
+    g.waitingFor = 1;
+    g.step = 'main1';
+    perform(g, 1, { type: 'goToCombat' });
+    perform(g, 1, { type: 'declareAttackers', attacks: [{ attacker: atk.id, defender: 0, planeswalker: v.id }] });
+    perform(g, 0, { type: 'declareBlockers', blocks: [] });
+    expect(findPerm(g, v.id)!.loyalty).toBe(2);
+    expect(g.players[0].life).toBe(42);
+  });
+
+  it('protezione, macinare, Cibo, segnalini su bersaglio, persistere, scavare', () => {
+    const pro = card({ name: 'Paladino', typeLine: 'Creature — Knight', oracleText: 'Protection from black', power: '2', toughness: '2', colors: ['W'] });
+    const doom = card({ name: 'Rovina', manaCost: '{B}', cmc: 1, typeLine: 'Instant', oracleText: 'Destroy target creature.', colors: ['B'] });
+    const black = card({ name: 'Nero', typeLine: 'Creature — Zombie', oracleText: '', power: '2', toughness: '2', colors: ['B'] });
+    const cook = card({ name: 'Cuoco', manaCost: '{1}', cmc: 1, typeLine: 'Creature — Human', oracleText: 'When this creature enters, mill two cards and create a Food token.', power: '1', toughness: '1' });
+    const grow = card({ name: 'Crescita', manaCost: '{G}', cmc: 1, typeLine: 'Instant', oracleText: 'Put two +1/+1 counters on target creature.' });
+    const ouphe = card({ name: 'Folletto', typeLine: 'Creature — Ouphe', oracleText: 'Persist', power: '1', toughness: '1' });
+    const dig = card({ name: 'Scavo', manaCost: '{6}{U}', cmc: 7, typeLine: 'Sorcery', oracleText: 'Delve\nDraw two cards.' });
+    for (const x of [pro, doom, cook, grow, ouphe, dig]) expect(scriptFor(x).fullySupported).toBe(true);
+    const g = emptyGame();
+    const pa = onField(g, pro);
+    const nb = onField(g, black, 1);
+    expect(canBlock(findPerm(g, nb.id)!, findPerm(g, pa.id)!, g)).toBe(false);
+    lands(g, 'Swamp', 1);
+    const d = inHand(g, doom);
+    expect(legalTargets(g, 0, scriptFor(doom).spellEffects[0], d).map((t) => t.id)).not.toContain(pa.id);
+    lands(g, 'Forest', 4);
+    const ck = inHand(g, cook);
+    perform(g, 0, { type: 'cast', card: ck.id });
+    perform(g, 0, { type: 'resolve' });
+    perform(g, 0, { type: 'resolve' });
+    expect(g.players[0].graveyard).toHaveLength(2);
+    const food = g.battlefield.find((x) => x.obj.card.name === 'Cibo (pedina)')!;
+    expect(food).toBeDefined();
+    perform(g, 0, { type: 'activate', perm: food.obj.id, ability: 0 });
+    perform(g, 0, { type: 'resolve' });
+    expect(g.players[0].life).toBe(43);
+    const gr = inHand(g, grow);
+    put(g, 0, 'Forest');
+    perform(g, 0, { type: 'cast', card: gr.id, targets: [{ kind: 'perm', id: pa.id }] });
+    perform(g, 0, { type: 'resolve' });
+    expect(power(findPerm(g, pa.id)!)).toBe(4);
+    // Persistere: muore e torna con un segnalino -1/-1.
+    const ou = onField(g, ouphe);
+    const bolt = inHand(g, c('Lightning Bolt'));
+    put(g, 0, 'Mountain');
+    perform(g, 0, { type: 'cast', card: bolt.id, targets: [{ kind: 'perm', id: ou.id }] });
+    perform(g, 0, { type: 'resolve' });
+    expect(findPerm(g, ou.id)?.counters).toBe(-1);
+    // Scavare: il cimitero (3 carte) paga parte del generico.
+    const g2 = emptyGame();
+    lands(g2, 'Island', 4);
+    for (let i = 0; i < 3; i++) g2.players[0].graveyard.push(obj(g2, c('Forest')));
+    const sc = inHand(g2, dig);
+    perform(g2, 0, { type: 'cast', card: sc.id });
+    expect(g2.players[0].exile).toHaveLength(3);
   });
 });
 
