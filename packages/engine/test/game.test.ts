@@ -1275,3 +1275,231 @@ describe('partite intere tra IA', () => {
     }
   });
 });
+
+describe('ondata 7 e scelte tue', () => {
+  const obj = (g: GameState, cd: Card, owner = 0): CardObject => ({ id: g.nextId++, card: cd, owner, isCommander: false });
+  const onField = (g: GameState, cd: Card, owner = 0) => {
+    const o = obj(g, cd, owner);
+    g.battlefield.push({ obj: o, controller: owner, tapped: false, enteredTurn: 0, damage: 0, deathtouched: false });
+    return o;
+  };
+  const inHand = (g: GameState, cd: Card, owner = 0) => {
+    const o = obj(g, cd, owner);
+    g.players[owner].hand.push(o);
+    return o;
+  };
+  const lands = (g: GameState, name: string, n: number, owner = 0) => {
+    for (let i = 0; i < n; i++) put(g, owner, name);
+  };
+  const resolveAll = (g: GameState) => {
+    for (let i = 0; i < 50 && g.stack.length && !g.stack.at(-1)!.choice; i++) perform(g, g.waitingFor, g.stack.at(-1)!.controller === g.waitingFor ? { type: 'resolve' } : { type: 'pass' });
+  };
+  const bear = (name = 'Orso', pw = '2') => card({ name, typeLine: 'Creature — Bear', oracleText: '', power: pw, toughness: pw });
+
+  it('riconosce le nuove righe', () => {
+    const lines: [string, string][] = [
+      ['Creature — Spirit', 'Soulshift 4'],
+      ['Creature — Zombie', 'Exploit\nWhen Prova exploits a creature, draw two cards.'],
+      ['Artifact — Equipment', 'Job select\nEquipped creature gets +1/+1.\nEquip {2}'],
+      ['Creature — Ogre', 'Unleash'],
+      ['Enchantment — Aura', 'Enchant creature\nEnchanted creature gets +1/+1.\nUmbra armor'],
+      ['Creature — Human', 'Firebending 2'],
+      ['Creature — Ninja', 'Ninjutsu {1}{U}'],
+      ['Sorcery', 'Foretell {1}{U}\nDraw two cards.'],
+      ['Creature — Human', 'Disturb {1}{W}'],
+      ['Sorcery', 'Choose one —\n• Draw a card.\n• You gain 3 life.\nEntwine {2}'],
+      ['Creature — Satyr', 'Escape—{2}{R}, Exile three other cards from your graveyard.'],
+      ['Creature — Wizard', 'Instant and sorcery spells you cast cost {1} less to cast.'],
+      ['Creature — Elemental', "Prova's power and toughness are each equal to the number of lands you control."],
+      ['Creature — Bird', 'Threshold — As long as seven or more cards are in your graveyard, Prova gets +1/+1 and has flying.'],
+      ['Creature — Illusion', 'When Prova becomes the target of a spell or ability, sacrifice it.'],
+      ['Creature — Fish', "Prova can't attack unless defending player controls an Island."],
+      ['Creature — Merfolk', 'When Prova enters, it explores.'],
+      ['Creature — Lizard', '{2}{G}: Adapt 2.'],
+      ['Instant', 'Prevent all combat damage that would be dealt this turn.'],
+      ['Instant', 'Prova deals 4 damage to target attacking or blocking creature.'],
+      ['Sorcery', 'All creatures get -2/-2 until end of turn.'],
+      ['Creature — Goblin', 'Battle cry'],
+      ['Creature — Human', 'Backup 1'],
+      ['Enchantment — Aura Curse', 'Enchant player\nAt the beginning of the upkeep of enchanted player, Prova deals 1 damage to that player.'],
+      ['Instant', 'Choose three. You may choose the same mode more than once.\n• Draw a card.\n• You gain 2 life.\n• Prova deals 1 damage to any target.'],
+      ['Creature — Phyrexian', '{W/P}{W/P}: Transform Prova. Activate only as a sorcery.'],
+    ];
+    const bad = lines.flatMap(([typeLine, oracleText]) => scriptFor(card({ name: 'Prova', typeLine, oracleText, power: '1', toughness: '1' })).unsupported);
+    expect(bad).toEqual([]);
+  });
+
+  it('scegli tu tipo, colore, carta da cercare e da scartare', () => {
+    const g = emptyGame();
+    g.players[0].isHuman = true;
+    const lord = card({ name: 'Signore', manaCost: '{1}', cmc: 1, typeLine: 'Creature — Human', oracleText: 'As Signore enters, choose a creature type.\nCreatures you control of the chosen type get +1/+1.', power: '1', toughness: '1' });
+    expect(scriptFor(lord).chooseType).toBe(true);
+    lands(g, 'Forest', 4);
+    const l = inHand(g, lord);
+    perform(g, 0, { type: 'cast', card: l.id });
+    resolveAll(g);
+    expect(g.stack.at(-1)?.choice?.kind).toBe('type');
+    perform(g, 0, { type: 'resolve', pick: ['Bear'] });
+    expect(findPerm(g, l.id)!.chosenType).toBe('Bear');
+    const tutor = card({ name: 'Cerca', manaCost: '{1}', cmc: 1, typeLine: 'Sorcery', oracleText: 'Search your library for a card, put it into your hand, then shuffle.' });
+    const t = inHand(g, tutor);
+    const wanted = g.players[0].library[5];
+    perform(g, 0, { type: 'cast', card: t.id, targets: [] });
+    resolveAll(g);
+    expect(g.stack.at(-1)?.choice?.kind).toBe('card');
+    perform(g, 0, { type: 'resolve', pick: [wanted.id] });
+    expect(g.players[0].hand).toContain(wanted);
+    const loot = card({ name: 'Scarta', manaCost: '{1}', cmc: 1, typeLine: 'Sorcery', oracleText: 'Draw two cards, then discard a card.' });
+    const s = inHand(g, loot);
+    perform(g, 0, { type: 'cast', card: s.id, targets: [] });
+    resolveAll(g);
+    expect(g.stack.at(-1)?.choice?.kind).toBe('discard');
+    const keep = g.players[0].hand[0];
+    expect(() => perform(g, 0, { type: 'resolve', pick: [] })).toThrow();
+    perform(g, 0, { type: 'resolve', pick: [keep.id] });
+    expect(g.players[0].graveyard).toContain(keep);
+  });
+
+  it('battaglia: scegli tu chi la protegge', () => {
+    const g = emptyGame();
+    g.players[0].isHuman = true;
+    const b = card({ name: 'Assedio', manaCost: '{1}', cmc: 1, typeLine: 'Battle — Siege', oracleText: '', layout: 'transform', faces: [{ name: 'Assedio', manaCost: '{1}', typeLine: 'Battle — Siege', oracleText: '', defense: '3' }, { name: 'Retro', manaCost: '', typeLine: 'Creature — Bear', oracleText: '', power: '2', toughness: '2' }] });
+    lands(g, 'Forest', 1);
+    const o = inHand(g, b);
+    perform(g, 0, { type: 'cast', card: o.id });
+    resolveAll(g);
+    expect(g.stack.at(-1)?.choice?.kind).toBe('protector');
+    perform(g, 0, { type: 'resolve', pick: [2] });
+    expect(findPerm(g, o.id)!.protector).toBe(2);
+  });
+
+  it('sfruttare, scatenare, armatura umbra', () => {
+    const g = emptyGame();
+    g.players[0].isHuman = true;
+    const ex = card({ name: 'Sfrutta', manaCost: '{1}', cmc: 1, typeLine: 'Creature — Zombie', oracleText: 'Exploit\nWhen Sfrutta exploits a creature, draw two cards.', power: '2', toughness: '2' });
+    const victim = onField(g, bear());
+    lands(g, 'Forest', 1);
+    const e = inHand(g, ex);
+    const hand0 = g.players[0].hand.length;
+    perform(g, 0, { type: 'cast', card: e.id });
+    resolveAll(g);
+    expect(g.stack.at(-1)?.choice?.kind).toBe('sacrifice');
+    perform(g, 0, { type: 'resolve', pick: [victim.id] });
+    resolveAll(g);
+    expect(findPerm(g, victim.id)).toBeUndefined();
+    expect(g.players[0].hand.length).toBe(hand0 - 1 + 2);
+    // Umbra
+    const host = onField(g, bear('Ospite'));
+    const umbra = onField(g, card({ name: 'Velo', typeLine: 'Enchantment — Aura', oracleText: 'Enchant creature\nEnchanted creature gets +1/+1.\nUmbra armor' }));
+    findPerm(g, umbra.id)!.attachedTo = host.id;
+    checkStateBased(g);
+    const h = findPerm(g, host.id)!;
+    h.damage = 5;
+    checkStateBased(g);
+    expect(findPerm(g, host.id)).toBeDefined();
+    expect(findPerm(g, umbra.id)).toBeUndefined();
+    // Scatenare (IA): entra con il segnalino e non può bloccare.
+    const g2 = emptyGame();
+    const un = card({ name: 'Ogre', manaCost: '{1}', cmc: 1, typeLine: 'Creature — Ogre', oracleText: 'Unleash', power: '2', toughness: '2' });
+    lands(g2, 'Forest', 1);
+    const u = inHand(g2, un);
+    perform(g2, 0, { type: 'cast', card: u.id });
+    resolveAll(g2);
+    const up = findPerm(g2, u.id)!;
+    expect(power(up)).toBe(3);
+    const atk = onField(g2, bear('Att'), 1);
+    expect(canBlock(up, findPerm(g2, atk.id)!, g2)).toBe(false);
+  });
+
+  it('riduzione di costo, caratteristiche definite, soglia', () => {
+    const g = emptyGame();
+    onField(g, card({ name: 'Mago', typeLine: 'Creature — Wizard', oracleText: 'Instant and sorcery spells you cast cost {1} less to cast.', power: '1', toughness: '1' }));
+    const draw = inHand(g, card({ name: 'Pesca', manaCost: '{1}{G}', cmc: 2, typeLine: 'Sorcery', oracleText: 'Draw a card.' }));
+    lands(g, 'Forest', 1);
+    expect(castableCards(g, 0)).toContain(draw);
+    const ele = onField(g, card({ name: 'Ele', typeLine: 'Creature — Elemental', oracleText: "Ele's power and toughness are each equal to the number of lands you control.", power: '*', toughness: '*' }));
+    checkStateBased(g);
+    expect(power(findPerm(g, ele.id)!)).toBe(1);
+    lands(g, 'Forest', 2);
+    checkStateBased(g);
+    expect(power(findPerm(g, ele.id)!)).toBe(3);
+    const bird = onField(g, card({ name: 'Uccello', typeLine: 'Creature — Bird', oracleText: 'Threshold — As long as seven or more cards are in your graveyard, Uccello gets +1/+1 and has flying.', power: '1', toughness: '1' }));
+    g.players[0].graveyard.push(...g.players[0].library.splice(0, 7));
+    checkStateBased(g);
+    expect(power(findPerm(g, bird.id)!)).toBe(2);
+    expect(keywords(bird).has('flying')).toBe(true);
+  });
+
+  it('maledizione sul giocatore, predire, fuga, intrecciare', () => {
+    const g = emptyGame();
+    const curse = card({ name: 'Maledizione', manaCost: '{1}', cmc: 1, typeLine: 'Enchantment — Aura Curse', oracleText: 'Enchant player\nAt the beginning of the upkeep of enchanted player, Maledizione deals 1 damage to that player.' });
+    lands(g, 'Forest', 6);
+    const cu = inHand(g, curse);
+    perform(g, 0, { type: 'cast', card: cu.id, targets: [{ kind: 'player', id: 1 }] });
+    resolveAll(g);
+    expect(findPerm(g, cu.id)!.enchantedPlayer).toBe(1);
+    const fore = inHand(g, card({ name: 'Predetta', manaCost: '{3}{G}', cmc: 4, typeLine: 'Sorcery', oracleText: 'Foretell {G}\nDraw two cards.' }));
+    perform(g, 0, { type: 'foretell', card: fore.id });
+    expect(g.players[0].exile).toContain(fore);
+    expect(castableCards(g, 0)).not.toContain(fore);
+    const life1 = g.players[1].life;
+    perform(g, 0, { type: 'endTurn' });
+    runAI(g, 1);
+    expect(g.players[1].life).toBeLessThan(life1);
+    // Fuga e intrecciare (nuova partita).
+    const g2 = emptyGame();
+    lands(g2, 'Forest', 4);
+    const esc = obj(g2, card({ name: 'Fuggiasco', manaCost: '{3}{G}', cmc: 4, typeLine: 'Creature — Satyr', oracleText: 'Escape—{G}, Exile two other cards from your graveyard.', power: '2', toughness: '2' }));
+    g2.players[0].graveyard.push(esc, ...g2.players[0].library.splice(0, 2));
+    expect(castableCards(g2, 0)).toContain(esc);
+    perform(g2, 0, { type: 'cast', card: esc.id });
+    resolveAll(g2);
+    expect(findPerm(g2, esc.id)).toBeDefined();
+    expect(g2.players[0].exile.length).toBe(2);
+    const ent = inHand(g2, card({ name: 'Intreccio', manaCost: '{G}', cmc: 1, typeLine: 'Sorcery', oracleText: 'Choose one —\n• Draw a card.\n• You gain 3 life.\nEntwine {2}' }));
+    const hand = g2.players[0].hand.length;
+    const life = g2.players[0].life;
+    perform(g2, 0, { type: 'cast', card: ent.id, targets: [], entwine: true });
+    resolveAll(g2);
+    expect(g2.players[0].life).toBe(life + 3);
+    expect(g2.players[0].hand.length).toBe(hand);
+  });
+
+  it('ninjutsu e grido di battaglia', () => {
+    const g = emptyGame();
+    const a = onField(g, card({ name: 'Goblin', typeLine: 'Creature — Goblin', oracleText: 'Battle cry', power: '1', toughness: '1' }));
+    const b = onField(g, bear());
+    lands(g, 'Island', 2);
+    const ninja = inHand(g, card({ name: 'Ninja', manaCost: '{3}{U}', cmc: 4, typeLine: 'Creature — Ninja', oracleText: 'Ninjutsu {1}{U}', power: '3', toughness: '3' }));
+    perform(g, 0, { type: 'goToCombat' });
+    perform(g, 0, { type: 'declareAttackers', attacks: [{ attacker: a.id, defender: 1 }, { attacker: b.id, defender: 1 }] });
+    expect(power(findPerm(g, b.id)!)).toBe(3);
+    for (let i = 0; i < 20 && g.step === 'block' && !g.combatWindow?.stage.startsWith('blockers'); i++) {
+      if (g.waitingFor === 0) break;
+      const ai = decide(g, g.waitingFor);
+      perform(g, g.waitingFor, ai.type === 'declareBlockers' ? { type: 'declareBlockers', blocks: [] } : ai);
+    }
+    if (g.combatWindow?.stage === 'blockers' && g.waitingFor === 0) {
+      perform(g, 0, { type: 'ninjutsu', card: ninja.id, attacker: a.id });
+      expect(g.players[0].hand).toContain(a);
+      expect(findPerm(g, ninja.id)?.tapped).toBe(true);
+      expect(g.players[1].life).toBe(40 - 3 - 3);
+    } else {
+      throw new Error(`finestra ninjutsu non raggiunta: ${g.step} ${g.combatWindow?.stage} ${g.waitingFor}`);
+    }
+  });
+});
+
+describe('illusioni', () => {
+  it('si sacrificano quando diventano bersaglio', () => {
+    const g = emptyGame();
+    const ill = { id: g.nextId++, card: card({ name: 'Illusione', typeLine: 'Creature — Illusion', oracleText: 'When Illusione becomes the target of a spell or ability, sacrifice it.', power: '3', toughness: '3' }), owner: 1, isCommander: false };
+    g.battlefield.push({ obj: ill, controller: 1, tapped: false, enteredTurn: 0, damage: 0, deathtouched: false });
+    put(g, 0, 'Mountain');
+    const bolt = { id: g.nextId++, card: card({ name: 'Scossa', manaCost: '{R}', cmc: 1, typeLine: 'Instant', oracleText: 'Scossa deals 1 damage to any target.' }), owner: 0, isCommander: false };
+    g.players[0].hand.push(bolt);
+    perform(g, 0, { type: 'cast', card: bolt.id, targets: [{ kind: 'perm', id: ill.id }] });
+    for (let i = 0; i < 20 && g.stack.length; i++) perform(g, g.waitingFor, g.stack.at(-1)!.controller === g.waitingFor ? { type: 'resolve' } : { type: 'pass' });
+    expect(findPerm(g, ill.id)).toBeUndefined();
+  });
+});
