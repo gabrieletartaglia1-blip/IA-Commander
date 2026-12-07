@@ -13,7 +13,7 @@ export const KNOWN_KEYWORDS = [
   'double strike', 'menace', 'defender', 'indestructible', 'hexproof', 'flash', 'shroud',
   'shadow', 'fear', 'intimidate', 'horsemanship', 'infect', 'wither', 'prowess', 'exalted', 'changeling', 'devoid',
   'swampwalk', 'islandwalk', 'forestwalk', 'mountainwalk', 'plainswalk', 'flanking', 'persist',
-  'undying', 'split second', 'evolve', 'mentor',
+  'undying', 'split second', 'evolve', 'mentor', 'battle cry', 'assist', 'ascend',
 ] as const;
 
 /** Da quale soglia in su vale una parte del testo (segnalini carica o livello). */
@@ -128,6 +128,16 @@ export interface SelfStatics {
   vanishing?: number;
   /** Dissolvenza N. */
   fading?: number;
+  /** "Instant and sorcery spells you cast cost {1} less to cast." */
+  costReduction?: { kind: string; n: number }[];
+  /** Forza/costituzione pari al numero di… */
+  cda?: { what: 'lands' | 'creatures' | 'hand' | 'graveyard' | 'artifacts'; power: boolean; toughness: boolean };
+  /** Soglia: con 7+ carte nel cimitero. */
+  threshold?: { power: number; toughness: number; keywords: Keyword[] };
+  /** Si sacrifica quando diventa bersaglio. */
+  sacWhenTargeted?: boolean;
+  /** Può attaccare solo se il difensore controlla questo tipo di terra. */
+  attackOnlyIf?: string;
   /** Segnalini olio quando entra. */
   oil?: number;
   /** Fabbricare N (segnalini +1/+1). */
@@ -202,7 +212,19 @@ export type Effect =
   | { kind: 'playerDiscard'; n: number; who: 'target' | 'opponent' | 'eachOpponent' }
   | { kind: 'playerMill'; n: number; who: 'target' | 'opponent' }
   /** Riprende una carta dal tuo cimitero (la migliore del tipo indicato). */
-  | { kind: 'raiseDead'; filter: 'creature' | 'card' | 'artifact' | 'enchantment' | 'instant or sorcery' | 'permanent' }
+  | { kind: 'raiseDead'; filter: 'creature' | 'card' | 'artifact' | 'enchantment' | 'instant or sorcery' | 'permanent'; maxCmc?: number; subtype?: string; optional?: boolean }
+  /** Aggiunge mana alla riserva (Dominare il fuoco). */
+  | { kind: 'addMana'; color: ManaSymbol; n: number }
+  /** Esplorare. */
+  | { kind: 'explore' }
+  /** Adattare N: segnalini solo se non ne ha. */
+  | { kind: 'adapt'; n: number }
+  /** Previene tutto il danno da combattimento del turno. */
+  | { kind: 'preventCombat' }
+  /** Effetti sul giocatore incantato (Maledizioni). */
+  | { kind: 'enchantedPlayer'; what: 'damage' | 'loseLife' | 'discard' | 'mill'; n: number }
+  /** Aura che incanta un giocatore. */
+  | { kind: 'attachPlayer' }
   /** Cerca una carta nel grimorio: in mano o in cima. */
   | { kind: 'tutor'; top: boolean }
   /** STAPpa N tue terre. */
@@ -218,7 +240,7 @@ export type Effect =
   /** Esilia ~ e lo rimette sul campo trasformato (Saghe, planeswalker che si girano). */
   | { kind: 'exileReturnTransformed' }
   | { kind: 'eachOpponentLoses'; n: number }
-  | { kind: 'damage'; n: number; target: 'any' | 'creature' | 'player' | 'opponent' }
+  | { kind: 'damage'; n: number; target: 'any' | 'creature' | 'player' | 'opponent' | 'attackingOrBlocking' }
   | { kind: 'damageEachOpponent'; n: number }
   | { kind: 'damageEachCreature'; n: number }
   | { kind: 'destroy'; target: PermanentFilter; controllerGainsLifeEqualPower?: boolean }
@@ -247,7 +269,7 @@ export type Effect =
   /** Scarta carte a scelta (l'IA sceglie le peggiori). */
   | { kind: 'discard'; n: number }
   /** Fino alla fine del turno. `target` = creatura bersaglio; altrimenti tutte le tue creature. */
-  | { kind: 'pump'; power: number; toughness: number; keywords: Keyword[]; target?: PermanentFilter; self?: boolean }
+  | { kind: 'pump'; power: number; toughness: number; keywords: Keyword[]; target?: PermanentFilter; self?: boolean; all?: boolean }
   /** Scudo di rigenerazione su questo permanente. */
   | { kind: 'regenerate' }
   | { kind: 'monarch' }
@@ -264,7 +286,7 @@ export type TriggerEvent =
   /** Eventi su altri oggetti: una terra entra, lanci una magia, una creatura muore o entra. */
   | 'landfall' | 'cast' | 'creatureDies' | 'creatureEtb'
   /** Guadagni punti vita; una Classe raggiunge un livello. */
-  | 'gainLife' | 'levelReached' | 'sacrifice' | 'monstrous' | 'chapter';
+  | 'gainLife' | 'levelReached' | 'sacrifice' | 'monstrous' | 'chapter' | 'exploits' | 'enchantedUpkeep';
 
 /** Per gli eventi su altri oggetti: di chi devono essere e se contano anche questo permanente. */
 export interface TriggerFilter {
@@ -316,7 +338,7 @@ export type EntersTappedUnless =
 export function effectNeedsTarget(e: Effect): boolean {
   if (e.kind === 'pump') return !!e.target;
   if (e.kind === 'counters') return e.on === 'target';
-  if (e.kind === 'exileUntil') return true;
+  if (e.kind === 'exileUntil' || e.kind === 'attachPlayer') return true;
   if (e.kind === 'playerDraw' || e.kind === 'playerMill') return e.who !== 'each';
   if (e.kind === 'playerDiscard') return e.who === 'target' || e.who === 'opponent';
   return e.kind === 'counter' || e.kind === 'damage' || e.kind === 'threaten' || e.kind === 'prevent' || e.kind === 'destroy' || e.kind === 'exile' || e.kind === 'bounce' || e.kind === 'attach' || e.kind === 'tap' || e.kind === 'untap';
@@ -342,6 +364,21 @@ export interface CardScript {
   equipBonus?: EquipBonus;
   /** Aura: cosa può incantare. */
   enchant?: PermanentFilter;
+  /** "Enchant player" (Maledizioni). */
+  enchantPlayer?: boolean;
+  /** Sfruttare: entrando può sacrificare una creatura. */
+  exploit?: boolean;
+  /** Scegliere un lavoro: crea un Eroe 1/1 e gli si attacca. */
+  jobSelect?: boolean;
+  disturb?: string;
+  entwine?: string;
+  escape?: { cost: string; n: number };
+  foretell?: string;
+  ninjutsu?: string;
+  /** Armatura umbra: l'Aura si distrugge al posto della creatura. */
+  umbra?: boolean;
+  /** Scatenare. */
+  unleash?: boolean;
   /** Effetti statici sulle tue creature. */
   anthems: Anthem[];
   /** Magie modali ("Choose one —"): un elenco di effetti per ogni modo. */
@@ -429,6 +466,7 @@ export interface CardScript {
 
 const NUM: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fifteen: 15, twenty: 20, x: X_N };
 const num = (s: string) => NUM[s.toLowerCase()] ?? Number(s);
+const COST = '(?:\\{(?:\\d+|[WUBRGC]|[WUBRG]/P|2/[WUBRG]|[WUBRG]/[WUBRG])\\})+';
 const NUM_RE = '(a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fifteen|twenty|X|\\d+)';
 
 const BASIC_TYPES: Record<string, Color> = { Plains: 'W', Island: 'U', Swamp: 'B', Mountain: 'R', Forest: 'G' };
@@ -438,7 +476,9 @@ export function normalizeText(card: Card, text: string, faceName?: string): stri
   const names = [card.name, faceName, card.name.split(' // ')[0], card.name.split(',')[0]].filter(Boolean) as string[];
   let t = text.replace(/\([^)]*\)/g, '');
   for (const n of names.sort((a, b) => b.length - a.length)) t = t.split(n).join('~');
-  t = t.replace(/\bthis (creature|artifact|enchantment|land|permanent|spell|planeswalker|card|aura|equipment|vehicle|class|spacecraft|saga)\b/gi, '~');
+  t = t.replace(/\bthis (creature|artifact|enchantment|land|permanent|spell|planeswalker|card|aura|equipment|vehicle|class|spacecraft|saga|battle|siege|room|case|background|role|token|food|clue|treasure|attraction|contraption|fortification|curse|shrine|mount|ship|plan|sphere|shard|rune|cartouche|trap|lesson|adventure|omen)\b/gi, '~');
+  // Spazi prima della punteggiatura lasciati dal testo di richiamo tolto ("you get {E}{E} (…).").
+  t = t.replace(/ +([.,])/g, '$1');
   return t
     .split('\n')
     .map((l) => l.trim())
@@ -524,6 +564,15 @@ export function parseEffectSentence(sentence: string): Effect[] | undefined {
   if (/^You may play an additional land this turn$/.test(s)) return [{ kind: 'extraLand' }];
   if (/^[Rr]eturn ~ to its owner's hand$/.test(s)) return [{ kind: 'returnSelfToHand' }];
   if (/^Transform ~$/.test(s)) return [{ kind: 'transform' }];
+  if (/^~ explores$/.test(s)) return [{ kind: 'explore' }];
+  if ((m = /^Adapt (\d+)$/.exec(s))) return [{ kind: 'adapt', n: Number(m[1]) }];
+  if (/^Prevent all combat damage that would be dealt this turn$/.test(s)) return [{ kind: 'preventCombat' }];
+  if ((m = new RegExp(`^~ deals ${NUM_RE} damage to that player$`).exec(s))) return [{ kind: 'enchantedPlayer', what: 'damage', n: num(m[1]) }];
+  if ((m = new RegExp(`^(?:That|Enchanted) player loses ${NUM_RE} life$`).exec(s))) return [{ kind: 'enchantedPlayer', what: 'loseLife', n: num(m[1]) }];
+  if ((m = new RegExp(`^(?:That|Enchanted) player discards ${NUM_RE} cards?$`).exec(s))) return [{ kind: 'enchantedPlayer', what: 'discard', n: num(m[1]) }];
+  if ((m = new RegExp(`^(?:That|Enchanted) player mills ${NUM_RE} cards?$`).exec(s))) return [{ kind: 'enchantedPlayer', what: 'mill', n: num(m[1]) }];
+  if ((m = new RegExp(`^~ deals ${NUM_RE} damage to target attacking or blocking creature$`).exec(s))) return [{ kind: 'damage', n: num(m[1]), target: 'attackingOrBlocking' }];
+  if ((m = /^All creatures get ([+-]\d+)\/([+-]\d+) until end of turn$/.exec(s))) return [{ kind: 'pump', power: Number(m[1]), toughness: Number(m[2]), keywords: [], all: true }];
   if (/^Sacrifice ~$/.test(s)) return [{ kind: 'sacrificeSelf' }];
   if (/^Tap enchanted creature$/.test(s)) return [{ kind: 'tapEnchanted' }];
   if ((m = /^You get ((?:\{E\})+)$/.exec(s))) return [{ kind: 'energy', n: m[1].length / 3 }];
@@ -682,7 +731,7 @@ function parseAnthemBase(l: string): Anthem | undefined {
 function mergeModes(lines: string[]): string[] {
   const out: string[] = [];
   for (const l of lines) {
-    if (l.startsWith('•') && out.length && /[Cc]hoose (one|two|three|one or both|one or more|any number) —/.test(out[out.length - 1])) out[out.length - 1] += `\n${l}`;
+    if (l.startsWith('•') && out.length && /[Cc]hoose (one|two|three|one or both|one or more|any number) —|[Cc]hoose (two|three|four)\. You may choose the same mode more than once\./.test(out[out.length - 1])) out[out.length - 1] += `\n${l}`;
     else out.push(l);
   }
   return out;
@@ -704,7 +753,7 @@ function parseActivated(line: string): ActivatedAbility | undefined {
     const inner = parseActivated(ms[1]);
     return inner && { ...inner, text: line, maxSpeed: true };
   }
-  const equip = /^Equip ((?:\{[0-9WUBRGC]\})+)$/.exec(line.replace(/\.$/, ''));
+  const equip = /^Equip ((?:\{(?:\d+|[WUBRGC]|[WUBRG]\/P|2\/[WUBRG]|[WUBRG]\/[WUBRG])\})+)$/.exec(line.replace(/\.$/, ''));
   if (equip) {
     return { text: line, mana: equip[1], tap: false, sacrifice: false, payLife: 0, discard: 0, sorcery: true, effects: [{ kind: 'attach', target: 'creature you control' }] };
   }
@@ -720,7 +769,7 @@ function parseActivated(line: string): ActivatedAbility | undefined {
   const ab: ActivatedAbility = { text: line, mana: '', tap: false, sacrifice: false, payLife: 0, discard: 0, sorcery: false, effects: [] };
   for (const part of m[1].split(/,\s*/)) {
     const pt = part.trim();
-    if (/^(\{[0-9WUBRGC]+\})+$/.test(pt)) ab.mana += pt;
+    if (/^(?:\{(?:\d+|[WUBRGC]|[WUBRG]\/P|2\/[WUBRG]|[WUBRG]\/[WUBRG])\})+$/.test(pt)) ab.mana += pt;
     else if (pt === '{T}') ab.tap = true;
     else if (pt === 'Sacrifice ~') ab.sacrifice = true;
     else if (/^Sacrifice (?:a|an|another) (land|creature|artifact|enchantment|permanent|nonland permanent|Treasure|Food|Clue)$/.test(pt)) ab.sacCost = pt.replace(/^Sacrifice (?:a|an) /, '').replace(/^Sacrifice another /, 'another ');
@@ -751,6 +800,8 @@ const TRIGGERS: [RegExp, TriggerEvent[]][] = [
   [/^When(?:ever)? ~ dies, (.+)$/, ['dies']],
   [/^When ~ is put into a graveyard from the battlefield, (.+)$/, ['dies']],
   [/^When ~ becomes monstrous, (.+)$/, ['monstrous']],
+  [/^When ~ exploits a creature, (.+)$/, ['exploits']],
+  [/^At the beginning of (?:the upkeep of enchanted player|enchanted player's upkeep), (.+)$/, ['enchantedUpkeep']],
   [/^Whenever ~ attacks, (.+)$/, ['attacks']],
   [/^At the beginning of your upkeep, (.+)$/, ['upkeep']],
   [/^At the beginning of your end step, (.+)$/, ['endStep']],
@@ -815,7 +866,8 @@ function kwList(s: string): Keyword[] | undefined {
 function parseEffects(text: string): Effect[] | undefined {
   // Prima prova la riga intera (alcune forme contengono più frasi), poi frase per frase.
   // "It deals/gets …" all'inizio è la carta stessa; "… counter on it" solo se non c'è un bersaglio a cui riferirsi.
-  text = text.replace(/^[Ii]t (deals|gets|gains)\b/, '~ $1');
+  text = text.replace(/^[Ii]t (deals|gets|gains|explores|fights)\b/, '~ $1');
+  if (!/\btarget\b/.test(text)) text = text.replace(/\b([Rr]eturn) it to (the battlefield|its owner's hand)/g, '$1 ~ to $2');
   if (!/\btarget\b/.test(text)) text = text.replace(/ counters? on it\b/g, (x) => x.replace(/it$/, '~'));
   const whole = parseEffectSentence(text);
   if (whole) return whole;
@@ -863,11 +915,23 @@ function modalChoices(kind: string, n: number): number[][] {
 
 /** "…choose one —" seguito dalle righe "•": i modi, se tutti eseguibili. */
 function parseModal(raw: string): { head: string; modal: Modal } | undefined {
-  const m = /^(.*?)[Cc]hoose (one|two|three|one or both|one or more|any number) —\n(.+)$/s.exec(raw);
+  const rep = /^(.*?)[Cc]hoose (two|three|four)\. You may choose the same mode more than once\.\n(.+)$/s.exec(raw);
+  const m = rep ?? /^(.*?)[Cc]hoose (one|two|three|one or both|one or more|any number) —\n(.+)$/s.exec(raw);
   if (!m) return undefined;
   const modes = m[3].split('\n').map((l) => parseEffects(l.replace(/^•\s*/, '')));
   if (!modes.every((x): x is Effect[] => !!x && x.length > 0)) return undefined;
-  return { head: m[1].trim(), modal: { modes, choices: modalChoices(m[2], modes.length) } };
+  return { head: m[1].trim(), modal: { modes, choices: rep ? repeatChoices(num(m[2]), modes.length) : modalChoices(m[2], modes.length) } };
+}
+
+/** Scelte con ripetizione (Confluenze): tutte le combinazioni non ordinate di k modi. */
+function repeatChoices(k: number, n: number): number[][] {
+  const out: number[][] = [];
+  const rec = (start: number, acc: number[]) => {
+    if (acc.length === k) return void out.push(acc);
+    for (let i = start; i < n; i++) rec(i, [...acc, i]);
+  };
+  rec(0, []);
+  return out;
 }
 
 /** Sostituisce la X pagata negli effetti. */
@@ -940,22 +1004,61 @@ export function scriptFor(card: Card): CardScript {
       st[k] = Number(sm[2]);
       return;
     }
-    if ((sm = /^Evoke ((?:\{[0-9WUBRGC]\})+)$/.exec(l0))) { script.evoke = sm[1]; return; }
-    if ((sm = /^Unearth ((?:\{[0-9WUBRGC]\})+)$/.exec(l0))) { script.unearth = sm[1]; return; }
+    if ((sm = /^Evoke ((?:\{(?:\d+|[WUBRGC]|[WUBRG]\/P|2\/[WUBRG]|[WUBRG]\/[WUBRG])\})+)$/.exec(l0))) { script.evoke = sm[1]; return; }
+    if ((sm = /^Unearth ((?:\{(?:\d+|[WUBRGC]|[WUBRG]\/P|2\/[WUBRG]|[WUBRG]\/[WUBRG])\})+)$/.exec(l0))) { script.unearth = sm[1]; return; }
     if (l0 === 'Cascade') { script.cascade = (script.cascade ?? 0) + 1; return; }
     if (l0 === 'Rebound' && isSpell) { script.rebound = true; return; }
     if (l0 === 'Living weapon') { script.livingWeapon = true; return; }
     if (l0 === 'Daybound') { script.daybound = true; return; }
-    if ((sm = /^Madness ((?:\{[0-9WUBRGC]\})+)$/.exec(l0))) { script.madness = sm[1]; return; }
+    if ((sm = /^Soulshift (\d+)$/.exec(l0))) {
+      script.triggers.push({ event: 'dies', effects: [{ kind: 'raiseDead', filter: 'creature', subtype: 'Spirit', maxCmc: Number(sm[1]), optional: true }], text: line, supported: true });
+      return;
+    }
+    if (l0 === 'Exploit') { script.exploit = true; return; }
+    if ((sm = /^Backup (\d+)$/.exec(l0))) {
+      script.triggers.push({ event: 'etb', effects: [{ kind: 'counters', n: Number(sm[1]), on: 'target' }], text: line, supported: true });
+      return;
+    }
+    if (l0 === 'Job select') { script.jobSelect = true; return; }
+    if (l0 === 'Unleash') { script.unleash = true; return; }
+    if (l0 === 'Umbra armor' || l0 === 'Totem armor') { script.umbra = true; return; }
+    if ((sm = /^Firebending (\d+)$/.exec(l0))) {
+      script.triggers.push({ event: 'attacks', effects: [{ kind: 'addMana', color: 'R', n: Number(sm[1]) }], text: line, supported: true });
+      return;
+    }
+    if ((sm = new RegExp(`^(Disturb|Entwine|Foretell|Ninjutsu) (${COST})$`).exec(l0))) {
+      script[sm[1].toLowerCase() as 'disturb' | 'entwine' | 'foretell' | 'ninjutsu'] = sm[2];
+      return;
+    }
+    if ((sm = new RegExp(`^Escape—(${COST}), Exile ${NUM_RE} other cards? from your graveyard$`).exec(l0))) { script.escape = { cost: sm[1], n: num(sm[2]) }; return; }
+    if ((sm = /^(Instant and sorcery|Creature|Artifact|Enchantment|Noncreature|Instant|Sorcery|Legendary|Dragon|Elf|Goblin|Zombie|Wizard|Knight|Vampire|Angel|Merfolk|)\s?spells you cast cost \{(\d+)\} less to cast$/i.exec(l0))) {
+      (st.costReduction ??= []).push({ kind: sm[1].toLowerCase() || 'spell', n: Number(sm[2]) });
+      return;
+    }
+    if ((sm = /^~'s (power and toughness are each|power is|toughness is) equal to the number of (lands you control|creatures you control|cards in your hand|cards in your graveyard|artifacts you control)$/.exec(l0))) {
+      const what = ({ 'lands you control': 'lands', 'creatures you control': 'creatures', 'cards in your hand': 'hand', 'cards in your graveyard': 'graveyard', 'artifacts you control': 'artifacts' } as const)[sm[2] as 'lands you control'];
+      st.cda = { what, power: sm[1] !== 'toughness is', toughness: sm[1] !== 'power is' };
+      return;
+    }
+    if ((sm = /^Threshold — As long as seven or more cards are in your graveyard, ~ gets \+(\d+)\/\+(\d+)(?: and has (.+))?$/.exec(l0))) {
+      const kws = sm[3] ? parseKeywordList(sm[3]) : [];
+      if (kws) {
+        st.threshold = { power: Number(sm[1]), toughness: Number(sm[2]), keywords: kws };
+        return;
+      }
+    }
+    if (/^When ~ becomes the target of a spell or ability, sacrifice (?:it|~)$/.test(l0)) { st.sacWhenTargeted = true; return; }
+    if ((sm = /^~ can't attack unless defending player controls an? (Island|Swamp|Forest|Mountain|Plains)$/.exec(l0))) { st.attackOnlyIf = sm[1]; return; }
+    if ((sm = /^Madness ((?:\{(?:\d+|[WUBRGC]|[WUBRG]\/P|2\/[WUBRG]|[WUBRG]\/[WUBRG])\})+)$/.exec(l0))) { script.madness = sm[1]; return; }
     if (l0 === 'Storm' && isSpell) { script.storm = true; return; }
-    if ((sm = /^Suspend (\d+)—((?:\{[0-9WUBRGC]\})+)$/.exec(l0))) { script.suspend = { n: Number(sm[1]), cost: sm[2] }; return; }
-    if ((sm = /^Plot ((?:\{[0-9WUBRGC]\})+)$/.exec(l0))) { script.plot = sm[1]; return; }
-    if ((sm = /^Dash ((?:\{[0-9WUBRGC]\})+)$/.exec(l0))) { script.dash = sm[1]; return; }
+    if ((sm = /^Suspend (\d+)—((?:\{(?:\d+|[WUBRGC]|[WUBRG]\/P|2\/[WUBRG]|[WUBRG]\/[WUBRG])\})+)$/.exec(l0))) { script.suspend = { n: Number(sm[1]), cost: sm[2] }; return; }
+    if ((sm = /^Plot ((?:\{(?:\d+|[WUBRGC]|[WUBRG]\/P|2\/[WUBRG]|[WUBRG]\/[WUBRG])\})+)$/.exec(l0))) { script.plot = sm[1]; return; }
+    if ((sm = /^Dash ((?:\{(?:\d+|[WUBRGC]|[WUBRG]\/P|2\/[WUBRG]|[WUBRG]\/[WUBRG])\})+)$/.exec(l0))) { script.dash = sm[1]; return; }
     if (l0 === 'Retrace' && isSpell) { script.retrace = true; return; }
     if (l0 === 'Start your engines!' || l0 === 'Start your engines') { script.engines = true; return; }
     if (/^If ~ is in your opening hand, you may begin the game with it on the battlefield$/.test(l0)) { script.leyline = true; return; }
     if ((sm = new RegExp(`^As an additional cost to cast ~, discard ${NUM_RE} cards?$`).exec(l0))) { script.discardCost = num(sm[1]); return; }
-    if ((sm = /^((?:\{[0-9WUBRGC]\})+): Return ~ from your graveyard to your hand(\. Activate only as a sorcery)?$/.exec(l0))) { script.graveReturn = { cost: sm[1], sorcery: !!sm[2] }; return; }
+    if ((sm = /^((?:\{(?:\d+|[WUBRGC]|[WUBRG]\/P|2\/[WUBRG]|[WUBRG]\/[WUBRG])\})+): Return ~ from your graveyard to your hand(\. Activate only as a sorcery)?$/.exec(l0))) { script.graveReturn = { cost: sm[1], sorcery: !!sm[2] }; return; }
     if ((sm = /^(Fading|Fabricate|Modular) (\d+)$/.exec(l0))) {
       st[sm[1] === 'Fading' ? 'fading' : sm[1] === 'Fabricate' ? 'fabricate' : 'modular'] = Number(sm[2]);
       return;
@@ -991,11 +1094,11 @@ export function scriptFor(card: Card): CardScript {
     if (l0 === 'You have no maximum hand size') { st.noMaxHand = true; return; }
     if (/^You may play an additional land on each of your turns$/.test(l0)) { st.extraLand = (st.extraLand ?? 0) + 1; return; }
     if (/^You may play two additional lands on each of your turns$/.test(l0)) { st.extraLand = (st.extraLand ?? 0) + 2; return; }
-    if ((sm = /^(Morph|Megamorph|Disguise) ((?:\{[0-9WUBRGC]\})+)$/.exec(l0))) { script.morph = { mana: sm[2], ...(sm[1] === 'Megamorph' && { mega: true }) }; return; }
-    if ((sm = /^Echo ((?:\{[0-9WUBRGC]\})+)$/.exec(l0))) { script.echo = sm[1]; return; }
-    if ((sm = /^Cumulative upkeep ((?:\{[0-9WUBRGC]\})+)$/.exec(l0))) { script.cumulativeUpkeep = sm[1]; return; }
-    if ((sm = /^At the beginning of your upkeep, sacrifice ~ unless you pay ((?:\{[0-9WUBRGC]\})+)$/.exec(l0))) { script.upkeepUnless = sm[1]; return; }
-    if ((sm = /^Buyback ((?:\{[0-9WUBRGC]\})+)$/.exec(l0))) { script.buyback = sm[1]; return; }
+    if ((sm = /^(Morph|Megamorph|Disguise) ((?:\{(?:\d+|[WUBRGC]|[WUBRG]\/P|2\/[WUBRG]|[WUBRG]\/[WUBRG])\})+)$/.exec(l0))) { script.morph = { mana: sm[2], ...(sm[1] === 'Megamorph' && { mega: true }) }; return; }
+    if ((sm = /^Echo ((?:\{(?:\d+|[WUBRGC]|[WUBRG]\/P|2\/[WUBRG]|[WUBRG]\/[WUBRG])\})+)$/.exec(l0))) { script.echo = sm[1]; return; }
+    if ((sm = /^Cumulative upkeep ((?:\{(?:\d+|[WUBRGC]|[WUBRG]\/P|2\/[WUBRG]|[WUBRG]\/[WUBRG])\})+)$/.exec(l0))) { script.cumulativeUpkeep = sm[1]; return; }
+    if ((sm = /^At the beginning of your upkeep, sacrifice ~ unless you pay ((?:\{(?:\d+|[WUBRGC]|[WUBRG]\/P|2\/[WUBRG]|[WUBRG]\/[WUBRG])\})+)$/.exec(l0))) { script.upkeepUnless = sm[1]; return; }
+    if ((sm = /^Buyback ((?:\{(?:\d+|[WUBRGC]|[WUBRG]\/P|2\/[WUBRG]|[WUBRG]\/[WUBRG])\})+)$/.exec(l0))) { script.buyback = sm[1]; return; }
     if (l0 === 'Improvise') { script.improvise = true; return; }
     if (/^Exile ~$/.test(l0) && isSpell) { script.selfExile = true; return; }
     if ((sm = /^(Bushido|Toxic) (\d+)$/.exec(l0))) {
@@ -1008,8 +1111,8 @@ export function scriptFor(card: Card): CardScript {
       return;
     }
     // Costi alternativi e aggiuntivi.
-    if ((sm = /^Flashback ((?:\{[0-9WUBRGC]\})+)$/.exec(l0))) { script.flashback = sm[1]; return; }
-    if ((sm = /^Kicker ((?:\{[0-9WUBRGC]\})+)$/.exec(l0))) { script.kicker = sm[1]; return; }
+    if ((sm = /^Flashback ((?:\{(?:\d+|[WUBRGC]|[WUBRG]\/P|2\/[WUBRG]|[WUBRG]\/[WUBRG])\})+)$/.exec(l0))) { script.flashback = sm[1]; return; }
+    if ((sm = /^Kicker ((?:\{(?:\d+|[WUBRGC]|[WUBRG]\/P|2\/[WUBRG]|[WUBRG]\/[WUBRG])\})+)$/.exec(l0))) { script.kicker = sm[1]; return; }
     if (l0 === 'Convoke') { script.convoke = true; return; }
     if (l0 === 'Affinity for artifacts') { script.affinityArtifacts = true; return; }
     if (/^As an additional cost to cast ~, sacrifice a creature$/.test(l0)) { script.sacrificeCreature = true; return; }
@@ -1043,6 +1146,10 @@ export function scriptFor(card: Card): CardScript {
       if (pain) script.painLand = true;
       return;
     }
+    if (line === 'Enchant player' || line === 'Enchant opponent') {
+      script.enchantPlayer = true;
+      return;
+    }
     const enchant = /^Enchant (creature|creature you control|land|artifact|permanent|artifact or creature)$/.exec(line);
     if (enchant) {
       script.enchant = filterFrom(enchant[1]);
@@ -1053,7 +1160,7 @@ export function scriptFor(card: Card): CardScript {
       script.anthems.push(anthem);
       return;
     }
-    const cyc = /^(Basic landcycling|Landcycling|Cycling) ((?:\{[0-9WUBRGC]\})+)$/.exec(line);
+    const cyc = /^(Basic landcycling|Landcycling|Cycling) ((?:\{(?:\d+|[WUBRGC]|[WUBRG]\/P|2\/[WUBRG]|[WUBRG]\/[WUBRG])\})+)$/.exec(line);
     if (cyc) {
       script.cycling = { mana: cyc[2], ...(cyc[1] !== 'Cycling' && { landcycling: true }) };
       return;
@@ -1126,7 +1233,7 @@ export function scriptFor(card: Card): CardScript {
       script.activated.push({ text: 'Stazione: TAPpa un’altra tua creatura, segnalini carica pari alla sua forza', mana: '', tap: false, sacrifice: false, payLife: 0, discard: 0, sorcery: true, station: true, effects: [{ kind: 'station' }] });
       continue;
     }
-    if ((gm = /^(?:Level up|Level Up) ((?:\{[0-9WUBRGC]\})+)$/.exec(l1))) {
+    if ((gm = /^(?:Level up|Level Up) ((?:\{(?:\d+|[WUBRGC]|[WUBRG]\/P|2\/[WUBRG]|[WUBRG]\/[WUBRG])\})+)$/.exec(l1))) {
       script.activated.push({ text: raw, mana: gm[1], tap: false, sacrifice: false, payLife: 0, discard: 0, sorcery: true, effects: [{ kind: 'levelCounter' }] });
       script.levelKind = 'level';
       continue;
@@ -1137,7 +1244,7 @@ export function scriptFor(card: Card): CardScript {
       kwTarget = new Set();
       continue;
     }
-    if ((gm = /^((?:\{[0-9WUBRGC]\})+): Level (\d+)$/.exec(l1))) {
+    if ((gm = /^((?:\{(?:\d+|[WUBRGC]|[WUBRG]\/P|2\/[WUBRG]|[WUBRG]\/[WUBRG])\})+): Level (\d+)$/.exec(l1))) {
       const lv = Number(gm[2]);
       script.activated.push({ text: raw, mana: gm[1], tap: false, sacrifice: false, payLife: 0, discard: 0, sorcery: true, classLevel: lv, effects: [{ kind: 'levelCounter' }] });
       script.levelKind = 'class';

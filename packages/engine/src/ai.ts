@@ -5,12 +5,12 @@
 import type { Effect } from './abilities.ts';
 import { X_N, effectNeedsTarget, scriptFor, withX } from './abilities.ts';
 import {
-  canBlock, canPayUpkeep, canTurnFaceUp, sacrificeCandidates, unearthable, suspendable, graveReturnable, castableCards, colorsOf, costOf, creaturesOf, crewPick, morphCastable, stationCrew, findPerm, hasKw, isCreature, isLand, isType, legalTargets,
+  canBlock, castView, creatureTypesFor, ninjutsuOptions, canPayUpkeep, canTurnFaceUp, sacrificeCandidates, unearthable, suspendable, graveReturnable, castableCards, colorsOf, costOf, creaturesOf, crewPick, morphCastable, stationCrew, findPerm, hasKw, isCreature, isLand, isType, legalTargets,
   MAX_HAND, activatableAbilities, maxX, modalEffects, modeCount, mulliganBottom, mustAttack, opponents, perform, planCast, playableLands,
   possibleAttackers, power, spellEffectsOf, stackTargetsNeeded, toughness,
 } from './game.ts';
 import { parseCost, planPayment } from './mana.ts';
-import type { Action, Attack, Block, CardObject, GameState, Permanent, PlayerId, StackItem, TargetRef } from './types.ts';
+import type { Action, Attack, Block, CardObject, Choice, GameState, Permanent, PlayerId, StackItem, TargetRef } from './types.ts';
 
 /** Valore di un permanente sul tavolo (quanto vale toglierlo o tenerlo). */
 export function permValue(p: Permanent): number {
@@ -183,6 +183,10 @@ function bestTarget(state: GameState, me: PlayerId, e: Effect, source?: CardObje
     } else if (t.kind === 'player' && (e.kind === 'playerDiscard' || e.kind === 'playerMill')) {
       if (t.id === me) continue;
       v = e.kind === 'playerDiscard' ? Math.min(e.n, state.players[t.id].hand.length) * 0.9 : e.n * 0.15;
+    } else if (t.kind === 'player' && e.kind === 'attachPlayer') {
+      // Maledizioni: sull'avversario più pericoloso.
+      if (t.id === me) continue;
+      v = 1 + threat(state, me, t.id) * 0.05;
     } else if (t.kind === 'player') {
       if (t.id === me || e.kind !== 'damage') continue;
       const o = state.players[t.id];
@@ -230,23 +234,24 @@ function castOptions(state: GameState, me: PlayerId): Option[] {
 /** Valuta una carta lanciata con queste scelte (kicker, X): il miglior modo e i bersagli. */
 function castOption(state: GameState, me: PlayerId, obj: CardObject, kicked: boolean, x: number, evoke = false): Option | undefined {
   {
-    const s = scriptFor(obj.card);
+    const view = castView(state, obj);
+    const s = scriptFor(view.card);
     if (s.xCount && x < 1) return undefined; // una magia con X = 0 non vale la carta
     let score = 1 + costOf(state, obj, { x, kicked, evoke }).generic * 0.1 + obj.card.cmc * (evoke ? 0.2 : 0.6); // usare il mana è buono
     const targets: TargetRef[] = [];
     let ok = true;
-    const isSpell = isType(obj, 'Instant') || isType(obj, 'Sorcery');
+    const isSpell = isType(view, 'Instant') || isType(view, 'Sorcery');
     // Magie modali: prova ogni scelta e tiene la migliore.
-    const nModes = modeCount(obj);
+    const nModes = modeCount(view);
     const modes = nModes ? [...Array(nModes).keys()] : [undefined];
     let bestMode: { mode?: number; score: number; targets: TargetRef[] } | undefined;
     for (const mode of modes) {
       let ms = 0;
       const ts: TargetRef[] = [];
       let mok = true;
-      const effs = withX(spellEffectsOf(obj, mode, kicked), x);
+      const effs = withX(spellEffectsOf(view, mode, kicked), x);
       for (const e of effs.filter(effectNeedsTarget)) {
-        const bt = bestTarget(state, me, e, obj);
+        const bt = bestTarget(state, me, e, view);
         if (!bt) {
           mok = false;
           break;
@@ -271,11 +276,11 @@ function castOption(state: GameState, me: PlayerId, obj: CardObject, kicked: boo
       for (const e of etb) score += effectScore(state, me, e);
     }
     if (evoke) score -= 1.5; // con Evocare resta solo l'abilità "quando entra"
-    else if (isCreature(obj)) {
+    else if (isCreature(view)) {
       const ewc = s.statics.entersWithCounters;
       const c = ewc === X_N ? x : ewc ?? 0;
-      const p = (parseInt(obj.card.power ?? '0', 10) || 0) + c;
-      const t = (parseInt(obj.card.toughness ?? '0', 10) || 0) + c;
+      const p = (parseInt(view.card.power ?? view.card.faces?.[0]?.power ?? '0', 10) || 0) + c;
+      const t = (parseInt(view.card.toughness ?? view.card.faces?.[0]?.toughness ?? '0', 10) || 0) + c;
       score += p + t * 0.5 + s.keywords.size * 0.5;
       if (s.statics.cantBlock) score -= 1;
     }
@@ -496,6 +501,30 @@ function sacCostValue(state: GameState, me: PlayerId, kind: string, self: Perman
   return vals.length ? Math.min(...vals) : 99;
 }
 
+/** Scelte in pila (normalmente sono tue; l'IA le risolve se mai toccassero a lei). */
+function aiPick(state: GameState, me: PlayerId, c: Choice): (number | string)[] {
+  const p = state.players[me];
+  switch (c.kind) {
+    case 'type':
+      return [creatureTypesFor(state, me)[0] ?? 'Human'];
+    case 'color':
+      return [p.commandZone[0]?.card.colorIdentity[0] ?? state.battlefield.find((x) => x.controller === me && x.obj.isCommander)?.obj.card.colorIdentity[0] ?? 'G'];
+    case 'protector':
+      return [c.options[0]];
+    case 'card': {
+      const zone = c.zone === 'library' ? p.library : c.zone === 'graveyard' ? p.graveyard : p.exile;
+      const best = zone.filter((o) => c.ids.includes(o.id)).sort((a, b) => b.card.cmc - a.card.cmc)[0];
+      return best ? [best.id] : [];
+    }
+    case 'discard':
+      return [...p.hand].sort((a, b) => a.card.cmc - b.card.cmc).slice(0, c.n).map((o) => o.id);
+    case 'sacrifice':
+      return [];
+    case 'yesno':
+      return c.why === 'explore' ? [] : ['yes'];
+  }
+}
+
 /** La prossima azione dell'IA per il giocatore `me`. */
 export function decide(state: GameState, me: PlayerId): Action {
   const top = state.stack[state.stack.length - 1];
@@ -504,6 +533,7 @@ export function decide(state: GameState, me: PlayerId): Action {
     const opt = castOptions(state, me).find((o) => o.score > 4);
     return opt ? opt.action : { type: 'pass' };
   }
+  if (top?.choice) return { type: 'resolve', pick: aiPick(state, me, top.choice) };
   if (top?.madness) {
     const plan = planPayment(state, me, parseCost(top.madness));
     return { type: 'resolve', pay: !!plan };
@@ -532,6 +562,11 @@ export function decide(state: GameState, me: PlayerId): Action {
     return { type: 'resolve', targets, ...(mode !== undefined && { mode }) };
   }
   if (state.combatWindow) {
+    // Ninjutsu: scambia un attaccante non bloccato più debole con un ninja più forte.
+    const nj = ninjutsuOptions(state, me)
+      .map((o) => ({ o, gain: (parseInt(state.players[me].hand.find((h) => h.id === o.card)?.card.power ?? '0', 10) || 0) - power(findPerm(state, o.attacker)!) }))
+      .sort((a, b) => b.gain - a.gain)[0];
+    if (nj && nj.gain > 0) return { type: 'ninjutsu', card: nj.o.card, attacker: nj.o.attacker };
     // Finestra di combattimento: un trucco istantaneo se vale la pena, altrimenti passa.
     const opt = castOptions(state, me).find((o) => o.score > 4);
     return opt ? opt.action : { type: 'pass' };

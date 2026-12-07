@@ -33,6 +33,8 @@ export interface CardObject {
   dashed?: boolean;
   /** Lanciata da Sospendere: entra con rapidità. */
   suspendHaste?: boolean;
+  /** Lanciata con Disturbare: se andrebbe al cimitero, va in esilio. */
+  disturbed?: boolean;
   /** Cavalcatura sellata fino a fine turno. */
   saddled?: boolean;
   /** Trasformata: `card` è il retro, qui la carta originale (e la sua immagine). */
@@ -78,6 +80,10 @@ export interface Permanent {
   holding?: number[];
   /** Controllore prima che un'Aura lo rubasse. */
   stolenFrom?: PlayerId;
+  /** Aura che incanta un giocatore (Maledizioni). */
+  enchantedPlayer?: PlayerId;
+  /** Forza/costituzione calcolate (caratteristiche definite, soglia). */
+  dyn?: { power?: number; toughness?: number; tp?: number; tt?: number };
   /** Tipo di creatura o colore scelto quando è entrata. */
   chosenType?: string;
   chosenColor?: Color;
@@ -129,6 +135,8 @@ export interface StackItem {
   rebound?: boolean;
   /** Magia lanciata senza pagare (Cascata, Ripresa) come abilità: alla fine va nel cimitero. */
   castFree?: boolean;
+  /** Una scelta che deve fare chi la controlla (il giocatore umano). */
+  choice?: Choice;
   /** Follia: costo per lanciarla dall'esilio, altrimenti va nel cimitero. */
   madness?: string;
   /** Copia (Tempesta): non è una carta. */
@@ -136,6 +144,19 @@ export interface StackItem {
   /** Costo di mantenimento da pagare, altrimenti si sacrifica il permanente. */
   upkeep?: { perm: number; cost: string; what: string };
 }
+
+/** Scelte del giocatore umano che il motore non fa al posto suo. */
+export type Choice =
+  | { kind: 'type'; perm: number }
+  | { kind: 'color'; perm: number }
+  | { kind: 'protector'; perm: number; options: PlayerId[] }
+  /** Una carta (o nessuna, se facoltativa) da una zona: in mano, in cima al grimorio o sul campo. */
+  | { kind: 'card'; ids: number[]; zone: 'library' | 'graveyard' | 'exile'; dest: 'hand' | 'top' | 'battlefield'; optional?: boolean; shuffle?: boolean }
+  | { kind: 'discard'; n: number }
+  /** Un permanente da sacrificare (facoltativo): Sfruttare. */
+  | { kind: 'sacrifice'; perm: number; ids: number[]; why: 'exploit' }
+  /** Sì o no. */
+  | { kind: 'yesno'; perm: number; why: 'unleash' | 'explore' | 'extort' };
 
 export interface PlayerState {
   id: PlayerId;
@@ -173,6 +194,8 @@ export interface PlayerState {
   /** Velocità (0 = nessuna, max 4) e turno dell'ultimo aumento. */
   speed?: number;
   speedTurn?: number;
+  /** Benedizione della città (Ascendere). */
+  blessing?: boolean;
 }
 
 export type Step = 'mulligan' | 'upkeep' | 'main1' | 'attack' | 'block' | 'main2' | 'end' | 'discard' | 'gameOver';
@@ -228,7 +251,15 @@ export type Action =
       evoke?: boolean;
       /** Paga il costo di Scatto. */
       dash?: boolean;
+      /** Paga anche il costo di Intrecciare (tutti i modi). */
+      entwine?: boolean;
+      /** Fuga: le carte del cimitero da esiliare. */
+      exile?: number[];
     }
+  /** Predire: esilia a faccia in giù pagando {2}. */
+  | { type: 'foretell'; card: number }
+  /** Ninjutsu: rimetti in mano un attaccante non bloccato e metti questa carta al suo posto. */
+  | { type: 'ninjutsu'; card: number; attacker: number }
   /** Sospendere: esilia dalla mano con segnalini tempo. */
   | { type: 'suspend'; card: number }
   /** Complottare: esilia dalla mano, si lancia gratis in un turno successivo. */
@@ -249,6 +280,8 @@ export type Action =
   /** Risolve l'oggetto in cima alla pila (lo fa chi lo controlla); i bersagli servono per le abilità innescate. */
   | {
       type: 'resolve';
+      /** Risposta a una scelta: id di carte/permanenti/giocatori, un tipo, un colore, "yes"/"no". */
+      pick?: (number | string)[];
       targets?: TargetRef[];
       /** Abilità modali: indice della scelta. */
       mode?: number;
@@ -291,6 +324,10 @@ export interface GameState {
   /** Carte sospese (segnalini tempo) e carte complottate (dal turno indicato). */
   suspended?: { player: PlayerId; obj: number; time: number }[];
   plotted?: { player: PlayerId; obj: number; turn: number }[];
+  /** Carte predette (esiliate a faccia in giù) e il turno in cui lo sono state. */
+  foretold?: { player: PlayerId; obj: number; turn: number }[];
+  /** Turno in cui tutto il danno da combattimento è prevenuto. */
+  preventCombatTurn?: number;
   /** Magie con Ripresa in esilio, da rilanciare al prossimo mantenimento di chi le ha lanciate. */
   rebounds?: { player: PlayerId; obj: number }[];
   /** Magie lanciate da ciascun giocatore in questo turno e in quello prima (licantropi, giorno/notte). */
