@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Card } from '@iac/cards';
 import {
-  activatableAbilities, castableCards, createGame, creaturesOf, decide, findPerm, manaChoices, perform, planPayment, parseCost, power, randomDeck, runAI, scriptFor,
+  activatableAbilities, canBlock, castableCards, createGame, creaturesOf, decide, findPerm, isCreature, manaChoices, maxX, modeCount, perform, planPayment, parseCost, power, randomDeck, runAI, scriptFor,
   type GameState, type PlayerSetup,
 } from '../src/index.ts';
 import { testIndex as idx } from './abilities.test.ts';
@@ -320,6 +320,178 @@ describe('ondata 1: aure, statici, modali, ciclo, tesori, osservatori', () => {
     expect(g.stack).toHaveLength(1);
     perform(g, 0, { type: 'resolve' });
     expect(g.players[0].hand.length).toBe(hand + 1);
+  });
+});
+
+describe('ondata 2: X, parole chiave, restrizioni, costi alternativi, equipaggio, monarca', () => {
+  const obj = (g: GameState, cd: Card, owner = 0) => ({ id: g.nextId++, card: cd, owner, isCommander: false });
+  const onField = (g: GameState, cd: Card, owner = 0, enteredTurn = 0) => {
+    const o = obj(g, cd, owner);
+    g.battlefield.push({ obj: o, controller: owner, tapped: false, enteredTurn, damage: 0, deathtouched: false });
+    return o;
+  };
+  const inHand = (g: GameState, cd: Card, owner = 0) => {
+    const o = obj(g, cd, owner);
+    g.players[owner].hand.push(o);
+    return o;
+  };
+  const lands = (g: GameState, name: string, n: number, owner = 0) => {
+    for (let i = 0; i < n; i++) put(g, owner, name);
+  };
+
+  it('costo con X: danni e segnalini', () => {
+    const blast = card({ name: 'Raggio', manaCost: '{X}{R}', cmc: 1, typeLine: 'Sorcery', oracleText: 'Raggio deals X damage to any target.' });
+    const hydra = card({ name: 'Idra', manaCost: '{X}{G}', cmc: 1, typeLine: 'Creature — Hydra', oracleText: 'This creature enters with X +1/+1 counters on it.', power: '0', toughness: '0' });
+    expect(scriptFor(blast).fullySupported).toBe(true);
+    expect(scriptFor(hydra).fullySupported).toBe(true);
+    const g = emptyGame();
+    lands(g, 'Mountain', 4);
+    const b = inHand(g, blast);
+    expect(maxX(g, 0, b)).toBe(3);
+    perform(g, 0, { type: 'cast', card: b.id, x: 3, targets: [{ kind: 'player', id: 1 }] });
+    perform(g, 0, { type: 'resolve' });
+    expect(g.players[1].life).toBe(37);
+    const g2 = emptyGame();
+    lands(g2, 'Forest', 3);
+    const h = inHand(g2, hydra);
+    perform(g2, 0, { type: 'cast', card: h.id, x: 2 });
+    perform(g2, 0, { type: 'resolve' });
+    expect(power(findPerm(g2, h.id)!)).toBe(2);
+    // L'IA sceglie da sola la X più alta.
+    const g3 = emptyGame();
+    lands(g3, 'Mountain', 6);
+    inHand(g3, blast);
+    const a = decide(g3, 0);
+    expect(a).toMatchObject({ type: 'cast', x: 5 });
+  });
+
+  it('infettare, ombra, passaterra, non può bloccare, deve attaccare', () => {
+    const inf = card({ name: 'Infetto', typeLine: 'Creature — Phyrexian', oracleText: 'Infect', power: '2', toughness: '2' });
+    const shadow = card({ name: 'Ombra', typeLine: 'Creature — Spirit', oracleText: 'Shadow', power: '1', toughness: '1' });
+    const walker = card({ name: 'Palude', typeLine: 'Creature — Snake', oracleText: 'Swampwalk', power: '2', toughness: '2' });
+    const coward = card({ name: 'Codardo', typeLine: 'Creature — Goblin', oracleText: "This creature can't block.", power: '2', toughness: '2' });
+    const berserk = card({ name: 'Furioso', typeLine: 'Creature — Berserker', oracleText: 'This creature attacks each combat if able.', power: '3', toughness: '1' });
+    for (const x of [inf, shadow, walker, coward, berserk]) expect(scriptFor(x).fullySupported).toBe(true);
+    const g = emptyGame();
+    const i = onField(g, inf);
+    const sh = onField(g, shadow);
+    const w = onField(g, walker);
+    const bears = put(g, 1, 'Grizzly Bears');
+    const cw = onField(g, coward, 1);
+    put(g, 1, 'Swamp');
+    const P = (id: number) => findPerm(g, id)!;
+    expect(canBlock(P(bears.id), P(sh.id), g)).toBe(false);
+    expect(canBlock(P(bears.id), P(w.id), g)).toBe(false);
+    expect(canBlock(P(bears.id), P(i.id), g)).toBe(true);
+    expect(canBlock(P(cw.id), P(i.id), g)).toBe(false);
+    perform(g, 0, { type: 'goToCombat' });
+    perform(g, 0, { type: 'declareAttackers', attacks: [{ attacker: i.id, defender: 1 }] });
+    perform(g, 1, { type: 'declareBlockers', blocks: [] });
+    expect(g.players[1].poison).toBe(2);
+    expect(g.players[1].life).toBe(40);
+    const g2 = emptyGame();
+    const f = onField(g2, berserk);
+    perform(g2, 0, { type: 'goToCombat' });
+    expect(() => perform(g2, 0, { type: 'declareAttackers', attacks: [] })).toThrow(/deve attaccare/);
+    perform(g2, 0, { type: 'declareAttackers', attacks: [{ attacker: f.id, defender: 1 }] });
+  });
+
+  it('potenziamento attivato, rigenerazione automatica, prodezza', () => {
+    const fire = card({ name: 'Fuoco', typeLine: 'Creature — Elemental', oracleText: '{R}: Fuoco gets +1/+0 until end of turn.', power: '1', toughness: '1' });
+    const troll = card({ name: 'Troll', typeLine: 'Creature — Troll', oracleText: '{G}: Regenerate Troll.', power: '2', toughness: '2' });
+    const monk = card({ name: 'Monaco', typeLine: 'Creature — Monk', oracleText: 'Prowess', power: '1', toughness: '2' });
+    for (const x of [fire, troll, monk]) expect(scriptFor(x).fullySupported).toBe(true);
+    const g = emptyGame();
+    const f = onField(g, fire);
+    lands(g, 'Mountain', 2);
+    perform(g, 0, { type: 'activate', perm: f.id, ability: 0 });
+    perform(g, 0, { type: 'resolve' });
+    expect(power(findPerm(g, f.id)!)).toBe(2);
+    // Il Troll dell'avversario si rigenera pagando {G} quando subisce danno letale.
+    const t = onField(g, troll, 1);
+    put(g, 1, 'Forest');
+    const m = onField(g, monk);
+    const bolt = inHand(g, c('Lightning Bolt'));
+    perform(g, 0, { type: 'cast', card: bolt.id, targets: [{ kind: 'perm', id: t.id }] });
+    expect(g.stack.map((x) => x.kind)).toEqual(['spell', 'trigger']);
+    perform(g, 0, { type: 'resolve' });
+    expect(power(findPerm(g, m.id)!)).toBe(2);
+    perform(g, 0, { type: 'resolve' });
+    const tp = findPerm(g, t.id);
+    expect(tp).toBeDefined();
+    expect(tp!.tapped).toBe(true);
+  });
+
+  it('flashback, kicker, convocare, "one or both"', () => {
+    const fb = card({ name: 'Ricordo', manaCost: '{U}', cmc: 1, typeLine: 'Sorcery', oracleText: 'Draw a card.\nFlashback {1}{U}' });
+    const kick = card({ name: 'Calcio', manaCost: '{U}', cmc: 1, typeLine: 'Instant', oracleText: 'Kicker {1}\nDraw a card.\nIf this spell was kicked, draw two cards instead.' });
+    const conv = card({ name: 'Coro', manaCost: '{2}{G}', cmc: 3, typeLine: 'Sorcery', oracleText: 'Convoke\nDraw two cards.' });
+    const both = card({ name: 'Entrambi', manaCost: '{G}', cmc: 1, typeLine: 'Instant', oracleText: 'Choose one or both —\n• Draw a card.\n• You gain 3 life.' });
+    for (const x of [fb, kick, conv, both]) expect(scriptFor(x).fullySupported).toBe(true);
+    const g = emptyGame();
+    lands(g, 'Island', 4);
+    const r = obj(g, fb);
+    g.players[0].graveyard.push(r);
+    expect(castableCards(g, 0).map((o) => o.id)).toContain(r.id);
+    perform(g, 0, { type: 'cast', card: r.id });
+    perform(g, 0, { type: 'resolve' });
+    expect(g.players[0].exile.map((o) => o.id)).toContain(r.id);
+    const k = inHand(g, kick);
+    const before = g.players[0].hand.length;
+    perform(g, 0, { type: 'cast', card: k.id, kicked: true });
+    perform(g, 0, { type: 'resolve' });
+    expect(g.players[0].hand.length).toBe(before - 1 + 2);
+    // Convocare: tre creature verdi pagano tutto.
+    const g2 = emptyGame();
+    for (let i = 0; i < 3; i++) put(g2, 0, 'Grizzly Bears', 1);
+    const cv = inHand(g2, conv);
+    perform(g2, 0, { type: 'cast', card: cv.id });
+    expect(creaturesOf(g2, 0).every((x) => x.tapped)).toBe(true);
+    const e = inHand(g2, both);
+    expect(modeCount(e)).toBe(3);
+    put(g2, 0, 'Forest');
+    perform(g2, 0, { type: 'resolve' });
+    perform(g2, 0, { type: 'cast', card: e.id, mode: 2 });
+    perform(g2, 0, { type: 'resolve' });
+    expect(g2.players[0].life).toBe(43);
+  });
+
+  it('modale quando entra, Aura che fa pescare e -N/-N, equipaggio, monarca', () => {
+    const modal = card({ name: 'Scelta', manaCost: '{1}', cmc: 1, typeLine: 'Artifact Creature — Golem', oracleText: 'When this creature enters, choose one —\n• Draw a card.\n• You gain 3 life.', power: '1', toughness: '1' });
+    const weak = card({ name: 'Debolezza', manaCost: '{B}', cmc: 1, typeLine: 'Enchantment — Aura', oracleText: 'Enchant creature\nWhen this Aura enters, draw a card.\nEnchanted creature gets -2/-2.' });
+    const vehicle = card({ name: 'Carro', typeLine: 'Artifact — Vehicle', oracleText: 'Crew 1', power: '4', toughness: '4' });
+    const king = card({ name: 'Re', manaCost: '{1}', cmc: 1, typeLine: 'Creature — Human', oracleText: 'When this creature enters, you become the monarch.', power: '1', toughness: '1' });
+    for (const x of [modal, weak, vehicle, king]) expect(scriptFor(x).fullySupported).toBe(true);
+    const g = emptyGame();
+    lands(g, 'Swamp', 4);
+    const m = inHand(g, modal);
+    perform(g, 0, { type: 'cast', card: m.id });
+    perform(g, 0, { type: 'resolve' });
+    expect(g.stack[0].modal).toBeDefined();
+    perform(g, 0, { type: 'resolve', mode: 1 });
+    expect(g.players[0].life).toBe(43);
+    const bears = put(g, 1, 'Grizzly Bears');
+    const w = inHand(g, weak);
+    perform(g, 0, { type: 'cast', card: w.id, targets: [{ kind: 'perm', id: bears.id }] });
+    perform(g, 0, { type: 'resolve' });
+    expect(g.stack).toHaveLength(1);
+    perform(g, 0, { type: 'resolve' });
+    expect(findPerm(g, bears.id)).toBeUndefined();
+    const v = onField(g, vehicle);
+    expect(isCreature(v)).toBe(false);
+    perform(g, 0, { type: 'activate', perm: v.id, ability: 0 });
+    perform(g, 0, { type: 'resolve' });
+    expect(isCreature(v)).toBe(true);
+    expect(findPerm(g, m.id)!.tapped).toBe(true);
+    const k = inHand(g, king);
+    perform(g, 0, { type: 'cast', card: k.id });
+    perform(g, 0, { type: 'resolve' });
+    perform(g, 0, { type: 'resolve' });
+    expect(g.monarch).toBe(0);
+    const hand = g.players[0].hand.length;
+    perform(g, 0, { type: 'endTurn' });
+    expect(g.players[0].hand.length).toBe(hand + 1);
+    expect(isCreature(v)).toBe(false);
   });
 });
 

@@ -32,6 +32,8 @@ interface Source {
   perm: Permanent;
   ability: ManaAbility;
   produces: ManaSymbol[][];
+  /** Una creatura che convoca. */
+  convoke?: boolean;
 }
 
 /** Colori che le terre di questi giocatori potrebbero produrre (senza contare le abilità "dinamiche"). */
@@ -118,16 +120,34 @@ function applyPool(pool: ManaSymbol[], cost: ManaCost): { rest: ManaCost; used: 
  * Trova quali fonti TAPpare per pagare un costo (algoritmo goloso):
  * prima i simboli colorati con le fonti meno flessibili, poi il generico.
  */
-export function planPayment(state: GameState, player: PlayerId, cost: ManaCost, exclude?: Permanent): PaymentPlan | undefined {
+export interface PaymentOptions {
+  /** Convocare: le creature non TAPpate pagano {1} o un mana del loro colore. */
+  convoke?: boolean;
+}
+
+export function planPayment(state: GameState, player: PlayerId, cost: ManaCost, exclude?: Permanent, opts: PaymentOptions = {}): PaymentPlan | undefined {
   const { rest, used } = applyPool(state.players[player].manaPool ?? [], cost);
   // Due tentativi golosi: prima risparmiando le fonti con costo di attivazione, poi usandole per prime.
-  const plan = tryPlan(state, player, rest, false, exclude) ?? tryPlan(state, player, rest, true, exclude);
+  const plan = tryPlan(state, player, rest, false, exclude, opts) ?? tryPlan(state, player, rest, true, exclude, opts);
   return plan && { tap: plan.tap, pool: used };
 }
 
-function tryPlan(state: GameState, player: PlayerId, cost: ManaCost, filtersFirst: boolean, exclude?: Permanent): { tap: Permanent[] } | undefined {
+/** Creature che possono convocare (anche appena entrate), come fonti di "mana". */
+function convokeSources(state: GameState, player: PlayerId, already: Source[], exclude?: Permanent): Source[] {
+  const out: Source[] = [];
+  for (const perm of state.battlefield) {
+    if (perm.controller !== player || perm.tapped || perm === exclude || already.some((s) => s.perm === perm)) continue;
+    if (!/\bCreature\b/.test(perm.obj.card.typeLine) && !perm.obj.token && !perm.obj.crewed) continue;
+    const colors = (perm.obj.token ? perm.obj.token.colors : perm.obj.card.colors) as ManaSymbol[];
+    out.push({ perm, ability: { genericCost: 0, produces: [[...colors, 'C']] }, produces: [[...colors, 'C']], convoke: true });
+  }
+  return out;
+}
+
+function tryPlan(state: GameState, player: PlayerId, cost: ManaCost, filtersFirst: boolean, exclude: Permanent | undefined, opts: PaymentOptions): { tap: Permanent[] } | undefined {
   const score = (s: Source) => baseScore(s) + (filtersFirst ? -s.ability.genericCost * 10 : s.ability.genericCost * 3);
-  const sources = manaSources(state, player, exclude);
+  const base = manaSources(state, player, exclude);
+  const sources = opts.convoke ? [...base, ...convokeSources(state, player, base, exclude)] : base;
   const used = new Set<Source>();
   // Mana in eccesso prodotto da fonti multiple, con la fonte che l'ha prodotto.
   const floating: { opt: ManaSymbol[]; from: Source }[] = [];
@@ -190,7 +210,7 @@ function tryPlan(state: GameState, player: PlayerId, cost: ManaCost, filtersFirs
 /** Meno è flessibile, prima la usiamo. */
 function baseScore(s: Source): number {
   // I Tesori (si sacrificano) si usano per ultimi.
-  return s.produces.reduce((n, o) => n + o.length, 0) + (s.ability.sacrifice ? 100 : 0);
+  return s.produces.reduce((n, o) => n + o.length, 0) + (s.ability.sacrifice ? 100 : 0) + (s.convoke ? 50 : 0);
 }
 function genericScore(s: Source): number {
   const colorless = s.produces.every((o) => o.length === 1 && o[0] === 'C') ? -10 : 0;

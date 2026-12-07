@@ -3,10 +3,11 @@
  * ragiona sul tavolo a quattro (chi è la minaccia, chi è più debole).
  */
 import type { Effect } from './abilities.ts';
-import { effectNeedsTarget, scriptFor } from './abilities.ts';
+import { X_N, effectNeedsTarget, scriptFor, withX } from './abilities.ts';
 import {
-  canBlock, castableCards, colorsOf, costOf, creaturesOf, findPerm, hasKw, isCreature, isLand, isType, legalTargets,
-  MAX_HAND, activatableAbilities, mulliganBottom, opponents, perform, playableLands, possibleAttackers, power, stackTargetsNeeded, targetedEffects, toughness,
+  canBlock, castableCards, colorsOf, costOf, creaturesOf, crewPick, findPerm, hasKw, isCreature, isLand, isType, legalTargets,
+  MAX_HAND, activatableAbilities, maxX, modalEffects, modeCount, mulliganBottom, mustAttack, opponents, perform, planCast, playableLands,
+  possibleAttackers, power, spellEffectsOf, stackTargetsNeeded, toughness,
 } from './game.ts';
 import { availableMana } from './mana.ts';
 import type { Action, Attack, Block, CardObject, GameState, Permanent, PlayerId, TargetRef } from './types.ts';
@@ -44,9 +45,18 @@ function effectScore(state: GameState, me: PlayerId, e: Effect): number {
     case 'discard':
       return -1.5 * e.n;
     case 'pump':
+      if (e.self) return state.step === 'main1' && state.active === me ? (e.power + e.keywords.length) * 0.9 : -1;
       return e.target ? 0.5 : creaturesOf(state, me).length * 0.6;
     case 'returnLand':
       return -0.5;
+    case 'monarch':
+      return state.monarch === me ? 0 : 5;
+    case 'counters':
+      return e.n * (e.on === 'self' ? 1 : creaturesOf(state, me).length * 0.8);
+    case 'scry':
+      return e.n * 0.4;
+    case 'loseLife':
+      return -e.n * (state.players[me].life < 15 ? 0.5 : 0.2);
     case 'gainLife':
       return state.players[me].life < 20 ? e.n * 0.3 : e.n * 0.1;
     case 'eachOpponentLoses':
@@ -123,21 +133,39 @@ interface Option {
 
 function castOptions(state: GameState, me: PlayerId): Option[] {
   const out: Option[] = [];
-  const mana = availableMana(state, me);
   for (const obj of castableCards(state, me)) {
     const s = scriptFor(obj.card);
-    let score = 1 + costOf(state, obj).generic * 0.1 + obj.card.cmc * 0.6; // usare il mana è buono
+    const variants: { kicked: boolean; x: number }[] = [{ kicked: false, x: maxX(state, me, obj) }];
+    if (s.kicker && planCast(state, me, obj, { kicked: true })) variants.push({ kicked: true, x: maxX(state, me, obj, true) });
+    let best: Option | undefined;
+    for (const v of variants) {
+      const o = castOption(state, me, obj, v.kicked, v.x);
+      if (o && (!best || o.score > best.score)) best = o;
+    }
+    if (best) out.push(best);
+  }
+  return out.sort((a, b) => b.score - a.score);
+}
+
+/** Valuta una carta lanciata con queste scelte (kicker, X): il miglior modo e i bersagli. */
+function castOption(state: GameState, me: PlayerId, obj: CardObject, kicked: boolean, x: number): Option | undefined {
+  {
+    const s = scriptFor(obj.card);
+    if (s.xCount && x < 1) return undefined; // una magia con X = 0 non vale la carta
+    let score = 1 + costOf(state, obj, { x, kicked }).generic * 0.1 + obj.card.cmc * 0.6; // usare il mana è buono
     const targets: TargetRef[] = [];
     let ok = true;
     const isSpell = isType(obj, 'Instant') || isType(obj, 'Sorcery');
-    // Magie modali: prova ogni modo e tiene il migliore.
-    const modes = s.modes ? s.modes.map((_, i) => i) : [undefined];
+    // Magie modali: prova ogni scelta e tiene la migliore.
+    const nModes = modeCount(obj);
+    const modes = nModes ? [...Array(nModes).keys()] : [undefined];
     let bestMode: { mode?: number; score: number; targets: TargetRef[] } | undefined;
     for (const mode of modes) {
       let ms = 0;
       const ts: TargetRef[] = [];
       let mok = true;
-      for (const e of targetedEffects(obj, mode)) {
+      const effs = withX(spellEffectsOf(obj, mode, kicked), x);
+      for (const e of effs.filter(effectNeedsTarget)) {
         const bt = bestTarget(state, me, e, obj);
         if (!bt) {
           mok = false;
@@ -147,7 +175,7 @@ function castOptions(state: GameState, me: PlayerId): Option[] {
         ms += bt.v;
       }
       if (!mok) continue;
-      if (mode !== undefined) for (const e of s.modes![mode]) ms += effectScore(state, me, e);
+      if (isSpell) for (const e of effs) ms += effectScore(state, me, e);
       if (!bestMode || ms > bestMode.score) bestMode = { mode, score: ms, targets: ts };
     }
     if (!bestMode) ok = false;
@@ -155,22 +183,33 @@ function castOptions(state: GameState, me: PlayerId): Option[] {
       targets.push(...bestMode.targets);
       score += bestMode.score;
     }
-    if (!ok) continue;
+    if (!ok) return undefined;
     // Le abilità "quando entra" con bersaglio valgono quanto il miglior bersaglio di adesso.
-    if (!isSpell) for (const e of s.etbEffects.filter(effectNeedsTarget)) score += bestTarget(state, me, e)?.v ?? 0;
-    for (const e of (isSpell ? s.spellEffects : s.etbEffects)) score += effectScore(state, me, e);
+    if (!isSpell) {
+      const etb = withX(s.triggers.filter((t) => t.event === 'etb' && t.supported && (!t.ifKicked || kicked)).flatMap((t) => (t.modal ? modalEffects(t.modal, 0) : t.effects)), x);
+      for (const e of etb.filter(effectNeedsTarget)) score += bestTarget(state, me, e)?.v ?? 0;
+      for (const e of etb) score += effectScore(state, me, e);
+    }
     if (isCreature(obj)) {
-      const p = parseInt(obj.card.power ?? '0', 10) || 0;
-      const t = parseInt(obj.card.toughness ?? '0', 10) || 0;
+      const ewc = s.statics.entersWithCounters;
+      const c = ewc === X_N ? x : ewc ?? 0;
+      const p = (parseInt(obj.card.power ?? '0', 10) || 0) + c;
+      const t = (parseInt(obj.card.toughness ?? '0', 10) || 0) + c;
       score += p + t * 0.5 + s.keywords.size * 0.5;
+      if (s.statics.cantBlock) score -= 1;
+    }
+    if (s.sacrificeCreature) {
+      const victim = [...creaturesOf(state, me)].sort((a, b) => permValue(a) - permValue(b))[0];
+      score -= victim ? permValue(victim) : 100;
     }
     if (s.manaAbilities.length && !isLand(obj)) score += state.turn < 10 ? 5 : 1.5; // accelerare all'inizio
     if (obj.isCommander) score += 3;
-    if (isSpell && score < 2.5) continue; // non sprecare una magia senza un buon motivo
-    score += mana * 0; // segnaposto per futuri calcoli sul mana rimasto
-    out.push({ action: { type: 'cast', card: obj.id, targets, ...(bestMode?.mode !== undefined && { mode: bestMode.mode }) }, score });
+    if (isSpell && score < 2.5) return undefined; // non sprecare una magia senza un buon motivo
+    return {
+      action: { type: 'cast', card: obj.id, targets, ...(bestMode?.mode !== undefined && { mode: bestMode.mode }), ...(x && { x }), ...(kicked && { kicked }) },
+      score,
+    };
   }
-  return out.sort((a, b) => b.score - a.score);
 }
 
 function chooseLand(state: GameState, me: PlayerId): CardObject | undefined {
@@ -201,7 +240,7 @@ function chooseAttacks(state: GameState, me: PlayerId): Attack[] {
 
   const scored = opps.map((o) => {
     const blockers = creaturesOf(state, o.id).filter((p) => !p.tapped);
-    const through = attackers.filter((a) => !blockers.some((b) => canBlock(b, a)));
+    const through = attackers.filter((a) => !blockers.some((b) => canBlock(b, a, state)));
     const throughDmg = through.reduce((s, a) => s + power(a), 0);
     const lethal = throughDmg >= o.life;
     return { o, blockers, score: (lethal ? 1000 : 0) + threat(state, me, o.id) + (40 - o.life) * 0.5 + throughDmg };
@@ -214,12 +253,16 @@ function chooseAttacks(state: GameState, me: PlayerId): Attack[] {
   let keptBack = 0;
   for (const a of sorted.reverse()) {
     // Una creatura muore attaccando se un bloccante disponibile la uccide.
-    const killers = target.blockers.filter((b) => canBlock(b, a) && (power(b) >= toughness(a) - a.damage || hasKw(b.obj, 'deathtouch')));
+    const killers = target.blockers.filter((b) => canBlock(b, a, state) && (power(b) >= toughness(a) - a.damage || hasKw(b.obj, 'deathtouch')));
     const survivesAll = killers.length === 0;
-    const trades = target.blockers.some((b) => canBlock(b, a) && power(a) >= toughness(b) && permValue(b) >= permValue(a) * 0.8);
+    const trades = target.blockers.some((b) => canBlock(b, a, state) && power(a) >= toughness(b) && permValue(b) >= permValue(a) * 0.8);
     const vigilant = hasKw(a.obj, 'vigilance');
     // Tieni indietro abbastanza difesa se gli avversari possono ucciderci.
     const needDefense = incoming >= myLife * 0.6 && keptBack < 2 && !vigilant;
+    if (mustAttack(a)) {
+      attacks.push({ attacker: a.obj.id, defender: target.o.id });
+      continue;
+    }
     if (needDefense && !hasKw(a.obj, 'flying')) {
       keptBack++;
       continue;
@@ -242,7 +285,7 @@ function chooseBlocks(state: GameState, me: PlayerId): Block[] {
   // Dal più pericoloso al meno pericoloso.
   for (const a of [...incoming].sort((x, y) => power(y) - power(x))) {
     if (hasKw(a.obj, 'menace')) continue; // semplificazione: non blocchiamo la minaccia
-    const candidates = available.filter((b) => !used.has(b.obj.id) && canBlock(b, a));
+    const candidates = available.filter((b) => !used.has(b.obj.id) && canBlock(b, a, state));
     const kills = (b: Permanent) => power(b) >= toughness(a) - a.damage || hasKw(b.obj, 'deathtouch');
     const survives = (b: Permanent) => power(a) < toughness(b) - b.damage && !hasKw(a.obj, 'deathtouch');
     let pick =
@@ -299,6 +342,13 @@ function activationOptions(state: GameState, me: PlayerId): Option[] {
       const targets: TargetRef[] = [];
       let ok = true;
       for (const e of ability.effects) {
+        if (e.kind === 'crew') {
+          // Equipaggia solo prima di attaccare, se il Veicolo vale più di chi lo equipaggia.
+          const crew = crewPick(state, perm, ability.crew ?? 0) ?? [];
+          const lost = crew.filter((c) => c.enteredTurn < state.turn).reduce((s, c) => s + power(c), 0);
+          score += state.step === 'main1' && perm.enteredTurn < state.turn ? power(perm) - lost * 1.2 : -10;
+          continue;
+        }
         if (e.kind === 'attach') {
           // Equipaggia la creatura migliore che non ha già questo equipaggiamento.
           const best = creaturesOf(state, me).filter((c) => perm.attachedTo !== c.obj.id).sort((a, b) => permValue(b) - permValue(a))[0];
@@ -330,8 +380,22 @@ function activationOptions(state: GameState, me: PlayerId): Option[] {
 export function decide(state: GameState, me: PlayerId): Action {
   const top = state.stack[state.stack.length - 1];
   if (top) {
-    const targets = stackTargetsNeeded(top).map((e) => bestTarget(state, me, e, top.source)?.t).filter((t): t is TargetRef => !!t);
-    return { type: 'resolve', targets };
+    // Abilità modali: sceglie il modo che vale di più.
+    let mode: number | undefined;
+    if (top.modal) {
+      let bestV = -Infinity;
+      top.modal.choices.forEach((_, i) => {
+        const effs = modalEffects(top.modal!, i);
+        let v = 0;
+        for (const e of effs) v += effectNeedsTarget(e) ? bestTarget(state, me, e, top.source)?.v ?? -1 : effectScore(state, me, e);
+        if (v > bestV) {
+          bestV = v;
+          mode = i;
+        }
+      });
+    }
+    const targets = stackTargetsNeeded(top, mode).map((e) => bestTarget(state, me, e, top.source)?.t).filter((t): t is TargetRef => !!t);
+    return { type: 'resolve', targets, ...(mode !== undefined && { mode }) };
   }
   switch (state.step) {
     case 'mulligan':

@@ -11,7 +11,12 @@ export type ManaSymbol = Color | 'C';
 export const KNOWN_KEYWORDS = [
   'flying', 'reach', 'trample', 'deathtouch', 'lifelink', 'vigilance', 'haste', 'first strike',
   'double strike', 'menace', 'defender', 'indestructible', 'hexproof', 'flash', 'shroud',
+  'shadow', 'fear', 'intimidate', 'horsemanship', 'infect', 'wither', 'prowess', 'exalted', 'changeling', 'devoid',
+  'swampwalk', 'islandwalk', 'forestwalk', 'mountainwalk', 'plainswalk',
 ] as const;
+
+/** Valore segnaposto per "X" negli effetti: diventa la X pagata quando la magia si risolve. */
+export const X_N = -9999;
 export type Keyword = (typeof KNOWN_KEYWORDS)[number];
 
 export interface ManaAbility {
@@ -42,6 +47,8 @@ export interface ActivatedAbility {
   effects: Effect[];
   /** Solo come una stregoneria (es. Equipaggiare). */
   sorcery: boolean;
+  /** Equipaggio N: TAPpa creature con forza totale N o più. */
+  crew?: number;
 }
 
 /** Bonus che un Equipaggiamento dà alla creatura equipaggiata. */
@@ -51,6 +58,22 @@ export interface EquipBonus {
   keywords: Keyword[];
   /** "Enchanted creature can't attack or block." */
   cantAttackOrBlock?: boolean;
+  cantBlock?: boolean;
+  unblockable?: boolean;
+  /** Non si STAPpa nel proprio mantenimento. */
+  noUntap?: boolean;
+}
+
+/** Regole statiche del permanente stesso. */
+export interface SelfStatics {
+  cantBlock?: boolean;
+  unblockable?: boolean;
+  mustAttack?: boolean;
+  noUntap?: boolean;
+  bushido?: number;
+  toxic?: number;
+  /** "Entra con N segnalini +1/+1" (X_N = la X pagata). */
+  entersWithCounters?: number;
 }
 
 /** Effetto statico sulle tue creature ("Creatures you control get +1/+1"). */
@@ -93,7 +116,12 @@ export type Effect =
   /** Scarta carte a scelta (l'IA sceglie le peggiori). */
   | { kind: 'discard'; n: number }
   /** Fino alla fine del turno. `target` = creatura bersaglio; altrimenti tutte le tue creature. */
-  | { kind: 'pump'; power: number; toughness: number; keywords: Keyword[]; target?: PermanentFilter }
+  | { kind: 'pump'; power: number; toughness: number; keywords: Keyword[]; target?: PermanentFilter; self?: boolean }
+  /** Scudo di rigenerazione su questo permanente. */
+  | { kind: 'regenerate' }
+  | { kind: 'monarch' }
+  /** Equipaggio: il Veicolo diventa una creatura fino a fine turno. */
+  | { kind: 'crew' }
   | { kind: 'tap'; target: PermanentFilter }
   | { kind: 'untap'; target: PermanentFilter }
   /** Rimetti in mano una terra che controlli (terre "rimbalzo"). */
@@ -125,6 +153,17 @@ export interface Trigger {
   text: string;
   /** false se il motore riconosce quando si innesca ma non sa ancora cosa fa. */
   supported: boolean;
+  /** "…, if it was kicked, …": solo se è stata lanciata con il kicker. */
+  ifKicked?: boolean;
+  /** Abilità modale ("choose one —"): scelta quando si risolve. */
+  modal?: Modal;
+}
+
+/** Magia o abilità modale: i modi e le combinazioni che si possono scegliere. */
+export interface Modal {
+  modes: Effect[][];
+  /** Ogni scelta possibile: gli indici dei modi (es. "one or both": [0], [1], [0,1]). */
+  choices: number[][];
 }
 
 export type EntersTappedUnless =
@@ -164,19 +203,34 @@ export interface CardScript {
   anthems: Anthem[];
   /** Magie modali ("Choose one —"): un elenco di effetti per ogni modo. */
   modes?: Effect[][];
+  /** Combinazioni di modi ammesse (indici in `modes`). */
+  modeChoices?: number[][];
+  statics: SelfStatics;
+  /** Flashback: costo per lanciarla dal cimitero. */
+  flashback?: string;
+  /** Kicker: costo aggiuntivo facoltativo, ed effetti in più (o al posto) se pagato. */
+  kicker?: string;
+  kickedEffects?: Effect[];
+  kickedReplaces?: boolean;
+  convoke?: boolean;
+  /** Affinità per artefatti: costa {1} in meno per ogni artefatto che controlli. */
+  affinityArtifacts?: boolean;
+  /** Costo aggiuntivo: sacrificare una creatura. */
+  sacrificeCreature?: boolean;
   /** Ciclo: costo in mana; `landcycling`: cerca una base invece di pescare. */
   cycling?: { mana: string; landcycling?: boolean };
   /** Righe che il motore non sa ancora eseguire. */
   unsupported: string[];
   /** Tutte le righe sono supportate. */
   fullySupported: boolean;
-  /** Costo con X: non ancora supportato. */
+  /** Costo con X: quante X (la X si sceglie al lancio). */
   hasX: boolean;
+  xCount: number;
 }
 
-const NUM: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
+const NUM: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, x: X_N };
 const num = (s: string) => NUM[s.toLowerCase()] ?? Number(s);
-const NUM_RE = '(a|an|one|two|three|four|five|six|seven|eight|nine|ten|\\d+)';
+const NUM_RE = '(a|an|one|two|three|four|five|six|seven|eight|nine|ten|X|\\d+)';
 
 const BASIC_TYPES: Record<string, Color> = { Plains: 'W', Island: 'U', Swamp: 'B', Mountain: 'R', Forest: 'G' };
 
@@ -185,7 +239,7 @@ export function normalizeText(card: Card, text: string, faceName?: string): stri
   const names = [card.name, faceName, card.name.split(' // ')[0], card.name.split(',')[0]].filter(Boolean) as string[];
   let t = text.replace(/\([^)]*\)/g, '');
   for (const n of names.sort((a, b) => b.length - a.length)) t = t.split(n).join('~');
-  t = t.replace(/\bthis (creature|artifact|enchantment|land|permanent|spell|planeswalker|card)\b/gi, '~');
+  t = t.replace(/\bthis (creature|artifact|enchantment|land|permanent|spell|planeswalker|card|aura|equipment|vehicle)\b/gi, '~');
   return t
     .split('\n')
     .map((l) => l.trim())
@@ -278,6 +332,16 @@ export function parseEffectSentence(sentence: string): Effect[] | undefined {
     const kws = kwList(m[1]);
     return kws ? [{ kind: 'pump', power: 0, toughness: 0, keywords: kws }] : undefined;
   }
+  if ((m = /^~ gets ([+-]\d+)\/([+-]\d+)(?: and gains (.+?))? until end of turn$/.exec(s))) {
+    const kws = m[3] ? kwList(m[3]) : [];
+    return kws ? [{ kind: 'pump', power: Number(m[1]), toughness: Number(m[2]), keywords: kws, self: true }] : undefined;
+  }
+  if ((m = /^~ gains (.+?) until end of turn$/.exec(s))) {
+    const kws = kwList(m[1]);
+    return kws ? [{ kind: 'pump', power: 0, toughness: 0, keywords: kws, self: true }] : undefined;
+  }
+  if (/^Regenerate ~$/.test(s)) return [{ kind: 'regenerate' }];
+  if (/^You become the monarch$/i.test(s)) return [{ kind: 'monarch' }];
   if ((m = /^[Tt]ap target (creature|artifact|land|permanent|nonland permanent)$/.exec(s))) return [{ kind: 'tap', target: filterFrom(m[1])! }];
   if ((m = /^[Uu]ntap target (creature|artifact|land|permanent)$/.exec(s))) return [{ kind: 'untap', target: filterFrom(m[1])! }];
   if (/^[Rr]eturn a land you control to its owner's hand$/.test(s)) return [{ kind: 'returnLand' }];
@@ -324,7 +388,10 @@ export function parseEffectSentence(sentence: string): Effect[] | undefined {
 function parseEquipBonus(line: string): EquipBonus | undefined {
   const l = line.replace(/\.$/, '').replace(/^Enchanted creature/, 'Equipped creature');
   if (/^Equipped creature can't attack or block(?:, and its activated abilities can't be activated)?$/.test(l)) return { power: 0, toughness: 0, keywords: [], cantAttackOrBlock: true };
-  let m = /^Equipped creature gets \+(\d+)\/\+(\d+)(?: and has (.+))?$/.exec(l);
+  if (/^Equipped creature can't block$/.test(l)) return { power: 0, toughness: 0, keywords: [], cantBlock: true };
+  if (/^Equipped creature can't be blocked$/.test(l)) return { power: 0, toughness: 0, keywords: [], unblockable: true };
+  if (/^Equipped creature doesn't untap during its controller's untap step$/.test(l)) return { power: 0, toughness: 0, keywords: [], noUntap: true };
+  let m = /^Equipped creature gets ([+-]\d+)\/([+-]\d+)(?: and has (.+))?$/.exec(l);
   if (m) {
     const kws = m[3] ? parseKeywordList(m[3]) : [];
     if (!kws) return undefined;
@@ -354,7 +421,7 @@ function parseAnthem(line: string): Anthem | undefined {
 function mergeModes(lines: string[]): string[] {
   const out: string[] = [];
   for (const l of lines) {
-    if (l.startsWith('•') && out.length && /^Choose one —/.test(out[out.length - 1])) out[out.length - 1] += `\n${l}`;
+    if (l.startsWith('•') && out.length && /[Cc]hoose (one|two|three|one or both|one or more|any number) —/.test(out[out.length - 1])) out[out.length - 1] += `\n${l}`;
     else out.push(l);
   }
   return out;
@@ -367,6 +434,8 @@ function parseKeywordList(s: string): Keyword[] | undefined {
 
 /** "{2}, {T}, Sacrifice ~: Draw a card." e "Equip {2}". */
 function parseActivated(line: string): ActivatedAbility | undefined {
+  const crew = /^Crew (\d+)$/.exec(line.replace(/\.$/, ''));
+  if (crew) return { text: line, mana: '', tap: false, sacrifice: false, payLife: 0, discard: 0, sorcery: false, crew: Number(crew[1]), effects: [{ kind: 'crew' }] };
   const equip = /^Equip \{(\d+)\}$/.exec(line.replace(/\.$/, ''));
   if (equip) {
     return { text: line, mana: `{${equip[1]}}`, tap: false, sacrifice: false, payLife: 0, discard: 0, sorcery: true, effects: [{ kind: 'attach', target: 'creature you control' }] };
@@ -485,6 +554,40 @@ function parseAnded(s: string): Effect[] | undefined {
   return out;
 }
 
+/** Le combinazioni ammesse da "choose one / one or both / two / one or more". */
+function modalChoices(kind: string, n: number): number[][] {
+  const all: number[][] = [];
+  for (let mask = 1; mask < 1 << n; mask++) all.push([...Array(n).keys()].filter((i) => mask & (1 << i)));
+  switch (kind) {
+    case 'one':
+      return all.filter((c) => c.length === 1);
+    case 'one or both':
+      return all.filter((c) => c.length <= 2);
+    case 'two':
+      return all.filter((c) => c.length === 2);
+    case 'three':
+      return all.filter((c) => c.length === 3);
+    default:
+      return all;
+  }
+}
+
+/** "…choose one —" seguito dalle righe "•": i modi, se tutti eseguibili. */
+function parseModal(raw: string): { head: string; modal: Modal } | undefined {
+  const m = /^(.*?)[Cc]hoose (one|two|three|one or both|one or more|any number) —\n(.+)$/s.exec(raw);
+  if (!m) return undefined;
+  const modes = m[3].split('\n').map((l) => parseEffects(l.replace(/^•\s*/, '')));
+  if (!modes.every((x): x is Effect[] => !!x && x.length > 0)) return undefined;
+  return { head: m[1].trim(), modal: { modes, choices: modalChoices(m[2], modes.length) } };
+}
+
+/** Sostituisce la X pagata negli effetti. */
+export function withX(effects: Effect[], x: number): Effect[] {
+  return effects.map((e) => ('n' in e && e.n === X_N ? ({ ...e, n: x } as Effect) : e));
+}
+
+const usesX = (effects: Effect[]) => effects.some((e) => 'n' in e && e.n === X_N);
+
 const cache = new WeakMap<Card, CardScript>();
 
 export function scriptFor(card: Card): CardScript {
@@ -503,9 +606,11 @@ export function scriptFor(card: Card): CardScript {
     triggers: [],
     activated: [],
     anthems: [],
+    statics: {},
     unsupported: [],
     fullySupported: true,
     hasX: /\{X\}/.test(face?.manaCost ?? card.manaCost),
+    xCount: ((face?.manaCost ?? card.manaCost.split(' // ')[0]).match(/\{X\}/g) ?? []).length,
   };
   // Le terre base producono il loro colore anche senza testo.
   for (const [type, color] of Object.entries(BASIC_TYPES)) {
@@ -524,6 +629,43 @@ export function scriptFor(card: Card): CardScript {
     if (/^(Partner|Partner with .+|Partner—.+|Friends forever|Choose a Background|Doctor's companion|~ can be your commander\.?)$/i.test(line)) continue;
     if (/^A deck can have (any number|up to \w+) of cards named ~\.?$/i.test(line) || /^A deck can have (any number|up to \w+) cards named ~\.?$/i.test(line)) continue;
     if (/^This spell can't be countered\.?$/i.test(line) || /^~ can't be countered\.?$/i.test(line)) continue;
+    // Regole del permanente stesso.
+    const st = script.statics;
+    const l0 = line.replace(/\.$/, '');
+    if (l0 === "~ can't block") { st.cantBlock = true; continue; }
+    if (l0 === "~ can't be blocked") { st.unblockable = true; continue; }
+    if (l0 === '~ attacks each combat if able') { st.mustAttack = true; continue; }
+    if (l0 === "~ doesn't untap during your untap step") { st.noUntap = true; continue; }
+    if (l0 === 'You may choose not to untap ~ during your untap step') continue;
+    let sm: RegExpExecArray | null;
+    if ((sm = /^(Bushido|Toxic) (\d+)$/.exec(l0))) {
+      if (sm[1] === 'Bushido') st.bushido = Number(sm[2]);
+      else st.toxic = Number(sm[2]);
+      continue;
+    }
+    if ((sm = new RegExp(`^~ enters(?: the battlefield)? with ${NUM_RE} \\+1/\\+1 counters? on it$`).exec(l0))) {
+      st.entersWithCounters = num(sm[1]);
+      continue;
+    }
+    // Costi alternativi e aggiuntivi.
+    if ((sm = /^Flashback ((?:\{[0-9WUBRGC]\})+)$/.exec(l0))) { script.flashback = sm[1]; continue; }
+    if ((sm = /^Kicker ((?:\{[0-9WUBRGC]\})+)$/.exec(l0))) { script.kicker = sm[1]; continue; }
+    if (l0 === 'Convoke') { script.convoke = true; continue; }
+    if (l0 === 'Affinity for artifacts') { script.affinityArtifacts = true; continue; }
+    if (/^As an additional cost to cast ~, sacrifice a creature$/.test(l0)) { script.sacrificeCreature = true; continue; }
+    if ((sm = /^If ~ was kicked, (.+?)( instead)?$/.exec(l0)) && isSpell) {
+      const eff = parseEffects(sm[1].charAt(0).toUpperCase() + sm[1].slice(1));
+      if (eff) {
+        script.kickedEffects = eff;
+        script.kickedReplaces = !!sm[2];
+        continue;
+      }
+    }
+    if ((sm = /^When ~ enters(?: the battlefield)?, if it was kicked, (.+)$/.exec(l0)) && !isSpell) {
+      const eff = parseEffects(sm[1].charAt(0).toUpperCase() + sm[1].slice(1));
+      script.triggers.push({ event: 'etb', effects: eff ?? [], text: line, supported: !!eff, ifKicked: true });
+      if (eff) continue;
+    }
     if (/^~ enters( the battlefield)? tapped\.?$/.test(line)) {
       script.entersTapped = true;
       continue;
@@ -556,11 +698,16 @@ export function scriptFor(card: Card): CardScript {
       script.cycling = { mana: cyc[2], ...(cyc[1] !== 'Cycling' && { landcycling: true }) };
       continue;
     }
-    const modal = /^Choose one —\n(.+)$/s.exec(raw);
-    if (modal && isSpell) {
-      const modes = modal[1].split('\n').map((l) => parseEffects(l.replace(/^•\s*/, '')));
-      if (modes.every((x): x is Effect[] => !!x && x.length > 0)) {
-        script.modes = modes;
+    const modal = parseModal(raw);
+    if (modal && isSpell && modal.head === '') {
+      script.modes = modal.modal.modes;
+      script.modeChoices = modal.modal.choices;
+      continue;
+    }
+    if (modal && !isSpell) {
+      const head = parseTrigger(`${modal.head} draw a card`);
+      if (head) {
+        for (const event of head.events) script.triggers.push({ event, effects: [], text: line, supported: true, modal: modal.modal });
         continue;
       }
     }
@@ -571,6 +718,9 @@ export function scriptFor(card: Card): CardScript {
       b.toughness += bonus.toughness;
       b.keywords.push(...bonus.keywords);
       if (bonus.cantAttackOrBlock) b.cantAttackOrBlock = true;
+      if (bonus.cantBlock) b.cantBlock = true;
+      if (bonus.unblockable) b.unblockable = true;
+      if (bonus.noUntap) b.noUntap = true;
       continue;
     }
     const act = !isSpell ? parseActivated(line) : undefined;
@@ -601,7 +751,10 @@ export function scriptFor(card: Card): CardScript {
     }
     script.unsupported.push(raw);
   }
-  if (script.hasX) script.unsupported.push('Costo con X');
+  // Una X che non viene dal costo ("dove X è…") non la sappiamo ancora calcolare.
+  const allEffects = [...script.spellEffects, ...script.triggers.flatMap((t) => t.effects), ...script.activated.flatMap((a) => a.effects), ...(script.modes ?? []).flat(), ...(script.kickedEffects ?? [])];
+  if (!script.hasX && (usesX(allEffects) || script.statics.entersWithCounters === X_N)) script.unsupported.push('X non pagata');
+  if (script.hasX && (script.flashback || script.kicker)) script.unsupported.push('Costo con X e costo alternativo');
   script.fullySupported = script.unsupported.length === 0;
   cache.set(card, script);
   return script;
@@ -611,7 +764,6 @@ export function scriptFor(card: Card): CardScript {
 export function isPlayable(card: Card): boolean {
   const s = scriptFor(card);
   const t = frontTypeLine(card);
-  if (s.hasX) return false;
   if (/\b(Instant|Sorcery)\b/.test(t)) return s.fullySupported && (s.spellEffects.length > 0 || !!s.modes);
   if (/\bBattle\b/.test(t)) return false;
   return true;
