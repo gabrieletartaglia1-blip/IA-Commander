@@ -27,6 +27,8 @@ export interface CardObject {
   level?: number;
   /** A faccia in giù (Morph, Camuffare): una creatura 2/2 senza nome né abilità. */
   faceDown?: boolean;
+  /** Lanciata con Evocare: si sacrifica quando entra. */
+  evoked?: boolean;
   /** Pedina creata da un effetto. */
   token?: { power: number; toughness: number; colors: Color[]; keywords: Keyword[] };
 }
@@ -58,6 +60,20 @@ export interface Permanent {
   age?: number;
   /** Turno in cui ha già usato un'abilità di fedeltà. */
   loyaltyUsedTurn?: number;
+  /** Mostruosità già usata. */
+  monstrous?: boolean;
+  /** Fama già ottenuta. */
+  renowned?: boolean;
+  /** Segnalini tempo (Svanire). */
+  time?: number;
+  /** Dissotterrata: va in esilio a fine turno o se lascerebbe il campo. */
+  unearthed?: boolean;
+  /** Danno da prevenire in questo turno. */
+  prevent?: number;
+  /** Controllo preso fino a fine turno: il controllore originale. */
+  threatenedFrom?: PlayerId;
+  /** Abilità "una volta per turno": indice -> turno in cui è stata usata. */
+  usedTurn?: Record<number, number>;
 }
 
 /** Un oggetto in pila: una magia o un'abilità innescata. */
@@ -83,6 +99,12 @@ export interface StackItem {
   buyback?: boolean;
   /** Lanciata a faccia in giù. */
   faceDown?: boolean;
+  /** Lanciata dalla mano con Ripresa: si esilia invece di andare nel cimitero. */
+  rebound?: boolean;
+  /** Magia lanciata senza pagare (Cascata, Ripresa) come abilità: alla fine va nel cimitero. */
+  castFree?: boolean;
+  /** Costo di mantenimento da pagare, altrimenti si sacrifica il permanente. */
+  upkeep?: { perm: number; cost: string; what: string };
 }
 
 export interface PlayerState {
@@ -112,6 +134,10 @@ export interface PlayerState {
   kept: boolean;
   /** Segnalini veleno (10 = perde). */
   poison: number;
+  /** Terre aggiuntive che può giocare in questo turno. */
+  extraLands?: number;
+  /** Danno da prevenire in questo turno. */
+  prevent?: number;
 }
 
 export type Step = 'mulligan' | 'upkeep' | 'main1' | 'attack' | 'block' | 'main2' | 'end' | 'discard' | 'gameOver';
@@ -136,7 +162,14 @@ export type Action =
   /** TAPpa una fonte di mana: il mana va nella riserva. `choice`: il colore, se l'abilità ne offre più d'uno. */
   | { type: 'activateMana'; perm: number; choice?: ManaSymbol }
   /** Attiva un'abilità non di mana (indice in CardScript.activated). */
-  | { type: 'activate'; perm: number; ability: number; targets?: TargetRef[] }
+  | {
+      type: 'activate';
+      perm: number;
+      ability: number;
+      targets?: TargetRef[];
+      /** Permanenti scelti per il costo: chi equipaggia, chi va in stazione, cosa sacrificare. */
+      choose?: number[];
+    }
   | { type: 'mulligan' }
   /** Tiene la mano mettendo in fondo le carte indicate (una per ogni mulligan dopo il primo). */
   | { type: 'keep'; bottom: number[] }
@@ -154,7 +187,13 @@ export type Action =
       buyback?: boolean;
       /** Lancia a faccia in giù per {3} (Morph, Camuffare). */
       faceDown?: boolean;
+      /** Costo aggiuntivo "sacrifica una creatura": quale. */
+      sacrifice?: number;
+      /** Paga il costo di Evocare (la creatura si sacrifica quando entra). */
+      evoke?: boolean;
     }
+  /** Dissotterrare: riporta la creatura dal cimitero fino a fine turno. */
+  | { type: 'unearth'; card: number }
   /** Gira a faccia in su una creatura a faccia in giù pagando il suo costo. */
   | { type: 'turnFaceUp'; perm: number }
   /** Ciclo: scarta la carta pagando il costo e pesca (o cerca una base). */
@@ -165,7 +204,14 @@ export type Action =
   | { type: 'endTurn' }
   | { type: 'discard'; cards: number[] }
   /** Risolve l'oggetto in cima alla pila (lo fa chi lo controlla); i bersagli servono per le abilità innescate. */
-  | { type: 'resolve'; targets?: TargetRef[]; /** Abilità modali: indice della scelta. */ mode?: number }
+  | {
+      type: 'resolve';
+      targets?: TargetRef[];
+      /** Abilità modali: indice della scelta. */
+      mode?: number;
+      /** Costi di mantenimento (Eco, Mantenimento cumulativo, "sacrifica a meno che paghi"): paga o no. */
+      pay?: boolean;
+    }
   /** Non risponde a ciò che è in cima alla pila. */
   | { type: 'pass' };
 
@@ -199,4 +245,12 @@ export interface GameState {
   priority?: { item: number; passed: PlayerId[] };
   /** Pescate rimandate al prossimo mantenimento. */
   delayedDraws?: { player: PlayerId; n: number }[];
+  /** Magie con Ripresa in esilio, da rilanciare al prossimo mantenimento di chi le ha lanciate. */
+  rebounds?: { player: PlayerId; obj: number }[];
+  /** Giocatori che hanno subito danno in questo turno (Sete di sangue). */
+  damagedThisTurn?: PlayerId[];
+  /** Finestra di combattimento in cui si possono giocare istantanei (dopo attaccanti o dopo bloccanti). */
+  combatWindow?: { stage: 'attackers' | 'blockers'; passed: PlayerId[] };
+  /** La finestra dopo i bloccanti è già stata aperta in questo combattimento. */
+  blockersWindowDone?: boolean;
 }

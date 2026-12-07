@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Card } from '@iac/cards';
 import {
-  activatableAbilities, canBlock, keywords, legalTargets, castableCards, createGame, creaturesOf, decide, findPerm, isCreature, manaChoices, maxX, modeCount, perform, planPayment, parseCost, power, randomDeck, runAI, scriptFor,
+  activatableAbilities, canBlock, landsAllowed, keywords, legalTargets, castableCards, createGame, creaturesOf, decide, findPerm, isCreature, manaChoices, maxX, modeCount, perform, planPayment, parseCost, power, randomDeck, runAI, scriptFor,
   type CardObject, type GameState, type PlayerSetup,
 } from '../src/index.ts';
 import { testIndex as idx } from './abilities.test.ts';
@@ -414,8 +414,14 @@ describe('ondata 2: X, parole chiave, restrizioni, costi alternativi, equipaggio
     const bolt = inHand(g, c('Lightning Bolt'));
     perform(g, 0, { type: 'cast', card: bolt.id, targets: [{ kind: 'perm', id: t.id }] });
     expect(g.stack.map((x) => x.kind)).toEqual(['spell', 'trigger']);
+    // Il controllore del Troll potrebbe rispondere (ha un'abilità attivabile): passa.
+    const passAll = () => {
+      while (g.waitingFor !== 0) perform(g, g.waitingFor, { type: 'pass' });
+    };
+    passAll();
     perform(g, 0, { type: 'resolve' });
     expect(power(findPerm(g, m.id)!)).toBe(2);
+    passAll();
     perform(g, 0, { type: 'resolve' });
     const tp = findPerm(g, t.id);
     expect(tp).toBeDefined();
@@ -767,6 +773,299 @@ describe('ondata 4: stazione, livelli, classi, morph, eco e altro', () => {
     runAI(g2, 5);
     expect(g2.players[0].hand.length).toBeGreaterThanOrEqual(hand);
     expect(g2.log.some((l) => /pesca 1 carta \(rimandata\)/.test(l.text))).toBe(true);
+  });
+});
+
+describe('v0.13: risposte in combattimento, scelte, Hearthhull', () => {
+  const obj = (g: GameState, cd: Card, owner = 0): CardObject => ({ id: g.nextId++, card: cd, owner, isCommander: false });
+  const onField = (g: GameState, cd: Card, owner = 0, enteredTurn = 0) => {
+    const o = obj(g, cd, owner);
+    g.battlefield.push({ obj: o, controller: owner, tapped: false, enteredTurn, damage: 0, deathtouched: false });
+    return o;
+  };
+  const inHand = (g: GameState, cd: Card, owner = 0) => {
+    const o = obj(g, cd, owner);
+    g.players[owner].hand.push(o);
+    return o;
+  };
+  const lands = (g: GameState, name: string, n: number, owner = 0) => {
+    for (let i = 0; i < n; i++) put(g, owner, name);
+  };
+  const bear = card({ name: 'Orso', manaCost: '{1}{G}', cmc: 2, typeLine: 'Creature — Bear', oracleText: '', power: '2', toughness: '2' });
+
+  it('istantanei dopo la dichiarazione degli attaccanti', () => {
+    const grow = card({ name: 'Crescita', manaCost: '{G}', cmc: 1, typeLine: 'Instant', oracleText: 'Target creature gets +3/+3 until end of turn.' });
+    expect(scriptFor(grow).fullySupported).toBe(true);
+    const g = emptyGame();
+    g.players[0].isHuman = true;
+    const b = onField(g, bear);
+    put(g, 0, 'Forest');
+    const gr = inHand(g, grow);
+    perform(g, 0, { type: 'goToCombat' });
+    perform(g, 0, { type: 'declareAttackers', attacks: [{ attacker: b.id, defender: 1 }] });
+    expect(g.combatWindow?.stage).toBe('attackers');
+    expect(g.waitingFor).toBe(0);
+    perform(g, 0, { type: 'cast', card: gr.id, targets: [{ kind: 'perm', id: b.id }] });
+    runAI(g, 20);
+    perform(g, 0, { type: 'resolve' });
+    runAI(g, 50);
+    expect(g.players[1].life).toBe(35);
+  });
+
+  it('scegli chi equipaggia e quale creatura sacrificare', () => {
+    const cart = card({ name: 'Carro', manaCost: '{2}', cmc: 2, typeLine: 'Artifact — Vehicle', oracleText: 'Crew 2', power: '4', toughness: '4' });
+    const pact = card({ name: 'Patto', manaCost: '{B}', cmc: 1, typeLine: 'Sorcery', oracleText: 'As an additional cost to cast this spell, sacrifice a creature.\nDraw two cards.' });
+    expect(scriptFor(pact).fullySupported).toBe(true);
+    const g = emptyGame();
+    const v = onField(g, cart);
+    const b1 = onField(g, bear);
+    const b2 = onField(g, bear);
+    const tiny = onField(g, card({ name: 'Topo', typeLine: 'Creature — Rat', oracleText: '', power: '1', toughness: '1' }));
+    expect(() => perform(g, 0, { type: 'activate', perm: v.id, ability: 0, choose: [tiny.id] })).toThrow(/forza totale/);
+    perform(g, 0, { type: 'activate', perm: v.id, ability: 0, choose: [b2.id] });
+    expect(findPerm(g, b2.id)!.tapped).toBe(true);
+    expect(findPerm(g, b1.id)!.tapped).toBe(false);
+    perform(g, 0, { type: 'resolve' });
+    put(g, 0, 'Swamp');
+    const pa = inHand(g, pact);
+    perform(g, 0, { type: 'cast', card: pa.id, sacrifice: b1.id });
+    expect(findPerm(g, b1.id)).toBeUndefined();
+    expect(findPerm(g, tiny.id)).toBeDefined();
+  });
+
+  it('rigenerazione a mano per il giocatore umano', () => {
+    const troll = card({ name: 'Troll', typeLine: 'Creature — Troll', oracleText: '{G}: Regenerate Troll.', power: '2', toughness: '2' });
+    const g = emptyGame();
+    g.players[0].isHuman = true;
+    const t = onField(g, troll);
+    put(g, 0, 'Forest');
+    g.active = 1;
+    g.waitingFor = 1;
+    put(g, 1, 'Swamp');
+    put(g, 1, 'Swamp');
+    const db = inHand(g, c('Doom Blade'), 1);
+    perform(g, 1, { type: 'cast', card: db.id, targets: [{ kind: 'perm', id: t.id }] });
+    // Tocca a te rispondere: niente rigenerazione automatica, la attivi tu.
+    expect(g.waitingFor).toBe(0);
+    perform(g, 0, { type: 'activate', perm: t.id, ability: 0 });
+    perform(g, 0, { type: 'resolve' });
+    expect(findPerm(g, t.id)!.regen).toBe(1);
+    runAI(g, 5);
+    expect(findPerm(g, t.id)).toBeDefined();
+  });
+
+  it('Hearthhull: sacrifica una terra, terra aggiuntiva, innesco', () => {
+    const hh = card({
+      name: 'Scafo', manaCost: '{1}{B}{R}{G}', cmc: 4, typeLine: 'Legendary Artifact — Spacecraft', power: '6', toughness: '7',
+      oracleText: "Station (Tap another creature you control: Put charge counters equal to its power on this Spacecraft. Station only as a sorcery. It's an artifact creature at 8+.)\n2+ | {1}, {T}, Sacrifice a land: Draw two cards. You may play an additional land this turn.\n8+ | Whenever you sacrifice a land, each opponent loses 2 life.\n8+ | Flying, vigilance, haste",
+    });
+    expect(scriptFor(hh).unsupported).toEqual([]);
+    const g = emptyGame();
+    const h = onField(g, hh);
+    h.charge = 8;
+    lands(g, 'Forest', 3);
+    const tapped = g.battlefield.filter((x) => x.controller === 0 && x.obj.card.name === 'Forest');
+    const victim = tapped[2];
+    g.players[0].library.push(obj(g, c('Forest')), obj(g, c('Forest')));
+    const hand = g.players[0].hand.length;
+    const ab = activatableAbilities(g, 0, findPerm(g, h.id)!).find((a) => a.ability.sacCost === 'land')!;
+    perform(g, 0, { type: 'activate', perm: h.id, ability: ab.index, choose: [victim.obj.id] });
+    expect(findPerm(g, victim.obj.id)).toBeUndefined();
+    while (g.stack.length) perform(g, 0, { type: 'resolve' });
+    expect(g.players[0].hand.length).toBe(hand + 2);
+    expect(g.players[1].life).toBe(38);
+    expect(landsAllowed(g, 0)).toBe(2);
+  });
+
+  it('eco: scegli se pagare', () => {
+    const echo = card({ name: 'Eco', manaCost: '{2}{R}', cmc: 3, typeLine: 'Creature — Beast', oracleText: 'Echo {2}{R}', power: '4', toughness: '4' });
+    const up = card({ name: 'Peso', manaCost: '{1}', cmc: 1, typeLine: 'Artifact', oracleText: 'At the beginning of your upkeep, sacrifice this artifact unless you pay {1}.' });
+    expect(scriptFor(up).fullySupported).toBe(true);
+    const g = emptyGame();
+    g.players[0].isHuman = true;
+    const e = onField(g, echo);
+    const w = onField(g, up);
+    findPerm(g, e.id)!.echoDue = true;
+    lands(g, 'Mountain', 3);
+    perform(g, 0, { type: 'endTurn' });
+    runAI(g, 5000);
+    expect(g.active).toBe(0);
+    expect(g.stack.at(-1)?.upkeep).toBeDefined();
+    while (g.stack.at(-1)?.upkeep) {
+      const top = g.stack.at(-1)!;
+      perform(g, 0, { type: 'resolve', pay: top.upkeep!.what === 'Eco' });
+      runAI(g, 20);
+    }
+    expect(findPerm(g, e.id)).toBeDefined();
+    expect(findPerm(g, w.id)).toBeUndefined();
+  });
+});
+
+describe('ondata 5', () => {
+  const obj = (g: GameState, cd: Card, owner = 0): CardObject => ({ id: g.nextId++, card: cd, owner, isCommander: false });
+  const onField = (g: GameState, cd: Card, owner = 0, enteredTurn = 0) => {
+    const o = obj(g, cd, owner);
+    g.battlefield.push({ obj: o, controller: owner, tapped: false, enteredTurn, damage: 0, deathtouched: false });
+    return o;
+  };
+  const inHand = (g: GameState, cd: Card, owner = 0) => {
+    const o = obj(g, cd, owner);
+    g.players[owner].hand.push(o);
+    return o;
+  };
+  const lands = (g: GameState, name: string, n: number, owner = 0) => {
+    for (let i = 0; i < n; i++) put(g, owner, name);
+  };
+  const cr = (name: string, oracleText: string, pw = '2', tg = '2', manaCost = '{1}', cmc = 1) => card({ name, manaCost, cmc, typeLine: 'Creature — Beast', oracleText, power: pw, toughness: tg });
+  const resolveAll = (g: GameState) => {
+    while (g.stack.length) perform(g, g.waitingFor, g.stack.at(-1)!.controller === g.waitingFor ? { type: 'resolve' } : { type: 'pass' });
+  };
+
+  it('righe con "it", fama, sete di sangue, una sola bloccante, terre in più', () => {
+    const lines: Card[] = [
+      cr('Fuoco', 'When this creature enters, it deals 2 damage to any target.'),
+      cr('Carica', 'Whenever this creature attacks, it gets +2/+0 until end of turn.'),
+      cr('Morso', 'Whenever this creature deals combat damage to a player, put a +1/+1 counter on it.'),
+      card({ name: 'Ritorno', manaCost: '{1}', cmc: 1, typeLine: 'Artifact', oracleText: "When this artifact is put into a graveyard from the battlefield, return this artifact to its owner's hand." }),
+      cr('Calcio', 'Kicker {1}\nIf this creature was kicked, it enters with two +1/+1 counters on it.'),
+      cr('Sola', "This creature can't be blocked by more than one creature."),
+      cr('Famoso', 'Renown 1'),
+      cr('Sete', 'Bloodthirst 2'),
+      cr('Esploratore', 'You may play an additional land on each of your turns.'),
+      cr('Mostro', '{2}: Monstrosity 2.\nWhen this creature becomes monstrous, draw a card.'),
+      cr('Svanire', 'Vanishing 2'),
+      cr('Scudo', '{W}: Prevent the next 1 damage that would be dealt to any target this turn.'),
+      card({ name: 'Furto', manaCost: '{R}', cmc: 1, typeLine: 'Sorcery', oracleText: 'Gain control of target creature until end of turn. Untap that creature. It gains haste until end of turn.' }),
+    ];
+    for (const x of lines) expect([x.name, scriptFor(x).unsupported]).toEqual([x.name, []]);
+    const g = emptyGame();
+    const k = inHand(g, lines[4]);
+    lands(g, 'Forest', 2);
+    perform(g, 0, { type: 'cast', card: k.id, kicked: true });
+    resolveAll(g);
+    expect(findPerm(g, k.id)!.counters).toBe(2);
+    const ret = onField(g, lines[3]);
+    perform(g, 0, { type: 'endTurn' });
+    expect(landsAllowed(g, 0)).toBe(1);
+    onField(g, lines[8]);
+    expect(landsAllowed(g, 0)).toBe(2);
+    // Il ritorno in mano dopo la distruzione.
+    const g2 = emptyGame();
+    const r2 = onField(g2, lines[3]);
+    put(g2, 0, 'Swamp');
+    put(g2, 0, 'Swamp');
+    const shatter = inHand(g2, card({ name: 'Rompi', manaCost: '{1}', cmc: 1, typeLine: 'Instant', oracleText: 'Destroy target artifact.' }));
+    perform(g2, 0, { type: 'cast', card: shatter.id, targets: [{ kind: 'perm', id: r2.id }] });
+    resolveAll(g2);
+    expect(g2.players[0].hand.some((o) => o.id === r2.id)).toBe(true);
+    void ret;
+  });
+
+  it('mostruosità, svanire, prevenire, furto, fama e sete di sangue', () => {
+    const mon = cr('Mostro', '{2}: Monstrosity 2.\nWhen this creature becomes monstrous, draw a card.');
+    const g = emptyGame();
+    const m = onField(g, mon);
+    lands(g, 'Forest', 4);
+    g.players[0].library.unshift(obj(g, c('Forest')));
+    const hand = g.players[0].hand.length;
+    perform(g, 0, { type: 'activate', perm: m.id, ability: 0 });
+    resolveAll(g);
+    expect(findPerm(g, m.id)!.counters).toBe(2);
+    expect(g.players[0].hand.length).toBe(hand + 1);
+    expect(activatableAbilities(g, 0, findPerm(g, m.id)!)).toHaveLength(0);
+    // Prevenire.
+    const sh = onField(g, cr('Scudo', '{W}: Prevent the next 1 damage that would be dealt to any target this turn.'));
+    put(g, 0, 'Plains');
+    perform(g, 0, { type: 'activate', perm: sh.id, ability: 0, targets: [{ kind: 'player', id: 0 }] });
+    resolveAll(g);
+    put(g, 0, 'Mountain');
+    const bolt = inHand(g, c('Lightning Bolt'));
+    perform(g, 0, { type: 'cast', card: bolt.id, targets: [{ kind: 'player', id: 0 }] });
+    resolveAll(g);
+    expect(g.players[0].life).toBe(38);
+    // Furto: prende la creatura, attacca, poi torna al proprietario.
+    const g2 = emptyGame();
+    const theirs = onField(g2, cr('Grosso', '', '4', '4'), 1);
+    put(g2, 0, 'Mountain');
+    const steal = inHand(g2, card({ name: 'Furto', manaCost: '{R}', cmc: 1, typeLine: 'Sorcery', oracleText: 'Gain control of target creature until end of turn. Untap that creature. It gains haste until end of turn.' }));
+    perform(g2, 0, { type: 'cast', card: steal.id, targets: [{ kind: 'perm', id: theirs.id }] });
+    resolveAll(g2);
+    expect(findPerm(g2, theirs.id)!.controller).toBe(0);
+    perform(g2, 0, { type: 'goToCombat' });
+    perform(g2, 0, { type: 'declareAttackers', attacks: [{ attacker: theirs.id, defender: 2 }] });
+    while (g2.step !== 'main2') runAI(g2, 1);
+    expect(g2.players[2].life).toBe(36);
+    perform(g2, 0, { type: 'endTurn' });
+    expect(findPerm(g2, theirs.id)!.controller).toBe(1);
+    // Fama e sete di sangue.
+    const g3 = emptyGame();
+    const fam = onField(g3, cr('Famoso', 'Renown 1'));
+    perform(g3, 0, { type: 'goToCombat' });
+    perform(g3, 0, { type: 'declareAttackers', attacks: [{ attacker: fam.id, defender: 1 }] });
+    while (g3.waitingFor !== 0 || g3.step === 'block') {
+      if (g3.waitingFor === 0) perform(g3, 0, { type: 'pass' });
+      else runAI(g3, 1);
+    }
+    expect(findPerm(g3, fam.id)!.counters).toBe(1);
+    lands(g3, 'Forest', 2);
+    const thirst = inHand(g3, cr('Sete', 'Bloodthirst 2', '1', '1', '{1}{G}', 2));
+    perform(g3, 0, { type: 'cast', card: thirst.id });
+    resolveAll(g3);
+    expect(findPerm(g3, thirst.id)!.counters).toBe(2);
+  });
+
+  it('evocare, cascata, ripresa, dissotterrare, arma vivente', () => {
+    const g = emptyGame();
+    lands(g, 'Island', 3);
+    const md = inHand(g, c('Mulldrifter'));
+    g.players[0].library.unshift(obj(g, c('Forest')), obj(g, c('Forest')));
+    const hand = g.players[0].hand.length;
+    perform(g, 0, { type: 'cast', card: md.id, evoke: true });
+    resolveAll(g);
+    expect(findPerm(g, md.id)).toBeUndefined();
+    expect(g.players[0].hand.length).toBe(hand - 1 + 2);
+    // Cascata: la prima magia non terra con valore minore viene lanciata gratis.
+    const g2 = emptyGame();
+    lands(g2, 'Forest', 3);
+    const casc = inHand(g2, card({ name: 'Cascata', manaCost: '{2}{G}', cmc: 3, typeLine: 'Sorcery', oracleText: 'Cascade\nYou gain 3 life.' }));
+    const small = obj(g2, card({ name: 'Piccola', manaCost: '{1}', cmc: 1, typeLine: 'Sorcery', oracleText: 'You gain 5 life.' }));
+    g2.players[0].library.unshift(obj(g2, c('Forest')), small);
+    perform(g2, 0, { type: 'cast', card: casc.id });
+    expect(g2.stack.at(-1)!.source.id).toBe(small.id);
+    resolveAll(g2);
+    expect(g2.players[0].life).toBe(48);
+    expect(g2.players[0].graveyard.map((o) => o.id)).toContain(small.id);
+    // Ripresa.
+    const reb = inHand(g2, card({ name: 'Ancora', manaCost: '{G}', cmc: 1, typeLine: 'Instant', oracleText: 'Rebound\nYou gain 2 life.' }));
+    put(g2, 0, 'Forest');
+    perform(g2, 0, { type: 'cast', card: reb.id });
+    resolveAll(g2);
+    expect(g2.players[0].exile.map((o) => o.id)).toContain(reb.id);
+    expect(g2.players[0].life).toBe(50);
+    perform(g2, 0, { type: 'endTurn' });
+    runAI(g2, 5000);
+    expect(g2.players[0].graveyard.map((o) => o.id)).toContain(reb.id);
+    expect(g2.players[0].life).toBeGreaterThanOrEqual(52 - 20);
+    // Dissotterrare e arma vivente.
+    const g3 = emptyGame();
+    lands(g3, 'Swamp', 2);
+    const un = obj(g3, cr('Zombi', 'Unearth {B}', '3', '1'));
+    g3.players[0].graveyard.push(un);
+    perform(g3, 0, { type: 'unearth', card: un.id });
+    expect(keywords(findPerm(g3, un.id)!.obj)).toContain('haste');
+    perform(g3, 0, { type: 'endTurn' });
+    expect(findPerm(g3, un.id)).toBeUndefined();
+    expect(g3.players[0].exile.map((o) => o.id)).toContain(un.id);
+    const lw = card({ name: 'Lama', manaCost: '{1}', cmc: 1, typeLine: 'Artifact — Equipment', oracleText: 'Living weapon\nEquipped creature gets +1/+1.\nEquip {2}' });
+    expect(scriptFor(lw).unsupported).toEqual([]);
+    const g4 = emptyGame();
+    put(g4, 0, 'Swamp');
+    const l = inHand(g4, lw);
+    perform(g4, 0, { type: 'cast', card: l.id });
+    resolveAll(g4);
+    const germ = g4.battlefield.find((p) => p.obj.card.name.startsWith('Germe'))!;
+    expect(findPerm(g4, l.id)!.attachedTo).toBe(germ.obj.id);
+    expect(power(germ)).toBe(1);
   });
 });
 
