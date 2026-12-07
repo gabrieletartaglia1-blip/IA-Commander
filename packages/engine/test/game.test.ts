@@ -1503,3 +1503,105 @@ describe('illusioni', () => {
     expect(findPerm(g, ill.id)).toBeUndefined();
   });
 });
+
+describe('planeswalker con abilità uniche', () => {
+  const pwCard = (name: string, loy: string, text: string) => card({ name, manaCost: '{3}', cmc: 3, typeLine: 'Legendary Planeswalker — Prova', oracleText: text, loyalty: loy });
+  const onField = (g: GameState, cd: Card, owner = 0) => {
+    const o = { id: g.nextId++, card: cd, owner, isCommander: false };
+    g.battlefield.push({ obj: o, controller: owner, tapped: false, enteredTurn: 0, damage: 0, deathtouched: false, ...(cd.loyalty && { loyalty: Number(cd.loyalty) }) });
+    return o;
+  };
+  const resolveAll = (g: GameState) => {
+    for (let i = 0; i < 50 && g.stack.length && !g.stack.at(-1)!.choice; i++) perform(g, g.waitingFor, g.stack.at(-1)!.controller === g.waitingFor ? { type: 'resolve' } : { type: 'pass' });
+  };
+  const bear = (name = 'Orso', pw = '2') => card({ name, typeLine: 'Creature — Bear', oracleText: '', power: pw, toughness: pw });
+  const idx = (o: CardObject, prefix: string) => scriptFor(o.card).activated.findIndex((a) => a.text.startsWith(prefix));
+
+  it('emblema: le tue creature prendono +2/+2 e volare', () => {
+    const g = emptyGame();
+    const e = onField(g, pwCard('Elspeth', '9', '+1: Create three 1/1 white Soldier creature tokens.\n−3: Destroy all creatures with power 4 or greater.\n−7: You get an emblem with "Creatures you control get +2/+2 and have flying."'));
+    const b = onField(g, bear());
+    perform(g, 0, { type: 'activate', perm: e.id, ability: idx(e, '−7'), targets: [] });
+    resolveAll(g);
+    expect(g.emblems?.length).toBe(1);
+    expect(power(findPerm(g, b.id)!)).toBe(4);
+    expect(keywords(b).has('flying')).toBe(true);
+    // Le creature nuove prendono anche loro il bonus.
+    const b2 = onField(g, bear('Orso2'));
+    checkStateBased(g);
+    expect(power(findPerm(g, b2.id)!)).toBe(4);
+  });
+
+  it('−X: Ugin esilia i permanenti colorati con valore di mana fino a X', () => {
+    const g = emptyGame();
+    g.players[0].isHuman = true;
+    const u = onField(g, pwCard('Ugin', '7', "+2: Ugin deals 3 damage to any target.\n−X: Exile each permanent with mana value X or less that's one or more colors.\n−10: You gain 7 life, draw seven cards, then put up to seven permanent cards from your hand onto the battlefield."));
+    const small = onField(g, card({ name: 'Piccolo', manaCost: '{G}', cmc: 1, colors: ['G'], typeLine: 'Creature — Elf', oracleText: '', power: '1', toughness: '1' }), 1);
+    const big = onField(g, card({ name: 'Grande', manaCost: '{5}{G}', cmc: 6, colors: ['G'], typeLine: 'Creature — Wurm', oracleText: '', power: '6', toughness: '6' }), 1);
+    perform(g, 0, { type: 'activate', perm: u.id, ability: idx(u, '−X'), targets: [], x: 3 });
+    resolveAll(g);
+    expect(findPerm(g, small.id)).toBeUndefined();
+    expect(findPerm(g, big.id)).toBeDefined();
+    expect(findPerm(g, u.id)!.loyalty).toBe(4);
+  });
+
+  it('editto e scarto per tutti: scegli tu cosa perdere', () => {
+    const g = emptyGame();
+    g.players[0].isHuman = true;
+    const l = onField(g, pwCard('Liliana', '3', '+1: Each player discards a card.\n−2: Target player sacrifices a creature.\n−6: Separate all permanents target player controls into two piles. That player sacrifices all permanents in the pile of their choice.'));
+    const mine = [onField(g, bear('A')), onField(g, bear('B'))];
+    g.players[0].hand.push(...g.players[0].library.splice(0, 2));
+    g.players[1].hand.push(...g.players[1].library.splice(0, 2));
+    perform(g, 0, { type: 'activate', perm: l.id, ability: idx(l, '+1'), targets: [] });
+    resolveAll(g);
+    expect(g.stack.at(-1)?.choice?.kind).toBe('discard');
+    perform(g, 0, { type: 'resolve', pick: [g.players[0].hand[1].id] });
+    expect(g.players[1].hand.length).toBe(1);
+    // Editto su me stesso (per provarlo): scelgo io quale creatura.
+    const g2 = emptyGame();
+    g2.players[0].isHuman = true;
+    const l2 = onField(g2, pwCard('Liliana', '3', '+1: Each player discards a card.\n−2: Target player sacrifices a creature.'));
+    const keep = onField(g2, bear('Tieni'));
+    const lose = onField(g2, bear('Perdi'));
+    perform(g2, 0, { type: 'activate', perm: l2.id, ability: idx(l2, '−2'), targets: [{ kind: 'player', id: 0 }] });
+    resolveAll(g2);
+    expect(g2.stack.at(-1)?.choice?.kind).toBe('sacrifice');
+    perform(g2, 0, { type: 'resolve', pick: [lose.id] });
+    expect(findPerm(g2, keep.id)).toBeDefined();
+    expect(findPerm(g2, lose.id)).toBeUndefined();
+    void mine;
+  });
+
+  it('turni extra, numeri variabili, ricerca con filtro', () => {
+    const g = emptyGame();
+    const t = onField(g, pwCard('Teferi', '10', '+1: Draw a card, then discard a card.\n−10: Take two extra turns after this one.'));
+    perform(g, 0, { type: 'activate', perm: t.id, ability: idx(t, '−10'), targets: [] });
+    resolveAll(g);
+    perform(g, 0, { type: 'endTurn' });
+    expect(g.active).toBe(0);
+    const g2 = emptyGame();
+    const n = onField(g2, pwCard('Nissa', '7', '+1: Create a 0/1 green Plant creature token.\n−7: You gain X life and draw X cards, where X is the number of lands you control.'));
+    for (let i = 0; i < 4; i++) put(g2, 0, 'Forest');
+    const life = g2.players[0].life;
+    perform(g2, 0, { type: 'activate', perm: n.id, ability: idx(n, '−7'), targets: [] });
+    resolveAll(g2);
+    expect(g2.players[0].life).toBe(life + 4);
+    expect(g2.players[0].hand.length).toBe(4);
+    const g3 = emptyGame();
+    const k = onField(g3, pwCard('Koth', '4', '+2: Search your library for a basic Forest card, reveal it, put it into your hand, then shuffle.'));
+    perform(g3, 0, { type: 'activate', perm: k.id, ability: idx(k, '+2'), targets: [] });
+    resolveAll(g3);
+    expect(g3.players[0].hand.map((o) => o.card.name)).toEqual(['Forest']);
+  });
+
+  it('pedine con abilità e raddoppio', () => {
+    const g = emptyGame();
+    onField(g, pwCard('Elspeth SS', '5', 'If one or more tokens would be created under your control, twice that many of those tokens are created instead.\n+1: Create a 1/1 white Soldier creature token.'));
+    const f = onField(g, pwCard('Freyalise', '3', '+2: Create a 1/1 green Elf Druid creature token with "{T}: Add {G}."'));
+    perform(g, 0, { type: 'activate', perm: f.id, ability: idx(f, '+2'), targets: [] });
+    resolveAll(g);
+    const elves = g.battlefield.filter((x) => x.obj.isToken);
+    expect(elves.length).toBe(2);
+    expect(scriptFor(elves[0].obj.card).manaAbilities.length).toBe(1);
+  });
+});

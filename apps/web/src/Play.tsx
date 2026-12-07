@@ -164,7 +164,7 @@ type Mode =
       effects: Effect[];
       chosen: TargetRef[];
       resolving?: boolean;
-      activation?: { perm: number; index: number; choose?: number[] };
+      activation?: { perm: number; index: number; choose?: number[]; x?: number };
       castMode?: number;
       /** Scelte del lancio: X e kicker. */
       cast?: CastOpts;
@@ -184,7 +184,9 @@ type Mode =
   /** Scegli dei tuoi permanenti per pagare un costo: chi equipaggia, chi va in stazione, cosa sacrificare. */
   | { kind: 'pick'; title: string; cands: number[]; chosen: number[]; /** Forza totale richiesta (Equipaggio); senza: se ne sceglie uno. */ power?: number; done: (ids: number[]) => void }
   /** Scegli delle carte da un elenco (cimitero, grimorio, mano). */
-  | { kind: 'cardPick'; title: string; cards: CardObject[]; n: number; chosen: number[]; done: (ids: number[]) => void };
+  | { kind: 'cardPick'; title: string; cards: CardObject[]; n: number; chosen: number[]; done: (ids: number[]) => void }
+  /** Abilità −X di un planeswalker: scegli X. */
+  | { kind: 'loyaltyX'; perm: Permanent; index: number; ability: ActivatedAbility; x: number };
 
 interface CastOpts {
   x?: number;
@@ -340,7 +342,7 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
     if (mode.kind !== 'target') return;
     const chosen = [...mode.chosen, t];
     if (chosen.length === mode.effects.length) {
-      if (mode.activation) act({ type: 'activate', perm: mode.activation.perm, ability: mode.activation.index, targets: chosen, ...(mode.activation.choose && { choose: mode.activation.choose }) });
+      if (mode.activation) act({ type: 'activate', perm: mode.activation.perm, ability: mode.activation.index, targets: chosen, ...(mode.activation.choose && { choose: mode.activation.choose }), ...(mode.activation.x !== undefined && { x: mode.activation.x }) });
       else if (mode.resolving) act({ type: 'resolve', targets: chosen, ...(mode.resolveMode !== undefined && { mode: mode.resolveMode }) });
       else act({ type: 'cast', card: mode.obj.id, targets: chosen, ...castFields(mode.castMode, mode.cast ?? {}) });
     }
@@ -367,8 +369,9 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
     else act({ type: 'resolve', mode: m });
   };
 
-  const activate = (perm: Permanent, index: number, ability: ActivatedAbility, choose?: number[]) => {
+  const activate = (perm: Permanent, index: number, ability: ActivatedAbility, choose?: number[], x?: number) => {
     const name = perm.obj.card.name;
+    if (ability.loyaltyX && x === undefined) return setMode({ kind: 'loyaltyX', perm, index, ability, x: perm.loyalty ?? 0 });
     if (!choose) {
       const next = (ids: number[]) => activate(perm, index, ability, ids);
       if (ability.crew !== undefined)
@@ -377,8 +380,8 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
       if (ability.sacCost) return setMode({ kind: 'pick', title: `${name}: scegli cosa sacrificare`, cands: sacrificeCandidates(s, ME, ability.sacCost, perm).map((p) => p.obj.id), chosen: [], done: next });
     }
     const needs = ability.effects.filter(effectNeedsTarget);
-    if (needs.length) setMode({ kind: 'target', obj: perm.obj, effects: needs, chosen: [], activation: { perm: perm.obj.id, index, ...(choose && { choose }) } });
-    else act({ type: 'activate', perm: perm.obj.id, ability: index, ...(choose && { choose }) });
+    if (needs.length) setMode({ kind: 'target', obj: perm.obj, effects: needs, chosen: [], activation: { perm: perm.obj.id, index, ...(choose && { choose }), ...(x !== undefined && { x }) } });
+    else act({ type: 'activate', perm: perm.obj.id, ability: index, ...(choose && { choose }), ...(x !== undefined && { x }) });
   };
 
   const currentEffect = mode.kind === 'target' ? mode.effects[mode.chosen.length] : undefined;
@@ -665,7 +668,7 @@ function ChoicePanel({ s, text, c, act }: { s: GameState; text: string; c: Choic
       return (
         <>
           <span><b>{text}</b></span>
-          {(['W', 'U', 'B', 'R', 'G'] as const).map((col) => (
+          {(c.options ?? (['W', 'U', 'B', 'R', 'G'] as const)).map((col) => (
             <button key={col} onClick={() => pick([col])}><span className={`pip pip-${col}`}>{col}</span> {COLOR_NAMES[col]}</button>
           ))}
         </>
@@ -678,13 +681,14 @@ function ChoicePanel({ s, text, c, act }: { s: GameState; text: string; c: Choic
         </>
       );
     case 'card': {
-      const zone = c.zone === 'library' ? me.library : c.zone === 'graveyard' ? me.graveyard : me.exile;
+      const zone = c.zone === 'library' ? me.library : c.zone === 'graveyard' ? me.graveyard : c.zone === 'hand' ? me.hand : me.exile;
       const cards = zone.filter((o) => c.ids.includes(o.id)).sort((a, b) => a.card.name.localeCompare(b.card.name));
+      const max = c.max ?? 1;
       return (
         <>
-          <span><b>{text}</b></span>
-          <CardList cards={cards} chosen={chosen} onToggle={(id) => setChosen([id])} />
-          <button className="primary" disabled={!chosen.length} onClick={() => pick(chosen)}>Prendi</button>
+          <span><b>{text}</b>{max > 1 && ` (${chosen.length} scelte)`}</span>
+          <CardList cards={cards} chosen={chosen} onToggle={(id) => (max === 1 ? setChosen([id]) : toggle(id, max))} />
+          <button className="primary" disabled={!chosen.length} onClick={() => pick(chosen)}>{c.dest === 'battlefield' ? 'Metti sul campo' : 'Prendi'}</button>
           {(c.optional || !cards.length) && <button onClick={() => pick([])}>Nessuna</button>}
         </>
       );
@@ -701,12 +705,13 @@ function ChoicePanel({ s, text, c, act }: { s: GameState; text: string; c: Choic
     }
     case 'sacrifice': {
       const cards = c.ids.map((id) => findPerm(s, id)?.obj).filter((o): o is CardObject => !!o);
+      const need = c.why === 'edict' ? Math.min(c.n ?? 1, cards.length) : 1;
       return (
         <>
-          <span><b>{text}</b></span>
-          <CardList cards={cards} chosen={chosen} onToggle={(id) => setChosen([id])} />
-          <button className="primary" disabled={!chosen.length} onClick={() => pick(chosen)}>Sacrifica</button>
-          <button onClick={() => pick([])}>Nessuna</button>
+          <span><b>{text}</b>{need > 1 && ` (${chosen.length}/${need})`}</span>
+          <CardList cards={cards} chosen={chosen} onToggle={(id) => (need === 1 ? setChosen([id]) : toggle(id, need))} />
+          <button className="primary" disabled={chosen.length !== need} onClick={() => pick(chosen)}>Sacrifica</button>
+          {c.why !== 'edict' && <button onClick={() => pick([])}>Nessuna</button>}
         </>
       );
     }
@@ -746,7 +751,7 @@ function Controls({
   skipTarget: () => void;
   resolveTop: () => void;
   resolveWithMode: (m: number) => void;
-  activate: (perm: Permanent, index: number, ability: ActivatedAbility, choose?: number[]) => void;
+  activate: (perm: Permanent, index: number, ability: ActivatedAbility, choose?: number[], x?: number) => void;
   castWith: (o: CardObject, mode?: number, opts?: CastOpts) => void;
 }) {
   if (s.step === 'gameOver') return null;
@@ -879,6 +884,20 @@ function Controls({
             Conferma
           </button>
         )}
+        <button onClick={() => setMode({ kind: 'idle' })}>Annulla</button>
+      </>
+    );
+  }
+  if (mode.kind === 'loyaltyX') {
+    const max = mode.perm.loyalty ?? 0;
+    return (
+      <>
+        <span><b>{mode.perm.obj.card.name}</b>: {mode.ability.text.length > 70 ? `${mode.ability.text.slice(0, 67)}…` : mode.ability.text}</span>
+        <label className="x-pick">
+          X = <input type="number" min={0} max={max} value={mode.x} onChange={(e) => setMode({ ...mode, x: Math.max(0, Math.min(max, Number(e.target.value) || 0)) })} />
+          <span className="muted small">(fedeltà {max})</span>
+        </label>
+        <button className="primary" onClick={() => activate(mode.perm, mode.index, mode.ability, undefined, mode.x)}>Attiva</button>
         <button onClick={() => setMode({ kind: 'idle' })}>Annulla</button>
       </>
     );
@@ -1121,6 +1140,12 @@ function PlayerArea({
         {s.monarch === id && <span className="small monarch" title="Il monarca pesca una carta in più alla fine del suo turno">♛ Monarca</span>}
         {(p.energy ?? 0) > 0 && <span className="small" title="Segnalini energia">⚡ {p.energy}</span>}
         {(p.speed ?? 0) > 0 && <span className="small" title="Velocità (massima 4)">🏁 {p.speed}/4</span>}
+        {(s.emblems ?? []).some((e) => e.player === id) && (
+          <span className="small" title={(s.emblems ?? []).filter((e) => e.player === id).map((e) => e.obj.card.oracleText).join('\n')}>
+            ✦ {(s.emblems ?? []).filter((e) => e.player === id).length === 1 ? 'Emblema' : `${(s.emblems ?? []).filter((e) => e.player === id).length} emblemi`}
+          </span>
+        )}
+        {p.blessing && <span className="small" title="Benedizione della città">🏙</span>}
         {p.lost && <span className="warn small">Eliminato ({p.lostReason})</span>}
         {p.manaPool.length > 0 && (
           <span className="pool" title="Mana nella riserva">

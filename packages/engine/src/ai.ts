@@ -183,6 +183,11 @@ function bestTarget(state: GameState, me: PlayerId, e: Effect, source?: CardObje
     } else if (t.kind === 'player' && (e.kind === 'playerDiscard' || e.kind === 'playerMill')) {
       if (t.id === me) continue;
       v = e.kind === 'playerDiscard' ? Math.min(e.n, state.players[t.id].hand.length) * 0.9 : e.n * 0.15;
+    } else if (t.kind === 'player' && (e.kind === 'edict' || e.kind === 'custom')) {
+      // Editti, "i punti vita diventano 10", esilia il grimorio: sull'avversario più pericoloso.
+      if (t.id === me) continue;
+      const o = state.players[t.id];
+      v = 1 + threat(state, me, t.id) * 0.05 + (e.kind === 'custom' && e.id === 'lifeBecomes' ? (o.life - 10) * 0.3 : 0);
     } else if (t.kind === 'player' && e.kind === 'attachPlayer') {
       // Maledizioni: sull'avversario più pericoloso.
       if (t.id === me) continue;
@@ -197,6 +202,12 @@ function bestTarget(state: GameState, me: PlayerId, e: Effect, source?: CardObje
       if (e.kind === 'damage') {
         if (toughness(p) - p.damage > e.n || hasKw(p.obj, 'indestructible')) continue;
         v = mine ? -permValue(p) : permValue(p) + threat(state, me, p.controller) * 0.05;
+      } else if (e.kind === 'fight') {
+        const mineBest = Math.max(0, ...creaturesOf(state, me).map(power));
+        if (mine || toughness(p) - p.damage > mineBest) continue;
+        v = permValue(p);
+      } else if (e.kind === 'custom') {
+        v = mine ? -permValue(p) : permValue(p) * 0.6 + threat(state, me, p.controller) * 0.05;
       } else if (e.kind === 'destroy' || e.kind === 'exile' || e.kind === 'bounce' || e.kind === 'exileUntil') {
         if (e.kind === 'destroy' && hasKw(p.obj, 'indestructible')) continue;
         v = mine ? -permValue(p) : permValue(p) * (e.kind === 'bounce' ? 0.4 : 1) + threat(state, me, p.controller) * 0.05;

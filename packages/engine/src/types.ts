@@ -80,6 +80,10 @@ export interface Permanent {
   holding?: number[];
   /** Controllore prima che un'Aura lo rubasse. */
   stolenFrom?: PlayerId;
+  /** Bonus "fino al tuo prossimo turno" (scade all'inizio del turno di `until`). */
+  ntBonus?: { power: number; toughness: number; keywords: Keyword[]; until: PlayerId };
+  /** Abilità ottenute in modo permanente (es. "gains flying" senza durata). */
+  permKw?: Keyword[];
   /** Aura che incanta un giocatore (Maledizioni). */
   enchantedPlayer?: PlayerId;
   /** Forza/costituzione calcolate (caratteristiche definite, soglia). */
@@ -121,6 +125,8 @@ export interface StackItem {
   text: string;
   /** L'abilità si innesca ma il motore non sa ancora cosa fa: si risolve senza effetto. */
   unsupported?: boolean;
+  /** Il giocatore dell'evento ("that player"). */
+  subjectPlayer?: PlayerId;
   /** X pagata. */
   x?: number;
   /** Lanciata con flashback: va in esilio invece che nel cimitero. */
@@ -148,13 +154,14 @@ export interface StackItem {
 /** Scelte del giocatore umano che il motore non fa al posto suo. */
 export type Choice =
   | { kind: 'type'; perm: number }
-  | { kind: 'color'; perm: number }
+  /** Un colore: per un permanente, o (mana) da aggiungere alla riserva tra `options`. */
+  | { kind: 'color'; perm: number; mana?: boolean; options?: ('W' | 'U' | 'B' | 'R' | 'G')[] }
   | { kind: 'protector'; perm: number; options: PlayerId[] }
   /** Una carta (o nessuna, se facoltativa) da una zona: in mano, in cima al grimorio o sul campo. */
-  | { kind: 'card'; ids: number[]; zone: 'library' | 'graveyard' | 'exile'; dest: 'hand' | 'top' | 'battlefield'; optional?: boolean; shuffle?: boolean }
+  | { kind: 'card'; ids: number[]; zone: 'library' | 'graveyard' | 'exile' | 'hand'; dest: 'hand' | 'top' | 'battlefield'; optional?: boolean; shuffle?: boolean; tapped?: boolean; max?: number; rest?: { ids: number[]; to: 'bottom' | 'graveyard' } }
   | { kind: 'discard'; n: number }
   /** Un permanente da sacrificare (facoltativo): Sfruttare. */
-  | { kind: 'sacrifice'; perm: number; ids: number[]; why: 'exploit' }
+  | { kind: 'sacrifice'; perm: number; ids: number[]; why: 'exploit' | 'edict' | 'vraska'; n?: number }
   /** Sì o no. */
   | { kind: 'yesno'; perm: number; why: 'unleash' | 'explore' | 'extort' };
 
@@ -227,6 +234,8 @@ export type Action =
       targets?: TargetRef[];
       /** Permanenti scelti per il costo: chi equipaggia, chi va in stazione, cosa sacrificare. */
       choose?: number[];
+      /** Abilità "−X" dei planeswalker: il valore di X. */
+      x?: number;
     }
   | { type: 'mulligan' }
   /** Tiene la mano mettendo in fondo le carte indicate (una per ogni mulligan dopo il primo). */
@@ -321,6 +330,16 @@ export interface GameState {
   priority?: { item: number; passed: PlayerId[] };
   /** Pescate rimandate al prossimo mantenimento. */
   delayedDraws?: { player: PlayerId; n: number }[];
+  /** Emblemi dei giocatori. */
+  emblems?: { player: PlayerId; obj: CardObject }[];
+  /** Turni extra da giocare (in ordine). */
+  extraTurns?: PlayerId[];
+  /** Le magie creatura di questo giocatore non possono essere neutralizzate in questo turno. */
+  uncounterable?: { player: PlayerId; turn: number }[];
+  /** Effetti rimandati alla fine del turno ("At the beginning of the next end step…"). */
+  delayedEnd?: { player: PlayerId; untapLands: number }[];
+  /** Permanenti fuori fase: tornano al prossimo turno del loro controllore. */
+  phased?: Permanent[];
   /** Carte sospese (segnalini tempo) e carte complottate (dal turno indicato). */
   suspended?: { player: PlayerId; obj: number; time: number }[];
   plotted?: { player: PlayerId; obj: number; turn: number }[];
