@@ -714,6 +714,15 @@ function umbraSave(state: GameState, perm: Permanent): boolean {
   return true;
 }
 
+/** "Quando diventa bersaglio, sacrificala" (Illusioni). */
+function targetedTriggers(state: GameState, targets: TargetRef[]) {
+  for (const t of targets) {
+    if (t.kind !== 'perm') continue;
+    const x = findPerm(state, t.id);
+    if (x && statics(x).sacWhenTargeted) pushStack(state, { id: state.nextId++, kind: 'trigger', source: x.obj, controller: x.controller, effects: [{ kind: 'sacrificeSelf' }], text: `${x.obj.card.name} è bersaglio: si sacrifica.` });
+  }
+}
+
 /** Il giocatore difensore controlla una terra del tipo richiesto? */
 function attackAllowed(state: GameState, atk: Permanent, defender: PlayerId): boolean {
   const req = statics(atk).attackOnlyIf;
@@ -1936,6 +1945,7 @@ function castSpell(state: GameState, player: PlayerId, obj: CardObject, targets:
     ...(buyback && { buyback: true }),
     ...(rebound && { rebound: true }),
   });
+  targetedTriggers(state, targets);
   // Tempesta: una copia per ogni magia lanciata prima in questo turno.
   if (s0.storm) {
     const before = Object.values(state.castsThisTurn ?? {}).reduce((a, b) => a + b, 0);
@@ -2152,6 +2162,7 @@ function activateAbility(state: GameState, player: PlayerId, permId: number, ind
   }
   log(state, `${p.name} attiva ${nm(state, perm.obj)}.`, player);
   pushStack(state, { id: state.nextId++, kind: 'ability', source: perm.obj, controller: player, effects, targets, text: ab.text });
+  targetedTriggers(state, targets);
   if (ab.sacrifice) sacrifice(state, perm);
 }
 

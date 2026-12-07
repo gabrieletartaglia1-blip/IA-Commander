@@ -1489,3 +1489,17 @@ describe('ondata 7 e scelte tue', () => {
     }
   });
 });
+
+describe('illusioni', () => {
+  it('si sacrificano quando diventano bersaglio', () => {
+    const g = emptyGame();
+    const ill = { id: g.nextId++, card: card({ name: 'Illusione', typeLine: 'Creature — Illusion', oracleText: 'When Illusione becomes the target of a spell or ability, sacrifice it.', power: '3', toughness: '3' }), owner: 1, isCommander: false };
+    g.battlefield.push({ obj: ill, controller: 1, tapped: false, enteredTurn: 0, damage: 0, deathtouched: false });
+    put(g, 0, 'Mountain');
+    const bolt = { id: g.nextId++, card: card({ name: 'Scossa', manaCost: '{R}', cmc: 1, typeLine: 'Instant', oracleText: 'Scossa deals 1 damage to any target.' }), owner: 0, isCommander: false };
+    g.players[0].hand.push(bolt);
+    perform(g, 0, { type: 'cast', card: bolt.id, targets: [{ kind: 'perm', id: ill.id }] });
+    for (let i = 0; i < 20 && g.stack.length; i++) perform(g, g.waitingFor, g.stack.at(-1)!.controller === g.waitingFor ? { type: 'resolve' } : { type: 'pass' });
+    expect(findPerm(g, ill.id)).toBeUndefined();
+  });
+});
