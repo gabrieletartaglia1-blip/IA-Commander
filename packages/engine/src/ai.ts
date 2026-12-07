@@ -5,7 +5,7 @@
 import type { Effect } from './abilities.ts';
 import { X_N, effectNeedsTarget, scriptFor, withX } from './abilities.ts';
 import {
-  canBlock, canTurnFaceUp, castableCards, colorsOf, costOf, creaturesOf, crewPick, morphCastable, stationCrew, findPerm, hasKw, isCreature, isLand, isType, legalTargets,
+  canBlock, canPayUpkeep, canTurnFaceUp, sacrificeCandidates, castableCards, colorsOf, costOf, creaturesOf, crewPick, morphCastable, stationCrew, findPerm, hasKw, isCreature, isLand, isType, legalTargets,
   MAX_HAND, activatableAbilities, maxX, modalEffects, modeCount, mulliganBottom, mustAttack, opponents, perform, planCast, playableLands,
   possibleAttackers, power, spellEffectsOf, stackTargetsNeeded, toughness,
 } from './game.ts';
@@ -70,6 +70,8 @@ function effectScore(state: GameState, me: PlayerId, e: Effect): number {
       return -e.n * (state.players[me].life < 15 ? 0.5 : 0.2);
     case 'gainLife':
       return state.players[me].life < 20 ? e.n * 0.3 : e.n * 0.1;
+    case 'extraLand':
+      return state.players[me].hand.some(isLand) ? 1.5 : 0.2;
     case 'eachOpponentLoses':
     case 'damageEachOpponent':
       return e.n * opponents(state, me).length * 0.6;
@@ -400,7 +402,7 @@ function activationOptions(state: GameState, me: PlayerId): Option[] {
   for (const perm of state.battlefield) {
     if (perm.controller !== me) continue;
     for (const { index, ability } of activatableAbilities(state, me, perm)) {
-      let score = -1 - (ability.sacrifice ? permValue(perm) : 0) - ability.payLife * 0.3 - ability.discard * 2;
+      let score = -1 - (ability.sacrifice ? permValue(perm) : 0) - ability.payLife * 0.3 - ability.discard * 2 - (ability.sacCost ? sacCostValue(state, me, ability.sacCost, perm) : 0);
       if (ability.loyalty !== undefined) {
         score += 1 + ability.loyalty * 0.6;
         if ((perm.loyalty ?? 0) + ability.loyalty <= 0) score -= permValue(perm);
@@ -454,6 +456,13 @@ function activationOptions(state: GameState, me: PlayerId): Option[] {
   return out.sort((a, b) => b.score - a.score);
 }
 
+/** Quanto costa sacrificare il permanente meno prezioso per un costo "Sacrifica un/a …". */
+function sacCostValue(state: GameState, me: PlayerId, kind: string, self: Permanent): number {
+  const lands = state.battlefield.filter((x) => x.controller === me && isLand(x.obj)).length;
+  const vals = sacrificeCandidates(state, me, kind, self).map((x) => (x.obj.token || x.obj.isToken ? 0.5 : isLand(x.obj) ? (lands >= 6 ? 1.5 : 4) : permValue(x)));
+  return vals.length ? Math.min(...vals) : 99;
+}
+
 /** La prossima azione dell'IA per il giocatore `me`. */
 export function decide(state: GameState, me: PlayerId): Action {
   const top = state.stack[state.stack.length - 1];
@@ -461,6 +470,11 @@ export function decide(state: GameState, me: PlayerId): Action {
     // Risposta: la migliore magia istantanea che vale la pena giocare adesso, altrimenti passa.
     const opt = castOptions(state, me).find((o) => o.score > 4);
     return opt ? opt.action : { type: 'pass' };
+  }
+  if (top?.upkeep) {
+    // Costi di mantenimento: paga se può e se il permanente vale qualcosa.
+    const perm = findPerm(state, top.upkeep.perm);
+    return { type: 'resolve', pay: !!perm && canPayUpkeep(state, top) && permValue(perm) >= 1 };
   }
   if (top) {
     // Abilità modali: sceglie il modo che vale di più.
@@ -479,6 +493,11 @@ export function decide(state: GameState, me: PlayerId): Action {
     }
     const targets = stackTargetsNeeded(top, mode).map((e) => bestTarget(state, me, e, top.source)?.t).filter((t): t is TargetRef => !!t);
     return { type: 'resolve', targets, ...(mode !== undefined && { mode }) };
+  }
+  if (state.combatWindow) {
+    // Finestra di combattimento: un trucco istantaneo se vale la pena, altrimenti passa.
+    const opt = castOptions(state, me).find((o) => o.score > 4);
+    return opt ? opt.action : { type: 'pass' };
   }
   switch (state.step) {
     case 'mulligan':
@@ -520,7 +539,7 @@ export function runAI(state: GameState, maxActions = 2000): number {
       perform(state, me, action);
     } catch {
       // Se una scelta risulta illegale, ripiega su un'azione sempre valida.
-      action = state.step === 'mulligan' ? { type: 'keep', bottom: state.players[me].hand.slice(0, mulliganBottom(state.players[me])).map((o) => o.id) } : state.stack.length ? (state.stack[state.stack.length - 1].controller === me ? { type: 'resolve' } : { type: 'pass' }) : state.step === 'attack' ? { type: 'declareAttackers', attacks: [] } : state.step === 'block' ? { type: 'declareBlockers', blocks: [] } : state.step === 'discard' ? { type: 'discard', cards: chooseDiscard(state, me) } : { type: 'endTurn' };
+      action = state.step === 'mulligan' ? { type: 'keep', bottom: state.players[me].hand.slice(0, mulliganBottom(state.players[me])).map((o) => o.id) } : state.stack.length ? (state.stack[state.stack.length - 1].controller === me ? { type: 'resolve' } : { type: 'pass' }) : state.combatWindow ? { type: 'pass' } : state.step === 'attack' ? { type: 'declareAttackers', attacks: [] } : state.step === 'block' ? { type: 'declareBlockers', blocks: [] } : state.step === 'discard' ? { type: 'discard', cards: chooseDiscard(state, me) } : { type: 'endTurn' };
       perform(state, me, action);
     }
     n++;

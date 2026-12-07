@@ -38,6 +38,10 @@ import {
   mustAttack,
   morphCastable,
   canTurnFaceUp,
+  canPayUpkeep,
+  creaturesOf,
+  sacrificeCandidates,
+  stationCandidates,
 } from '@iac/engine';
 import type { ActivatedAbility, Attack, Block, CardObject, Effect, GameState, ManaSymbol, Permanent, PlayerId, PlayerSetup, StackItem, TargetRef } from '@iac/engine';
 import { CardPreview, ManaCost } from './Mana.tsx';
@@ -148,7 +152,7 @@ type Mode =
       effects: Effect[];
       chosen: TargetRef[];
       resolving?: boolean;
-      activation?: { perm: number; index: number };
+      activation?: { perm: number; index: number; choose?: number[] };
       castMode?: number;
       /** Scelte del lancio: X e kicker. */
       cast?: CastOpts;
@@ -164,12 +168,15 @@ type Mode =
   | { kind: 'bottom'; cards: number[] }
   | { kind: 'attack'; attacks: Attack[]; defender: PlayerId; /** Planeswalker del difensore da attaccare. */ pw?: number }
   | { kind: 'block'; blocks: Block[]; selected?: number }
-  | { kind: 'discard'; cards: number[] };
+  | { kind: 'discard'; cards: number[] }
+  /** Scegli dei tuoi permanenti per pagare un costo: chi equipaggia, chi va in stazione, cosa sacrificare. */
+  | { kind: 'pick'; title: string; cands: number[]; chosen: number[]; /** Forza totale richiesta (Equipaggio); senza: se ne sceglie uno. */ power?: number; done: (ids: number[]) => void };
 
 interface CastOpts {
   x?: number;
   kicked?: boolean;
   buyback?: boolean;
+  sacrifice?: number;
 }
 
 const AI_DELAY = 280;
@@ -215,8 +222,9 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
   // Quando tocca a me, preparo la modalità giusta.
   useEffect(() => {
     if (!myTurnToAct) return;
-    if (s.stack.length) {
+    if (s.stack.length || s.combatWindow) {
       if (fast) setFast(false);
+      if (s.combatWindow && (mode.kind === 'attack' || mode.kind === 'block')) setMode({ kind: 'idle' });
       return;
     }
     if (s.step === 'attack' && mode.kind !== 'attack') {
@@ -272,8 +280,12 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
 
   /** Lancia una carta nel modo indicato (con X e kicker), chiedendo i bersagli se servono. */
   const castWith = (o: CardObject, castMode?: number, opts: CastOpts = {}) => {
+    if (scriptFor(o.card).sacrificeCreature && opts.sacrifice === undefined) {
+      const cands = creaturesOf(s, ME).map((p) => p.obj.id);
+      return setMode({ kind: 'pick', title: `${o.card.name}: scegli la creatura da sacrificare`, cands, chosen: [], done: ([id]) => castWith(o, castMode, { ...opts, sacrifice: id }) });
+    }
     const effects = targetedEffects(o, castMode, opts.kicked);
-    const extra = { ...(castMode !== undefined && { mode: castMode }), ...(opts.x && { x: opts.x }), ...(opts.kicked && { kicked: true }), ...(opts.buyback && { buyback: true }) };
+    const extra = { ...(castMode !== undefined && { mode: castMode }), ...(opts.x && { x: opts.x }), ...(opts.kicked && { kicked: true }), ...(opts.buyback && { buyback: true }), ...(opts.sacrifice !== undefined && { sacrifice: opts.sacrifice }) };
     if (effects.length === 0) return act({ type: 'cast', card: o.id, ...extra });
     setMode({ kind: 'target', obj: o, effects, chosen: [], castMode, cast: opts });
   };
@@ -282,9 +294,9 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
     if (mode.kind !== 'target') return;
     const chosen = [...mode.chosen, t];
     if (chosen.length === mode.effects.length) {
-      if (mode.activation) act({ type: 'activate', perm: mode.activation.perm, ability: mode.activation.index, targets: chosen });
+      if (mode.activation) act({ type: 'activate', perm: mode.activation.perm, ability: mode.activation.index, targets: chosen, ...(mode.activation.choose && { choose: mode.activation.choose }) });
       else if (mode.resolving) act({ type: 'resolve', targets: chosen, ...(mode.resolveMode !== undefined && { mode: mode.resolveMode }) });
-      else act({ type: 'cast', card: mode.obj.id, targets: chosen, ...(mode.castMode !== undefined && { mode: mode.castMode }), ...(mode.cast?.x && { x: mode.cast.x }), ...(mode.cast?.kicked && { kicked: true }), ...(mode.cast?.buyback && { buyback: true }) });
+      else act({ type: 'cast', card: mode.obj.id, targets: chosen, ...(mode.castMode !== undefined && { mode: mode.castMode }), ...(mode.cast?.x && { x: mode.cast.x }), ...(mode.cast?.kicked && { kicked: true }), ...(mode.cast?.buyback && { buyback: true }), ...(mode.cast?.sacrifice !== undefined && { sacrifice: mode.cast.sacrifice }) });
     }
     else setMode({ ...mode, chosen });
   };
@@ -309,10 +321,18 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
     else act({ type: 'resolve', mode: m });
   };
 
-  const activate = (perm: Permanent, index: number, ability: ActivatedAbility) => {
+  const activate = (perm: Permanent, index: number, ability: ActivatedAbility, choose?: number[]) => {
+    const name = perm.obj.card.name;
+    if (!choose) {
+      const next = (ids: number[]) => activate(perm, index, ability, ids);
+      if (ability.crew !== undefined)
+        return setMode({ kind: 'pick', title: `${name}: scegli chi equipaggia (forza totale ${ability.crew} o più)`, cands: stationCandidates(s, perm).map((p) => p.obj.id), chosen: [], power: ability.crew, done: next });
+      if (ability.station) return setMode({ kind: 'pick', title: `${name}: scegli la creatura da mettere in stazione`, cands: stationCandidates(s, perm).map((p) => p.obj.id), chosen: [], done: next });
+      if (ability.sacCost) return setMode({ kind: 'pick', title: `${name}: scegli cosa sacrificare`, cands: sacrificeCandidates(s, ME, ability.sacCost, perm).map((p) => p.obj.id), chosen: [], done: next });
+    }
     const needs = ability.effects.filter(effectNeedsTarget);
-    if (needs.length) setMode({ kind: 'target', obj: perm.obj, effects: needs, chosen: [], activation: { perm: perm.obj.id, index } });
-    else act({ type: 'activate', perm: perm.obj.id, ability: index });
+    if (needs.length) setMode({ kind: 'target', obj: perm.obj, effects: needs, chosen: [], activation: { perm: perm.obj.id, index, ...(choose && { choose }) } });
+    else act({ type: 'activate', perm: perm.obj.id, ability: index, ...(choose && { choose }) });
   };
 
   const currentEffect = mode.kind === 'target' ? mode.effects[mode.chosen.length] : undefined;
@@ -323,6 +343,13 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
   const incoming = s.attacks.filter((a) => a.defender === ME);
 
   const clickPerm = (p: Permanent) => {
+    if (mode.kind === 'pick') {
+      if (!mode.cands.includes(p.obj.id)) return;
+      if (mode.power === undefined) return mode.done([p.obj.id]);
+      const has = mode.chosen.includes(p.obj.id);
+      setMode({ ...mode, chosen: has ? mode.chosen.filter((x) => x !== p.obj.id) : [...mode.chosen, p.obj.id] });
+      return;
+    }
     if (mode.kind === 'target') {
       const t: TargetRef = { kind: 'perm', id: p.obj.id };
       if (isTarget(t)) pickTarget(t);
@@ -366,6 +393,7 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
   const permState = (p: Permanent): string[] => {
     const c: string[] = [];
     if (mode.kind === 'target' && isTarget({ kind: 'perm', id: p.obj.id })) c.push('targetable');
+    if (mode.kind === 'pick' && mode.cands.includes(p.obj.id)) c.push(mode.chosen.includes(p.obj.id) ? 'selected' : 'targetable');
     if (attackers.has(p.obj.id)) c.push('can-act');
     if (mode.kind === 'menu' && mode.perm === p) c.push('selected');
     if (mode.kind === 'attack' && mode.attacks.some((a) => a.attacker === p.obj.id)) c.push('selected');
@@ -547,7 +575,7 @@ function Controls({
   skipTarget: () => void;
   resolveTop: () => void;
   resolveWithMode: (m: number) => void;
-  activate: (perm: Permanent, index: number, ability: ActivatedAbility) => void;
+  activate: (perm: Permanent, index: number, ability: ActivatedAbility, choose?: number[]) => void;
   castWith: (o: CardObject, mode?: number, opts?: CastOpts) => void;
 }) {
   if (s.step === 'gameOver') return null;
@@ -660,6 +688,24 @@ function Controls({
       </>
     );
   }
+  if (mode.kind === 'pick') {
+    const tot = mode.chosen.reduce((n, id) => n + (findPerm(s, id) ? power(findPerm(s, id)!) : 0), 0);
+    return (
+      <>
+        <span>
+          <b>{mode.title}</b>. Clicca {mode.power !== undefined ? 'le creature evidenziate' : 'un permanente evidenziato'}.
+          {mode.power !== undefined && ` Forza scelta: ${tot}/${mode.power}.`}
+          {!mode.cands.length && ' Non hai niente di adatto.'}
+        </span>
+        {mode.power !== undefined && (
+          <button className="primary" disabled={tot < mode.power} onClick={() => mode.done(mode.chosen)}>
+            Conferma
+          </button>
+        )}
+        <button onClick={() => setMode({ kind: 'idle' })}>Annulla</button>
+      </>
+    );
+  }
   if (top && top.controller !== ME) {
     return (
       <>
@@ -667,6 +713,20 @@ function Controls({
           In pila: <b>{top.faceDown ? 'una creatura a faccia in giù' : top.source.card.name}</b> di {s.players[top.controller].name}. Puoi rispondere con un istantaneo (o una carta con lampo) evidenziato in mano, oppure passare.
         </span>
         <button className="primary" onClick={() => act({ type: 'pass' })}>Passa</button>
+      </>
+    );
+  }
+  if (top && top.upkeep) {
+    const canPay = canPayUpkeep(s, top);
+    return (
+      <>
+        <span>
+          <b>{top.source.card.name}</b> — {top.upkeep.what}: paghi <ManaCost cost={top.upkeep.cost} /> o lo sacrifichi?
+        </span>
+        <button className="primary" disabled={!canPay} onClick={() => act({ type: 'resolve', pay: true })} title={canPay ? '' : 'Non hai abbastanza mana'}>
+          Paga
+        </button>
+        <button onClick={() => act({ type: 'resolve', pay: false })}>Sacrifica</button>
       </>
     );
   }
@@ -707,6 +767,16 @@ function Controls({
         </span>
         {mode.resolving && <button onClick={skipTarget}>Nessun bersaglio</button>}
         {!mode.resolving && <button onClick={() => setMode({ kind: 'idle' })}>Annulla</button>}
+      </>
+    );
+  }
+  if (s.combatWindow) {
+    return (
+      <>
+        <span>
+          {s.combatWindow.stage === 'attackers' ? 'Attaccanti dichiarati.' : 'Bloccanti dichiarati.'} Puoi giocare un istantaneo (o una carta con lampo) o un'abilità prima che si vada avanti, oppure passare.
+        </span>
+        <button className="primary" onClick={() => act({ type: 'pass' })}>Passa</button>
       </>
     );
   }

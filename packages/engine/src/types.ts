@@ -58,6 +58,8 @@ export interface Permanent {
   age?: number;
   /** Turno in cui ha già usato un'abilità di fedeltà. */
   loyaltyUsedTurn?: number;
+  /** Abilità "una volta per turno": indice -> turno in cui è stata usata. */
+  usedTurn?: Record<number, number>;
 }
 
 /** Un oggetto in pila: una magia o un'abilità innescata. */
@@ -83,6 +85,8 @@ export interface StackItem {
   buyback?: boolean;
   /** Lanciata a faccia in giù. */
   faceDown?: boolean;
+  /** Costo di mantenimento da pagare, altrimenti si sacrifica il permanente. */
+  upkeep?: { perm: number; cost: string; what: string };
 }
 
 export interface PlayerState {
@@ -112,6 +116,8 @@ export interface PlayerState {
   kept: boolean;
   /** Segnalini veleno (10 = perde). */
   poison: number;
+  /** Terre aggiuntive che può giocare in questo turno. */
+  extraLands?: number;
 }
 
 export type Step = 'mulligan' | 'upkeep' | 'main1' | 'attack' | 'block' | 'main2' | 'end' | 'discard' | 'gameOver';
@@ -136,7 +142,14 @@ export type Action =
   /** TAPpa una fonte di mana: il mana va nella riserva. `choice`: il colore, se l'abilità ne offre più d'uno. */
   | { type: 'activateMana'; perm: number; choice?: ManaSymbol }
   /** Attiva un'abilità non di mana (indice in CardScript.activated). */
-  | { type: 'activate'; perm: number; ability: number; targets?: TargetRef[] }
+  | {
+      type: 'activate';
+      perm: number;
+      ability: number;
+      targets?: TargetRef[];
+      /** Permanenti scelti per il costo: chi equipaggia, chi va in stazione, cosa sacrificare. */
+      choose?: number[];
+    }
   | { type: 'mulligan' }
   /** Tiene la mano mettendo in fondo le carte indicate (una per ogni mulligan dopo il primo). */
   | { type: 'keep'; bottom: number[] }
@@ -154,6 +167,8 @@ export type Action =
       buyback?: boolean;
       /** Lancia a faccia in giù per {3} (Morph, Camuffare). */
       faceDown?: boolean;
+      /** Costo aggiuntivo "sacrifica una creatura": quale. */
+      sacrifice?: number;
     }
   /** Gira a faccia in su una creatura a faccia in giù pagando il suo costo. */
   | { type: 'turnFaceUp'; perm: number }
@@ -165,7 +180,14 @@ export type Action =
   | { type: 'endTurn' }
   | { type: 'discard'; cards: number[] }
   /** Risolve l'oggetto in cima alla pila (lo fa chi lo controlla); i bersagli servono per le abilità innescate. */
-  | { type: 'resolve'; targets?: TargetRef[]; /** Abilità modali: indice della scelta. */ mode?: number }
+  | {
+      type: 'resolve';
+      targets?: TargetRef[];
+      /** Abilità modali: indice della scelta. */
+      mode?: number;
+      /** Costi di mantenimento (Eco, Mantenimento cumulativo, "sacrifica a meno che paghi"): paga o no. */
+      pay?: boolean;
+    }
   /** Non risponde a ciò che è in cima alla pila. */
   | { type: 'pass' };
 
@@ -199,4 +221,8 @@ export interface GameState {
   priority?: { item: number; passed: PlayerId[] };
   /** Pescate rimandate al prossimo mantenimento. */
   delayedDraws?: { player: PlayerId; n: number }[];
+  /** Finestra di combattimento in cui si possono giocare istantanei (dopo attaccanti o dopo bloccanti). */
+  combatWindow?: { stage: 'attackers' | 'blockers'; passed: PlayerId[] };
+  /** La finestra dopo i bloccanti è già stata aperta in questo combattimento. */
+  blockersWindowDone?: boolean;
 }

@@ -73,6 +73,10 @@ export interface ActivatedAbility {
   classLevel?: number;
   /** Utilizzabile solo da questa soglia in su. */
   gate?: Gate;
+  /** Costo "Sacrifica un/a …": il tipo di permanente (land, creature, artifact, another creature…). */
+  sacCost?: string;
+  /** "Attiva solo una volta per turno." */
+  oncePerTurn?: boolean;
 }
 
 /** Bonus che un Equipaggiamento dà alla creatura equipaggiata. */
@@ -104,6 +108,8 @@ export interface SelfStatics {
   blockOnlyFlyers?: boolean;
   /** "Non hai limite massimo di carte in mano." */
   noMaxHand?: boolean;
+  /** "Puoi giocare una terra aggiuntiva in ciascuno dei tuoi turni." */
+  extraLand?: number;
 }
 
 /** Effetto statico sulle tue creature ("Creatures you control get +1/+1"). */
@@ -145,6 +151,8 @@ export type PermanentFilter =
 export type Effect =
   | { kind: 'draw'; n: number }
   | { kind: 'gainLife'; n: number }
+  /** "Puoi giocare una terra aggiuntiva in questo turno." */
+  | { kind: 'extraLand' }
   | { kind: 'eachOpponentLoses'; n: number }
   | { kind: 'damage'; n: number; target: 'any' | 'creature' | 'player' | 'opponent' }
   | { kind: 'damageEachOpponent'; n: number }
@@ -192,7 +200,7 @@ export type TriggerEvent =
   /** Eventi su altri oggetti: una terra entra, lanci una magia, una creatura muore o entra. */
   | 'landfall' | 'cast' | 'creatureDies' | 'creatureEtb'
   /** Guadagni punti vita; una Classe raggiunge un livello. */
-  | 'gainLife' | 'levelReached';
+  | 'gainLife' | 'levelReached' | 'sacrifice';
 
 /** Per gli eventi su altri oggetti: di chi devono essere e se contano anche questo permanente. */
 export interface TriggerFilter {
@@ -301,6 +309,8 @@ export interface CardScript {
   morph?: { mana: string; mega?: boolean };
   echo?: string;
   cumulativeUpkeep?: string;
+  /** "All'inizio del tuo mantenimento, sacrifica ~ a meno che non paghi {…}." */
+  upkeepUnless?: string;
   buyback?: string;
   /** Ciclo: costo in mana; `landcycling`: cerca una base invece di pescare. */
   cycling?: { mana: string; landcycling?: boolean };
@@ -391,6 +401,7 @@ export function parseEffectSentence(sentence: string): Effect[] | undefined {
   let m: RegExpExecArray | null;
   if ((m = new RegExp(`^(?:You )?[Dd]raw ${NUM_RE} cards?$`).exec(s))) return [{ kind: 'draw', n: num(m[1]) }];
   if ((m = new RegExp(`^(?:You )?[Gg]ain ${NUM_RE} life$`).exec(s))) return [{ kind: 'gainLife', n: num(m[1]) }];
+  if (/^You may play an additional land this turn$/.test(s)) return [{ kind: 'extraLand' }];
   if ((m = new RegExp(`^(?:You )?[Ll]ose ${NUM_RE} life$`).exec(s))) return [{ kind: 'loseLife', n: num(m[1]) }];
   if ((m = new RegExp(`^Each opponent loses ${NUM_RE} life and you gain ${NUM_RE} life$`).exec(s))) return [{ kind: 'eachOpponentLoses', n: num(m[1]) }, { kind: 'gainLife', n: num(m[2]) }];
   if ((m = new RegExp(`^You draw ${NUM_RE} cards? and (?:you )?lose ${NUM_RE} life$`).exec(s))) return [{ kind: 'draw', n: num(m[1]) }, { kind: 'loseLife', n: num(m[2]) }];
@@ -548,11 +559,16 @@ function parseActivated(line: string): ActivatedAbility | undefined {
     if (/^(\{[0-9WUBRGC]+\})+$/.test(pt)) ab.mana += pt;
     else if (pt === '{T}') ab.tap = true;
     else if (pt === 'Sacrifice ~') ab.sacrifice = true;
+    else if (/^Sacrifice (?:a|an|another) (land|creature|artifact|enchantment|permanent|nonland permanent|Treasure|Food|Clue)$/.test(pt)) ab.sacCost = pt.replace(/^Sacrifice (?:a|an) /, '').replace(/^Sacrifice another /, 'another ');
     else if (/^Pay (\d+) life$/.test(pt)) ab.payLife = Number(/\d+/.exec(pt)![0]);
     else if (/^Discard a card$/.test(pt)) ab.discard = 1;
     else return undefined;
   }
   let body = m[2];
+  if (/ Activate only once each turn\.$/.test(body)) {
+    ab.oncePerTurn = true;
+    body = body.replace(/ Activate only once each turn\.$/, '');
+  }
   if (/ Activate only as a sorcery\.$/.test(body)) {
     ab.sorcery = true;
     body = body.replace(/ Activate only as a sorcery\.$/, '');
@@ -581,6 +597,7 @@ const WATCHERS: [RegExp, TriggerEvent, (m: RegExpExecArray) => TriggerFilter][] 
   [/^Whenever (a|another) (nontoken )?creature dies, (.+)$/, 'creatureDies', (m) => ({ whose: 'any', other: m[1] === 'another', nontoken: !!m[2] })],
   [/^Whenever a creature an opponent controls dies, (.+)$/, 'creatureDies', () => ({ whose: 'opponent' })],
   [/^Whenever you gain life, (.+)$/, 'gainLife', () => ({ whose: 'you' })],
+  [/^Whenever you sacrifice (?:a|an|another) (land|creature|artifact|permanent|nontoken permanent|Treasure|Food|Clue), (.+)$/, 'sacrifice', (m) => ({ whose: 'you', spell: m[1] })],
   [/^Whenever (a|another) (nontoken )?creature (?:you control )?enters(?: the battlefield)?(?: under your control)?, (.+)$/, 'creatureEtb', (m) => ({ whose: 'you', other: m[1] === 'another', nontoken: !!m[2] })],
 ];
 
@@ -753,9 +770,12 @@ export function scriptFor(card: Card): CardScript {
     }
     if (l0 === 'Delve') { script.delve = true; return; }
     if (l0 === 'You have no maximum hand size') { st.noMaxHand = true; return; }
+    if (/^You may play an additional land on each of your turns$/.test(l0)) { st.extraLand = (st.extraLand ?? 0) + 1; return; }
+    if (/^You may play two additional lands on each of your turns$/.test(l0)) { st.extraLand = (st.extraLand ?? 0) + 2; return; }
     if ((sm = /^(Morph|Megamorph|Disguise) ((?:\{[0-9WUBRGC]\})+)$/.exec(l0))) { script.morph = { mana: sm[2], ...(sm[1] === 'Megamorph' && { mega: true }) }; return; }
     if ((sm = /^Echo ((?:\{[0-9WUBRGC]\})+)$/.exec(l0))) { script.echo = sm[1]; return; }
     if ((sm = /^Cumulative upkeep ((?:\{[0-9WUBRGC]\})+)$/.exec(l0))) { script.cumulativeUpkeep = sm[1]; return; }
+    if ((sm = /^At the beginning of your upkeep, sacrifice ~ unless you pay ((?:\{[0-9WUBRGC]\})+)$/.exec(l0))) { script.upkeepUnless = sm[1]; return; }
     if ((sm = /^Buyback ((?:\{[0-9WUBRGC]\})+)$/.exec(l0))) { script.buyback = sm[1]; return; }
     if (l0 === 'Improvise') { script.improvise = true; return; }
     if (/^Exile ~$/.test(l0) && isSpell) { script.selfExile = true; return; }

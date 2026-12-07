@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Card } from '@iac/cards';
 import {
-  activatableAbilities, canBlock, keywords, legalTargets, castableCards, createGame, creaturesOf, decide, findPerm, isCreature, manaChoices, maxX, modeCount, perform, planPayment, parseCost, power, randomDeck, runAI, scriptFor,
+  activatableAbilities, canBlock, landsAllowed, keywords, legalTargets, castableCards, createGame, creaturesOf, decide, findPerm, isCreature, manaChoices, maxX, modeCount, perform, planPayment, parseCost, power, randomDeck, runAI, scriptFor,
   type CardObject, type GameState, type PlayerSetup,
 } from '../src/index.ts';
 import { testIndex as idx } from './abilities.test.ts';
@@ -414,8 +414,14 @@ describe('ondata 2: X, parole chiave, restrizioni, costi alternativi, equipaggio
     const bolt = inHand(g, c('Lightning Bolt'));
     perform(g, 0, { type: 'cast', card: bolt.id, targets: [{ kind: 'perm', id: t.id }] });
     expect(g.stack.map((x) => x.kind)).toEqual(['spell', 'trigger']);
+    // Il controllore del Troll potrebbe rispondere (ha un'abilità attivabile): passa.
+    const passAll = () => {
+      while (g.waitingFor !== 0) perform(g, g.waitingFor, { type: 'pass' });
+    };
+    passAll();
     perform(g, 0, { type: 'resolve' });
     expect(power(findPerm(g, m.id)!)).toBe(2);
+    passAll();
     perform(g, 0, { type: 'resolve' });
     const tp = findPerm(g, t.id);
     expect(tp).toBeDefined();
@@ -767,6 +773,131 @@ describe('ondata 4: stazione, livelli, classi, morph, eco e altro', () => {
     runAI(g2, 5);
     expect(g2.players[0].hand.length).toBeGreaterThanOrEqual(hand);
     expect(g2.log.some((l) => /pesca 1 carta \(rimandata\)/.test(l.text))).toBe(true);
+  });
+});
+
+describe('v0.13: risposte in combattimento, scelte, Hearthhull', () => {
+  const obj = (g: GameState, cd: Card, owner = 0): CardObject => ({ id: g.nextId++, card: cd, owner, isCommander: false });
+  const onField = (g: GameState, cd: Card, owner = 0, enteredTurn = 0) => {
+    const o = obj(g, cd, owner);
+    g.battlefield.push({ obj: o, controller: owner, tapped: false, enteredTurn, damage: 0, deathtouched: false });
+    return o;
+  };
+  const inHand = (g: GameState, cd: Card, owner = 0) => {
+    const o = obj(g, cd, owner);
+    g.players[owner].hand.push(o);
+    return o;
+  };
+  const lands = (g: GameState, name: string, n: number, owner = 0) => {
+    for (let i = 0; i < n; i++) put(g, owner, name);
+  };
+  const bear = card({ name: 'Orso', manaCost: '{1}{G}', cmc: 2, typeLine: 'Creature — Bear', oracleText: '', power: '2', toughness: '2' });
+
+  it('istantanei dopo la dichiarazione degli attaccanti', () => {
+    const grow = card({ name: 'Crescita', manaCost: '{G}', cmc: 1, typeLine: 'Instant', oracleText: 'Target creature gets +3/+3 until end of turn.' });
+    expect(scriptFor(grow).fullySupported).toBe(true);
+    const g = emptyGame();
+    g.players[0].isHuman = true;
+    const b = onField(g, bear);
+    put(g, 0, 'Forest');
+    const gr = inHand(g, grow);
+    perform(g, 0, { type: 'goToCombat' });
+    perform(g, 0, { type: 'declareAttackers', attacks: [{ attacker: b.id, defender: 1 }] });
+    expect(g.combatWindow?.stage).toBe('attackers');
+    expect(g.waitingFor).toBe(0);
+    perform(g, 0, { type: 'cast', card: gr.id, targets: [{ kind: 'perm', id: b.id }] });
+    runAI(g, 20);
+    perform(g, 0, { type: 'resolve' });
+    runAI(g, 50);
+    expect(g.players[1].life).toBe(35);
+  });
+
+  it('scegli chi equipaggia e quale creatura sacrificare', () => {
+    const cart = card({ name: 'Carro', manaCost: '{2}', cmc: 2, typeLine: 'Artifact — Vehicle', oracleText: 'Crew 2', power: '4', toughness: '4' });
+    const pact = card({ name: 'Patto', manaCost: '{B}', cmc: 1, typeLine: 'Sorcery', oracleText: 'As an additional cost to cast this spell, sacrifice a creature.\nDraw two cards.' });
+    expect(scriptFor(pact).fullySupported).toBe(true);
+    const g = emptyGame();
+    const v = onField(g, cart);
+    const b1 = onField(g, bear);
+    const b2 = onField(g, bear);
+    const tiny = onField(g, card({ name: 'Topo', typeLine: 'Creature — Rat', oracleText: '', power: '1', toughness: '1' }));
+    expect(() => perform(g, 0, { type: 'activate', perm: v.id, ability: 0, choose: [tiny.id] })).toThrow(/forza totale/);
+    perform(g, 0, { type: 'activate', perm: v.id, ability: 0, choose: [b2.id] });
+    expect(findPerm(g, b2.id)!.tapped).toBe(true);
+    expect(findPerm(g, b1.id)!.tapped).toBe(false);
+    perform(g, 0, { type: 'resolve' });
+    put(g, 0, 'Swamp');
+    const pa = inHand(g, pact);
+    perform(g, 0, { type: 'cast', card: pa.id, sacrifice: b1.id });
+    expect(findPerm(g, b1.id)).toBeUndefined();
+    expect(findPerm(g, tiny.id)).toBeDefined();
+  });
+
+  it('rigenerazione a mano per il giocatore umano', () => {
+    const troll = card({ name: 'Troll', typeLine: 'Creature — Troll', oracleText: '{G}: Regenerate Troll.', power: '2', toughness: '2' });
+    const g = emptyGame();
+    g.players[0].isHuman = true;
+    const t = onField(g, troll);
+    put(g, 0, 'Forest');
+    g.active = 1;
+    g.waitingFor = 1;
+    put(g, 1, 'Swamp');
+    put(g, 1, 'Swamp');
+    const db = inHand(g, c('Doom Blade'), 1);
+    perform(g, 1, { type: 'cast', card: db.id, targets: [{ kind: 'perm', id: t.id }] });
+    // Tocca a te rispondere: niente rigenerazione automatica, la attivi tu.
+    expect(g.waitingFor).toBe(0);
+    perform(g, 0, { type: 'activate', perm: t.id, ability: 0 });
+    perform(g, 0, { type: 'resolve' });
+    expect(findPerm(g, t.id)!.regen).toBe(1);
+    runAI(g, 5);
+    expect(findPerm(g, t.id)).toBeDefined();
+  });
+
+  it('Hearthhull: sacrifica una terra, terra aggiuntiva, innesco', () => {
+    const hh = card({
+      name: 'Scafo', manaCost: '{1}{B}{R}{G}', cmc: 4, typeLine: 'Legendary Artifact — Spacecraft', power: '6', toughness: '7',
+      oracleText: "Station (Tap another creature you control: Put charge counters equal to its power on this Spacecraft. Station only as a sorcery. It's an artifact creature at 8+.)\n2+ | {1}, {T}, Sacrifice a land: Draw two cards. You may play an additional land this turn.\n8+ | Whenever you sacrifice a land, each opponent loses 2 life.\n8+ | Flying, vigilance, haste",
+    });
+    expect(scriptFor(hh).unsupported).toEqual([]);
+    const g = emptyGame();
+    const h = onField(g, hh);
+    h.charge = 8;
+    lands(g, 'Forest', 3);
+    const tapped = g.battlefield.filter((x) => x.controller === 0 && x.obj.card.name === 'Forest');
+    const victim = tapped[2];
+    g.players[0].library.push(obj(g, c('Forest')), obj(g, c('Forest')));
+    const hand = g.players[0].hand.length;
+    const ab = activatableAbilities(g, 0, findPerm(g, h.id)!).find((a) => a.ability.sacCost === 'land')!;
+    perform(g, 0, { type: 'activate', perm: h.id, ability: ab.index, choose: [victim.obj.id] });
+    expect(findPerm(g, victim.obj.id)).toBeUndefined();
+    while (g.stack.length) perform(g, 0, { type: 'resolve' });
+    expect(g.players[0].hand.length).toBe(hand + 2);
+    expect(g.players[1].life).toBe(38);
+    expect(landsAllowed(g, 0)).toBe(2);
+  });
+
+  it('eco: scegli se pagare', () => {
+    const echo = card({ name: 'Eco', manaCost: '{2}{R}', cmc: 3, typeLine: 'Creature — Beast', oracleText: 'Echo {2}{R}', power: '4', toughness: '4' });
+    const up = card({ name: 'Peso', manaCost: '{1}', cmc: 1, typeLine: 'Artifact', oracleText: 'At the beginning of your upkeep, sacrifice this artifact unless you pay {1}.' });
+    expect(scriptFor(up).fullySupported).toBe(true);
+    const g = emptyGame();
+    g.players[0].isHuman = true;
+    const e = onField(g, echo);
+    const w = onField(g, up);
+    findPerm(g, e.id)!.echoDue = true;
+    lands(g, 'Mountain', 3);
+    perform(g, 0, { type: 'endTurn' });
+    runAI(g, 5000);
+    expect(g.active).toBe(0);
+    expect(g.stack.at(-1)?.upkeep).toBeDefined();
+    while (g.stack.at(-1)?.upkeep) {
+      const top = g.stack.at(-1)!;
+      perform(g, 0, { type: 'resolve', pay: top.upkeep!.what === 'Eco' });
+      runAI(g, 20);
+    }
+    expect(findPerm(g, e.id)).toBeDefined();
+    expect(findPerm(g, w.id)).toBeUndefined();
   });
 });
 
