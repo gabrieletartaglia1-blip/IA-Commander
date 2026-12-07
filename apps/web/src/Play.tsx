@@ -36,6 +36,8 @@ import {
   maxX,
   modeLabel,
   mustAttack,
+  morphCastable,
+  canTurnFaceUp,
 } from '@iac/engine';
 import type { ActivatedAbility, Attack, Block, CardObject, Effect, GameState, ManaSymbol, Permanent, PlayerId, PlayerSetup, StackItem, TargetRef } from '@iac/engine';
 import { CardPreview, ManaCost } from './Mana.tsx';
@@ -154,11 +156,11 @@ type Mode =
       resolveMode?: number;
     }
   /** Carta in mano con più scelte: lanciarla (in un modo, con X o kicker) o ciclarla. */
-  | { kind: 'handMenu'; obj: CardObject; castable: boolean; cyclable: boolean; x: number; kicked: boolean }
+  | { kind: 'handMenu'; obj: CardObject; castable: boolean; cyclable: boolean; x: number; kicked: boolean; buyback?: boolean; morph?: boolean }
   /** Abilità modale in cima alla pila: scegli il modo. */
   | { kind: 'resolveMode' }
   | { kind: 'payLife'; obj: CardObject; n: number }
-  | { kind: 'menu'; perm: Permanent; mana: ManaSymbol[]; abilities: { index: number; ability: ActivatedAbility }[] }
+  | { kind: 'menu'; perm: Permanent; mana: ManaSymbol[]; abilities: { index: number; ability: ActivatedAbility }[]; faceUp?: boolean }
   | { kind: 'bottom'; cards: number[] }
   | { kind: 'attack'; attacks: Attack[]; defender: PlayerId; /** Planeswalker del difensore da attaccare. */ pw?: number }
   | { kind: 'block'; blocks: Block[]; selected?: number }
@@ -167,6 +169,7 @@ type Mode =
 interface CastOpts {
   x?: number;
   kicked?: boolean;
+  buyback?: boolean;
 }
 
 const AI_DELAY = 280;
@@ -246,6 +249,7 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
   const castable = new Set(castableCards(s, ME).map((o) => o.id));
   const lands = new Set(playableLands(s, ME).map((o) => o.id));
   const cyclable = new Set(cyclableCards(s, ME).map((o) => o.id));
+  const morphable = new Set(morphCastable(s, ME).map((o) => o.id));
   const me = s.players[ME];
 
   const clickHand = (o: CardObject) => {
@@ -260,15 +264,16 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
     }
     const canCycle = cyclable.has(o.id);
     const sc = scriptFor(o.card);
-    const choices = modeCount(o) > 0 || sc.xCount > 0 || !!sc.kicker;
+    const morph = morphable.has(o.id);
+    const choices = modeCount(o) > 0 || sc.xCount > 0 || !!sc.kicker || !!sc.buyback || morph;
     if (castable.has(o.id) && !canCycle && !choices) return castWith(o);
-    if (castable.has(o.id) || canCycle) setMode({ kind: 'handMenu', obj: o, castable: castable.has(o.id), cyclable: canCycle, x: maxX(s, ME, o), kicked: false });
+    if (castable.has(o.id) || canCycle || morph) setMode({ kind: 'handMenu', obj: o, castable: castable.has(o.id), cyclable: canCycle, x: maxX(s, ME, o), kicked: false, morph });
   };
 
   /** Lancia una carta nel modo indicato (con X e kicker), chiedendo i bersagli se servono. */
   const castWith = (o: CardObject, castMode?: number, opts: CastOpts = {}) => {
     const effects = targetedEffects(o, castMode, opts.kicked);
-    const extra = { ...(castMode !== undefined && { mode: castMode }), ...(opts.x && { x: opts.x }), ...(opts.kicked && { kicked: true }) };
+    const extra = { ...(castMode !== undefined && { mode: castMode }), ...(opts.x && { x: opts.x }), ...(opts.kicked && { kicked: true }), ...(opts.buyback && { buyback: true }) };
     if (effects.length === 0) return act({ type: 'cast', card: o.id, ...extra });
     setMode({ kind: 'target', obj: o, effects, chosen: [], castMode, cast: opts });
   };
@@ -279,7 +284,7 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
     if (chosen.length === mode.effects.length) {
       if (mode.activation) act({ type: 'activate', perm: mode.activation.perm, ability: mode.activation.index, targets: chosen });
       else if (mode.resolving) act({ type: 'resolve', targets: chosen, ...(mode.resolveMode !== undefined && { mode: mode.resolveMode }) });
-      else act({ type: 'cast', card: mode.obj.id, targets: chosen, ...(mode.castMode !== undefined && { mode: mode.castMode }), ...(mode.cast?.x && { x: mode.cast.x }), ...(mode.cast?.kicked && { kicked: true }) });
+      else act({ type: 'cast', card: mode.obj.id, targets: chosen, ...(mode.castMode !== undefined && { mode: mode.castMode }), ...(mode.cast?.x && { x: mode.cast.x }), ...(mode.cast?.kicked && { kicked: true }), ...(mode.cast?.buyback && { buyback: true }) });
     }
     else setMode({ ...mode, chosen });
   };
@@ -337,8 +342,9 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
     if ((mode.kind === 'idle' || mode.kind === 'menu') && myTurnToAct && p.controller === ME) {
       const mana = manaChoices(s, ME, p);
       const abilities = activatableAbilities(s, ME, p);
-      if (mana.length === 1 && !abilities.length) return act({ type: 'activateMana', perm: p.obj.id, choice: mana[0] });
-      if (mana.length || abilities.length) return setMode({ kind: 'menu', perm: p, mana, abilities });
+      const faceUp = canTurnFaceUp(s, ME, p);
+      if (mana.length === 1 && !abilities.length && !faceUp) return act({ type: 'activateMana', perm: p.obj.id, choice: mana[0] });
+      if (mana.length || abilities.length || faceUp) return setMode({ kind: 'menu', perm: p, mana, abilities, faceUp });
       return;
     }
     if (mode.kind === 'block' && myTurnToAct) {
@@ -454,7 +460,7 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
               const inGY = me.graveyard.includes(o);
               const cls = [
                 'card-tile',
-                castable.has(o.id) || lands.has(o.id) || cyclable.has(o.id) ? 'can-act' : '',
+                castable.has(o.id) || lands.has(o.id) || cyclable.has(o.id) || morphable.has(o.id) ? 'can-act' : '',
                 (mode.kind === 'discard' || mode.kind === 'bottom') && mode.cards.includes(o.id) ? 'selected' : '',
                 mode.kind === 'target' && mode.obj.id === o.id ? 'selected' : '',
                 inCZ ? 'commander' : '',
@@ -584,7 +590,7 @@ function Controls({
     const n = modeCount(mode.obj);
     const cyc = sc.cycling;
     const top = maxX(s, ME, mode.obj, mode.kicked);
-    const opts: CastOpts = { ...(sc.xCount && { x: Math.min(mode.x, top) }), ...(mode.kicked && { kicked: true }) };
+    const opts: CastOpts = { ...(sc.xCount && { x: Math.min(mode.x, top) }), ...(mode.kicked && { kicked: true }), ...(mode.buyback && { buyback: true }) };
     return (
       <>
         <span><b>{mode.obj.card.name}</b>:</span>
@@ -608,6 +614,12 @@ function Controls({
             </button>
           );
         })}
+        {mode.castable && sc.buyback && (
+          <label className="x-pick">
+            <input type="checkbox" checked={!!mode.buyback} onChange={(e) => setMode({ ...mode, buyback: e.target.checked })} /> Buyback {sc.buyback}
+          </label>
+        )}
+        {mode.morph && <button onClick={() => act({ type: 'cast', card: mode.obj.id, faceDown: true })}>A faccia in giù {'{3}'}</button>}
         {mode.cyclable && cyc && <button onClick={() => act({ type: 'cycle', card: mode.obj.id })}>{cyc.landcycling ? 'Ciclo terre' : 'Ciclo'} {cyc.mana}</button>}
         <button onClick={() => setMode({ kind: 'idle' })}>Annulla</button>
       </>
@@ -622,6 +634,7 @@ function Controls({
             Aggiungi <span className={`pip pip-${c}`}>{c}</span>
           </button>
         ))}
+        {mode.faceUp && <button className="primary" onClick={() => act({ type: 'turnFaceUp', perm: mode.perm.obj.id })}>Gira a faccia in su {scriptFor(mode.perm.obj.card).morph?.mana}</button>}
         {mode.abilities.map(({ index, ability }) => (
           <button key={index} onClick={() => activate(mode.perm, index, ability)} title={ability.text}>
             {ability.text.length > 60 ? `${ability.text.slice(0, 57)}…` : ability.text}
@@ -651,7 +664,7 @@ function Controls({
     return (
       <>
         <span>
-          In pila: <b>{top.source.card.name}</b> di {s.players[top.controller].name}. Puoi rispondere con un istantaneo (o una carta con lampo) evidenziato in mano, oppure passare.
+          In pila: <b>{top.faceDown ? 'una creatura a faccia in giù' : top.source.card.name}</b> di {s.players[top.controller].name}. Puoi rispondere con un istantaneo (o una carta con lampo) evidenziato in mano, oppure passare.
         </span>
         <button className="primary" onClick={() => act({ type: 'pass' })}>Passa</button>
       </>
@@ -894,14 +907,21 @@ function PhaseBar({ s }: { s: GameState }) {
 function Perm({ p, cls, info, onClick, onHover }: { p: Permanent; cls: string[]; info?: string; onClick: () => void; onHover: (o: CardObject) => void }) {
   const kws = [...keywords(p.obj)];
   const creature = isCreature(p.obj);
+  // Una carta a faccia in giù dell'avversario non si può vedere.
+  const hidden = !!p.obj.faceDown && p.controller !== ME;
+  const name = hidden ? 'A faccia in giù' : p.obj.card.name;
+  const image = hidden ? undefined : p.obj.image;
   return (
     <button
-      className={['perm', p.tapped ? 'tapped' : '', p.obj.isCommander ? 'commander' : '', p.obj.image ? 'with-image' : '', ...cls].join(' ')}
+      className={['perm', p.tapped ? 'tapped' : '', p.obj.isCommander ? 'commander' : '', image ? 'with-image' : '', p.obj.faceDown ? 'face-down' : '', ...cls].join(' ')}
       onClick={onClick}
-      onMouseEnter={() => onHover(p.obj)}
-      title={p.obj.card.name}
+      onMouseEnter={() => !hidden && onHover(p.obj)}
+      title={name}
     >
-      {p.obj.image ? <img src={p.obj.image} alt={p.obj.card.name} loading="lazy" draggable={false} /> : <span className="tile-name">{p.obj.card.name}</span>}
+      {image ? <img src={image} alt={name} loading="lazy" draggable={false} /> : <span className="tile-name">{name}</span>}
+      {p.obj.faceDown && !hidden && <span className="perm-info">a faccia in giù</span>}
+      {(p.obj.charge ?? 0) > 0 && <span className="charge" title="Segnalini carica">⚡{p.obj.charge}</span>}
+      {p.obj.level !== undefined && <span className="charge" title="Livello">Liv. {p.obj.level}</span>}
       {!p.obj.image && kws.length > 0 && <span className="kw muted">{kws.join(', ')}</span>}
       {(p.counters ?? 0) !== 0 && <span className="counters">{(p.counters ?? 0) > 0 ? '+' : ''}{p.counters}</span>}
       {p.loyalty !== undefined && !creature && <span className="loyalty" title="Fedeltà">◆ {p.loyalty}</span>}
@@ -912,7 +932,7 @@ function Perm({ p, cls, info, onClick, onHover }: { p: Permanent; cls: string[];
           {p.damage > 0 && <span className="warn"> · {p.damage} danni</span>}
         </span>
       )}
-      {!p.obj.token && !scriptFor(p.obj.card).fullySupported && <span className="tile-warn" title="Alcune abilità non sono ancora gestite">⚠</span>}
+      {!hidden && !p.obj.token && !scriptFor(p.obj.card).fullySupported && <span className="tile-warn" title="Alcune abilità non sono ancora gestite">⚠</span>}
     </button>
   );
 }
@@ -929,15 +949,16 @@ function StackPanel({ s, onHover, isTarget, onPick }: { s: GameState; onHover: (
 }
 
 function StackRow({ it, s, top, onHover, targetable, onPick }: { it: StackItem; s: GameState; top: boolean; onHover: (o: CardObject) => void; targetable: boolean; onPick: () => void }) {
+  const hidden = !!it.faceDown && it.controller !== ME;
   const targets = (it.targets ?? []).map((t) =>
     t.kind === 'player' ? s.players[t.id].name : t.kind === 'stack' ? s.stack.find((x) => x.id === t.id)?.source.card.name ?? '—' : findPerm(s, t.id)?.obj.card.name ?? '—',
   );
   return (
-    <div className={`stack-item ${top ? 'top' : ''} ${it.unsupported ? 'unsupported' : ''} ${targetable ? 'targetable' : ''}`} onMouseEnter={() => onHover(it.source)} onClick={() => targetable && onPick()}>
-      {it.source.image && <img src={it.source.image} alt="" loading="lazy" />}
+    <div className={`stack-item ${top ? 'top' : ''} ${it.unsupported ? 'unsupported' : ''} ${targetable ? 'targetable' : ''}`} onMouseEnter={() => !hidden && onHover(it.source)} onClick={() => targetable && onPick()}>
+      {it.source.image && !hidden && <img src={it.source.image} alt="" loading="lazy" />}
       <div className="stack-body">
         <div>
-          <b>{it.source.card.name}</b> <span className="muted small">· {it.kind === 'spell' ? 'magia' : 'abilità innescata'} di {s.players[it.controller].name}</span>
+          <b>{hidden ? 'Creatura a faccia in giù' : it.source.card.name}</b> <span className="muted small">· {it.kind === 'spell' ? 'magia' : 'abilità innescata'} di {s.players[it.controller].name}</span>
         </div>
         <div className="stack-text small">{it.kind === 'trigger' ? it.text : shortText(it.text)}</div>
         {targets.length > 0 && <div className="small">Bersagli: {targets.join(', ')}</div>}

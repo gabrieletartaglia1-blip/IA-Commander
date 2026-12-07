@@ -1,6 +1,6 @@
 import type { Color } from '@iac/cards';
 import type { ManaAbility, ManaSymbol } from './abilities.ts';
-import { scriptFor } from './abilities.ts';
+import { gateOpenFor, scriptFor } from './abilities.ts';
 import type { GameState, Permanent, PlayerId } from './types.ts';
 
 export interface ManaCost {
@@ -76,6 +76,7 @@ export function manaSources(state: GameState, player: PlayerId, exclude?: Perman
     if (perm.controller !== player || perm === exclude || !canTapForMana(state, perm)) continue;
     // Una sola abilità per permanente (serve un solo {T}): la più flessibile.
     const options = scriptFor(perm.obj.card).manaAbilities
+      .filter((a) => gateOpenFor(perm.obj, a.gate))
       .map((ability) => ({ ability, produces: abilityProduces(state, player, ability) }))
       .filter((x) => x.produces.length > 0)
       .sort((a, b) => flex(b.produces, b.ability) - flex(a.produces, a.ability));

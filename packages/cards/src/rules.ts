@@ -33,10 +33,15 @@ export function isBackground(c: Card): boolean {
   return /\bLegendary\b/.test(t) && /\bBackground\b/.test(t);
 }
 
-/** Può essere comandante da solo: creatura leggendaria o testo che lo consente. */
+/**
+ * Può essere comandante da solo: creatura leggendaria, Veicolo o Astronave leggendari con forza
+ * e costituzione (regola in vigore da Edge of Eternities, 2025), o testo che lo consente.
+ */
 export function canBeCommander(c: Card): boolean {
   const t = frontTypeLine(c);
   if (/\bLegendary\b/.test(t) && /\bCreature\b/.test(t)) return true;
+  const pt = c.faces?.[0]?.power ?? c.power;
+  if (/\bLegendary\b/.test(t) && /\b(Vehicle|Spacecraft)\b/.test(t) && pt !== undefined) return true;
   return /can be your commander/i.test(c.oracleText);
 }
 
