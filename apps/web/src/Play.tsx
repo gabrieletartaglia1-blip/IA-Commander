@@ -23,6 +23,8 @@ import {
   setupFromDeck,
   stackTargetsNeeded,
   activatableAbilities,
+  cyclableCards,
+  modeCount,
   manaChoices,
   mulliganBottom,
   payLifeToEnterUntapped,
@@ -133,7 +135,9 @@ function Setup({ decks, index, onStart, onBack }: { decks: Deck[]; index: CardIn
 
 type Mode =
   | { kind: 'idle' }
-  | { kind: 'target'; obj: CardObject; effects: Effect[]; chosen: TargetRef[]; resolving?: boolean; activation?: { perm: number; index: number } }
+  | { kind: 'target'; obj: CardObject; effects: Effect[]; chosen: TargetRef[]; resolving?: boolean; activation?: { perm: number; index: number }; castMode?: number }
+  /** Carta in mano con più scelte: lanciarla (eventualmente in un modo) o ciclarla. */
+  | { kind: 'handMenu'; obj: CardObject; castable: boolean; cyclable: boolean }
   | { kind: 'payLife'; obj: CardObject; n: number }
   | { kind: 'menu'; perm: Permanent; mana: ManaSymbol[]; abilities: { index: number; ability: ActivatedAbility }[] }
   | { kind: 'bottom'; cards: number[] }
@@ -214,6 +218,7 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
 
   const castable = new Set(castableCards(s, ME).map((o) => o.id));
   const lands = new Set(playableLands(s, ME).map((o) => o.id));
+  const cyclable = new Set(cyclableCards(s, ME).map((o) => o.id));
   const me = s.players[ME];
 
   const clickHand = (o: CardObject) => {
@@ -226,11 +231,16 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
       if (n > 0) return setMode({ kind: 'payLife', obj: o, n });
       return act({ type: 'playLand', card: o.id });
     }
-    if (castable.has(o.id)) {
-      const effects = targetedEffects(o);
-      if (effects.length === 0) return act({ type: 'cast', card: o.id });
-      setMode({ kind: 'target', obj: o, effects, chosen: [] });
-    }
+    const canCycle = cyclable.has(o.id);
+    if (castable.has(o.id) && !canCycle && modeCount(o) === 0) return castWith(o);
+    if (castable.has(o.id) || canCycle) setMode({ kind: 'handMenu', obj: o, castable: castable.has(o.id), cyclable: canCycle });
+  };
+
+  /** Lancia una carta nel modo indicato, chiedendo i bersagli se servono. */
+  const castWith = (o: CardObject, castMode?: number) => {
+    const effects = targetedEffects(o, castMode);
+    if (effects.length === 0) return act({ type: 'cast', card: o.id, ...(castMode !== undefined && { mode: castMode }) });
+    setMode({ kind: 'target', obj: o, effects, chosen: [], castMode });
   };
 
   const pickTarget = (t: TargetRef) => {
@@ -238,7 +248,7 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
     const chosen = [...mode.chosen, t];
     if (chosen.length === mode.effects.length) {
       if (mode.activation) act({ type: 'activate', perm: mode.activation.perm, ability: mode.activation.index, targets: chosen });
-      else act(mode.resolving ? { type: 'resolve', targets: chosen } : { type: 'cast', card: mode.obj.id, targets: chosen });
+      else act(mode.resolving ? { type: 'resolve', targets: chosen } : { type: 'cast', card: mode.obj.id, targets: chosen, ...(mode.castMode !== undefined && { mode: mode.castMode }) });
     }
     else setMode({ ...mode, chosen });
   };
@@ -390,14 +400,14 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
             onHover={setHover}
           />
           <div className="controls">
-            <Controls s={s} mode={mode} myTurn={myTurnToAct} act={act} setMode={setMode} skipTarget={skipTarget} resolveTop={resolveTop} activate={activate} />
+            <Controls s={s} mode={mode} myTurn={myTurnToAct} act={act} setMode={setMode} skipTarget={skipTarget} resolveTop={resolveTop} activate={activate} castWith={castWith} />
           </div>
           <div className="hand">
             {[...me.commandZone, ...me.hand].map((o) => {
               const inCZ = me.commandZone.includes(o);
               const cls = [
                 'card-tile',
-                castable.has(o.id) || lands.has(o.id) ? 'can-act' : '',
+                castable.has(o.id) || lands.has(o.id) || cyclable.has(o.id) ? 'can-act' : '',
                 (mode.kind === 'discard' || mode.kind === 'bottom') && mode.cards.includes(o.id) ? 'selected' : '',
                 mode.kind === 'target' && mode.obj.id === o.id ? 'selected' : '',
                 inCZ ? 'commander' : '',
@@ -472,6 +482,7 @@ function Controls({
   skipTarget,
   resolveTop,
   activate,
+  castWith,
 }: {
   s: GameState;
   mode: Mode;
@@ -481,6 +492,7 @@ function Controls({
   skipTarget: () => void;
   resolveTop: () => void;
   activate: (perm: Permanent, index: number, ability: ActivatedAbility) => void;
+  castWith: (o: CardObject, mode?: number) => void;
 }) {
   if (s.step === 'gameOver') return null;
   if (s.step === 'mulligan' && myTurn) {
@@ -513,6 +525,24 @@ function Controls({
         <span><b>{mode.obj.card.name}</b>: paghi {mode.n} punti vita per farla entrare stappata?</span>
         <button className="primary" onClick={() => act({ type: 'playLand', card: mode.obj.id, payLife: true })}>Paga {mode.n} vita</button>
         <button onClick={() => act({ type: 'playLand', card: mode.obj.id, payLife: false })}>Entra tappata</button>
+        <button onClick={() => setMode({ kind: 'idle' })}>Annulla</button>
+      </>
+    );
+  }
+  if (mode.kind === 'handMenu' && myTurn) {
+    const modes = scriptFor(mode.obj.card).modes;
+    const lines = (mode.obj.card.faces?.[0]?.oracleText ?? mode.obj.card.oracleText).split('\n').filter((l) => l.startsWith('•'));
+    const cyc = scriptFor(mode.obj.card).cycling;
+    return (
+      <>
+        <span><b>{mode.obj.card.name}</b>:</span>
+        {mode.castable && !modes && <button className="primary" onClick={() => castWith(mode.obj)}>Lancia</button>}
+        {mode.castable && modes?.map((_, i) => (
+          <button key={i} onClick={() => castWith(mode.obj, i)} title={lines[i]}>
+            {(lines[i] ?? `Modo ${i + 1}`).replace(/^•\s*/, '').slice(0, 50)}
+          </button>
+        ))}
+        {mode.cyclable && cyc && <button onClick={() => act({ type: 'cycle', card: mode.obj.id })}>{cyc.landcycling ? 'Ciclo terre' : 'Ciclo'} {cyc.mana}</button>}
         <button onClick={() => setMode({ kind: 'idle' })}>Annulla</button>
       </>
     );
@@ -628,7 +658,13 @@ function effectLabel(e: Effect | undefined): string {
     case 'bounce':
       return 'fai tornare in mano';
     case 'attach':
-      return 'la creatura da equipaggiare';
+      return 'la creatura a cui attaccarla';
+    case 'pump':
+      return 'la creatura da potenziare';
+    case 'tap':
+      return 'cosa TAPpare';
+    case 'untap':
+      return 'cosa STAPpare';
     default:
       return '';
   }

@@ -25,6 +25,8 @@ export interface ManaAbility {
   opponentLands?: boolean;
   /** Colori che le tue terre potrebbero produrre ("Reflecting Pool"). */
   ownLands?: boolean;
+  /** Si sacrifica per produrre mana (Tesori). */
+  sacrifice?: boolean;
 }
 
 /** Un'abilità attivata "costo: effetto" che non produce mana. */
@@ -47,6 +49,14 @@ export interface EquipBonus {
   power: number;
   toughness: number;
   keywords: Keyword[];
+  /** "Enchanted creature can't attack or block." */
+  cantAttackOrBlock?: boolean;
+}
+
+/** Effetto statico sulle tue creature ("Creatures you control get +1/+1"). */
+export interface Anthem extends EquipBonus {
+  /** "Other creatures…": non questa. */
+  others: boolean;
 }
 
 export type PermanentFilter =
@@ -78,13 +88,38 @@ export type Effect =
   | { kind: 'loseLife'; n: number }
   | { kind: 'counters'; n: number; on: 'self' | 'eachYours' }
   /** Equipaggiare: la fonte si attacca alla creatura bersaglio. */
-  | { kind: 'attach'; target: PermanentFilter };
+  | { kind: 'attach'; target: PermanentFilter }
+  | { kind: 'treasure'; n: number }
+  /** Scarta carte a scelta (l'IA sceglie le peggiori). */
+  | { kind: 'discard'; n: number }
+  /** Fino alla fine del turno. `target` = creatura bersaglio; altrimenti tutte le tue creature. */
+  | { kind: 'pump'; power: number; toughness: number; keywords: Keyword[]; target?: PermanentFilter }
+  | { kind: 'tap'; target: PermanentFilter }
+  | { kind: 'untap'; target: PermanentFilter }
+  /** Rimetti in mano una terra che controlli (terre "rimbalzo"). */
+  | { kind: 'returnLand' };
 
 /** Quando si innesca un'abilità. */
-export type TriggerEvent = 'etb' | 'dies' | 'attacks' | 'upkeep' | 'endStep' | 'combatDamagePlayer';
+export type TriggerEvent =
+  | 'etb' | 'dies' | 'attacks' | 'upkeep' | 'endStep' | 'combatDamagePlayer'
+  /** Eventi su altri oggetti: una terra entra, lanci una magia, una creatura muore o entra. */
+  | 'landfall' | 'cast' | 'creatureDies' | 'creatureEtb';
+
+/** Per gli eventi su altri oggetti: di chi devono essere e se contano anche questo permanente. */
+export interface TriggerFilter {
+  /** 'you' = tuoi, 'any' = di chiunque, 'opponent' = di un avversario. */
+  whose: 'you' | 'any' | 'opponent';
+  /** "another": non questo permanente. */
+  other?: boolean;
+  /** Per 'cast': tipo di magia (creature, noncreature, instant or sorcery, artifact, enchantment). */
+  spell?: string;
+  /** Per creature: anche le pedine contano (sempre vero, per ora). */
+  nontoken?: boolean;
+}
 
 export interface Trigger {
   event: TriggerEvent;
+  filter?: TriggerFilter;
   effects: Effect[];
   /** Testo originale dell'abilità (normalizzato). */
   text: string;
@@ -101,7 +136,8 @@ export type EntersTappedUnless =
   | { kind: 'never' };
 
 export function effectNeedsTarget(e: Effect): boolean {
-  return e.kind === 'damage' || e.kind === 'destroy' || e.kind === 'exile' || e.kind === 'bounce' || e.kind === 'attach';
+  if (e.kind === 'pump') return !!e.target;
+  return e.kind === 'damage' || e.kind === 'destroy' || e.kind === 'exile' || e.kind === 'bounce' || e.kind === 'attach' || e.kind === 'tap' || e.kind === 'untap';
 }
 
 export interface CardScript {
@@ -120,8 +156,16 @@ export interface CardScript {
   painLand?: boolean;
   /** Abilità attivate (non di mana). */
   activated: ActivatedAbility[];
-  /** Se è un Equipaggiamento: cosa dà alla creatura. */
+  /** Se è un Equipaggiamento o un'Aura: cosa dà alla creatura. */
   equipBonus?: EquipBonus;
+  /** Aura: cosa può incantare. */
+  enchant?: PermanentFilter;
+  /** Effetti statici sulle tue creature. */
+  anthems: Anthem[];
+  /** Magie modali ("Choose one —"): un elenco di effetti per ogni modo. */
+  modes?: Effect[][];
+  /** Ciclo: costo in mana; `landcycling`: cerca una base invece di pescare. */
+  cycling?: { mana: string; landcycling?: boolean };
   /** Righe che il motore non sa ancora eseguire. */
   unsupported: string[];
   /** Tutte le righe sono supportate. */
@@ -157,10 +201,16 @@ function parseManaSymbols(s: string): ManaSymbol[][] | undefined {
 
 /** Riconosce "{T}: Add …" e "{1}, {T}: Add …". */
 function parseManaAbility(line: string): ManaAbility | undefined {
-  const m = /^(?:\{(\d+)\}, )?\{T\}: Add (.+?)\.?$/.exec(line);
+  const m = /^(?:\{(\d+)\}, )?\{T\}(, Sacrifice ~)?: Add (.+?)\.?$/.exec(line);
   if (!m) return undefined;
   const genericCost = m[1] ? Number(m[1]) : 0;
-  const what = m[2].trim();
+  const what = m[3].trim();
+  const ab = parseManaWhat(what, genericCost);
+  if (ab && m[2]) ab.sacrifice = true;
+  return ab;
+}
+
+function parseManaWhat(what: string, genericCost: number): ManaAbility | undefined {
   const fixed = parseManaSymbols(what);
   if (fixed) return { genericCost, produces: fixed };
   const or = /^\{([WUBRGC])\} or \{([WUBRGC])\}$/.exec(what) ?? /^\{([WUBRGC])\}, \{([WUBRGC])\}, or \{([WUBRGC])\}$/.exec(what);
@@ -209,6 +259,28 @@ export function parseEffectSentence(sentence: string): Effect[] | undefined {
   if ((m = new RegExp(`^[Pp]ut ${NUM_RE} \\+1/\\+1 counters? on each creature you control$`).exec(s))) return [{ kind: 'counters', n: num(m[1]), on: 'eachYours' }];
   if ((m = new RegExp(`^(?:Scry|Surveil) ${NUM_RE}$`).exec(s))) return [{ kind: 'scry', n: num(m[1]) }];
   if (/^You may draw a card$/i.test(s)) return [{ kind: 'draw', n: 1 }];
+  if ((m = new RegExp(`^(?:You )?[Cc]reate ${NUM_RE} Treasure tokens?$`).exec(s))) return [{ kind: 'treasure', n: num(m[1]) }];
+  if ((m = new RegExp(`^[Dd]raw ${NUM_RE} cards?, then discard ${NUM_RE} cards?$`).exec(s))) return [{ kind: 'draw', n: num(m[1]) }, { kind: 'discard', n: num(m[2]) }];
+  if ((m = new RegExp(`^(?:You may )?[Dd]iscard ${NUM_RE} cards?\\. If you do, draw ${NUM_RE} cards?$`).exec(s))) return [{ kind: 'discard', n: num(m[1]) }, { kind: 'draw', n: num(m[2]) }];
+  if ((m = /^[Tt]arget creature gets ([+-]\d+)\/([+-]\d+)(?: and gains (.+?))? until end of turn$/.exec(s))) {
+    const kws = m[3] ? kwList(m[3]) : [];
+    return kws ? [{ kind: 'pump', power: Number(m[1]), toughness: Number(m[2]), keywords: kws, target: 'creature' }] : undefined;
+  }
+  if ((m = /^[Tt]arget creature gains (.+?) until end of turn$/.exec(s))) {
+    const kws = kwList(m[1]);
+    return kws ? [{ kind: 'pump', power: 0, toughness: 0, keywords: kws, target: 'creature' }] : undefined;
+  }
+  if ((m = /^[Cc]reatures you control get \+(\d+)\/\+(\d+)(?: and gain (.+?))? until end of turn$/.exec(s))) {
+    const kws = m[3] ? kwList(m[3]) : [];
+    return kws ? [{ kind: 'pump', power: Number(m[1]), toughness: Number(m[2]), keywords: kws }] : undefined;
+  }
+  if ((m = /^[Cc]reatures you control gain (.+?) until end of turn$/.exec(s))) {
+    const kws = kwList(m[1]);
+    return kws ? [{ kind: 'pump', power: 0, toughness: 0, keywords: kws }] : undefined;
+  }
+  if ((m = /^[Tt]ap target (creature|artifact|land|permanent|nonland permanent)$/.exec(s))) return [{ kind: 'tap', target: filterFrom(m[1])! }];
+  if ((m = /^[Uu]ntap target (creature|artifact|land|permanent)$/.exec(s))) return [{ kind: 'untap', target: filterFrom(m[1])! }];
+  if (/^[Rr]eturn a land you control to its owner's hand$/.test(s)) return [{ kind: 'returnLand' }];
   if ((m = new RegExp(`^Each opponent loses ${NUM_RE} life$`).exec(s))) return [{ kind: 'eachOpponentLoses', n: num(m[1]) }];
   if ((m = new RegExp(`^~ deals ${NUM_RE} damage to (any target|target creature|target player|target opponent|target creature or planeswalker|target player or planeswalker|target opponent or planeswalker)$`).exec(s))) {
     const t = m[2];
@@ -250,7 +322,8 @@ export function parseEffectSentence(sentence: string): Effect[] | undefined {
 }
 
 function parseEquipBonus(line: string): EquipBonus | undefined {
-  const l = line.replace(/\.$/, '');
+  const l = line.replace(/\.$/, '').replace(/^Enchanted creature/, 'Equipped creature');
+  if (/^Equipped creature can't attack or block(?:, and its activated abilities can't be activated)?$/.test(l)) return { power: 0, toughness: 0, keywords: [], cantAttackOrBlock: true };
   let m = /^Equipped creature gets \+(\d+)\/\+(\d+)(?: and has (.+))?$/.exec(l);
   if (m) {
     const kws = m[3] ? parseKeywordList(m[3]) : [];
@@ -263,6 +336,28 @@ function parseEquipBonus(line: string): EquipBonus | undefined {
     return kws ? { power: 0, toughness: 0, keywords: kws } : undefined;
   }
   return undefined;
+}
+
+function parseAnthem(line: string): Anthem | undefined {
+  const l = line.replace(/\.$/, '');
+  const m = /^(Other )?[Cc]reatures you control get \+(\d+)\/\+(\d+)(?: and have (.+))?$/.exec(l) ?? /^(Other )?[Cc]reatures you control have (.+)$/.exec(l);
+  if (!m) return undefined;
+  if (m.length === 3) {
+    const kws = parseKeywordList(m[2]);
+    return kws ? { others: !!m[1], power: 0, toughness: 0, keywords: kws } : undefined;
+  }
+  const kws = m[4] ? parseKeywordList(m[4]) : [];
+  return kws ? { others: !!m[1], power: Number(m[2]), toughness: Number(m[3]), keywords: kws } : undefined;
+}
+
+/** Unisce "Choose one —" con le righe "•" che seguono. */
+function mergeModes(lines: string[]): string[] {
+  const out: string[] = [];
+  for (const l of lines) {
+    if (l.startsWith('•') && out.length && /^Choose one —/.test(out[out.length - 1])) out[out.length - 1] += `\n${l}`;
+    else out.push(l);
+  }
+  return out;
 }
 
 function parseKeywordList(s: string): Keyword[] | undefined {
@@ -310,6 +405,26 @@ const TRIGGERS: [RegExp, TriggerEvent[]][] = [
   [/^Whenever ~ deals combat damage to a player, (.+)$/, ['combatDamagePlayer']],
 ];
 
+const WATCHERS: [RegExp, TriggerEvent, (m: RegExpExecArray) => TriggerFilter][] = [
+  [/^(?:Landfall — )?Whenever a land (?:you control )?enters(?: the battlefield)?(?: under your control)?, (.+)$/, 'landfall', () => ({ whose: 'you' })],
+  [/^Whenever you cast (?:a|an) (noncreature |creature |instant or sorcery |artifact |enchantment |legendary |)spell, (.+)$/, 'cast', (m) => ({ whose: 'you', spell: m[1].trim() || undefined })],
+  [/^Whenever (a|another) (nontoken )?creature you control dies, (.+)$/, 'creatureDies', (m) => ({ whose: 'you', other: m[1] === 'another', nontoken: !!m[2] })],
+  [/^Whenever (a|another) (nontoken )?creature dies, (.+)$/, 'creatureDies', (m) => ({ whose: 'any', other: m[1] === 'another', nontoken: !!m[2] })],
+  [/^Whenever a creature an opponent controls dies, (.+)$/, 'creatureDies', () => ({ whose: 'opponent' })],
+  [/^Whenever (a|another) (nontoken )?creature (?:you control )?enters(?: the battlefield)?(?: under your control)?, (.+)$/, 'creatureEtb', (m) => ({ whose: 'you', other: m[1] === 'another', nontoken: !!m[2] })],
+];
+
+function parseWatcher(line: string): { event: TriggerEvent; filter: TriggerFilter; effects?: Effect[] } | undefined {
+  for (const [re, event, f] of WATCHERS) {
+    const m = re.exec(line);
+    if (!m) continue;
+    const bodyRaw = m[m.length - 1];
+    const body = bodyRaw.charAt(0).toUpperCase() + bodyRaw.slice(1);
+    return { event, filter: f(m), effects: parseEffects(body) };
+  }
+  return undefined;
+}
+
 /** "Quando ~ entra, …": riconosce il momento; gli effetti sono undefined se non li sa eseguire. */
 function parseTrigger(line: string): { events: TriggerEvent[]; effects?: Effect[] } | undefined {
   for (const [re, events] of TRIGGERS) {
@@ -336,6 +451,11 @@ function parseEntersTappedUnless(line: string): EntersTappedUnless | undefined {
   return undefined;
 }
 
+function kwList(s: string): Keyword[] | undefined {
+  const parts = s.split(/,? and |, /).map((k) => k.trim().toLowerCase()).filter(Boolean);
+  return parts.every((k) => (KNOWN_KEYWORDS as readonly string[]).includes(k)) ? (parts as Keyword[]) : undefined;
+}
+
 /** Più frasi separate da punto: tutte devono essere riconosciute. */
 function parseEffects(text: string): Effect[] | undefined {
   // Prima prova la riga intera (alcune forme contengono più frasi), poi frase per frase.
@@ -344,7 +464,21 @@ function parseEffects(text: string): Effect[] | undefined {
   const sentences = text.split(/(?<=\.)\s+/).filter(Boolean);
   const out: Effect[] = [];
   for (const s of sentences) {
-    const e = parseEffectSentence(s);
+    const e = parseEffectSentence(s) ?? parseAnded(s);
+    if (!e) return undefined;
+    out.push(...e);
+  }
+  return out;
+}
+
+/** "You gain 1 life and draw a card": due effetti uniti da "and". */
+function parseAnded(s: string): Effect[] | undefined {
+  const parts = s.replace(/\.$/, '').split(/,? and (?=(?:you )?(?:draw|gain|lose|create|scry|surveil|put|each opponent)\b)/i);
+  if (parts.length < 2) return undefined;
+  const out: Effect[] = [];
+  for (const p of parts) {
+    const t = p.trim();
+    const e = parseEffectSentence(t.charAt(0).toUpperCase() + t.slice(1));
     if (!e) return undefined;
     out.push(...e);
   }
@@ -359,7 +493,7 @@ export function scriptFor(card: Card): CardScript {
   const face = card.faces?.[0];
   const typeLine = frontTypeLine(card);
   const text = face ? face.oracleText : card.oracleText;
-  const lines = normalizeText(card, text, face?.name);
+  const lines = mergeModes(normalizeText(card, text, face?.name));
   const script: CardScript = {
     keywords: new Set(),
     manaAbilities: [],
@@ -368,6 +502,7 @@ export function scriptFor(card: Card): CardScript {
     etbEffects: [],
     triggers: [],
     activated: [],
+    anthems: [],
     unsupported: [],
     fullySupported: true,
     hasX: /\{X\}/.test(face?.manaCost ?? card.manaCost),
@@ -406,12 +541,36 @@ export function scriptFor(card: Card): CardScript {
       if (pain) script.painLand = true;
       continue;
     }
+    const enchant = /^Enchant (creature|creature you control|land|artifact|permanent)$/.exec(line);
+    if (enchant) {
+      script.enchant = filterFrom(enchant[1]);
+      continue;
+    }
+    const anthem = parseAnthem(line);
+    if (anthem) {
+      script.anthems.push(anthem);
+      continue;
+    }
+    const cyc = /^(Basic landcycling|Landcycling|Cycling) ((?:\{[0-9WUBRGC]\})+)$/.exec(line);
+    if (cyc) {
+      script.cycling = { mana: cyc[2], ...(cyc[1] !== 'Cycling' && { landcycling: true }) };
+      continue;
+    }
+    const modal = /^Choose one —\n(.+)$/s.exec(raw);
+    if (modal && isSpell) {
+      const modes = modal[1].split('\n').map((l) => parseEffects(l.replace(/^•\s*/, '')));
+      if (modes.every((x): x is Effect[] => !!x && x.length > 0)) {
+        script.modes = modes;
+        continue;
+      }
+    }
     const bonus = parseEquipBonus(line);
     if (bonus) {
       const b = (script.equipBonus ??= { power: 0, toughness: 0, keywords: [] });
       b.power += bonus.power;
       b.toughness += bonus.toughness;
       b.keywords.push(...bonus.keywords);
+      if (bonus.cantAttackOrBlock) b.cantAttackOrBlock = true;
       continue;
     }
     const act = !isSpell ? parseActivated(line) : undefined;
@@ -426,7 +585,12 @@ export function scriptFor(card: Card): CardScript {
         continue;
       }
     } else {
-      const trig = parseTrigger(line);
+      const w = parseWatcher(line);
+      if (w) {
+        script.triggers.push({ event: w.event, filter: w.filter, effects: w.effects ?? [], text: line, supported: !!w.effects });
+        if (w.effects) continue;
+      }
+      const trig = w ? undefined : parseTrigger(line);
       if (trig) {
         for (const event of trig.events) script.triggers.push({ event, effects: trig.effects ?? [], text: line, supported: !!trig.effects });
         if (trig.effects) {
@@ -448,7 +612,7 @@ export function isPlayable(card: Card): boolean {
   const s = scriptFor(card);
   const t = frontTypeLine(card);
   if (s.hasX) return false;
-  if (/\b(Instant|Sorcery)\b/.test(t)) return s.fullySupported && s.spellEffects.length > 0;
+  if (/\b(Instant|Sorcery)\b/.test(t)) return s.fullySupported && (s.spellEffects.length > 0 || !!s.modes);
   if (/\bBattle\b/.test(t)) return false;
   return true;
 }

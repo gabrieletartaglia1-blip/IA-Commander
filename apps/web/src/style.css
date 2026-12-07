@@ -198,3 +198,10 @@ code { background: var(--panel2); padding: 1px 5px; border-radius: 4px; }
 .subs { display: flex; gap: 6px; font-size: 10px; color: var(--muted); }
 .sub.on { color: var(--accent); font-weight: 700; }
 .pool { display: inline-flex; gap: 3px; align-items: center; font-size: 12px; }
+
+/* ————— copertura delle carte ————— */
+.cov-types { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px 16px; margin: 12px 0; }
+.cov-type { display: grid; grid-template-columns: 100px 1fr 80px; gap: 8px; align-items: center; font-size: 13px; }
+.cov-type progress { width: 100%; accent-color: var(--ok); }
+.cov-list { font-size: 13px; line-height: 1.6; padding-left: 28px; }
+.cov-list code { font-size: 12px; }

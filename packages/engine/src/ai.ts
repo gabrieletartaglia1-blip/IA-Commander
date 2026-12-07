@@ -39,6 +39,14 @@ function effectScore(state: GameState, me: PlayerId, e: Effect): number {
   switch (e.kind) {
     case 'draw':
       return 2.2 * e.n;
+    case 'treasure':
+      return 1.5 * e.n;
+    case 'discard':
+      return -1.5 * e.n;
+    case 'pump':
+      return e.target ? 0.5 : creaturesOf(state, me).length * 0.6;
+    case 'returnLand':
+      return -0.5;
     case 'gainLife':
       return state.players[me].life < 20 ? e.n * 0.3 : e.n * 0.1;
     case 'eachOpponentLoses':
@@ -64,8 +72,26 @@ function effectScore(state: GameState, me: PlayerId, e: Effect): number {
 }
 
 /** Sceglie il bersaglio migliore per un effetto mirato. */
-function bestTarget(state: GameState, me: PlayerId, e: Effect): { t: TargetRef; v: number } | undefined {
+function bestTarget(state: GameState, me: PlayerId, e: Effect, source?: CardObject): { t: TargetRef; v: number } | undefined {
   const opts = legalTargets(state, me, e);
+  if (e.kind === 'attach' || e.kind === 'pump' || e.kind === 'tap' || e.kind === 'untap') {
+    // Aure ed equipaggiamenti "buoni" sulle mie creature migliori; quelli "cattivi" (Pacifismo) sulle loro.
+    const bonus = source ? scriptFor(source.card).equipBonus : undefined;
+    const harmful = e.kind === 'tap' || !!bonus?.cantAttackOrBlock || (e.kind === 'pump' && e.power < 0);
+    let best: { t: TargetRef; v: number } | undefined;
+    for (const t of opts) {
+      if (t.kind !== 'perm') continue;
+      const p = findPerm(state, t.id)!;
+      const mine = p.controller === me;
+      if (e.kind === 'untap') {
+        if (!mine || !p.tapped) continue;
+      } else if (harmful === mine) continue;
+      if (e.kind === 'tap' && p.tapped) continue;
+      const v = (isCreature(p.obj) ? permValue(p) : 1) * (harmful ? 0.8 : 0.4) + (harmful ? threat(state, me, p.controller) * 0.05 : 0);
+      if (!best || v > best.v) best = { t, v };
+    }
+    return best;
+  }
   let best: { t: TargetRef; v: number } | undefined;
   for (const t of opts) {
     let v = -Infinity;
@@ -104,14 +130,30 @@ function castOptions(state: GameState, me: PlayerId): Option[] {
     const targets: TargetRef[] = [];
     let ok = true;
     const isSpell = isType(obj, 'Instant') || isType(obj, 'Sorcery');
-    for (const e of targetedEffects(obj)) {
-      const bt = bestTarget(state, me, e);
-      if (!bt) {
-        if (isSpell) ok = false;
-        continue;
+    // Magie modali: prova ogni modo e tiene il migliore.
+    const modes = s.modes ? s.modes.map((_, i) => i) : [undefined];
+    let bestMode: { mode?: number; score: number; targets: TargetRef[] } | undefined;
+    for (const mode of modes) {
+      let ms = 0;
+      const ts: TargetRef[] = [];
+      let mok = true;
+      for (const e of targetedEffects(obj, mode)) {
+        const bt = bestTarget(state, me, e, obj);
+        if (!bt) {
+          mok = false;
+          break;
+        }
+        ts.push(bt.t);
+        ms += bt.v;
       }
-      targets.push(bt.t);
-      score += bt.v;
+      if (!mok) continue;
+      if (mode !== undefined) for (const e of s.modes![mode]) ms += effectScore(state, me, e);
+      if (!bestMode || ms > bestMode.score) bestMode = { mode, score: ms, targets: ts };
+    }
+    if (!bestMode) ok = false;
+    else {
+      targets.push(...bestMode.targets);
+      score += bestMode.score;
     }
     if (!ok) continue;
     // Le abilità "quando entra" con bersaglio valgono quanto il miglior bersaglio di adesso.
@@ -126,7 +168,7 @@ function castOptions(state: GameState, me: PlayerId): Option[] {
     if (obj.isCommander) score += 3;
     if (isSpell && score < 2.5) continue; // non sprecare una magia senza un buon motivo
     score += mana * 0; // segnaposto per futuri calcoli sul mana rimasto
-    out.push({ action: { type: 'cast', card: obj.id, targets }, score });
+    out.push({ action: { type: 'cast', card: obj.id, targets, ...(bestMode?.mode !== undefined && { mode: bestMode.mode }) }, score });
   }
   return out.sort((a, b) => b.score - a.score);
 }
@@ -268,7 +310,7 @@ function activationOptions(state: GameState, me: PlayerId): Option[] {
           continue;
         }
         if (effectNeedsTarget(e)) {
-          const bt = bestTarget(state, me, e);
+          const bt = bestTarget(state, me, e, perm.obj);
           if (!bt) ok = false;
           else {
             targets.push(bt.t);
@@ -288,7 +330,7 @@ function activationOptions(state: GameState, me: PlayerId): Option[] {
 export function decide(state: GameState, me: PlayerId): Action {
   const top = state.stack[state.stack.length - 1];
   if (top) {
-    const targets = stackTargetsNeeded(top).map((e) => bestTarget(state, me, e)?.t).filter((t): t is TargetRef => !!t);
+    const targets = stackTargetsNeeded(top).map((e) => bestTarget(state, me, e, top.source)?.t).filter((t): t is TargetRef => !!t);
     return { type: 'resolve', targets };
   }
   switch (state.step) {
