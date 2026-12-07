@@ -44,6 +44,11 @@ import {
   stationCandidates,
   unearthable,
   planCast,
+  suspendable,
+  plottable,
+  graveReturnable,
+  parseCost,
+  planPayment,
 } from '@iac/engine';
 import type { ActivatedAbility, Attack, Block, CardObject, Effect, GameState, ManaSymbol, Permanent, PlayerId, PlayerSetup, StackItem, TargetRef } from '@iac/engine';
 import { CardPreview, ManaCost } from './Mana.tsx';
@@ -180,6 +185,7 @@ interface CastOpts {
   buyback?: boolean;
   sacrifice?: number;
   evoke?: boolean;
+  dash?: boolean;
 }
 
 const AI_DELAY = 280;
@@ -262,6 +268,9 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
   const cyclable = new Set(cyclableCards(s, ME).map((o) => o.id));
   const morphable = new Set(morphCastable(s, ME).map((o) => o.id));
   const unearthIds = new Set(unearthable(s, ME).map((o) => o.id));
+  const suspendIds = new Set(suspendable(s, ME).map((o) => o.id));
+  const plotIds = new Set(plottable(s, ME).map((o) => o.id));
+  const graveIds = new Set(graveReturnable(s, ME).map((o) => o.id));
   const me = s.players[ME];
 
   const clickHand = (o: CardObject) => {
@@ -275,12 +284,14 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
       return act({ type: 'playLand', card: o.id });
     }
     if (unearthIds.has(o.id) && !castable.has(o.id)) return act({ type: 'unearth', card: o.id });
+    if (graveIds.has(o.id) && !castable.has(o.id)) return act({ type: 'graveReturn', card: o.id });
     const canCycle = cyclable.has(o.id);
     const sc = scriptFor(o.card);
     const morph = morphable.has(o.id);
-    const choices = modeCount(o) > 0 || sc.xCount > 0 || !!sc.kicker || !!sc.buyback || morph || !!sc.evoke;
+    const alt = suspendIds.has(o.id) || plotIds.has(o.id);
+    const choices = modeCount(o) > 0 || sc.xCount > 0 || !!sc.kicker || !!sc.buyback || morph || !!sc.evoke || !!sc.dash || alt;
     if (castable.has(o.id) && !canCycle && !choices) return castWith(o);
-    if (castable.has(o.id) || canCycle || morph) setMode({ kind: 'handMenu', obj: o, castable: castable.has(o.id), cyclable: canCycle, x: maxX(s, ME, o), kicked: false, morph });
+    if (castable.has(o.id) || canCycle || morph || alt) setMode({ kind: 'handMenu', obj: o, castable: castable.has(o.id), cyclable: canCycle, x: maxX(s, ME, o), kicked: false, morph });
   };
 
   /** Lancia una carta nel modo indicato (con X e kicker), chiedendo i bersagli se servono. */
@@ -290,7 +301,7 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
       return setMode({ kind: 'pick', title: `${o.card.name}: scegli la creatura da sacrificare`, cands, chosen: [], done: ([id]) => castWith(o, castMode, { ...opts, sacrifice: id }) });
     }
     const effects = targetedEffects(o, castMode, opts.kicked);
-    const extra = { ...(castMode !== undefined && { mode: castMode }), ...(opts.x && { x: opts.x }), ...(opts.kicked && { kicked: true }), ...(opts.buyback && { buyback: true }), ...(opts.sacrifice !== undefined && { sacrifice: opts.sacrifice }), ...(opts.evoke && { evoke: true }) };
+    const extra = { ...(castMode !== undefined && { mode: castMode }), ...(opts.x && { x: opts.x }), ...(opts.kicked && { kicked: true }), ...(opts.buyback && { buyback: true }), ...(opts.sacrifice !== undefined && { sacrifice: opts.sacrifice }), ...(opts.evoke && { evoke: true }), ...(opts.dash && { dash: true }) };
     if (effects.length === 0) return act({ type: 'cast', card: o.id, ...extra });
     setMode({ kind: 'target', obj: o, effects, chosen: [], castMode, cast: opts });
   };
@@ -301,7 +312,7 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
     if (chosen.length === mode.effects.length) {
       if (mode.activation) act({ type: 'activate', perm: mode.activation.perm, ability: mode.activation.index, targets: chosen, ...(mode.activation.choose && { choose: mode.activation.choose }) });
       else if (mode.resolving) act({ type: 'resolve', targets: chosen, ...(mode.resolveMode !== undefined && { mode: mode.resolveMode }) });
-      else act({ type: 'cast', card: mode.obj.id, targets: chosen, ...(mode.castMode !== undefined && { mode: mode.castMode }), ...(mode.cast?.x && { x: mode.cast.x }), ...(mode.cast?.kicked && { kicked: true }), ...(mode.cast?.buyback && { buyback: true }), ...(mode.cast?.sacrifice !== undefined && { sacrifice: mode.cast.sacrifice }), ...(mode.cast?.evoke && { evoke: true }) });
+      else act({ type: 'cast', card: mode.obj.id, targets: chosen, ...(mode.castMode !== undefined && { mode: mode.castMode }), ...(mode.cast?.x && { x: mode.cast.x }), ...(mode.cast?.kicked && { kicked: true }), ...(mode.cast?.buyback && { buyback: true }), ...(mode.cast?.sacrifice !== undefined && { sacrifice: mode.cast.sacrifice }), ...(mode.cast?.evoke && { evoke: true }), ...(mode.cast?.dash && { dash: true }) });
     }
     else setMode({ ...mode, chosen });
   };
@@ -371,6 +382,11 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
       setMode({ ...mode, defender: p.controller, pw: mode.pw === p.obj.id ? undefined : p.obj.id });
       return;
     }
+    // Una Battaglia: la si attacca se non la proteggi tu; il difensore è chi la protegge.
+    if (mode.kind === 'attack' && myTurnToAct && isType(p.obj, 'Battle') && p.protector !== undefined && p.protector !== ME) {
+      setMode({ ...mode, defender: p.protector, pw: mode.pw === p.obj.id ? undefined : p.obj.id });
+      return;
+    }
     if ((mode.kind === 'idle' || mode.kind === 'menu') && myTurnToAct && p.controller === ME) {
       const mana = manaChoices(s, ME, p);
       const abilities = activatableAbilities(s, ME, p);
@@ -435,6 +451,7 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
         <button onClick={() => (s.step === 'gameOver' || confirm('Abbandonare la partita?')) && onExit()}>← Esci dalla partita</button>
         <span className="muted">
           Turno {s.turn} · tocca a <b>{s.players[s.active].name}</b> · {stepLabel(s)}
+          {s.dayNight && ` · ${s.dayNight === 'day' ? '☀ giorno' : '☾ notte'}`}
         </span>
         {!myTurnToAct && s.step !== 'gameOver' && <button className="small" onClick={() => setFast(true)}>Avanti veloce ⏩</button>}
         <button className="small link" onClick={() => setMuted(!muted)} title={muted ? 'Attiva i suoni' : 'Disattiva i suoni'}>{muted ? '🔇 Suoni spenti' : '🔊 Suoni'}</button>
@@ -488,12 +505,12 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
             <Controls s={s} mode={mode} myTurn={myTurnToAct} act={act} setMode={setMode} skipTarget={skipTarget} resolveTop={resolveTop} resolveWithMode={resolveWithMode} activate={activate} castWith={castWith} />
           </div>
           <div className="hand">
-            {[...me.commandZone, ...me.hand, ...me.graveyard.filter((o) => castable.has(o.id) || unearthIds.has(o.id))].map((o) => {
+            {[...me.commandZone, ...me.hand, ...me.graveyard.filter((o) => castable.has(o.id) || unearthIds.has(o.id) || graveIds.has(o.id)), ...me.exile.filter((o) => castable.has(o.id))].map((o) => {
               const inCZ = me.commandZone.includes(o);
               const inGY = me.graveyard.includes(o);
               const cls = [
                 'card-tile',
-                castable.has(o.id) || lands.has(o.id) || cyclable.has(o.id) || morphable.has(o.id) || unearthIds.has(o.id) ? 'can-act' : '',
+                castable.has(o.id) || lands.has(o.id) || cyclable.has(o.id) || morphable.has(o.id) || unearthIds.has(o.id) || graveIds.has(o.id) || suspendIds.has(o.id) || plotIds.has(o.id) ? 'can-act' : '',
                 (mode.kind === 'discard' || mode.kind === 'bottom') && mode.cards.includes(o.id) ? 'selected' : '',
                 mode.kind === 'target' && mode.obj.id === o.id ? 'selected' : '',
                 inCZ ? 'commander' : '',
@@ -512,8 +529,10 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
                     </>
                   )}
                   {inCZ && <span className="tile-badge">Zona di comando{commanderTax(me, o) ? ` · tassa +${commanderTax(me, o)}` : ''}</span>}
-                  {inGY && castable.has(o.id) && <span className="tile-badge">Flashback dal cimitero {scriptFor(o.card).flashback}</span>}
-                  {inGY && !castable.has(o.id) && <span className="tile-badge">Dissotterra {scriptFor(o.card).unearth}</span>}
+                  {inGY && castable.has(o.id) && <span className="tile-badge">{scriptFor(o.card).flashback ? `Flashback dal cimitero ${scriptFor(o.card).flashback}` : 'Dal cimitero (scarti una terra)'}</span>}
+                  {inGY && !castable.has(o.id) && unearthIds.has(o.id) && <span className="tile-badge">Dissotterra {scriptFor(o.card).unearth}</span>}
+                  {inGY && !castable.has(o.id) && !unearthIds.has(o.id) && graveIds.has(o.id) && <span className="tile-badge">Riprendi in mano {scriptFor(o.card).graveReturn?.cost}</span>}
+                  {me.exile.includes(o) && <span className="tile-badge">Complottata: gratis</span>}
                   {!scriptFor(o.card).fullySupported && <span className="tile-warn" title="Alcune abilità di questa carta non sono ancora gestite">⚠</span>}
                 </button>
               );
@@ -639,7 +658,10 @@ function Controls({
             <input type="checkbox" checked={mode.kicked} onChange={(e) => setMode({ ...mode, kicked: e.target.checked, x: maxX(s, ME, mode.obj, e.target.checked) })} /> Kicker {sc.kicker}
           </label>
         )}
-        {mode.castable && !n && (!sc.evoke || !!planCast(s, ME, mode.obj, opts)) && <button className="primary" onClick={() => castWith(mode.obj, undefined, opts)}>Lancia</button>}
+        {mode.castable && !n && (!(sc.evoke || sc.dash) || !!planCast(s, ME, mode.obj, opts)) && <button className="primary" onClick={() => castWith(mode.obj, undefined, opts)}>Lancia</button>}
+        {mode.castable && sc.dash && !!planCast(s, ME, mode.obj, { dash: true }) && <button onClick={() => castWith(mode.obj, undefined, { dash: true })}>Scatto {sc.dash}</button>}
+        {sc.suspend && suspendable(s, ME).some((o) => o.id === mode.obj.id) && <button onClick={() => act({ type: 'suspend', card: mode.obj.id })}>Sospendi ({sc.suspend.n}) {sc.suspend.cost}</button>}
+        {sc.plot && plottable(s, ME).some((o) => o.id === mode.obj.id) && <button onClick={() => act({ type: 'plot', card: mode.obj.id })}>Complotta {sc.plot}</button>}
         {mode.castable && sc.evoke && !!planCast(s, ME, mode.obj, { evoke: true }) && <button onClick={() => castWith(mode.obj, undefined, { evoke: true })}>Evoca {sc.evoke}</button>}
         {mode.castable && Array.from({ length: n }, (_, i) => {
           const label = modeLabel(mode.obj, i);
@@ -720,6 +742,20 @@ function Controls({
           In pila: <b>{top.faceDown ? 'una creatura a faccia in giù' : top.source.card.name}</b> di {s.players[top.controller].name}. Puoi rispondere con un istantaneo (o una carta con lampo) evidenziato in mano, oppure passare.
         </span>
         <button className="primary" onClick={() => act({ type: 'pass' })}>Passa</button>
+      </>
+    );
+  }
+  if (top && top.madness && top.controller === ME) {
+    const canPay = !!planPayment(s, ME, parseCost(top.madness));
+    return (
+      <>
+        <span>
+          Follia: puoi lanciare <b>{top.source.card.name}</b> pagando <ManaCost cost={top.madness} />, altrimenti va nel cimitero.
+        </span>
+        <button className="primary" disabled={!canPay} onClick={() => act({ type: 'resolve', pay: true })}>
+          Lancia
+        </button>
+        <button onClick={() => act({ type: 'resolve', pay: false })}>Nel cimitero</button>
       </>
     );
   }
@@ -915,6 +951,8 @@ function PlayerArea({
         )}
         {p.poison > 0 && <span className="small warn" title="Segnalini veleno: a 10 si perde">☠ {p.poison}/10</span>}
         {s.monarch === id && <span className="small monarch" title="Il monarca pesca una carta in più alla fine del suo turno">♛ Monarca</span>}
+        {(p.energy ?? 0) > 0 && <span className="small" title="Segnalini energia">⚡ {p.energy}</span>}
+        {(p.speed ?? 0) > 0 && <span className="small" title="Velocità (massima 4)">🏁 {p.speed}/4</span>}
         {p.lost && <span className="warn small">Eliminato ({p.lostReason})</span>}
         {p.manaPool.length > 0 && (
           <span className="pool" title="Mana nella riserva">
@@ -924,12 +962,12 @@ function PlayerArea({
       </div>
       <div className="perms">
         {otherPerms.map((x) => (
-          <Perm key={x.obj.id} p={x} cls={permState(x)} info={blockInfo(x)} onClick={() => onPerm(x)} onHover={onHover} />
+          <Perm key={x.obj.id} p={x} cls={permState(x)} info={blockInfo(x)} onClick={() => onPerm(x)} onHover={onHover} protector={x.protector !== undefined ? s.players[x.protector]?.name : undefined} />
         ))}
       </div>
       <div className="perms lands">
         {sortLands(landPerms).map((x) => (
-          <Perm key={x.obj.id} p={x} cls={permState(x)} info={blockInfo(x)} onClick={() => onPerm(x)} onHover={onHover} />
+          <Perm key={x.obj.id} p={x} cls={permState(x)} info={blockInfo(x)} onClick={() => onPerm(x)} onHover={onHover} protector={x.protector !== undefined ? s.players[x.protector]?.name : undefined} />
         ))}
       </div>
     </div>
@@ -981,7 +1019,7 @@ function PhaseBar({ s }: { s: GameState }) {
   );
 }
 
-function Perm({ p, cls, info, onClick, onHover }: { p: Permanent; cls: string[]; info?: string; onClick: () => void; onHover: (o: CardObject) => void }) {
+function Perm({ p, cls, info, onClick, onHover, protector }: { p: Permanent; cls: string[]; info?: string; onClick: () => void; onHover: (o: CardObject) => void; protector?: string }) {
   const kws = [...keywords(p.obj)];
   const creature = isCreature(p.obj);
   // Una carta a faccia in giù dell'avversario non si può vedere.
@@ -1002,6 +1040,12 @@ function Perm({ p, cls, info, onClick, onHover }: { p: Permanent; cls: string[];
       {!p.obj.image && kws.length > 0 && <span className="kw muted">{kws.join(', ')}</span>}
       {(p.counters ?? 0) !== 0 && <span className="counters">{(p.counters ?? 0) > 0 ? '+' : ''}{p.counters}</span>}
       {p.loyalty !== undefined && !creature && <span className="loyalty" title="Fedeltà">◆ {p.loyalty}</span>}
+      {p.defense !== undefined && isType(p.obj, 'Battle') && <span className="loyalty" title="Difesa">🛡 {p.defense}</span>}
+      {p.lore !== undefined && <span className="charge" title="Capitolo della Saga">Cap. {p.lore}</span>}
+      {(p.time ?? p.fade) !== undefined && <span className="charge" title="Segnalini tempo / dissolvenza">⏳{p.time ?? p.fade}</span>}
+      {p.chosenType && <span className="perm-info">tipo: {p.chosenType}</span>}
+      {p.chosenColor && <span className="perm-info">colore: {p.chosenColor}</span>}
+      {protector && <span className="perm-info">protetta da {protector}</span>}
       {info && <span className="perm-info">{info}</span>}
       {creature && (
         <span className="pt">

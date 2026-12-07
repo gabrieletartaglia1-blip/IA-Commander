@@ -29,6 +29,15 @@ export interface CardObject {
   faceDown?: boolean;
   /** Lanciata con Evocare: si sacrifica quando entra. */
   evoked?: boolean;
+  /** Lanciata con Scatto: rapidità e torna in mano a fine turno. */
+  dashed?: boolean;
+  /** Lanciata da Sospendere: entra con rapidità. */
+  suspendHaste?: boolean;
+  /** Cavalcatura sellata fino a fine turno. */
+  saddled?: boolean;
+  /** Trasformata: `card` è il retro, qui la carta originale (e la sua immagine). */
+  front?: Card;
+  frontImage?: string;
   /** Pedina creata da un effetto. */
   token?: { power: number; toughness: number; colors: Color[]; keywords: Keyword[] };
 }
@@ -60,6 +69,23 @@ export interface Permanent {
   age?: number;
   /** Turno in cui ha già usato un'abilità di fedeltà. */
   loyaltyUsedTurn?: number;
+  /** Segnalini dissolvenza, olio. */
+  fade?: number;
+  oil?: number;
+  /** Rimanda in mano a fine turno (Scatto). */
+  dashed?: boolean;
+  /** Permanenti esiliati finché questo resta sul campo. */
+  holding?: number[];
+  /** Controllore prima che un'Aura lo rubasse. */
+  stolenFrom?: PlayerId;
+  /** Tipo di creatura o colore scelto quando è entrata. */
+  chosenType?: string;
+  chosenColor?: Color;
+  /** Battaglia: segnalini difesa e l'avversario che la protegge. */
+  defense?: number;
+  protector?: PlayerId;
+  /** Saga: segnalini sapere. */
+  lore?: number;
   /** Mostruosità già usata. */
   monstrous?: boolean;
   /** Fama già ottenuta. */
@@ -103,6 +129,10 @@ export interface StackItem {
   rebound?: boolean;
   /** Magia lanciata senza pagare (Cascata, Ripresa) come abilità: alla fine va nel cimitero. */
   castFree?: boolean;
+  /** Follia: costo per lanciarla dall'esilio, altrimenti va nel cimitero. */
+  madness?: string;
+  /** Copia (Tempesta): non è una carta. */
+  copy?: boolean;
   /** Costo di mantenimento da pagare, altrimenti si sacrifica il permanente. */
   upkeep?: { perm: number; cost: string; what: string };
 }
@@ -138,6 +168,11 @@ export interface PlayerState {
   extraLands?: number;
   /** Danno da prevenire in questo turno. */
   prevent?: number;
+  /** Segnalini energia. */
+  energy?: number;
+  /** Velocità (0 = nessuna, max 4) e turno dell'ultimo aumento. */
+  speed?: number;
+  speedTurn?: number;
 }
 
 export type Step = 'mulligan' | 'upkeep' | 'main1' | 'attack' | 'block' | 'main2' | 'end' | 'discard' | 'gameOver';
@@ -191,7 +226,15 @@ export type Action =
       sacrifice?: number;
       /** Paga il costo di Evocare (la creatura si sacrifica quando entra). */
       evoke?: boolean;
+      /** Paga il costo di Scatto. */
+      dash?: boolean;
     }
+  /** Sospendere: esilia dalla mano con segnalini tempo. */
+  | { type: 'suspend'; card: number }
+  /** Complottare: esilia dalla mano, si lancia gratis in un turno successivo. */
+  | { type: 'plot'; card: number }
+  /** "Return ~ from your graveyard to your hand". */
+  | { type: 'graveReturn'; card: number }
   /** Dissotterrare: riporta la creatura dal cimitero fino a fine turno. */
   | { type: 'unearth'; card: number }
   /** Gira a faccia in su una creatura a faccia in giù pagando il suo costo. */
@@ -245,8 +288,18 @@ export interface GameState {
   priority?: { item: number; passed: PlayerId[] };
   /** Pescate rimandate al prossimo mantenimento. */
   delayedDraws?: { player: PlayerId; n: number }[];
+  /** Carte sospese (segnalini tempo) e carte complottate (dal turno indicato). */
+  suspended?: { player: PlayerId; obj: number; time: number }[];
+  plotted?: { player: PlayerId; obj: number; turn: number }[];
   /** Magie con Ripresa in esilio, da rilanciare al prossimo mantenimento di chi le ha lanciate. */
   rebounds?: { player: PlayerId; obj: number }[];
+  /** Magie lanciate da ciascun giocatore in questo turno e in quello prima (licantropi, giorno/notte). */
+  castsThisTurn?: Record<number, number>;
+  castsLastTurn?: Record<number, number>;
+  /** Chi era il giocatore attivo nel turno prima. */
+  prevActive?: PlayerId;
+  /** Giorno o notte (solo dopo che una carta con giorno/notte è entrata). */
+  dayNight?: 'day' | 'night';
   /** Giocatori che hanno subito danno in questo turno (Sete di sangue). */
   damagedThisTurn?: PlayerId[];
   /** Finestra di combattimento in cui si possono giocare istantanei (dopo attaccanti o dopo bloccanti). */

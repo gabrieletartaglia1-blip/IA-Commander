@@ -51,8 +51,9 @@ function landColors(state: GameState, players: PlayerId[]): ManaSymbol[] {
 }
 
 /** Cosa produce davvero un'abilità di mana adesso (identità del comandante, terre degli avversari…). */
-export function abilityProduces(state: GameState, player: PlayerId, a: ManaAbility): ManaSymbol[][] {
+export function abilityProduces(state: GameState, player: PlayerId, a: ManaAbility, perm?: Permanent): ManaSymbol[][] {
   const p = state.players[player];
+  if (a.chosenColor) return perm?.chosenColor ? a.produces.map(() => [perm.chosenColor as ManaSymbol]) : [];
   if (a.commanderIdentity) return a.produces.map(() => (p.colorIdentity.length ? [...p.colorIdentity] : (['C'] as ManaSymbol[])));
   if (a.opponentLands || a.ownLands) {
     const others = state.players.filter((x) => !x.lost && (a.ownLands ? x.id === player : x.id !== player)).map((x) => x.id);
@@ -77,7 +78,7 @@ export function manaSources(state: GameState, player: PlayerId, exclude?: Perman
     // Una sola abilità per permanente (serve un solo {T}): la più flessibile.
     const options = scriptFor(perm.obj.card).manaAbilities
       .filter((a) => gateOpenFor(perm.obj, a.gate))
-      .map((ability) => ({ ability, produces: abilityProduces(state, player, ability) }))
+      .map((ability) => ({ ability, produces: abilityProduces(state, player, ability, perm) }))
       .filter((x) => x.produces.length > 0)
       .sort((a, b) => flex(b.produces, b.ability) - flex(a.produces, a.ability));
     const best = options[0];
