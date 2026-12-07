@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Card } from '@iac/cards';
 import {
+  transmutableCards, preparedSpells,
   activatableAbilities, canBlock, landsAllowed, checkStateBased, keywords, legalTargets, castableCards, createGame, creaturesOf, decide, findPerm, isCreature, manaChoices, maxX, modeCount, perform, planPayment, parseCost, power, randomDeck, runAI, scriptFor,
   type CardObject, type GameState, type PlayerSetup,
 } from '../src/index.ts';
@@ -1603,5 +1604,285 @@ describe('planeswalker con abilità uniche', () => {
     const elves = g.battlefield.filter((x) => x.obj.isToken);
     expect(elves.length).toBe(2);
     expect(scriptFor(elves[0].obj.card).manaAbilities.length).toBe(1);
+  });
+});
+
+describe('ondata 8', () => {
+  const obj = (g: GameState, cd: Card, owner = 0): CardObject => ({ id: g.nextId++, card: cd, owner, isCommander: false });
+  const onField = (g: GameState, cd: Card, owner = 0) => {
+    const o = obj(g, cd, owner);
+    g.battlefield.push({ obj: o, controller: owner, tapped: false, enteredTurn: 0, damage: 0, deathtouched: false });
+    return o;
+  };
+  const inHand = (g: GameState, cd: Card, owner = 0) => {
+    const o = obj(g, cd, owner);
+    g.players[owner].hand.push(o);
+    return o;
+  };
+  const lands = (g: GameState, name: string, n: number, owner = 0) => {
+    for (let i = 0; i < n; i++) put(g, owner, name);
+  };
+  const resolveAll = (g: GameState) => {
+    for (let i = 0; i < 50 && g.stack.length && !g.stack.at(-1)!.choice; i++) perform(g, g.waitingFor, g.stack.at(-1)!.controller === g.waitingFor ? { type: 'resolve' } : { type: 'pass' });
+  };
+  const bear = (name = 'Orso', pw = '2') => card({ name, typeLine: 'Creature — Bear', oracleText: '', power: pw, toughness: pw });
+  const perm = (g: GameState, o: CardObject) => findPerm(g, o.id)!;
+
+  it('riconosce le nuove righe', () => {
+    const lines: [string, string][] = [
+      ['Enchantment Creature — Spirit', 'Bestow {3}{W}\nFlying\nEnchanted creature gets +1/+1 and has flying.'],
+      ['Creature — Alien', 'Warp {1}{R}'],
+      ['Sorcery', 'Spree\n+ {1} — Draw a card.\n+ {2} — You gain 3 life.'],
+      ['Instant', 'Bargain\nDestroy target creature. If this spell was bargained, you gain 3 life.'],
+      ['Creature — Devil', 'Blitz {2}{R}'],
+      ['Creature — Mouse', 'Offspring {2}'],
+      ['Sorcery', 'Casualty 2\nDraw two cards.'],
+      ['Instant', "Choose one. If you control a commander as you cast this spell, you may choose both instead.\n• Creatures you control gain flying until end of turn.\n• Creatures you control get +2/+2 until end of turn."],
+      ['Sorcery', 'Transmute {1}{U}{B}\nDraw a card.'],
+      ['Artifact Creature — Equipment Lizard', 'Equipped creature gets +2/+0.\nReconfigure {2}'],
+      ['Creature — Human', 'Extort'],
+      ['Artifact Creature — Construct', 'Sunburst'],
+      ['Creature — Dragon', 'Devour 1'],
+      ['Creature — Ooze', 'Graft 2'],
+      ['Creature — Goblin', 'Riot'],
+      ['Creature — Human', 'Training'],
+      ['Creature — Human', 'Melee'],
+      ['Creature — Spirit', 'Myriad'],
+      ['Creature — Rogue', 'Skulk'],
+      ['Creature — Dinosaur', 'Ravenous'],
+      ['Artifact — Equipment', 'For Mirrodin!\nEquipped creature gets +1/+1.\nEquip {2}'],
+      ['Creature — Knight', 'During your turn, Prova has first strike.'],
+      ['Creature — Spirit', 'Skip your draw step.'],
+      ['Creature — Serpent', 'When you control no Islands, sacrifice Prova.'],
+      ['Creature — Wizard', 'Play with the top card of your library revealed.'],
+      ['Creature — Bear', 'Threshold — Prova gets +3/+3 as long as seven or more cards are in your graveyard.'],
+      ['Creature — Bird', 'As long as seven or more cards are in your graveyard, Prova gets +1/+1 and has flying.'],
+      ['Creature — Druid', 'Threshold — {G}, Sacrifice Prova: Draw a card. Activate only if seven or more cards are in your graveyard.'],
+      ['Creature — Nightmare', "When Prova enters, exile target creature other than Prova.\nWhen Prova leaves the battlefield, return the exiled card to the battlefield under its owner's control."],
+      ['Creature — Fungus', 'At the beginning of your upkeep, put a spore counter on Prova.\nRemove three spore counters from Prova: Create a 1/1 green Saproling creature token.\nSacrifice a Saproling: You gain 2 life.'],
+      ['Creature — Human', 'When Prova enters, investigate.'],
+      ['Sorcery', 'Prova deals 3 damage to any target.\nLearn.'],
+      ['Instant', 'Target creature an opponent controls gets -3/-3 until end of turn.'],
+      ['Instant', 'Tap target creature an opponent controls. Put a stun counter on it.'],
+      ['Sorcery', 'Target opponent reveals their hand. You choose a nonland card from it. That player discards that card.'],
+    ];
+    const bad = lines.flatMap(([typeLine, oracleText]) => scriptFor(card({ name: 'Prova', typeLine, oracleText, power: '1', toughness: '1', manaCost: typeLine.includes('Dinosaur') ? '{X}{G}' : '' })).unsupported);
+    expect(bad).toEqual([]);
+  });
+
+  it('Conferire: Aura sulla creatura, poi torna creatura se lei muore', () => {
+    const g = emptyGame();
+    lands(g, 'Plains', 4);
+    const host = onField(g, bear());
+    const sp = inHand(g, card({ name: 'Spirito', manaCost: '{1}{W}', cmc: 2, typeLine: 'Enchantment Creature — Spirit', oracleText: 'Bestow {3}{W}\nEnchanted creature gets +1/+1 and has flying.', power: '1', toughness: '1' }));
+    perform(g, 0, { type: 'cast', card: sp.id, bestow: true, targets: [{ kind: 'perm', id: host.id }] });
+    resolveAll(g);
+    const p = perm(g, sp);
+    expect(p.attachedTo).toBe(host.id);
+    expect(isCreature(sp)).toBe(false);
+    expect(power(perm(g, host))).toBe(3);
+    expect(keywords(host).has('flying')).toBe(true);
+    // La creatura incantata se ne va: lo spirito resta come creatura.
+    g.battlefield = g.battlefield.filter((x) => x.obj !== host);
+    checkStateBased(g);
+    expect(findPerm(g, sp.id)).toBeTruthy();
+    expect(isCreature(sp)).toBe(true);
+  });
+
+  it('Spree: paghi i modi scelti; Curvatura va in esilio e si rilancia', () => {
+    const g = emptyGame();
+    lands(g, 'Mountain', 3);
+    const sp = inHand(g, card({ name: 'Festa', manaCost: '{R}', cmc: 1, typeLine: 'Sorcery', oracleText: 'Spree\n+ {1} — Draw a card.\n+ {2} — You gain 3 life.' }));
+    expect(modeCount(sp)).toBe(3);
+    const both = scriptFor(sp.card).modeChoices!.findIndex((m) => m.length === 2);
+    expect(() => perform(g, 0, { type: 'cast', card: sp.id, mode: both })).toThrow();
+    const draw = scriptFor(sp.card).modeChoices!.findIndex((m) => m.length === 1 && m[0] === 0);
+    const hand = g.players[0].hand.length;
+    perform(g, 0, { type: 'cast', card: sp.id, mode: draw });
+    resolveAll(g);
+    expect(g.players[0].hand.length).toBe(hand); // lanciata una, pescata una
+
+    const w = inHand(g, card({ name: 'Alieno', manaCost: '{3}{R}{R}', cmc: 5, typeLine: 'Creature — Alien', oracleText: 'Warp {R}', power: '4', toughness: '4' }));
+    perform(g, 0, { type: 'cast', card: w.id, warp: true });
+    resolveAll(g);
+    expect(findPerm(g, w.id)).toBeTruthy();
+    perform(g, 0, { type: 'endTurn' });
+    expect(findPerm(g, w.id)).toBeFalsy();
+    expect(g.players[0].exile).toContain(w);
+    expect(g.warped?.length).toBe(1);
+  });
+
+  it('Estorsione, Prole, Lampo di guerra, Vittima', () => {
+    const g = emptyGame();
+    g.players[0].isHuman = false;
+    lands(g, 'Swamp', 8);
+    onField(g, card({ name: 'Estorsore', typeLine: 'Creature — Human', oracleText: 'Extort', power: '1', toughness: '1' }));
+    const mouse = inHand(g, card({ name: 'Topo', manaCost: '{1}', cmc: 1, typeLine: 'Creature — Mouse', oracleText: 'Offspring {2}', power: '3', toughness: '3' }));
+    perform(g, 0, { type: 'cast', card: mouse.id, offspring: true });
+    expect(g.players[1].life).toBe(39); // estorsione pagata dall'IA
+    resolveAll(g);
+    const copies = g.battlefield.filter((x) => x.obj.isToken && x.obj.card.name === 'Topo');
+    expect(copies.length).toBe(1);
+    expect(power(copies[0])).toBe(1);
+
+    const devil = inHand(g, card({ name: 'Diavolo', manaCost: '{5}', cmc: 5, typeLine: 'Creature — Devil', oracleText: 'Blitz {B}', power: '2', toughness: '2' }));
+    perform(g, 0, { type: 'cast', card: devil.id, blitz: true });
+    resolveAll(g);
+    expect(keywords(devil).has('haste')).toBe(true);
+    const sp = inHand(g, card({ name: 'Vittima', manaCost: '{B}', cmc: 1, typeLine: 'Sorcery', oracleText: 'Casualty 3\nYou gain 2 life.' }));
+    expect(() => perform(g, 0, { type: 'cast', card: sp.id, casualty: copies[0].obj.id })).toThrow();
+    const life = g.players[0].life;
+    perform(g, 0, { type: 'cast', card: sp.id, casualty: mouse.id });
+    resolveAll(g);
+    expect(findPerm(g, mouse.id)).toBeFalsy();
+    expect(g.players[0].life).toBeGreaterThanOrEqual(life + 4); // la magia e la sua copia
+    const hand = g.players[0].hand.length;
+    perform(g, 0, { type: 'endTurn' });
+    resolveAll(g);
+    expect(findPerm(g, devil.id)).toBeFalsy(); // sacrificato a fine turno
+    expect(g.players[0].hand.length + g.players[0].graveyard.length).toBeGreaterThan(hand);
+  });
+
+  it('Sommossa e Divorare li scegli tu', () => {
+    const g = emptyGame();
+    g.players[0].isHuman = true;
+    lands(g, 'Mountain', 6);
+    const gob = inHand(g, card({ name: 'Rivoltoso', manaCost: '{R}', cmc: 1, typeLine: 'Creature — Goblin', oracleText: 'Riot', power: '1', toughness: '1' }));
+    perform(g, 0, { type: 'cast', card: gob.id });
+    resolveAll(g);
+    expect(g.stack.at(-1)?.choice?.kind).toBe('yesno');
+    perform(g, 0, { type: 'resolve', pick: ['no'] });
+    expect(keywords(gob).has('haste')).toBe(true);
+    const t1 = onField(g, bear('Pedina A', '1'));
+    const drg = inHand(g, card({ name: 'Drago', manaCost: '{2}{R}', cmc: 3, typeLine: 'Creature — Dragon', oracleText: 'Devour 2', power: '1', toughness: '1' }));
+    perform(g, 0, { type: 'cast', card: drg.id });
+    resolveAll(g);
+    expect(g.stack.at(-1)?.choice?.kind).toBe('sacrifice');
+    perform(g, 0, { type: 'resolve', pick: [t1.id, gob.id] });
+    expect(perm(g, drg).counters).toBe(4);
+  });
+
+  it('Preparare: la copia della magia si lancia dalla creatura', () => {
+    const g = emptyGame();
+    lands(g, 'Plains', 4);
+    const cd = card({
+      name: 'Allievo // Lezione', manaCost: '{1}{W} // {1}', cmc: 2, typeLine: 'Creature — Human // Sorcery', oracleText: '', layout: 'prepare',
+      faces: [
+        { name: 'Allievo', manaCost: '{1}{W}', typeLine: 'Creature — Human', oracleText: 'This creature enters prepared.', power: '2', toughness: '2' },
+        { name: 'Lezione', manaCost: '{1}', typeLine: 'Sorcery', oracleText: 'You gain 4 life.' },
+      ],
+    });
+    expect(scriptFor(cd).prepare).toBe(true);
+    const o = inHand(g, cd);
+    perform(g, 0, { type: 'cast', card: o.id });
+    resolveAll(g);
+    const [copy] = preparedSpells(g, 0);
+    expect(copy?.card.name).toBe('Lezione');
+    expect(castableCards(g, 0)).toContain(copy);
+    perform(g, 0, { type: 'cast', card: copy.id });
+    resolveAll(g);
+    expect(g.players[0].life).toBe(44);
+    expect(perm(g, o).prepared).toBeFalsy();
+    expect(preparedSpells(g, 0).length).toBe(0);
+    expect(g.players[0].graveyard).not.toContain(copy);
+  });
+
+  it('storditore, furtività, il tuo turno, salta la pescata, soglia', () => {
+    const g = emptyGame();
+    lands(g, 'Island', 3);
+    const foe = onField(g, bear('Nemico', '3'), 1);
+    const sp = inHand(g, card({ name: 'Stordisci', manaCost: '{U}', cmc: 1, typeLine: 'Instant', oracleText: 'Tap target creature an opponent controls. Put a stun counter on it.' }));
+    perform(g, 0, { type: 'cast', card: sp.id, targets: [{ kind: 'perm', id: foe.id }] });
+    resolveAll(g);
+    expect(perm(g, foe).tapped).toBe(true);
+    expect(perm(g, foe).stun).toBe(1);
+    const rogue = onField(g, card({ name: 'Ladro', typeLine: 'Creature — Rogue', oracleText: 'Skulk', power: '1', toughness: '1' }));
+    const small = onField(g, bear('Piccolo', '1'), 1);
+    expect(canBlock(perm(g, foe), perm(g, rogue), g)).toBe(false);
+    perm(g, foe).tapped = false;
+    expect(canBlock(perm(g, foe), perm(g, rogue), g)).toBe(false);
+    expect(canBlock(perm(g, small), perm(g, rogue), g)).toBe(true);
+    const kn = onField(g, card({ name: 'Cavaliere', typeLine: 'Creature — Knight', oracleText: 'During your turn, Cavaliere has first strike.', power: '2', toughness: '2' }));
+    checkStateBased(g);
+    expect(keywords(kn).has('first strike')).toBe(true);
+    const th = onField(g, card({ name: 'Orso Mannaro', typeLine: 'Creature — Bear', oracleText: 'Threshold — Orso Mannaro gets +3/+3 as long as seven or more cards are in your graveyard.', power: '1', toughness: '1' }));
+    g.players[0].graveyard.push(...g.players[0].library.splice(0, 7));
+    checkStateBased(g);
+    expect(power(perm(g, th))).toBe(4);
+  });
+
+  it('scegli la carta che l\'avversario scarta; Trasmutare; Imparare', () => {
+    const g = emptyGame();
+    g.players[0].isHuman = true;
+    lands(g, 'Swamp', 6);
+    const target = inHand(g, bear('Bersaglio'), 1);
+    inHand(g, c('Forest'), 1);
+    const sp = inHand(g, card({ name: 'Inchiesta', manaCost: '{B}', cmc: 1, typeLine: 'Sorcery', oracleText: 'Target opponent reveals their hand. You choose a nonland card from it. That player discards that card.' }));
+    perform(g, 0, { type: 'cast', card: sp.id, targets: [{ kind: 'player', id: 1 }] });
+    resolveAll(g);
+    const ch = g.stack.at(-1)!.choice!;
+    expect(ch.kind === 'card' && ch.ids).toEqual([target.id]);
+    perform(g, 0, { type: 'resolve', pick: [target.id] });
+    expect(g.players[1].graveyard).toContain(target);
+
+    const tm = inHand(g, card({ name: 'Trasmuta', manaCost: '{2}{B}', cmc: 3, typeLine: 'Sorcery', oracleText: 'Transmute {B}\nDraw a card.' }));
+    const three = obj(g, bear('Tre'));
+    three.card = { ...three.card, cmc: 3 };
+    g.players[0].library.push(three);
+    expect(transmutableCards(g, 0)).toContain(tm);
+    perform(g, 0, { type: 'transmute', card: tm.id });
+    const tc = g.stack.at(-1)!.choice!;
+    expect(tc.kind === 'card' && tc.ids).toContain(three.id);
+    perform(g, 0, { type: 'resolve', pick: [three.id] });
+    expect(g.players[0].hand).toContain(three);
+
+    const ln = inHand(g, card({ name: 'Studio', manaCost: '{B}', cmc: 1, typeLine: 'Sorcery', oracleText: 'You gain 1 life.\nLearn.' }));
+    perform(g, 0, { type: 'cast', card: ln.id });
+    resolveAll(g);
+    const lc = g.stack.at(-1)!.choice!;
+    expect(lc.kind === 'card' && lc.optional).toBe(true);
+    const n = g.players[0].hand.length;
+    perform(g, 0, { type: 'resolve', pick: [three.id] });
+    expect(g.players[0].hand.length).toBe(n); // scartata una, pescata una
+  });
+
+  it('Riconfigurare, Per Mirrodin!, Myriad, segnalini spora', () => {
+    const g = emptyGame();
+    lands(g, 'Forest', 6);
+    const host = onField(g, bear());
+    const liz = onField(g, card({ name: 'Lucertola', typeLine: 'Artifact Creature — Equipment Lizard', oracleText: 'Equipped creature gets +2/+0.\nReconfigure {2}', power: '2', toughness: '2' }));
+    const ab = activatableAbilities(g, 0, perm(g, liz));
+    const att = ab.find((a) => a.ability.effects[0]?.kind === 'attach')!;
+    perform(g, 0, { type: 'activate', perm: liz.id, ability: att.index, targets: [{ kind: 'perm', id: host.id }] });
+    resolveAll(g);
+    expect(isCreature(liz)).toBe(false);
+    expect(power(perm(g, host))).toBe(4);
+    const un = activatableAbilities(g, 0, perm(g, liz)).find((a) => a.ability.unattach)!;
+    perform(g, 0, { type: 'activate', perm: liz.id, ability: un.index, targets: [] });
+    resolveAll(g);
+    expect(isCreature(liz)).toBe(true);
+
+    const eq = inHand(g, card({ name: 'Lama', manaCost: '{1}', cmc: 1, typeLine: 'Artifact — Equipment', oracleText: 'For Mirrodin!\nEquipped creature gets +1/+1.\nEquip {2}' }));
+    perform(g, 0, { type: 'cast', card: eq.id });
+    resolveAll(g);
+    const rebel = g.battlefield.find((x) => x.obj.card.name.includes('Ribelle'))!;
+    expect(perm(g, eq).attachedTo).toBe(rebel.obj.id);
+    expect(power(rebel)).toBe(3);
+
+    const fungus = onField(g, card({ name: 'Fungo', typeLine: 'Creature — Fungus', oracleText: 'At the beginning of your upkeep, put a spore counter on Fungo.\nRemove three spore counters from Fungo: Create a 1/1 green Saproling creature token.', power: '1', toughness: '1' }));
+    const fp = perm(g, fungus);
+    expect(activatableAbilities(g, 0, fp).length).toBe(0);
+    fp.named = { spore: 3 };
+    const sap = activatableAbilities(g, 0, fp)[0];
+    perform(g, 0, { type: 'activate', perm: fungus.id, ability: sap.index, targets: [] });
+    resolveAll(g);
+    expect(fp.named.spore).toBe(0);
+    expect(g.battlefield.some((x) => x.obj.card.name.includes('Saproling'))).toBe(true);
+
+    const sp = onField(g, card({ name: 'Miriade', typeLine: 'Creature — Spirit', oracleText: 'Myriad', power: '2', toughness: '2' }));
+    g.step = 'attack';
+    perform(g, 0, { type: 'declareAttackers', attacks: [{ attacker: sp.id, defender: 1 }] });
+    resolveAll(g);
+    expect(g.attacks.length).toBe(3);
   });
 });

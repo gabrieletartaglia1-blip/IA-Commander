@@ -54,6 +54,9 @@ import {
   foretellable,
   ninjutsuOptions,
   creatureTypesFor,
+  transmutableCards,
+  casualtyCandidates,
+  bargainCandidates,
 } from '@iac/engine';
 import type { ActivatedAbility, Attack, Block, CardObject, Choice, Effect, GameState, ManaSymbol, Permanent, PlayerId, PlayerSetup, StackItem, TargetRef } from '@iac/engine';
 import { CardPreview, ManaCost } from './Mana.tsx';
@@ -172,7 +175,7 @@ type Mode =
       resolveMode?: number;
     }
   /** Carta in mano con più scelte: lanciarla (in un modo, con X o kicker) o ciclarla. */
-  | { kind: 'handMenu'; obj: CardObject; castable: boolean; cyclable: boolean; x: number; kicked: boolean; buyback?: boolean; morph?: boolean }
+  | { kind: 'handMenu'; obj: CardObject; castable: boolean; cyclable: boolean; x: number; kicked: boolean; buyback?: boolean; morph?: boolean; offspring?: boolean; casualty?: boolean; bargain?: boolean }
   /** Abilità modale in cima alla pila: scegli il modo. */
   | { kind: 'resolveMode' }
   | { kind: 'payLife'; obj: CardObject; n: number }
@@ -182,7 +185,7 @@ type Mode =
   | { kind: 'block'; blocks: Block[]; selected?: number }
   | { kind: 'discard'; cards: number[] }
   /** Scegli dei tuoi permanenti per pagare un costo: chi equipaggia, chi va in stazione, cosa sacrificare. */
-  | { kind: 'pick'; title: string; cands: number[]; chosen: number[]; /** Forza totale richiesta (Equipaggio); senza: se ne sceglie uno. */ power?: number; done: (ids: number[]) => void }
+  | { kind: 'pick'; title: string; cands: number[]; chosen: number[]; /** Forza totale richiesta (Equipaggio); senza: se ne sceglie uno. */ power?: number; done: (ids: number[]) => void; /** Si può non scegliere niente. */ skip?: () => void }
   /** Scegli delle carte da un elenco (cimitero, grimorio, mano). */
   | { kind: 'cardPick'; title: string; cards: CardObject[]; n: number; chosen: number[]; done: (ids: number[]) => void }
   /** Abilità −X di un planeswalker: scegli X. */
@@ -197,6 +200,15 @@ interface CastOpts {
   dash?: boolean;
   entwine?: boolean;
   exile?: number[];
+  bestow?: boolean;
+  warp?: boolean;
+  blitz?: boolean;
+  offspring?: boolean;
+  casualty?: number;
+  bargain?: number;
+  /** Vittima/Patteggiare: chiedere cosa sacrificare. */
+  askCasualty?: boolean;
+  askBargain?: boolean;
 }
 
 /** Le scelte del lancio come campi dell'azione 'cast'. */
@@ -211,6 +223,12 @@ function castFields(castMode: number | undefined, o: CastOpts) {
     ...(o.dash && { dash: true }),
     ...(o.entwine && { entwine: true }),
     ...(o.exile && { exile: o.exile }),
+    ...(o.bestow && { bestow: true }),
+    ...(o.warp && { warp: true }),
+    ...(o.blitz && { blitz: true }),
+    ...(o.offspring && { offspring: true }),
+    ...(o.casualty !== undefined && { casualty: o.casualty }),
+    ...(o.bargain !== undefined && { bargain: o.bargain }),
   };
 }
 
@@ -298,6 +316,7 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
   const plotIds = new Set(plottable(s, ME).map((o) => o.id));
   const graveIds = new Set(graveReturnable(s, ME).map((o) => o.id));
   const foretellIds = new Set(foretellable(s, ME).map((o) => o.id));
+  const transmuteIds = new Set(transmutableCards(s, ME).map((o) => o.id));
   const me = s.players[ME];
 
   const clickHand = (o: CardObject) => {
@@ -316,13 +335,22 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
     const sc = scriptFor(o.card);
     const morph = morphable.has(o.id);
     const alt = suspendIds.has(o.id) || plotIds.has(o.id) || foretellIds.has(o.id);
-    const choices = modeCount(castView(s, o)) > 0 || sc.xCount > 0 || !!sc.kicker || !!sc.buyback || morph || !!sc.evoke || !!sc.dash || !!sc.entwine || alt;
+    const choices = modeCount(castView(s, o)) > 0 || sc.xCount > 0 || !!sc.kicker || !!sc.buyback || morph || !!sc.evoke || !!sc.dash || !!sc.entwine || alt || !!sc.bestow || !!sc.warp || !!sc.blitz || !!sc.offspring || !!sc.casualty || !!sc.bargain || transmuteIds.has(o.id);
     if (castable.has(o.id) && !canCycle && !choices) return castWith(o);
-    if (castable.has(o.id) || canCycle || morph || alt) setMode({ kind: 'handMenu', obj: o, castable: castable.has(o.id), cyclable: canCycle, x: maxX(s, ME, o), kicked: false, morph });
+    if (castable.has(o.id) || canCycle || morph || alt || transmuteIds.has(o.id)) setMode({ kind: 'handMenu', obj: o, castable: castable.has(o.id), cyclable: canCycle, x: maxX(s, ME, o), kicked: false, morph });
   };
 
   /** Lancia una carta nel modo indicato (con X e kicker), chiedendo i bersagli se servono. */
-  const castWith = (o: CardObject, castMode?: number, opts: CastOpts = {}) => {
+  const castWith = (o: CardObject, castMode?: number, opts: CastOpts = {}): void => {
+    if (opts.askCasualty) {
+      const cands = casualtyCandidates(s, ME, o).map((p) => p.obj.id);
+      return setMode({ kind: 'pick', title: `${o.card.name}: vittima ${scriptFor(o.card).casualty}, scegli la creatura da sacrificare per copiarla`, cands, chosen: [], done: ([id]) => castWith(o, castMode, { ...opts, askCasualty: false, casualty: id }), skip: () => castWith(o, castMode, { ...opts, askCasualty: false }) });
+    }
+    if (opts.askBargain) {
+      const cands = bargainCandidates(s, ME).map((p) => p.obj.id);
+      return setMode({ kind: 'pick', title: `${o.card.name}: patteggiare, scegli un artefatto, un incantesimo o una pedina da sacrificare`, cands, chosen: [], done: ([id]) => castWith(o, castMode, { ...opts, askBargain: false, bargain: id }), skip: () => castWith(o, castMode, { ...opts, askBargain: false }) });
+    }
+    if (opts.bestow) return setMode({ kind: 'target', obj: o, effects: [{ kind: 'attach', target: 'creature' }], chosen: [], castMode, cast: opts });
     if (scriptFor(o.card).sacrificeCreature && opts.sacrifice === undefined) {
       const cands = creaturesOf(s, ME).map((p) => p.obj.id);
       return setMode({ kind: 'pick', title: `${o.card.name}: scegli la creatura da sacrificare`, cands, chosen: [], done: ([id]) => castWith(o, castMode, { ...opts, sacrifice: id }) });
@@ -565,7 +593,7 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
                   {inGY && castable.has(o.id) && <span className="tile-badge">{graveBadge(s, o)}</span>}
                   {inGY && !castable.has(o.id) && unearthIds.has(o.id) && <span className="tile-badge">Dissotterra {scriptFor(o.card).unearth}</span>}
                   {inGY && !castable.has(o.id) && !unearthIds.has(o.id) && graveIds.has(o.id) && <span className="tile-badge">Riprendi in mano {scriptFor(o.card).graveReturn?.cost}</span>}
-                  {me.exile.includes(o) && <span className="tile-badge">{altCast(s, o) === 'foretold' ? `Predetta: ${scriptFor(o.card).foretell}` : 'Complottata: gratis'}</span>}
+                  {me.exile.includes(o) && <span className="tile-badge">{o.prepCopyOf !== undefined ? 'Preparata: copia della magia' : (s.warped ?? []).some((w) => w.obj === o.id) ? 'Curvatura: lanciala dall\'esilio' : altCast(s, o) === 'foretold' ? `Predetta: ${scriptFor(o.card).foretell}` : 'Complottata: gratis'}</span>}
                   {!scriptFor(o.card).fullySupported && <span className="tile-warn" title="Alcune abilità di questa carta non sono ancora gestite">⚠</span>}
                 </button>
               );
@@ -681,14 +709,15 @@ function ChoicePanel({ s, text, c, act }: { s: GameState; text: string; c: Choic
         </>
       );
     case 'card': {
-      const zone = c.zone === 'library' ? me.library : c.zone === 'graveyard' ? me.graveyard : c.zone === 'hand' ? me.hand : me.exile;
+      const zp = c.from !== undefined ? s.players[c.from] : me;
+      const zone = c.zone === 'library' ? zp.library : c.zone === 'graveyard' ? zp.graveyard : c.zone === 'hand' ? zp.hand : zp.exile;
       const cards = zone.filter((o) => c.ids.includes(o.id)).sort((a, b) => a.card.name.localeCompare(b.card.name));
       const max = c.max ?? 1;
       return (
         <>
           <span><b>{text}</b>{max > 1 && ` (${chosen.length} scelte)`}</span>
           <CardList cards={cards} chosen={chosen} onToggle={(id) => (max === 1 ? setChosen([id]) : toggle(id, max))} />
-          <button className="primary" disabled={!chosen.length} onClick={() => pick(chosen)}>{c.dest === 'battlefield' ? 'Metti sul campo' : 'Prendi'}</button>
+          <button className="primary" disabled={!chosen.length} onClick={() => pick(chosen)}>{c.dest === 'battlefield' ? 'Metti sul campo' : c.dest === 'discard' ? 'Scarta' : 'Prendi'}</button>
           {(c.optional || !cards.length) && <button onClick={() => pick([])}>Nessuna</button>}
         </>
       );
@@ -705,6 +734,15 @@ function ChoicePanel({ s, text, c, act }: { s: GameState; text: string; c: Choic
     }
     case 'sacrifice': {
       const cards = c.ids.map((id) => findPerm(s, id)?.obj).filter((o): o is CardObject => !!o);
+      if (c.why === 'devour') {
+        return (
+          <>
+            <span><b>{text}</b> ({chosen.length} scelte)</span>
+            <CardList cards={cards} chosen={chosen} onToggle={(id) => toggle(id, cards.length)} />
+            <button className="primary" onClick={() => pick(chosen)}>{chosen.length ? 'Divora' : 'Nessuna'}</button>
+          </>
+        );
+      }
       const need = c.why === 'edict' ? Math.min(c.n ?? 1, cards.length) : 1;
       return (
         <>
@@ -794,7 +832,8 @@ function Controls({
     const n = modeCount(mode.obj);
     const cyc = sc.cycling;
     const top = maxX(s, ME, mode.obj, mode.kicked);
-    const opts: CastOpts = { ...(sc.xCount && { x: Math.min(mode.x, top) }), ...(mode.kicked && { kicked: true }), ...(mode.buyback && { buyback: true }) };
+    const opts: CastOpts = { ...(sc.xCount && { x: Math.min(mode.x, top) }), ...(mode.kicked && { kicked: true }), ...(mode.buyback && { buyback: true }), ...(mode.offspring && { offspring: true }), ...(mode.casualty && { askCasualty: true }), ...(mode.bargain && { askBargain: true }) };
+    const inHand = s.players[ME].hand.includes(mode.obj);
     return (
       <>
         <span><b>{mode.obj.card.name}</b>:</span>
@@ -809,7 +848,26 @@ function Controls({
             <input type="checkbox" checked={mode.kicked} onChange={(e) => setMode({ ...mode, kicked: e.target.checked, x: maxX(s, ME, mode.obj, e.target.checked) })} /> Kicker {sc.kicker}
           </label>
         )}
-        {mode.castable && !n && (!(sc.evoke || sc.dash) || !!planCast(s, ME, mode.obj, opts)) && <button className="primary" onClick={() => castWith(mode.obj, undefined, opts)}>Lancia</button>}
+        {mode.castable && sc.offspring && (
+          <label className="x-pick">
+            <input type="checkbox" checked={!!mode.offspring} onChange={(e) => setMode({ ...mode, offspring: e.target.checked })} /> Prole {sc.offspring}
+          </label>
+        )}
+        {mode.castable && !!sc.casualty && casualtyCandidates(s, ME, mode.obj).length > 0 && (
+          <label className="x-pick">
+            <input type="checkbox" checked={!!mode.casualty} onChange={(e) => setMode({ ...mode, casualty: e.target.checked })} /> Vittima {sc.casualty} (copia)
+          </label>
+        )}
+        {mode.castable && sc.bargain && bargainCandidates(s, ME).length > 0 && (
+          <label className="x-pick">
+            <input type="checkbox" checked={!!mode.bargain} onChange={(e) => setMode({ ...mode, bargain: e.target.checked })} /> Patteggiare
+          </label>
+        )}
+        {mode.castable && !n && (!(sc.evoke || sc.dash || sc.warp || sc.blitz || sc.bestow) || !!planCast(s, ME, mode.obj, opts)) && <button className="primary" onClick={() => castWith(mode.obj, undefined, opts)}>Lancia</button>}
+        {mode.castable && sc.bestow && !!planCast(s, ME, mode.obj, { bestow: true }) && <button onClick={() => castWith(mode.obj, undefined, { ...opts, bestow: true })}>Conferisci {sc.bestow}</button>}
+        {mode.castable && inHand && sc.warp && !!planCast(s, ME, mode.obj, { warp: true }) && <button onClick={() => castWith(mode.obj, undefined, { ...opts, warp: true })} title="A fine turno va in esilio; da un prossimo turno la puoi rilanciare">Curvatura {sc.warp}</button>}
+        {mode.castable && inHand && sc.blitz && !!planCast(s, ME, mode.obj, { blitz: true }) && <button onClick={() => castWith(mode.obj, undefined, { ...opts, blitz: true })} title="Rapidità e pesca quando muore; si sacrifica a fine turno">Lampo di guerra {sc.blitz}</button>}
+        {sc.transmute && transmutableCards(s, ME).some((o) => o.id === mode.obj.id) && <button onClick={() => act({ type: 'transmute', card: mode.obj.id })} title="Scartala e cerca una carta con lo stesso valore di mana">Trasmuta {sc.transmute}</button>}
         {mode.castable && sc.dash && !!planCast(s, ME, mode.obj, { dash: true }) && <button onClick={() => castWith(mode.obj, undefined, { dash: true })}>Scatto {sc.dash}</button>}
         {sc.suspend && suspendable(s, ME).some((o) => o.id === mode.obj.id) && <button onClick={() => act({ type: 'suspend', card: mode.obj.id })}>Sospendi ({sc.suspend.n}) {sc.suspend.cost}</button>}
         {sc.plot && plottable(s, ME).some((o) => o.id === mode.obj.id) && <button onClick={() => act({ type: 'plot', card: mode.obj.id })}>Complotta {sc.plot}</button>}
@@ -818,6 +876,7 @@ function Controls({
         {mode.castable && sc.evoke && !!planCast(s, ME, mode.obj, { evoke: true }) && <button onClick={() => castWith(mode.obj, undefined, { evoke: true })}>Evoca {sc.evoke}</button>}
         {mode.castable && Array.from({ length: n }, (_, i) => {
           const label = modeLabel(mode.obj, i);
+          if (sc.modeCosts && !planCast(s, ME, mode.obj, { ...opts, mode: i })) return null;
           return (
             <button key={i} onClick={() => castWith(mode.obj, i, opts)} title={label}>
               {label.length > 60 ? `${label.slice(0, 57)}…` : label}
@@ -884,6 +943,7 @@ function Controls({
             Conferma
           </button>
         )}
+        {mode.skip && <button onClick={mode.skip}>Nessuno</button>}
         <button onClick={() => setMode({ kind: 'idle' })}>Annulla</button>
       </>
     );

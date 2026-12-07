@@ -5,7 +5,7 @@
 import type { Effect } from './abilities.ts';
 import { X_N, effectNeedsTarget, scriptFor, withX } from './abilities.ts';
 import {
-  canBlock, castView, creatureTypesFor, ninjutsuOptions, canPayUpkeep, canTurnFaceUp, sacrificeCandidates, unearthable, suspendable, graveReturnable, castableCards, colorsOf, costOf, creaturesOf, crewPick, morphCastable, stationCrew, findPerm, hasKw, isCreature, isLand, isType, legalTargets,
+  canBlock, castView, casualtyCandidates, bargainCandidates, creatureTypesFor, ninjutsuOptions, canPayUpkeep, canTurnFaceUp, sacrificeCandidates, unearthable, suspendable, graveReturnable, castableCards, colorsOf, costOf, creaturesOf, crewPick, morphCastable, stationCrew, findPerm, hasKw, isCreature, isLand, isType, legalTargets,
   MAX_HAND, activatableAbilities, maxX, modalEffects, modeCount, mulliganBottom, mustAttack, opponents, perform, planCast, playableLands,
   possibleAttackers, power, spellEffectsOf, stackTargetsNeeded, toughness,
 } from './game.ts';
@@ -147,6 +147,14 @@ function bestTarget(state: GameState, me: PlayerId, e: Effect, source?: CardObje
     }
     return best;
   }
+  if (e.kind === 'chooseDiscard') {
+    const t = opts.map((x) => ({ t: x, n: state.players[x.id].hand.length + threat(state, me, x.id) * 0.1 })).sort((a, b) => b.n - a.n)[0];
+    return t && state.players[t.t.id].hand.length ? { t: t.t, v: 2 } : undefined;
+  }
+  if (e.kind === 'stun') {
+    const best = opts.map((t) => findPerm(state, t.id)!).filter((p) => p && p.controller !== me).sort((a, b) => permValue(b) - permValue(a))[0];
+    return best ? { t: { kind: 'perm', id: best.obj.id }, v: permValue(best) * 0.4 } : undefined;
+  }
   if (e.kind === 'threaten') {
     // Prende in prestito la creatura avversaria più forte, solo se può ancora attaccare in questo turno.
     if (state.active !== me || state.step !== 'main1') return undefined;
@@ -228,13 +236,27 @@ function castOptions(state: GameState, me: PlayerId): Option[] {
   const out: Option[] = [];
   for (const obj of castableCards(state, me)) {
     const s = scriptFor(obj.card);
-    const variants: { kicked: boolean; x: number; evoke?: boolean }[] = [];
-    if (planCast(state, me, obj)) variants.push({ kicked: false, x: maxX(state, me, obj) });
+    const variants: { kicked: boolean; x: number; evoke?: boolean; extra?: Extra }[] = [];
+    const base: Extra = {};
+    if (s.offspring && planCast(state, me, obj, { offspring: true })) base.offspring = true;
+    const tokenVictim = (cands: Permanent[]) => cands.filter((c) => c.obj.token || c.obj.isToken).sort((a, b) => permValue(a) - permValue(b))[0];
+    if (s.casualty) {
+      const v = tokenVictim(casualtyCandidates(state, me, obj));
+      if (v) base.casualty = v.obj.id;
+    }
+    if (s.bargain) {
+      const v = tokenVictim(bargainCandidates(state, me));
+      if (v) base.bargain = v.obj.id;
+    }
+    if (planCast(state, me, obj)) variants.push({ kicked: false, x: maxX(state, me, obj), extra: base });
+    const hand = state.players[me].hand.includes(obj);
+    if (s.blitz && hand && planCast(state, me, obj, { blitz: true })) variants.push({ kicked: false, x: 0, extra: { blitz: true } });
+    if (s.warp && hand && !planCast(state, me, obj) && planCast(state, me, obj, { warp: true })) variants.push({ kicked: false, x: 0, extra: { warp: true } });
     if (s.kicker && planCast(state, me, obj, { kicked: true })) variants.push({ kicked: true, x: maxX(state, me, obj, true) });
     if (s.evoke && state.players[me].hand.includes(obj) && planCast(state, me, obj, { evoke: true })) variants.push({ kicked: false, x: 0, evoke: true });
     let best: Option | undefined;
     for (const v of variants) {
-      const o = castOption(state, me, obj, v.kicked, v.x, v.evoke);
+      const o = castOption(state, me, obj, v.kicked, v.x, v.evoke, v.extra);
       if (o && (!best || o.score > best.score)) best = o;
     }
     if (best) out.push(best);
@@ -243,7 +265,9 @@ function castOptions(state: GameState, me: PlayerId): Option[] {
 }
 
 /** Valuta una carta lanciata con queste scelte (kicker, X): il miglior modo e i bersagli. */
-function castOption(state: GameState, me: PlayerId, obj: CardObject, kicked: boolean, x: number, evoke = false): Option | undefined {
+type Extra = { blitz?: boolean; warp?: boolean; offspring?: boolean; casualty?: number; bargain?: number };
+
+function castOption(state: GameState, me: PlayerId, obj: CardObject, kicked: boolean, x: number, evoke = false, extra: Extra = {}): Option | undefined {
   {
     const view = castView(state, obj);
     const s = scriptFor(view.card);
@@ -257,6 +281,8 @@ function castOption(state: GameState, me: PlayerId, obj: CardObject, kicked: boo
     const modes = nModes ? [...Array(nModes).keys()] : [undefined];
     let bestMode: { mode?: number; score: number; targets: TargetRef[] } | undefined;
     for (const mode of modes) {
+      if (mode !== undefined && s.modeCosts && !planCast(state, me, obj, { x, kicked, mode, ...extra, casualty: undefined, bargain: undefined })) continue;
+      if (mode !== undefined && s.modesBothIfCommander && (s.modeChoices?.[mode]?.length ?? 0) > 1 && !state.battlefield.some((p) => p.controller === me && p.obj.isCommander)) continue;
       let ms = 0;
       const ts: TargetRef[] = [];
       let mok = true;
@@ -286,6 +312,9 @@ function castOption(state: GameState, me: PlayerId, obj: CardObject, kicked: boo
       for (const e of etb.filter(effectNeedsTarget)) score += bestTarget(state, me, e)?.v ?? 0;
       for (const e of etb) score += effectScore(state, me, e);
     }
+    if (extra.offspring) score += 1.5;
+    if (extra.casualty !== undefined || extra.bargain !== undefined) score += 1;
+    if (extra.blitz) score -= 1;
     if (evoke) score -= 1.5; // con Evocare resta solo l'abilità "quando entra"
     else if (isCreature(view)) {
       const ewc = s.statics.entersWithCounters;
@@ -303,7 +332,7 @@ function castOption(state: GameState, me: PlayerId, obj: CardObject, kicked: boo
     if (obj.isCommander) score += 3;
     if (isSpell && score < 2.5) return undefined; // non sprecare una magia senza un buon motivo
     return {
-      action: { type: 'cast', card: obj.id, targets, ...(bestMode?.mode !== undefined && { mode: bestMode.mode }), ...(x && { x }), ...(kicked && { kicked }), ...(evoke && { evoke }) },
+      action: { type: 'cast', card: obj.id, targets, ...(bestMode?.mode !== undefined && { mode: bestMode.mode }), ...(x && { x }), ...(kicked && { kicked }), ...(evoke && { evoke }), ...extra },
       score,
     };
   }
@@ -523,6 +552,13 @@ function aiPick(state: GameState, me: PlayerId, c: Choice): (number | string)[] 
     case 'protector':
       return [c.options[0]];
     case 'card': {
+      if (c.dest === 'discard') {
+        const zp = c.from !== undefined ? state.players[c.from] : p;
+        const cards = zp.hand.filter((o) => c.ids.includes(o.id));
+        if (c.from !== undefined) return cards.sort((a, b) => b.card.cmc - a.card.cmc).slice(0, 1).map((o) => o.id);
+        const land = cards.find((o) => isLand(o) && state.battlefield.filter((x) => x.controller === me && isLand(x.obj)).length >= 6);
+        return land ? [land.id] : [];
+      }
       const zone = c.zone === 'library' ? p.library : c.zone === 'graveyard' ? p.graveyard : p.exile;
       const best = zone.filter((o) => c.ids.includes(o.id)).sort((a, b) => b.card.cmc - a.card.cmc)[0];
       return best ? [best.id] : [];
@@ -530,9 +566,10 @@ function aiPick(state: GameState, me: PlayerId, c: Choice): (number | string)[] 
     case 'discard':
       return [...p.hand].sort((a, b) => a.card.cmc - b.card.cmc).slice(0, c.n).map((o) => o.id);
     case 'sacrifice':
+      if (c.why === 'devour') return c.ids.map((id) => findPerm(state, id)).filter((x): x is Permanent => !!x && (!!x.obj.token || !!x.obj.isToken) && power(x) <= 1).map((x) => x.obj.id);
       return [];
     case 'yesno':
-      return c.why === 'explore' ? [] : ['yes'];
+      return c.why === 'explore' || c.why === 'graft' ? [] : ['yes'];
   }
 }
 
