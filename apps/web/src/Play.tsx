@@ -16,6 +16,10 @@ import {
   MAX_HAND,
   perform,
   playableLands,
+  alt10Usable,
+  impulseCards10,
+  additionalSacrifice,
+  pitchCards10,
   possibleAttackers,
   power,
   randomDeck,
@@ -207,6 +211,8 @@ interface CastOpts {
   offspring?: boolean;
   casualty?: number;
   bargain?: number;
+  /** Ondata 10: costo alternativo. */
+  alt10?: boolean;
   /** Vittima/Patteggiare: chiedere cosa sacrificare. */
   askCasualty?: boolean;
   askBargain?: boolean;
@@ -221,6 +227,7 @@ function castFields(castMode: number | undefined, o: CastOpts) {
     ...(o.buyback && { buyback: true }),
     ...(o.sacrifice !== undefined && { sacrifice: o.sacrifice }),
     ...(o.evoke && { evoke: true }),
+    ...(o.alt10 && { alt10: true }),
     ...(o.dash && { dash: true }),
     ...(o.entwine && { entwine: true }),
     ...(o.exile && { exile: o.exile }),
@@ -338,7 +345,7 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
     const sc = scriptFor(o.card);
     const morph = morphable.has(o.id);
     const alt = suspendIds.has(o.id) || plotIds.has(o.id) || foretellIds.has(o.id);
-    const choices = modeCount(castView(s, o)) > 0 || sc.xCount > 0 || !!sc.kicker || !!sc.buyback || morph || !!sc.evoke || !!sc.dash || !!sc.entwine || alt || !!sc.bestow || !!sc.warp || !!sc.blitz || !!sc.offspring || !!sc.casualty || !!sc.bargain || transmuteIds.has(o.id);
+    const choices = modeCount(castView(s, o)) > 0 || sc.xCount > 0 || !!sc.kicker || !!sc.buyback || morph || !!sc.evoke || !!sc.dash || !!sc.entwine || alt || !!sc.bestow || !!sc.warp || !!sc.blitz || !!sc.offspring || !!sc.casualty || !!sc.bargain || !!sc.alt10 || !!sc.xLife || transmuteIds.has(o.id);
     if (castable.has(o.id) && !canCycle && !choices) return castWith(o);
     if (castable.has(o.id) || canCycle || morph || alt || transmuteIds.has(o.id) || channelIds.has(o.id)) setMode({ kind: 'handMenu', obj: o, castable: castable.has(o.id), cyclable: canCycle, x: maxX(s, ME, o), kicked: false, morph });
   };
@@ -355,8 +362,9 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
     }
     if (opts.bestow) return setMode({ kind: 'target', obj: o, effects: [{ kind: 'attach', target: 'creature' }], chosen: [], castMode, cast: opts });
     if (scriptFor(o.card).sacrificeCreature && opts.sacrifice === undefined) {
-      const cands = creaturesOf(s, ME).map((p) => p.obj.id);
-      return setMode({ kind: 'pick', title: `${o.card.name}: scegli la creatura da sacrificare`, cands, chosen: [], done: ([id]) => castWith(o, castMode, { ...opts, sacrifice: id }) });
+      const cands = additionalSacrifice(s, ME, o).map((p) => p.obj.id);
+      const what = scriptFor(o.card).sacrificeFilter === 'land' ? 'la terra' : scriptFor(o.card).sacrificeFilter === 'artifact or creature' ? "l'artefatto o la creatura" : 'la creatura';
+      return setMode({ kind: 'pick', title: `${o.card.name}: scegli ${what} da sacrificare`, cands, chosen: [], done: ([id]) => castWith(o, castMode, { ...opts, sacrifice: id }) });
     }
     const esc = scriptFor(o.card).escape;
     if (altCast(s, o) === 'escape' && esc && !opts.exile) {
@@ -569,7 +577,7 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
             <Controls s={s} mode={mode} myTurn={myTurnToAct} act={act} setMode={setMode} skipTarget={skipTarget} resolveTop={resolveTop} resolveWithMode={resolveWithMode} activate={activate} castWith={castWith} />
           </div>
           <div className="hand">
-            {[...me.commandZone, ...me.hand, ...me.graveyard.filter((o) => castable.has(o.id) || unearthIds.has(o.id) || graveIds.has(o.id) || lands.has(o.id)), ...me.exile.filter((o) => castable.has(o.id))].map((o) => {
+            {[...me.commandZone, ...me.hand, ...me.graveyard.filter((o) => castable.has(o.id) || unearthIds.has(o.id) || graveIds.has(o.id) || lands.has(o.id)), ...me.exile.filter((o) => castable.has(o.id) || lands.has(o.id)), ...impulseCards10(s, ME).filter((o) => !me.exile.includes(o)), ...(me.library[0] && (castable.has(me.library[0].id) || lands.has(me.library[0].id)) ? [me.library[0]] : [])].map((o) => {
               const inCZ = me.commandZone.includes(o);
               const inGY = me.graveyard.includes(o);
               const cls = [
@@ -596,7 +604,9 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
                   {inGY && castable.has(o.id) && <span className="tile-badge">{graveBadge(s, o)}</span>}
                   {inGY && !castable.has(o.id) && unearthIds.has(o.id) && <span className="tile-badge">Dissotterra {scriptFor(o.card).unearth}</span>}
                   {inGY && !castable.has(o.id) && !unearthIds.has(o.id) && graveIds.has(o.id) && <span className="tile-badge">Riprendi in mano {scriptFor(o.card).graveReturn?.cost}</span>}
-                  {me.exile.includes(o) && <span className="tile-badge">{o.prepCopyOf !== undefined ? 'Preparata: copia della magia' : (s.warped ?? []).some((w) => w.obj === o.id) ? 'Curvatura: lanciala dall\'esilio' : altCast(s, o) === 'foretold' ? `Predetta: ${scriptFor(o.card).foretell}` : 'Complottata: gratis'}</span>}
+                  {me.library[0] === o && <span className="tile-badge">Cima del grimorio</span>}
+                  {!me.exile.includes(o) && impulseCards10(s, ME).includes(o) && <span className="tile-badge">Esiliata: giocala in questo turno</span>}
+                  {me.exile.includes(o) && <span className="tile-badge">{impulseCards10(s, ME).includes(o) ? 'Esiliata: giocala in questo turno' : o.prepCopyOf !== undefined ? 'Preparata: copia della magia' : (s.warped ?? []).some((w) => w.obj === o.id) ? 'Curvatura: lanciala dall\'esilio' : altCast(s, o) === 'foretold' ? `Predetta: ${scriptFor(o.card).foretell}` : 'Complottata: gratis'}</span>}
                   {!scriptFor(o.card).fullySupported && <span className="tile-warn" title="Alcune abilità di questa carta non sono ancora gestite">⚠</span>}
                 </button>
               );
@@ -766,6 +776,24 @@ function ChoicePanel({ s, text, c, act }: { s: GameState; text: string; c: Choic
         </>
       );
     }
+    case 'opt': {
+      if (c.max === 1) {
+        return (
+          <>
+            <span><b>{text}</b></span>
+            {c.options.map((o, i) => <button key={i} className={i === 0 ? 'primary' : ''} onClick={() => pick([i])}>{o}</button>)}
+            {c.min === 0 && <button onClick={() => pick([])}>Nessuna</button>}
+          </>
+        );
+      }
+      return (
+        <>
+          <span><b>{text}</b> ({chosen.length} scelte)</span>
+          {c.options.map((o, i) => <button key={i} className={chosen.includes(i) ? 'primary' : ''} onClick={() => toggle(i, c.max)}>{o}</button>)}
+          <button className="primary" disabled={chosen.length < Math.min(c.min, c.options.length)} onClick={() => pick(chosen)}>Conferma</button>
+        </>
+      );
+    }
     case 'yesno':
       return (
         <>
@@ -845,14 +873,14 @@ function Controls({
     const n = modeCount(mode.obj);
     const cyc = sc.cycling;
     const top = maxX(s, ME, mode.obj, mode.kicked);
-    const opts: CastOpts = { ...(sc.xCount && { x: Math.min(mode.x, top) }), ...(mode.kicked && { kicked: true }), ...(mode.buyback && { buyback: true }), ...(mode.offspring && { offspring: true }), ...(mode.casualty && { askCasualty: true }), ...(mode.bargain && { askBargain: true }) };
+    const opts: CastOpts = { ...((sc.xCount || sc.xLife) && { x: Math.min(mode.x, top) }), ...(mode.kicked && { kicked: true }), ...(mode.buyback && { buyback: true }), ...(mode.offspring && { offspring: true }), ...(mode.casualty && { askCasualty: true }), ...(mode.bargain && { askBargain: true }) };
     const inHand = s.players[ME].hand.includes(mode.obj);
     return (
       <>
         <span><b>{mode.obj.card.name}</b>:</span>
-        {mode.castable && sc.xCount > 0 && (
+        {mode.castable && (sc.xCount > 0 || !!sc.xLife) && (
           <label className="x-pick">
-            X = <input type="number" min={0} max={top} value={Math.min(mode.x, top)} onChange={(e) => setMode({ ...mode, x: Math.max(0, Math.min(top, Number(e.target.value) || 0)) })} />
+            X{sc.xLife ? ' (punti vita)' : ''} = <input type="number" min={0} max={top} value={Math.min(mode.x, top)} onChange={(e) => setMode({ ...mode, x: Math.max(0, Math.min(top, Number(e.target.value) || 0)) })} />
             <span className="muted small">(max {top})</span>
           </label>
         )}
@@ -876,7 +904,20 @@ function Controls({
             <input type="checkbox" checked={!!mode.bargain} onChange={(e) => setMode({ ...mode, bargain: e.target.checked })} /> Patteggiare
           </label>
         )}
-        {mode.castable && !n && (!(sc.evoke || sc.dash || sc.warp || sc.blitz || sc.bestow) || !!planCast(s, ME, mode.obj, opts)) && <button className="primary" onClick={() => castWith(mode.obj, undefined, opts)}>Lancia</button>}
+        {mode.castable && !n && (!(sc.evoke || sc.dash || sc.warp || sc.blitz || sc.bestow || sc.alt10) || !!planCast(s, ME, mode.obj, opts)) && <button className="primary" onClick={() => castWith(mode.obj, undefined, opts)}>Lancia</button>}
+        {mode.castable && sc.alt10 && alt10Usable(s, ME, mode.obj) && !!planCast(s, ME, mode.obj, { alt10: true }) && (
+          <button
+            onClick={() => {
+              const a = sc.alt10!;
+              if (a.kind === 'overload') return act({ type: 'cast', card: mode.obj.id, targets: [], alt10: true });
+              if (a.pitch) return setMode({ kind: 'cardPick', title: `${mode.obj.card.name}: scegli la carta blu da esiliare dalla mano`, cards: pitchCards10(s, ME, mode.obj), n: 1, chosen: [], done: (ids) => castWith(mode.obj, undefined, { alt10: true, exile: ids }) });
+              castWith(mode.obj, undefined, { alt10: true });
+            }}
+            title="Costo alternativo"
+          >
+            {sc.alt10.kind === 'overload' ? `Sovraccarico ${sc.alt10.mana}` : [sc.alt10.life && `Paga ${sc.alt10.life} punti vita`, sc.alt10.pitch && 'esilia una carta blu', sc.alt10.mana && `paga ${sc.alt10.mana}`].filter(Boolean).join(' e ') || 'Lancia gratis'}
+          </button>
+        )}
         {mode.castable && sc.bestow && !!planCast(s, ME, mode.obj, { bestow: true }) && <button onClick={() => castWith(mode.obj, undefined, { ...opts, bestow: true })}>Conferisci {sc.bestow}</button>}
         {mode.castable && inHand && sc.warp && !!planCast(s, ME, mode.obj, { warp: true }) && <button onClick={() => castWith(mode.obj, undefined, { ...opts, warp: true })} title="A fine turno va in esilio; da un prossimo turno la puoi rilanciare">Curvatura {sc.warp}</button>}
         {mode.castable && inHand && sc.blitz && !!planCast(s, ME, mode.obj, { blitz: true }) && <button onClick={() => castWith(mode.obj, undefined, { ...opts, blitz: true })} title="Rapidità e pesca quando muore; si sacrifica a fine turno">Lampo di guerra {sc.blitz}</button>}

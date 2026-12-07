@@ -1,7 +1,7 @@
 import type { Color } from '@iac/cards';
 import type { ManaAbility, ManaSymbol } from './abilities.ts';
 import { gateOpenFor, scriptFor } from './abilities.ts';
-import type { GameState, Permanent, PlayerId } from './types.ts';
+import type { CardObject, GameState, Permanent, PlayerId } from './types.ts';
 
 export interface ManaCost {
   generic: number;
@@ -90,7 +90,7 @@ function manaSources0(state: GameState, player: PlayerId, exclude: Permanent | u
     if (perm.controller !== player || perm === exclude || !canTapForMana(state, perm)) continue;
     // Una sola abilità per permanente (serve un solo {T}): la più flessibile.
     const options = manaAbilitiesOf(state, perm)
-      .filter((a) => gateOpenFor(perm.obj, a.gate))
+      .filter((a) => gateOpenFor(perm.obj, a.gate) && (!a.spendOnly || spendOk10(state, FOR_OBJ, a.spendOnly, perm)))
       .map((ability) => ({ ability, produces: abilityProduces(state, player, ability, perm) }))
       .filter((x) => x.produces.length > 0)
       .sort((a, b) => flex(b.produces, b.ability) - flex(a.produces, a.ability));
@@ -139,13 +139,34 @@ export interface PaymentOptions {
   convoke?: boolean;
   /** Improvvisare: gli artefatti non TAPpati pagano {1}. */
   improvise?: boolean;
+  /** Ondata 10: la magia che si paga (per il mana con restrizione di spesa). */
+  forObj?: CardObject;
+}
+
+/** Ondata 10: la magia che si sta pagando adesso (undefined = non è una magia). */
+let FOR_OBJ: CardObject | undefined;
+
+/** Il mana con "Spend this mana only to cast …" può pagare questa magia? */
+export function spendOk10(state: GameState, obj: CardObject | undefined, only: string, src: Permanent): boolean {
+  if (!obj) return false;
+  const tl = obj.card.faces?.[0]?.typeLine ?? obj.card.typeLine;
+  if (only === 'legendary') return /\bLegendary\b/.test(tl);
+  if (only === 'chosenCreature') return /\bCreature\b/.test(tl) && (!src.chosenType || new RegExp(`\\b${src.chosenType}\\b`).test(tl) || /\bChangeling\b/i.test(obj.card.oracleText));
+  if (only === 'monoChosen') return obj.card.colors.length === 1 && (!src.chosenColor || obj.card.colors[0] === src.chosenColor);
+  return true;
 }
 
 export function planPayment(state: GameState, player: PlayerId, cost: ManaCost, exclude?: Permanent, opts: PaymentOptions = {}): PaymentPlan | undefined {
   const { rest, used } = applyPool(state.players[player].manaPool ?? [], cost);
   // Due tentativi golosi: prima risparmiando le fonti con costo di attivazione, poi usandole per prime.
-  const plan = tryPlan(state, player, rest, false, exclude, opts) ?? tryPlan(state, player, rest, true, exclude, opts);
-  return plan && { tap: plan.tap, pool: used };
+  const prev = FOR_OBJ;
+  FOR_OBJ = opts.forObj;
+  try {
+    const plan = tryPlan(state, player, rest, false, exclude, opts) ?? tryPlan(state, player, rest, true, exclude, opts);
+    return plan && { tap: plan.tap, pool: used };
+  } finally {
+    FOR_OBJ = prev;
+  }
 }
 
 /** Creature che possono convocare (anche appena entrate), come fonti di "mana". */
@@ -388,6 +409,7 @@ function granted9(state: GameState, perm: Permanent): ManaAbility[] {
     if (!f) continue;
     const mine = w.controller === perm.controller;
     if (mine && f.grantMana === 'lands' && land) out.push({ genericCost: 0, produces: [[...ALL_COLORS]] });
+    if (mine && f.worldTree && land && state.battlefield.filter((x) => x.controller === w.controller && /\bLand\b/.test(x.obj.card.typeLine)).length >= 6) out.push({ genericCost: 0, produces: [[...ALL_COLORS]] });
     if (mine && f.grantMana === 'creatures' && isCre(perm)) out.push({ genericCost: 0, produces: [[...ALL_COLORS]] });
     if (mine && f.grantMana === 'tokens' && (perm.obj.token || perm.obj.isToken)) out.push({ genericCost: 0, produces: [['G']] });
     if (mine && f.grantMana === 'countered' && isCre(perm) && ((perm.counters ?? 0) !== 0 || Object.values(perm.named ?? {}).some((n) => n > 0))) out.push({ genericCost: 0, produces: [['G']] });

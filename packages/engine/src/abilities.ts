@@ -66,6 +66,8 @@ export interface ManaAbility {
   fromHand?: boolean;
   /** Restrizione di spesa: solo per queste magie (non applicata: il mana resta utilizzabile solo se la restrizione è rispettata). */
   spendOnly?: string;
+  /** Ondata 10: la magia pagata con questo mana non può essere neutralizzata. */
+  spendUncounter?: boolean;
 }
 
 /** Un'abilità attivata "costo: effetto" che non produce mana. */
@@ -109,10 +111,16 @@ export interface ActivatedAbility {
   threshold?: boolean;
   /** Riconfigurare: si stacca e torna creatura. */
   unattach?: boolean;
+  /** Ondata 10: "Activate only if …" ('power4' | 'artifacts3'). */
+  requires10?: string;
+  /** Ondata 10: costo "Exile ~". */
+  exileSelf10?: boolean;
 }
 
 /** Bonus che un Equipaggiamento dà alla creatura equipaggiata. */
 export interface EquipBonus {
+  /** Ondata 10: protezione temporanea da questi colori. */
+  prot10?: Color[];
   power: number;
   toughness: number;
   keywords: Keyword[];
@@ -199,6 +207,21 @@ export interface SelfStatics {
 }
 
 /** Regole statiche dell'ondata 9 (chiave = regola; valore = parametro). */
+/** Ondata 10: costo alternativo di una magia. */
+export interface Alt10 {
+  kind: 'overload' | 'alt';
+  /** Mana da pagare al posto del costo (vuoto = nulla). */
+  mana: string;
+  /** Punti vita da pagare. */
+  life?: number;
+  /** Esilia una carta di questo colore dalla mano. */
+  pitch?: string;
+  /** Condizione: 'notYourTurn' | 'swamp' | 'creatures13' | 'opp3spells'. */
+  cond?: string;
+  /** Sovraccarico: gli effetti con "each" al posto di "target". */
+  effects?: Effect[];
+}
+
 export interface W9Flags {
   /** Pedine: moltiplicatore (2 = il doppio, 3 = il triplo) e pedine extra. */
   tokenMult?: number;
@@ -270,9 +293,25 @@ export interface W9Flags {
   /** Creature con forza minore di questa non possono bloccare le tue. */
   lambholt?: boolean;
   /** Puoi lanciare magie creatura del tipo scelto / artefatti dalla cima. */
-  castFromTop?: 'chosenTypeCreature' | 'artifactColorless';
+  castFromTop?: 'chosenTypeCreature' | 'artifactColorless' | 'citadel';
   /** Guarda la cima del grimorio quando vuoi. */
   lookTop?: boolean;
+  /** Ondata 10: +P/+T per ogni oggetto contato (Storm-Kiln Artist, Faeburrow Elder). */
+  selfPer?: { what: string; p: number; t: number };
+  /** Ondata 10: dal cimitero, con una terra di quel tipo, le tue creature hanno questa abilità (Anger, Wonder). */
+  fromGrave?: { kw: Keyword; land: string };
+  /** Ondata 10: le tue creature non pedina hanno sommossa. */
+  riotAll?: boolean;
+  /** Ondata 10: le altre tue creature del tipo scelto entrano con un segnalino +1/+1 in più. */
+  mimic?: boolean;
+  /** Ondata 10: le tue creature possono usare le abilità come se avessero rapidità. */
+  elixir?: boolean;
+  /** Ondata 10: con sei o più terre, le tue terre producono mana di ogni colore. */
+  worldTree?: boolean;
+  /** Ondata 10: le tue creature del colore scelto prendono +P/+T. */
+  colorAnthem?: { p: number; t: number };
+  /** Ondata 10: Coat of Arms. */
+  coatOfArms?: boolean;
 }
 
 /** Effetto statico sulle tue creature ("Creatures you control get +1/+1"). */
@@ -439,7 +478,7 @@ export type Effect =
   /** Neutralizza una magia con filtro speciale (colore, valore di mana). */
   | { kind: 'counterSpecial'; filter: string }
   /** Effetto scritto per una carta (ondata 9): `id` + parametri numerici. */
-  | { kind: 'c9'; id: string; n?: number; m?: number; target?: PermanentFilter | 'player' | 'opponent' | 'spell' | 'graveCard' | 'any'; s?: string };
+  | { kind: 'c9'; id: string; n?: number; m?: number; target?: PermanentFilter | 'player' | 'opponent' | 'spell' | 'graveCard' | 'any'; s?: string; inner?: Effect[] };
 
 /** Quando si innesca un'abilità. */
 export type TriggerEvent =
@@ -452,10 +491,14 @@ export type TriggerEvent =
   | 'draw' | 'creatureCombatDamage'
   /** Ondata 9. */
   | 'loseLife' | 'permDies' | 'permEtb' | 'oppUpkeep' | 'eachUpkeep' | 'beginCombat' | 'firstMain' | 'eachDrawStep' | 'creatureAttacks'
-  | 'enchantedAttacks' | 'equippedDies' | 'equippedCombatDamage' | 'becomesTapped' | 'oppSearch' | 'enchantedAttacked' | 'equippedAttacks';
+  | 'enchantedAttacks' | 'equippedDies' | 'equippedCombatDamage' | 'becomesTapped' | 'oppSearch' | 'enchantedAttacked' | 'equippedAttacks'
+  /** Ondata 10: una o più tue creature infliggono danno da combattimento a un giocatore. */
+  | 'oneOrMoreCombat';
 
 /** Per gli eventi su altri oggetti: di chi devono essere e se contano anche questo permanente. */
 export interface TriggerFilter {
+  /** Ondata 10: solo oggetti del tipo di creatura scelto per questo permanente. */
+  chosenType10?: boolean;
   /** 'you' = tuoi, 'any' = di chiunque, 'opponent' = di un avversario. */
   whose: 'you' | 'any' | 'opponent';
   /** "another": non questo permanente. */
@@ -468,6 +511,8 @@ export interface TriggerFilter {
   subtype?: string;
   /** Forza minima della creatura che entra. */
   powerMin?: number;
+  /** Ondata 10: forza massima della creatura che entra. */
+  powerMax10?: number;
   /** Ondata 9: forza / valore di mana massimi, colore, una volta per turno, seconda magia del turno. */
   powerMax?: number;
   mvMax?: number;
@@ -511,6 +556,10 @@ export type EntersTappedUnless =
   | { kind: 'basicLandsAtLeast'; n: number }
   | { kind: 'controlLandType'; types: string[] }
   | { kind: 'payLife'; n: number }
+  /** Ondata 10: nei primi tre turni del giocatore. */
+  | { kind: 'earlyTurns' }
+  /** Ondata 10: puoi rivelare una carta di quei tipi dalla mano. */
+  | { kind: 'revealType'; types: string[] }
   | { kind: 'never' };
 
 export function effectNeedsTarget(e: Effect): boolean {
@@ -613,8 +662,18 @@ export interface CardScript {
   protection?: Color[];
   /** Non può essere neutralizzata. */
   uncounterable?: boolean;
+  /** Ondata 10: costo alternativo (Sovraccarico, Force of Will, Snuff Out…). */
+  alt10?: Alt10;
+  /** Ondata 10: X si paga in punti vita (Toxic Deluge). */
+  xLife?: boolean;
+  /** Ondata 10: entra come copia (Phyrexian Metamorph, Spark Double, Sculpting Steel, Mockingbird). */
+  clone10?: { from: 'artifactOrCreature' | 'creatureOrPwYou' | 'artifact' | 'creatureMv'; extra?: 'artifact' | 'counter' | 'bird' };
   /** "Esilia ~": la magia va in esilio invece che nel cimitero. */
   selfExile?: boolean;
+  /** Ondata 10: Mox Diamond (scarta una terra o va nel cimitero). */
+  moxDiamond10?: boolean;
+  /** Ondata 10: dopo la risoluzione si mescola nel grimorio (Green Sun's Zenith). */
+  shuffleSelf10?: boolean;
   /** Scavare: carte esiliate dal cimitero pagano il generico. */
   delve?: boolean;
   /** Improvvisare: artefatti TAPpati pagano il generico. */
@@ -691,7 +750,8 @@ const BASIC_TYPES: Record<string, Color> = { Plains: 'W', Island: 'U', Swamp: 'B
 
 /** Testo normalizzato: nome della carta e "this creature/spell…" diventano "~", niente testo di richiamo. */
 export function normalizeText(card: Card, text: string, faceName?: string): string[] {
-  const names = [card.name, faceName, card.name.split(' // ')[0], card.name.split(',')[0]].filter(Boolean) as string[];
+  const legend = /\bLegendary\b/.test(card.typeLine);
+  const names = [card.name, faceName, card.name.split(' // ')[0], card.name.split(',')[0], legend && / of (?:the )?/.test(card.name) && card.name.split(' of ')[0].length >= 4 && card.name.split(' of ')[0]].filter(Boolean) as string[];
   let t = text.replace(/\([^)]*\)/g, '');
   for (const n of names.sort((a, b) => b.length - a.length)) t = t.split(n).join('~');
   t = t.replace(/\bthis (creature|artifact|enchantment|land|permanent|spell|planeswalker|card|aura|equipment|vehicle|class|spacecraft|saga|battle|siege|room|case|background|role|token|food|clue|treasure|attraction|contraption|fortification|curse|shrine|mount|ship|plan|sphere|shard|rune|cartouche|trap|lesson|adventure|omen|emblem)\b/gi, '~');
@@ -743,6 +803,8 @@ function parseManaWhat(what: string, genericCost: number): ManaAbility | undefin
 
 /** Un filtro di permanenti scritto a parole, scomposto. */
 export interface FilterSpec {
+  /** Ondata 10: le terre devono essere non base. */
+  nonbasic10?: boolean;
   types: string[];
   /** Tipi esclusi ("nonland", "nonblack" è un colore). */
   notTypes: string[];
@@ -794,6 +856,10 @@ export function filterSpec(f: string): FilterSpec | undefined {
   take(/ (an opponent controls|you control|you don't control)$/, (x) => (spec.who = x[1] === 'you control' ? 'you' : x[1] === 'an opponent controls' ? 'opponent' : 'notYou'));
   take(/,? or creature with flying$/, () => (spec.flyingCreature = true));
   take(/^tapped /, () => (spec.tapped = true));
+  if (/\bnonbasic land\b/.test(s)) {
+    spec.nonbasic10 = true;
+    s = s.replace(/\bnonbasic land\b/, 'land');
+  }
   take(/^another /, () => (spec.other = true));
   take(/^other /, () => (spec.other = true));
   take(/^legendary /, () => (spec.legendary = true));
@@ -867,6 +933,7 @@ function filterMap(t: string): PermanentFilter | undefined {
 export function parseEffectSentence(sentence: string): Effect[] | undefined {
   const s = sentence.trim().replace(/\.$/, '').replace(/\b[Uu]p to one target\b/g, (x) => (x[0] === 'U' ? 'Target' : 'target'));
   let m: RegExpExecArray | null;
+  { const w10 = /^[A-Z]/.test(s) ? parseEffect10(s) : undefined; if (w10) return w10; }
   if ((m = new RegExp(`^Each player draws ${NUM_RE} cards?$`).exec(s))) return [{ kind: 'playerDraw', n: num(m[1]), who: 'each' }];
   if ((m = new RegExp(`^Target player draws ${NUM_RE} cards?$`).exec(s))) return [{ kind: 'playerDraw', n: num(m[1]), who: 'target' }];
   if ((m = new RegExp(`^Target (player|opponent) discards ${NUM_RE} cards?$`).exec(s))) return [{ kind: 'playerDiscard', n: num(m[2]), who: m[1] === 'player' ? 'target' : 'opponent' }];
@@ -1269,8 +1336,10 @@ function parseActivated(line: string): ActivatedAbility | undefined {
     if (/^(?:\{(?:\d+|[WUBRGC]|[WUBRG]\/P|2\/[WUBRG]|[WUBRG]\/[WUBRG])\})+$/.test(pt)) ab.mana += pt;
     else if (pt === '{T}') ab.tap = true;
     else if (pt === 'Sacrifice ~') ab.sacrifice = true;
+    else if (pt === 'Exile ~') ab.exileSelf10 = true;
+    else if (pt === 'Remove a +1/+1 counter from ~') ab.removeCounters = { name: '+1/+1', n: 1 };
     else if ((rc = new RegExp(`^Remove ${NUM_RE} ([a-z]+) counters? from ~$`).exec(pt)) && rc[2] !== 'loyalty') ab.removeCounters = { name: rc[2], n: num(rc[1]) };
-    else if (/^Sacrifice (?:a|an|another) (land|creature|artifact|enchantment|permanent|nonland permanent|[A-Z][a-z]+)$/.test(pt)) ab.sacCost = pt.replace(/^Sacrifice (?:a|an) /, '').replace(/^Sacrifice another /, 'another ');
+    else if (/^Sacrifice (?:a|an|another) (land|creature|artifact|enchantment|permanent|nonland permanent|token|black creature|[A-Z][a-z]+)$/.test(pt)) ab.sacCost = pt.replace(/^Sacrifice (?:a|an) /, '').replace(/^Sacrifice another /, 'another ');
     else if (/^Pay (\d+) life$/.test(pt)) ab.payLife = Number(/\d+/.exec(pt)![0]);
     else if (/^Pay (?:\{E\})+$/.test(pt)) ab.energy = (pt.length - 4) / 3;
     else if (/^Discard a card$/.test(pt)) ab.discard = 1;
@@ -1285,6 +1354,11 @@ function parseActivated(line: string): ActivatedAbility | undefined {
     ab.oncePerTurn = true;
     body = body.replace(/ Activate only once each turn\.$/, '');
   }
+  const req10 = / Activate only if you control (a creature with power 4 or greater|three or more artifacts)\.?$/.exec(body);
+  if (req10) {
+    ab.requires10 = req10[1].startsWith('a creature') ? 'power4' : 'artifacts3';
+    body = body.slice(0, req10.index);
+  }
   if (/ Activate only as a sorcery\.$/.test(body)) {
     ab.sorcery = true;
     body = body.replace(/ Activate only as a sorcery\.$/, '');
@@ -1298,6 +1372,7 @@ function parseActivated(line: string): ActivatedAbility | undefined {
 const TRIGGERS: [RegExp, TriggerEvent[]][] = [
   [/^When(?:ever)? ~ enters(?: the battlefield)? or attacks, (.+)$/, ['etb', 'attacks']],
   [/^When(?:ever)? ~ enters(?: the battlefield)? or dies, (.+)$/, ['etb', 'dies']],
+  [/^When ~ enters(?: the battlefield)? or is put into a graveyard from the battlefield, (.+)$/, ['etb', 'dies']],
   [/^When(?:ever)? ~ enters(?: the battlefield)?, (.+)$/, ['etb']],
   [/^When(?:ever)? ~ dies, (.+)$/, ['dies']],
   [/^When ~ is put into a graveyard from the battlefield, (.+)$/, ['dies']],
@@ -1307,6 +1382,7 @@ const TRIGGERS: [RegExp, TriggerEvent[]][] = [
   [/^Whenever ~ attacks, (.+)$/, ['attacks']],
   [/^At the beginning of your upkeep, (.+)$/, ['upkeep']],
   [/^At the beginning of your end step, (.+)$/, ['endStep']],
+  [/^At the beginning of your (?:first|precombat) main phase, (.+)$/, ['firstMain']],
   [/^At the beginning of the end step, (.+)$/, ['endStep']],
   [/^Whenever ~ deals combat damage to a player, (.+)$/, ['combatDamagePlayer']],
 ];
@@ -1371,7 +1447,7 @@ function kwList(s: string): Keyword[] | undefined {
 }
 
 /** Più frasi separate da punto: tutte devono essere riconosciute. */
-function parseEffects(text: string): Effect[] | undefined {
+export function parseEffects(text: string): Effect[] | undefined {
   // Prima prova la riga intera (alcune forme contengono più frasi), poi frase per frase.
   // "It deals/gets …" all'inizio è la carta stessa; "… counter on it" solo se non c'è un bersaglio a cui riferirsi.
   text = text.replace(/^[Ii]t (deals|gets|gains|explores|fights)\b/, '~ $1');
@@ -1461,7 +1537,7 @@ function parseModal(raw: string): { head: string; modal: Modal; commanderBoth?: 
   const rep = /^(.*?)[Cc]hoose (two|three|four)\. You may choose the same mode more than once\.\n(.+)$/s.exec(raw);
   const m = rep ?? /^(.*?)[Cc]hoose (one|two|three|one or both|one or more|any number) —\n(.+)$/s.exec(raw);
   if (!m) return undefined;
-  const modes = m[3].split('\n').map((l) => parseEffects(l.replace(/^•\s*/, '')));
+  const modes = m[3].split('\n').map((l) => parseEffects(l.replace(/^•\s*/, '').replace(/^[A-Z][A-Za-z' -]+ — /, '')));
   if (!modes.every((x): x is Effect[] => !!x && x.length > 0)) return undefined;
   return { head: m[1].trim(), modal: { modes, choices: rep ? repeatChoices(num(m[2]), modes.length) : modalChoices(m[2], modes.length) } };
 }
@@ -1817,6 +1893,12 @@ export function scriptFor(card: Card): CardScript {
         for (const event of head.events) script.triggers.push({ event, effects: [], text: line, supported: true, modal: modal.modal });
         return;
       }
+      for (const [re, event, mk] of WATCHERS) {
+        const wm = re.exec(`${modal.head} draw a card`);
+        if (!wm) continue;
+        script.triggers.push({ event, filter: mk(wm), effects: [], text: line, supported: true, modal: modal.modal });
+        return;
+      }
     }
     const bonus = parseEquipBonus(line);
     if (bonus) {
@@ -1932,7 +2014,7 @@ export function scriptFor(card: Card): CardScript {
   }
   // Una X che non viene dal costo ("dove X è…") non la sappiamo ancora calcolare.
   const allEffects = [...script.spellEffects, ...script.triggers.flatMap((t) => t.effects), ...script.activated.flatMap((a) => a.effects), ...(script.modes ?? []).flat(), ...(script.kickedEffects ?? [])];
-  if (!script.hasX && (usesX(allEffects) || script.statics.entersWithCounters === X_N)) script.unsupported.push('X non pagata');
+  if (!script.hasX && !script.xLife && (usesX(allEffects) || script.statics.entersWithCounters === X_N)) script.unsupported.push('X non pagata');
   if (script.hasX && (script.flashback || script.kicker)) script.unsupported.push('Costo con X e costo alternativo');
   script.fullySupported = script.unsupported.length === 0;
   cache.set(card, script);
@@ -1974,6 +2056,8 @@ function tokenSpec(s: string): { power: number; toughness: number; name: string;
 function parseEffect9(s: string): Effect[] | undefined {
   let m: RegExpExecArray | null;
   s = s.charAt(0).toUpperCase() + s.slice(1);
+  const w10 = parseEffect10(s);
+  if (w10) return w10;
   if ((m = /^~ deals (\d+) damage to you$/.exec(s))) return [C9('selfDamage', { n: Number(m[1]) })];
   if (/^Each opponent loses X life, where X is your devotion to black\. You gain life equal to the life lost this way$/.test(s)) return [C9('grayMerchant')];
   if (/^You may put a land card from your hand onto the battlefield$/.test(s)) return [C9('landFromHand')];
@@ -2173,6 +2257,7 @@ function parseMana9(l: string): ManaAbility | undefined {
 
 /** Righe intere dell'ondata 9 (regole statiche, abilità innescate, attivate): true se la riga è gestita. */
 function handleLine9(script: CardScript, l0: string, isSpell: boolean): boolean {
+  if (handleLine10(script, l0, isSpell)) return true;
   let m: RegExpExecArray | null;
   const st = script.statics;
   const w9 = (): W9Flags => (st.w9 ??= {});
@@ -2355,6 +2440,222 @@ function handleLine9(script: CardScript, l0: string, isSpell: boolean): boolean 
   }
   if ((m = /^((?:\{[^}]+\})+): Return ~ from your graveyard to the battlefield tapped$/.exec(l0))) {
     script.graveReturn = { cost: m[1], sorcery: false, battlefield: true };
+    return true;
+  }
+  return false;
+}
+
+// ───────────────────────── Ondata 10 ─────────────────────────
+
+const cap = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
+
+function parseEffect10(s: string): Effect[] | undefined {
+  let m: RegExpExecArray | null;
+  if (/^All creatures get -X\/-X until end of turn$/.test(s)) return [C9('allMinus', { n: X_N })];
+  if ((m = /^Put a \+1\/\+1 counter on each ([A-Z][a-z]+) creature you control$/.exec(s))) return [C9('counterEachType', { s: m[1] })];
+  if (/^Create a token that's a copy of target creature\. If ~ was kicked, create five of those tokens instead$/.test(s)) return [C9('copyToken', { target: 'creature' })];
+  if (/^Destroy each nonland permanent with mana value 2 or less\. Add \{B\} or \{G\} for each permanent destroyed this way$/.test(s)) return [C9('culling')];
+  if (/^Reveal the top five cards of your library\. An opponent separates those cards into two piles\. Put one pile into your hand and the other into your graveyard$/.test(s)) return [C9('factOrFiction')];
+  if (/^You and target opponent each draw a card$/.test(s)) return [{ kind: 'draw', n: 1 }, C9('targetDraws', { target: 'opponent' })];
+  if (/^The next spell you cast this turn can't be countered$/.test(s)) return [C9('uncounterNext')];
+  if (/^Copy target instant or sorcery spell\. You may choose new targets for the copy$/.test(s)) return [C9('copySpell', { target: 'spell' })];
+  if (/^Copy target instant or sorcery spell, then return it to its owner's hand\. You may choose new targets for the copy$/.test(s)) return [C9('copySpell', { target: 'spell', n: 1 })];
+  if (/^Destroy target artifact, enchantment, or nonbasic land an opponent controls\. That player may search their library for a land card with a basic land type, put it onto the battlefield, then shuffle$/.test(s)) return [C9('destroyThenSearch', { target: 'artifact, enchantment, or nonbasic land an opponent controls', s: 'that' })];
+  if (/^Destroy target nonbasic land an opponent controls\. (?:Each player searches their library for a basic land card, puts it onto the battlefield, then shuffles|That land's controller may search their library for a basic land card, put it onto the battlefield, then shuffle\. You may search your library for a basic land card, put it onto the battlefield, then shuffle)$/.test(s)) return [C9('destroyThenSearch', { target: 'nonbasic land an opponent controls', s: 'both' })];
+  if (/^Mill three cards, then return a creature or planeswalker card from your graveyard to your hand$/.test(s)) return [{ kind: 'mill', n: 3 } as Effect, C9('graveToHandCP')];
+  if (/^Create two 1\/1 colorless Spirit creature tokens\. They gain haste until end of turn$/.test(s)) return [C9('sokenzan')];
+  if (/^Target player mills cards equal to the sacrificed creature's power$/.test(s)) return [C9('millSacPower', { target: 'player' })];
+  if (/^Draw cards equal to the sacrificed creature's power, then discard three cards$/.test(s)) return [C9('greaterGood')];
+  if (/^Create a token that's a copy of equipped creature, except the token isn't legendary\. That token gains haste$/.test(s)) return [C9('helm')];
+  if (/^Put a \+1\/\+1 counter on each creature you control\. Those creatures gain vigilance until end of turn$/.test(s)) return [C9('counterEachVig')];
+  if (/^Look at the top X cards of your library, where X is your devotion to blue\. Put up to one of them on top of your library and the rest on the bottom of your library in a random order\. If X is greater than or equal to the number of cards in your library, you win the game$/.test(s)) return [C9('thassa')];
+  if (/^(?:You may choose new targets for target spell or ability|Change the target of target spell or ability with a single target)$/.test(s)) return [C9('retarget', { target: 'spell' })];
+  if (/^Change the target of target spell with a single target\. You lose life equal to that spell's mana value$/.test(s)) return [C9('retarget', { target: 'spell', n: 1 })];
+  if (/^Draw a card, then you lose life equal to the number of cards in your hand$/.test(s)) return [{ kind: 'draw', n: 1 }, C9('loseHandSize')];
+  if ((m = new RegExp(`^Sacrifice ${NUMW} lands$`).exec(s))) return [C9('sacLands', { n: num(m[1]) })];
+  if (/^Each player sacrifices all permanents they control that are one or more colors$/.test(s)) return [C9('allIsDust')];
+  if (/^Target opponent sacrifices a creature or planeswalker of their choice, discards a card, and loses 3 life\. You draw a card and gain 3 life$/.test(s)) return [C9('archon', { target: 'opponent' })];
+  if (/^Create that many Treasure tokens$/i.test(s)) return [C9('treasureThatMuch')];
+  if ((m = /^You may draw (two|three) cards\. If you do, discard (a card|two cards)$/.exec(s))) return [C9('may', { inner: [{ kind: 'draw', n: num(m[1]) }, ...(parseEffects(`Discard ${m[2]}.`) ?? [])] })];
+  if ((m = /^You may sacrifice an? (land|creature|artifact)\. If you do, (.+)$/.exec(s))) {
+    const inner = parseEffects(cap(m[2]));
+    return inner && [C9('sacMay', { s: m[1], inner })];
+  }
+  if (/^Draw cards equal to the greatest toughness among creatures you control, then put any number of creature cards from your hand onto the battlefield$/.test(s)) return [C9('lastMarch')];
+  if (/^Return target spell to its owner's hand$/.test(s)) return [C9('bounceSpell', { target: 'spell' })];
+  if ((m = new RegExp(`^Look at the top ${NUMW} cards of your library\\. Put ${NUMW} of them into your hand and the rest on the bottom of your library in (?:any|a random) order$`).exec(s))) return [C9('digN', { n: num(m[1]), m: num(m[2]) })];
+  if (/^Each creature you control with power 4 or greater gets \+1\/\+1 and gains trample until end of turn$/.test(s)) return [C9('goreclaw')];
+  if ((m = /^You gain (\d+) life for each spell you've cast this turn$/.exec(s))) return [C9('gainPerSpell', { n: Number(m[1]) })];
+  if ((m = /^(?:Ferocious — )?You gain (\d+) life for each creature you control with power 4 or greater$/.exec(s))) return [C9('gainPerBig', { n: Number(m[1]) })];
+  if (/^Target creature you control deals damage equal to its power to each other creature and each opponent$/.test(s)) return [C9('ignition', { target: 'creature you control' })];
+  if (/^Each player exiles all creature cards from their graveyard, then sacrifices all creatures they control, then puts all cards they exiled this way onto the battlefield$/.test(s)) return [C9('livingDeath')];
+  if (/^Target creature you control gains protection from the color of your choice until end of turn$/.test(s)) return [C9('protColor', { target: 'creature you control' })];
+  if (/^Draw a card for each creature you control with a \+1\/\+1 counter on (?:it|~)\. Those creatures gain indestructible until end of turn$/.test(s)) return [C9('inspiringCall')];
+  if (/^Draw a card, then put ~ on top of its owner's library$/.test(s)) return [{ kind: 'draw', n: 1 }, C9('selfToTop')];
+  if ((m = /^You may cast a spell with mana value (\d+) or less from your hand without paying its mana cost$/.exec(s))) return [C9('freeFromHand', { n: Number(m[1]) })];
+  if ((m = new RegExp(`^Exile the top (?:${NUMW} )?cards? of your library\\. (?:You may play (?:them|that card|those cards) this turn|Until end of turn, you may play (?:them|that card|those cards))$`).exec(s))) return [C9('impulse', { n: m[1] ? num(m[1]) : 1 })];
+  if (/^(?:Create a Treasure token and )?exile the top card of that player's library\. Until end of turn, you may cast that card$/i.test(s)) return [...(/^Create/.test(s) ? [{ kind: 'treasure', n: 1 } as Effect] : []), C9('impulseThat')];
+  if (/^Exile the top card of your library$/.test(s)) return [C9('exileTopSelf')];
+  if (/^Add \{R\} for each card in target opponent's hand$/.test(s)) return [C9('manaOppHand', { target: 'opponent' })];
+  if (/^Exile all graveyards$/.test(s)) return [C9('exileAllGraves')];
+  if (/^The owner of target permanent shuffles it into their library, then reveals the top card of their library\. If it's a permanent card, they put it onto the battlefield$/.test(s)) return [C9('chaosWarp', { target: 'permanent' })];
+  if (/^Search your library for a basic land card, put it onto the battlefield tapped, then shuffle\. Then if you control four or more lands, untap that land$/.test(s)) return [C9('fabledPassage')];
+  if (/^Draw cards equal to the greatest power among non-Human creatures you control$/.test(s)) return [C9('drawPowerNonHuman')];
+  if ((m = /^Non-Human creatures you control get \+(\d+)\/\+(\d+) until end of turn$/.exec(s))) return [C9('pumpNonHuman', { n: Number(m[1]), m: Number(m[2]) })];
+  if (/^Creatures you control gain lifelink, indestructible, and protection from each color until end of turn$/.test(s)) return [C9('akromaProt')];
+  if (/^Each creature deals 1 damage to its controller$/.test(s)) return [C9('eachCreatureHitsCtrl')];
+  if ((m = /^You may pay \{(\d+)\}\. If you do, (.+)$/.exec(s))) {
+    const inner = parseEffects(cap(m[2]));
+    return inner && [C9('payMay', { n: Number(m[1]), inner })];
+  }
+  if ((m = /^Search your library for a card, put (?:that card|it) (into your hand|into your graveyard), then shuffle$/.exec(s))) {
+    return [{ kind: 'search', n: 1, filter: 'any', dest: m[1] === 'into your hand' ? 'hand' : 'graveyard' }];
+  }
+  if ((m = /^You may (?!cast|play|have|choose|look|reveal)(.+)$/.exec(s))) {
+    const inner = parseEffects(cap(m[1]));
+    if (!inner) return undefined;
+    return inner.some(effectNeedsTarget) ? inner : [C9('may', { inner })];
+  }
+  return undefined;
+}
+
+// ───────────────────────── Ondata 10 ─────────────────────────
+
+const COST_RE = '((?:\\{(?:\\d+|[WUBRGC]|[WUBRG]\\/P|2\\/[WUBRG]|[WUBRG]\\/[WUBRG])\\})+)';
+
+function handleLine10(script: CardScript, l0: string, isSpell: boolean): boolean {
+  let m: RegExpExecArray | null;
+  const w9 = (): W9Flags => (script.statics.w9 ??= {});
+  // Mana con restrizione di spesa.
+  if ((m = /^(\{T\}: Add one mana of any color)\. Spend this mana only to cast (a creature spell of the chosen type|a legendary spell)(?: or activate an ability of a creature source of the chosen type)?(, and that spell can't be countered)?$/.exec(l0))) {
+    const a = parseManaAbility(m[1] + '.') ?? parseMana9(m[1]);
+    if (!a) return false;
+    a.spendOnly = m[2] === 'a legendary spell' ? 'legendary' : 'chosenCreature';
+    if (m[3]) a.spendUncounter = true;
+    script.manaAbilities.push(a);
+    return true;
+  }
+  if ((m = /^(\{T\}: Add one mana of any color in your commander's color identity)\. When that mana is spent to cast a creature spell that shares a creature type with your commander, scry 1$/.exec(l0))) {
+    const a = parseManaAbility(m[1] + '.') ?? parseMana9(m[1]);
+    if (!a) return false;
+    script.manaAbilities.push(a);
+    return true;
+  }
+  // Costi alternativi.
+  if ((m = new RegExp(`^Overload ${COST_RE}$`).exec(l0)) && isSpell) { script.alt10 = { kind: 'overload', mana: m[1] }; return true; }
+  if (/^You may pay 1 life and exile a blue card from your hand rather than pay ~'s mana cost$/.test(l0)) { script.alt10 = { kind: 'alt', mana: '', life: 1, pitch: 'U' }; return true; }
+  if (/^If it's not your turn, you may exile a blue card from your hand rather than pay ~'s mana cost$/.test(l0)) { script.alt10 = { kind: 'alt', mana: '', pitch: 'U', cond: 'notYourTurn' }; return true; }
+  if (/^If you control a Swamp, you may pay 4 life rather than pay ~'s mana cost$/.test(l0)) { script.alt10 = { kind: 'alt', mana: '', life: 4, cond: 'swamp' }; return true; }
+  if (/^You may pay \{B\} rather than pay ~'s mana cost if there are thirteen or more creatures on the battlefield$/.test(l0)) { script.alt10 = { kind: 'alt', mana: '{B}', cond: 'creatures13' }; return true; }
+  if (/^If an opponent cast three or more spells this turn, you may pay \{0\} rather than pay ~'s mana cost$/.test(l0)) { script.alt10 = { kind: 'alt', mana: '', cond: 'opp3spells' }; return true; }
+  // Costi aggiuntivi.
+  if (/^As an additional cost to cast ~, sacrifice a land$/.test(l0)) { script.sacrificeCreature = true; script.sacrificeFilter = 'land'; return true; }
+  if (/^As an additional cost to cast ~, pay X life$/.test(l0)) { script.xLife = true; return true; }
+  if (/^Splice onto Arcane \{.+\}$/.test(l0)) return true;
+  {
+    const dbl: [RegExp, NonNullable<W9Flags['triggerDouble']>][] = [
+      [/^If a triggered ability of another creature you control of the chosen type triggers, it triggers an additional time$/, 'chosenType'],
+      [/^If an artifact or creature entering causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time$/, 'etbArtifactCreature'],
+      [/^If a triggered ability of a Shaman or another Wizard you control triggers, that ability triggers an additional time$/, 'shamanWizard'],
+      [/^If a land entering causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time$/, 'landEtb'],
+      [/^If you casting or copying an instant or sorcery spell causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time$/, 'instantSorcery'],
+      [/^If a triggered ability of a creature you control with power 2 or less triggers, that ability triggers an additional time$/, 'smallPower'],
+      [/^If a triggered ability of a legendary creature you control triggers, that ability triggers an additional time$/, 'legendary'],
+    ];
+    for (const [re, k] of dbl) {
+      if (!re.test(l0)) continue;
+      w9().triggerDouble = k;
+      if (k === 'chosenType') script.chooseType = true;
+      return true;
+    }
+  }
+  if ((m = /^Enchant (Forest|Island|Mountain|Plains|Swamp)$/.exec(l0))) { script.enchant = m[1]; return true; }
+  if (/^If ~ would enter, you may discard a land card instead\. If you do, put ~ onto the battlefield\. If you don't, put it into its owner's graveyard$/.test(l0)) { script.moxDiamond10 = true; return true; }
+  if (/^Each other creature you control of the chosen type enters with an additional \+1\/\+1 counter on it$/.test(l0)) { w9().mimic = true; script.chooseType = true; return true; }
+  if (/^You may activate abilities of creatures you control as though those creatures had haste$/.test(l0)) { w9().elixir = true; return true; }
+  if (/^As long as you control six or more lands, lands you control have "\{T\}: Add one mana of any color\."$/.test(l0)) { w9().worldTree = true; return true; }
+  if (/^Whenever an opponent plays a land, you may put a land card from your hand onto the battlefield$/.test(l0)) { script.triggers.push({ event: 'landfall', filter: { whose: 'opponent' }, effects: [C9('landFromHand')], text: l0, supported: true }); return true; }
+  if (/^Shuffle ~ into its owner's library$/.test(l0) && isSpell) { script.shuffleSelf10 = true; return true; }
+  if ((m = /^(.+\.) Shuffle ~ into its owner's library$/.exec(l0)) && isSpell) {
+    const eff = parseEffects(m[1]);
+    if (!eff) return false;
+    script.spellEffects.push(...eff);
+    script.shuffleSelf10 = true;
+    return true;
+  }
+  if (/^You may have ~ enter as a copy of any artifact or creature on the battlefield, except it's an artifact in addition to its other types$/.test(l0)) { script.clone10 = { from: 'artifactOrCreature', extra: 'artifact' }; return true; }
+  if (/^You may have ~ enter as a copy of any artifact on the battlefield$/.test(l0)) { script.clone10 = { from: 'artifact' }; return true; }
+  if (/^You may have ~ enter as a copy of a creature or planeswalker you control, except it enters with an additional \+1\/\+1 counter on it if it's a creature, it enters with an additional loyalty counter on it if it's a planeswalker, and it isn't legendary$/.test(l0)) { script.clone10 = { from: 'creatureOrPwYou', extra: 'counter' }; return true; }
+  if (/^You may have ~ enter as a copy of any creature on the battlefield with mana value less than or equal to the amount of mana spent to cast ~, except it's a Bird in addition to its other types and it has flying$/.test(l0)) { script.clone10 = { from: 'creatureMv', extra: 'bird' }; return true; }
+  if ((m = /^Creatures you control of the chosen color get \+(\d+)\/\+(\d+)$/.exec(l0))) { w9().colorAnthem = { p: Number(m[1]), t: Number(m[2]) }; script.chooseColor = true; return true; }
+  if (/^Each creature gets \+1\/\+1 for each other creature on the battlefield that shares at least one creature type with it$/.test(l0)) { w9().coatOfArms = true; return true; }
+  if ((m = /^((?:[a-z ]+, )*[a-z ]+), protection from (white|blue|black|red|green)$/i.exec(l0))) {
+    const kws = m[1].toLowerCase().split(/,\s*/);
+    if (!kws.every((k) => (KNOWN_KEYWORDS as readonly string[]).includes(k))) return false;
+    for (const k of kws) script.keywords.add(k as Keyword);
+    script.protection = [...(script.protection ?? []), COLOR_OF[m[2].toLowerCase()] as Color];
+    return true;
+  }
+  if (/^Put a -1\/-1 counter on ~: Untap ~$/.test(l0)) { script.activated.push({ text: l0, mana: '', tap: false, sacrifice: false, payLife: 0, discard: 0, sorcery: false, effects: [C9('minusOneSelf'), C9('untapSelf')] }); return true; }
+  if ((m = /^Whenever ~ or another ([A-Z][a-z]+) you control dies, (.+)$/.exec(l0))) {
+    const eff = parseEffects(cap(m[2]));
+    if (!eff) return false;
+    script.triggers.push({ event: 'dies', effects: eff, text: l0, supported: true }, { event: 'creatureDies', filter: { whose: 'you', other: true, subtype: m[1] }, effects: eff, text: l0, supported: true });
+    return true;
+  }
+  if (/^At the beginning of your (?:first|precombat) main phase, add \{B\} for each charge counter on ~$/.test(l0)) { script.triggers.push({ event: 'firstMain', effects: [C9('blackMarket')], text: l0, supported: true }); return true; }
+  if (/^~ enters(?: the battlefield)? tapped unless it's your first, second, or third turn of the game$/.test(l0)) { script.entersTappedUnless = { kind: 'earlyTurns' }; return true; }
+  if ((m = /^When ~ enters, sacrifice it\. When you do, (search your library for a basic \w+, \w+, or \w+ card, put it onto the battlefield tapped, then shuffle) and you gain 1 life$/.exec(l0))) {
+    const eff = parseEffects(cap(m[1]) + '.');
+    if (!eff) return false;
+    script.triggers.push({ event: 'etb', effects: [C9('sacSelfNow'), ...eff, { kind: 'gainLife', n: 1 }], text: l0, supported: true });
+    return true;
+  }
+  if (/^When ~ enters, each player sacrifices a creature or planeswalker of their choice\. Each player who can't discards a card$/.test(l0)) {
+    script.triggers.push({ event: 'etb', effects: [C9('plagueDiscard'), { kind: 'edict', who: 'each', n: 1, filter: 'creature' }], text: l0, supported: true });
+    return true;
+  }
+  if ((m = /^Whenever another creature you control with power (\d+) or less enters, you may pay \{(\d+)\}\. If you do, draw a card$/.exec(l0))) {
+    script.triggers.push({ event: 'creatureEtb', filter: { whose: 'you', other: true, powerMax10: Number(m[1]) }, effects: [C9('payMay', { n: Number(m[2]), inner: [{ kind: 'draw', n: 1 }] })], text: l0, supported: true });
+    return true;
+  }
+  if (/^Threshold — Add \{B\}\{B\}\{B\}\{B\}\{B\} instead if there are seven or more cards in your graveyard$/.test(l0) && isSpell) { script.spellEffects.push(C9('thresholdBB')); return true; }
+  if (/^At the beginning of each combat, double the power and toughness of each creature you control until end of turn$/.test(l0)) { script.triggers.push({ event: 'beginCombat', effects: [C9('doubleAllMine')], text: l0, supported: true }); return true; }
+  if (/^Whenever ~ or another land you control enters, if you control seven or more lands with different names, create a 2\/2 black Zombie creature token$/.test(l0)) {
+    script.triggers.push({ event: 'etb', effects: [C9('fieldOfDead')], text: l0, supported: true }, { event: 'landfall', filter: { whose: 'you', other: true }, effects: [C9('fieldOfDead')], text: l0, supported: true });
+    return true;
+  }
+  if (/^Whenever you cast a creature spell of the chosen type, draw a card$/.test(l0)) { script.chooseType = true; script.triggers.push({ event: 'cast', filter: { whose: 'you', spell: 'creature', chosenType10: true }, effects: [{ kind: 'draw', n: 1 }], text: l0, supported: true }); return true; }
+  if (/^Whenever a creature you control of the chosen type enters or attacks, draw a card$/.test(l0)) {
+    script.chooseType = true;
+    script.triggers.push({ event: 'creatureEtb', filter: { whose: 'you', chosenType10: true }, effects: [{ kind: 'draw', n: 1 }], text: l0, supported: true }, { event: 'creatureAttacks', filter: { whose: 'you', chosenType10: true }, effects: [{ kind: 'draw', n: 1 }], text: l0, supported: true });
+    return true;
+  }
+  if ((m = /^As ~ enters(?: the battlefield)?, you may reveal an? (\w+) or (\w+) card from your hand\. If you don't, ~ enters(?: the battlefield)? tapped$/.exec(l0))) { script.entersTappedUnless = { kind: 'revealType', types: [m[1], m[2]] }; return true; }
+  if ((m = /^~ gets \+1\/\+(0|1) for each (artifact|land|creature|color among permanents) you control$/.exec(l0))) { w9().selfPer = { what: m[2], p: 1, t: Number(m[1]) }; return true; }
+  if ((m = /^As long as ~ is in your graveyard and you control an? (Mountain|Island|Forest|Plains|Swamp), creatures you control have (haste|flying|trample|first strike)$/.exec(l0))) { w9().fromGrave = { kw: m[2] as Keyword, land: m[1] }; return true; }
+  if (/^Nontoken creatures you control have riot$/.test(l0)) { w9().riotAll = true; return true; }
+  if (/^Counter target spell\. At the beginning of your next main phase, add an amount of \{C\} equal to that spell's mana value$/.test(l0) && isSpell) { script.spellEffects.push({ kind: 'counter', filter: 'spell' }, C9('manaDrain')); return true; }
+  if (/^\{3\}, \{T\}, Pay life equal to the number of colors in your commanders' color identity: Draw a card$/.test(l0)) {
+    script.activated.push({ text: l0, mana: '{3}', tap: true, sacrifice: false, payLife: 0, discard: 0, sorcery: false, effects: [C9('payLifeCI'), { kind: 'draw', n: 1 }] });
+    return true;
+  }
+  if (/^At the beginning of your upkeep, look at the top card of your library\. If it's a creature card of the chosen type, you may reveal it and put it into your hand$/.test(l0)) { script.triggers.push({ event: 'upkeep', effects: [C9('heraldsHorn')], text: l0, supported: true }); return true; }
+  if (/^(?:Landfall — )?Whenever a land you control enters, create a Food token or a Treasure token$/.test(l0)) { script.triggers.push({ event: 'landfall', filter: { whose: 'you' }, effects: [C9('foodOrTreasure')], text: l0, supported: true }); return true; }
+  if ((m = /^Whenever one or more (artifact )?creatures you control deal combat damage to a player, (.+)$/.exec(l0))) {
+    const eff = parseEffects(cap(m[2]));
+    if (!eff) return false;
+    script.triggers.push({ event: 'oneOrMoreCombat', ...(m[1] && { filter: { whose: 'you', spell: 'artifact' } }), effects: eff, text: l0, supported: true });
+    return true;
+  }
+  // Giocare dalla cima del grimorio.
+  if (/^You may play lands from the top of your library$/.test(l0)) { w9().landsFromTop = true; return true; }
+  if (/^You may cast creature spells of the chosen type from the top of your library$/.test(l0)) { w9().castFromTop = 'chosenTypeCreature'; script.chooseType = true; return true; }
+  if (/^You may cast artifact spells and colorless spells from the top of your library$/.test(l0)) { w9().castFromTop = 'artifactColorless'; return true; }
+  if (/^You may play lands and cast spells from the top of your library\. If you cast a spell this way, pay life equal to its mana value rather than pay its mana cost$/.test(l0)) { w9().castFromTop = 'citadel'; return true; }
+  if (/^At the beginning of your draw step, if ~ is tapped, it deals 1 damage to you$/.test(l0)) { script.triggers.push({ event: 'eachDrawStep', effects: [C9('vaultDmg')], text: l0, supported: true }); return true; }
+  if (/^Counter target noncreature spell\. If that spell is countered this way, exile it instead of putting it into its owner's graveyard$/.test(l0) && isSpell) {
+    script.spellEffects.push({ kind: 'counter', filter: 'noncreature spell' });
     return true;
   }
   return false;
