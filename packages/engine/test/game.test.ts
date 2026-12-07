@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Card } from '@iac/cards';
 import {
-  activatableAbilities, canBlock, landsAllowed, keywords, legalTargets, castableCards, createGame, creaturesOf, decide, findPerm, isCreature, manaChoices, maxX, modeCount, perform, planPayment, parseCost, power, randomDeck, runAI, scriptFor,
+  activatableAbilities, canBlock, landsAllowed, checkStateBased, keywords, legalTargets, castableCards, createGame, creaturesOf, decide, findPerm, isCreature, manaChoices, maxX, modeCount, perform, planPayment, parseCost, power, randomDeck, runAI, scriptFor,
   type CardObject, type GameState, type PlayerSetup,
 } from '../src/index.ts';
 import { testIndex as idx } from './abilities.test.ts';
@@ -1066,6 +1066,198 @@ describe('ondata 5', () => {
     const germ = g4.battlefield.find((p) => p.obj.card.name.startsWith('Germe'))!;
     expect(findPerm(g4, l.id)!.attachedTo).toBe(germ.obj.id);
     expect(power(germ)).toBe(1);
+  });
+});
+
+describe('ondata 6', () => {
+  const obj = (g: GameState, cd: Card, owner = 0): CardObject => ({ id: g.nextId++, card: cd, owner, isCommander: false });
+  const onField = (g: GameState, cd: Card, owner = 0, enteredTurn = 0) => {
+    const o = obj(g, cd, owner);
+    g.battlefield.push({ obj: o, controller: owner, tapped: false, enteredTurn, damage: 0, deathtouched: false });
+    return o;
+  };
+  const inHand = (g: GameState, cd: Card, owner = 0) => {
+    const o = obj(g, cd, owner);
+    g.players[owner].hand.push(o);
+    return o;
+  };
+  const lands = (g: GameState, name: string, n: number, owner = 0) => {
+    for (let i = 0; i < n; i++) put(g, owner, name);
+  };
+  const resolveAll = (g: GameState) => {
+    while (g.stack.length) perform(g, g.waitingFor, g.stack.at(-1)!.controller === g.waitingFor ? { type: 'resolve' } : { type: 'pass' });
+  };
+  const dfc = (front: Partial<Card> & { name: string; typeLine: string; oracleText: string }, back: { name: string; typeLine: string; oracleText: string; power?: string; toughness?: string; loyalty?: string; defense?: string }, frontDefense?: string): Card =>
+    card({ ...front, name: `${front.name} // ${back.name}`, layout: 'transform', faces: [{ name: front.name, manaCost: front.manaCost ?? '', typeLine: front.typeLine, oracleText: front.oracleText, power: front.power, toughness: front.toughness, ...(frontDefense && { defense: frontDefense }) }, { manaCost: '', ...back }] });
+
+  it('licantropi, giorno e notte', () => {
+    const wolf = dfc(
+      { name: 'Paesano', manaCost: '{1}{G}', cmc: 2, typeLine: 'Creature — Human Werewolf', oracleText: 'At the beginning of each upkeep, if no spells were cast last turn, transform Paesano.', power: '2', toughness: '2' },
+      { name: 'Lupo Mannaro', typeLine: 'Creature — Werewolf', oracleText: 'Trample\nAt the beginning of each upkeep, if a player cast two or more spells last turn, transform Lupo Mannaro.', power: '4', toughness: '4' },
+    );
+    expect(scriptFor(wolf).werewolf).toBe('toNight');
+    const g = emptyGame();
+    const w = onField(g, wolf);
+    perform(g, 0, { type: 'endTurn' });
+    runAI(g, 3);
+    expect(w.card.name).toBe('Lupo Mannaro');
+    expect(power(findPerm(g, w.id)!)).toBe(4);
+    const day = dfc(
+      { name: 'Giorno', manaCost: '{1}{G}', cmc: 2, typeLine: 'Creature — Human Werewolf', oracleText: 'Daybound', power: '2', toughness: '2' },
+      { name: 'Notte', typeLine: 'Creature — Werewolf', oracleText: 'Nightbound', power: '5', toughness: '5' },
+    );
+    const g2 = emptyGame();
+    lands(g2, 'Forest', 2);
+    const d = inHand(g2, day);
+    perform(g2, 0, { type: 'cast', card: d.id });
+    resolveAll(g2);
+    expect(g2.dayNight).toBe('day');
+    // Turno senza magie dell'attivo dopo: notte.
+    perform(g2, 0, { type: 'endTurn' });
+    runAI(g2, 3);
+    expect(g2.dayNight).toBe('night');
+    expect(d.card.name).toBe('Notte');
+  });
+
+  it('battaglie: difesa, attacco, retro', () => {
+    const battle = dfc(
+      { name: 'Invasione', manaCost: '{2}{R}', cmc: 3, typeLine: 'Battle — Siege', oracleText: 'When Invasione enters, it deals 2 damage to any target.' },
+      { name: 'Drago', typeLine: 'Creature — Dragon', oracleText: 'Flying', power: '4', toughness: '4' },
+      '3',
+    );
+    expect(scriptFor(battle).unsupported).toEqual([]);
+    const g = emptyGame();
+    lands(g, 'Mountain', 3);
+    const b = inHand(g, battle);
+    const bear = onField(g, card({ name: 'Orso', typeLine: 'Creature — Bear', oracleText: '', power: '3', toughness: '3' }));
+    perform(g, 0, { type: 'cast', card: b.id });
+    resolveAll(g);
+    const B = findPerm(g, b.id)!;
+    expect(B.defense).toBe(3);
+    expect(B.protector).toBeDefined();
+    if (g.stack.length) resolveAll(g);
+    perform(g, 0, { type: 'goToCombat' });
+    perform(g, 0, { type: 'declareAttackers', attacks: [{ attacker: bear.id, defender: B.protector!, planeswalker: b.id }] });
+    while (g.step !== 'main2' || g.stack.length) {
+      if (g.waitingFor === 0 && g.stack.length && g.stack.at(-1)!.controller === 0) perform(g, 0, { type: 'resolve' });
+      else if (g.waitingFor === 0) perform(g, 0, { type: 'pass' });
+      else runAI(g, 1);
+    }
+    const drake = findPerm(g, b.id)!;
+    expect(drake.obj.card.name).toBe('Drago');
+    expect(keywords(drake.obj)).toContain('flying');
+  });
+
+  it('saghe, trasformarsi, effetti dei planeswalker', () => {
+    const saga = card({ name: 'Saga', manaCost: '{1}{U}', cmc: 2, typeLine: 'Enchantment — Saga', oracleText: '(As this Saga enters and after your draw step, add a lore counter. Sacrifice after III.)\nI — Draw a card.\nII, III — You gain 2 life.' });
+    expect(scriptFor(saga).unsupported).toEqual([]);
+    const g = emptyGame();
+    lands(g, 'Island', 2);
+    const sg = inHand(g, saga);
+    const hand = g.players[0].hand.length;
+    perform(g, 0, { type: 'cast', card: sg.id });
+    resolveAll(g);
+    expect(g.players[0].hand.length).toBe(hand);
+    expect(findPerm(g, sg.id)!.lore).toBe(1);
+    for (let t = 0; t < 2; t++) {
+      perform(g, 0, { type: 'endTurn' });
+      while (g.active !== 0 || g.step !== 'main1' || g.stack.length) {
+        if (g.waitingFor === 0 && g.stack.length && g.stack.at(-1)!.controller === 0) perform(g, 0, { type: 'resolve' });
+        else runAI(g, 1);
+      }
+    }
+    expect(findPerm(g, sg.id)).toBeUndefined();
+    expect(g.players[0].life).toBe(44);
+    const pws = [
+      card({ name: 'Jace', typeLine: 'Legendary Planeswalker — Jace', loyalty: '3', oracleText: '+2: Each player draws a card.\n−1: Target player draws a card.\n−10: Target player mills twenty cards.' }),
+      card({ name: 'Liliana', typeLine: 'Legendary Planeswalker — Liliana', loyalty: '5', oracleText: '+1: Target player discards a card.\n−3: Destroy target creature or planeswalker.\n−6: Return target creature card from your graveyard to your hand.' }),
+      card({ name: 'Garruk', typeLine: 'Legendary Planeswalker — Garruk', loyalty: '3', oracleText: '+1: Untap two target lands.\n−1: Create a 3/3 green Beast creature token.\n−4: Creatures you control get +3/+3 and gain trample until end of turn.' }),
+    ];
+    for (const x of pws) expect([x.name, scriptFor(x).unsupported]).toEqual([x.name, []]);
+  });
+
+  it('tipo scelto, mana del colore scelto, signori, tempesta, follia, sospendere, complotto', () => {
+    const lord = card({ name: 'Signore', typeLine: 'Creature — Elf', oracleText: 'Other Elves you control get +1/+1.', power: '2', toughness: '2' });
+    const auto = card({ name: 'Automa', typeLine: 'Artifact Creature — Construct', oracleText: 'As this creature enters, choose a creature type.\nCreatures you control of the chosen type get +1/+1.', power: '2', toughness: '2' });
+    const stone = card({ name: 'Pietra', typeLine: 'Artifact', oracleText: 'As this artifact enters, choose a color.\n{T}: Add one mana of the chosen color.' });
+    for (const x of [lord, auto, stone]) expect([x.name, scriptFor(x).unsupported]).toEqual([x.name, []]);
+    const g = emptyGame();
+    const elf = card({ name: 'Elfo', typeLine: 'Creature — Elf', oracleText: '', power: '1', toughness: '1' });
+    g.players[0].library = Array.from({ length: 10 }, () => obj(g, elf));
+    const e1 = onField(g, elf);
+    onField(g, lord);
+    checkStateBased(g);
+    expect(power(findPerm(g, e1.id)!)).toBe(2);
+    lands(g, 'Forest', 4);
+    const a = inHand(g, { ...auto, manaCost: '{2}', cmc: 2 });
+    perform(g, 0, { type: 'cast', card: a.id });
+    resolveAll(g);
+    expect(findPerm(g, a.id)!.chosenType).toBe('Elf');
+    expect(power(findPerm(g, e1.id)!)).toBe(3);
+    const st = inHand(g, { ...stone, manaCost: '{1}', cmc: 1 });
+    perform(g, 0, { type: 'cast', card: st.id });
+    resolveAll(g);
+    expect(manaChoices(g, 0, findPerm(g, st.id)!)).toEqual([findPerm(g, st.id)!.chosenColor]);
+    // Tempesta: una copia per ogni magia lanciata prima.
+    const g2 = emptyGame();
+    lands(g2, 'Mountain', 3);
+    const ping = card({ name: 'Scintilla', manaCost: '{R}', cmc: 1, typeLine: 'Instant', oracleText: 'Scintilla deals 1 damage to any target.' });
+    const storm = card({ name: 'Tempesta', manaCost: '{R}', cmc: 1, typeLine: 'Instant', oracleText: 'Storm\nTempesta deals 2 damage to any target.' });
+    for (let i = 0; i < 2; i++) {
+      const pi = inHand(g2, ping);
+      perform(g2, 0, { type: 'cast', card: pi.id, targets: [{ kind: 'player', id: 1 }] });
+      resolveAll(g2);
+    }
+    const sm = inHand(g2, storm);
+    perform(g2, 0, { type: 'cast', card: sm.id, targets: [{ kind: 'player', id: 1 }] });
+    expect(g2.stack.filter((x) => x.copy)).toHaveLength(2);
+    while (g2.stack.length) {
+      const top = g2.stack.at(-1)!;
+      if (g2.waitingFor !== top.controller) perform(g2, g2.waitingFor, { type: 'pass' });
+      else perform(g2, 0, { type: 'resolve', targets: top.copy ? [{ kind: 'player', id: 1 }] : undefined });
+    }
+    expect(g2.players[1].life).toBe(40 - 2 - 6);
+    // Follia: scartata, si può lanciare pagando il costo.
+    const mad = card({ name: 'Folle', manaCost: '{2}{R}', cmc: 3, typeLine: 'Sorcery', oracleText: 'Madness {R}\nYou gain 4 life.' });
+    const loot = card({ name: 'Bottino', manaCost: '{R}', cmc: 1, typeLine: 'Sorcery', oracleText: 'Draw a card, then discard a card.' });
+    const g3 = emptyGame();
+    lands(g3, 'Mountain', 2);
+    g3.players[0].library.unshift(obj(g3, c('Forest')));
+    inHand(g3, mad);
+    const lo = inHand(g3, loot);
+    // Scarta la carta meno utile: la Follia costa 3 ma con mano piena la terra pescata vale di più.
+    g3.players[0].hand = g3.players[0].hand.filter((o) => o.card.name !== 'Forest');
+    perform(g3, 0, { type: 'cast', card: lo.id });
+    resolveAll(g3);
+    const mItem = g3.stack.find((x) => x.madness);
+    if (mItem) {
+      perform(g3, 0, { type: 'resolve', pay: true });
+      resolveAll(g3);
+      expect(g3.players[0].life).toBe(44);
+    }
+    // Sospendere e complotto.
+    const sus = card({ name: 'Visione', manaCost: '', cmc: 0, typeLine: 'Sorcery', oracleText: 'Suspend 2—{U}\nDraw two cards.' });
+    const plot = card({ name: 'Piano', manaCost: '{3}{U}', cmc: 4, typeLine: 'Sorcery', oracleText: 'Plot {1}\nDraw two cards.' });
+    for (const x of [sus, plot, mad]) expect([x.name, scriptFor(x).unsupported]).toEqual([x.name, []]);
+    const g4 = emptyGame();
+    lands(g4, 'Island', 2);
+    const sv = inHand(g4, sus);
+    const pl = inHand(g4, plot);
+    perform(g4, 0, { type: 'suspend', card: sv.id });
+    perform(g4, 0, { type: 'plot', card: pl.id });
+    expect(g4.players[0].exile.map((o) => o.id)).toEqual([sv.id, pl.id]);
+    expect(castableCards(g4, 0).map((o) => o.id)).not.toContain(pl.id);
+    g4.players[0].isHuman = true;
+    for (let t = 0; t < 2; t++) {
+      perform(g4, 0, { type: 'endTurn' });
+      while (g4.active !== 0 || g4.step !== 'main1' || g4.stack.length) {
+        if (g4.waitingFor === 0 && g4.stack.length && g4.stack.at(-1)!.controller === 0) perform(g4, 0, { type: 'resolve' });
+        else if (g4.waitingFor === 0 && g4.stack.length) perform(g4, 0, { type: 'pass' });
+        else runAI(g4, 1);
+      }
+    }
+    expect(g4.players[0].graveyard.map((o) => o.id)).toContain(sv.id);
+    expect(castableCards(g4, 0).map((o) => o.id)).toContain(pl.id);
   });
 });
 

@@ -159,6 +159,9 @@ export function createGame(setups: PlayerSetup[], seed = Date.now()): GameState 
 // ————— turni —————
 
 function startTurn(state: GameState, player: PlayerId, draw = true) {
+  state.prevActive = state.active;
+  state.castsLastTurn = state.castsThisTurn ?? {};
+  state.castsThisTurn = {};
   state.active = player;
   state.attacks = [];
   state.blocks = [];
@@ -188,12 +191,31 @@ function startTurn(state: GameState, player: PlayerId, draw = true) {
     log(state, `${state.players[d.player].name} pesca ${d.n} ${d.n === 1 ? 'carta' : 'carte'} (rimandata).`, d.player);
   }
   state.delayedDraws = undefined;
+  dayNightAndWerewolves(state);
   // Svanire: toglie un segnalino tempo; all'ultimo si sacrifica.
   for (const perm of state.battlefield.filter((x) => x.controller === player && x.time !== undefined)) {
     perm.time = Math.max(0, (perm.time ?? 0) - 1);
     log(state, `${nm(state, perm.obj)} perde un segnalino tempo (${perm.time}).`, player);
     if (perm.time === 0) sacrifice(state, perm);
   }
+  // Dissolvenza: toglie un segnalino; se non può, si sacrifica.
+  for (const perm of state.battlefield.filter((x) => x.controller === player && x.fade !== undefined)) {
+    if ((perm.fade ?? 0) > 0) perm.fade = (perm.fade ?? 0) - 1;
+    else sacrifice(state, perm);
+  }
+  // Sospendere: un segnalino tempo in meno; all'ultimo si lancia gratis.
+  for (const sp of (state.suspended ?? []).filter((x) => x.player === player)) {
+    sp.time--;
+    const ex = state.players[player].exile;
+    const o = ex.find((x) => x.id === sp.obj);
+    if (!o) continue;
+    log(state, `${o.card.name}: ${sp.time} segnalini tempo.`, player);
+    if (sp.time > 0) continue;
+    ex.splice(ex.indexOf(o), 1);
+    o.suspendHaste = true;
+    castFreeAsAbility(state, player, o, 'Sospendere');
+  }
+  state.suspended = (state.suspended ?? []).filter((x) => x.time > 0);
   // Ripresa: rilancia gratis le magie esiliate.
   const rb = (state.rebounds ?? []).filter((r) => r.player === player);
   state.rebounds = (state.rebounds ?? []).filter((r) => r.player !== player);
@@ -309,6 +331,7 @@ function nextTurn(state: GameState) {
     perm.tempBonus = undefined;
     perm.regen = undefined;
     perm.obj.crewed = undefined;
+    perm.obj.saddled = undefined;
     perm.prevent = undefined;
     if (perm.threatenedFrom !== undefined) {
       perm.controller = perm.threatenedFrom;
@@ -317,6 +340,8 @@ function nextTurn(state: GameState) {
   }
   for (const p of state.players) p.prevent = undefined;
   state.damagedThisTurn = undefined;
+  // Scatto: a fine turno torna in mano.
+  for (const perm of state.battlefield.filter((x) => x.dashed && x.controller === state.active)) removePermanent(state, perm, 'hand');
   // Dissotterrare: a fine turno va in esilio.
   for (const perm of state.battlefield.filter((x) => x.unearthed)) removePermanent(state, perm, 'exile');
   refreshAttachments(state);
@@ -337,12 +362,14 @@ function triggerText(t: Trigger): string {
 }
 
 /** Mette in pila le abilità innescate da un evento sui permanenti indicati. */
-function fireTriggers(state: GameState, event: TriggerEvent, perms: { obj: CardObject; controller: PlayerId }[]) {
+function fireTriggers(state: GameState, event: TriggerEvent, perms: { obj: CardObject; controller: PlayerId }[], chapter?: number) {
   for (const perm of perms) {
     if (perm.obj.token) continue;
     for (const t of scriptFor(perm.obj.card).triggers) {
       if (t.event !== event || t.filter) continue;
+      if (event === 'chapter' && t.chapter !== chapter) continue;
       if (t.ifKicked && !perm.obj.kicked) continue;
+      if (t.ifSaddled && !perm.obj.saddled) continue;
       if (event === 'levelReached' ? t.gate?.min !== tierValue(perm.obj) : !gateOpen(perm.obj, t.gate)) continue;
       pushStack(state, {
         id: state.nextId++,
@@ -451,8 +478,217 @@ function castFreeAsAbility(state: GameState, player: PlayerId, o: CardObject, wh
       ...(!isPlayable(o.card) && { unsupported: true }),
     });
   }
+  countCast(state, player);
   fireWatchers(state, 'cast', { obj: o, controller: player });
   return true;
+}
+
+function isPlotCast(state: GameState, obj: CardObject): boolean {
+  return (state.plotted ?? []).some((x) => x.obj === obj.id) && state.players[obj.owner].exile.includes(obj);
+}
+
+function permValue0(p: Permanent): number {
+  return power(p) + toughness(p) + p.obj.card.cmc;
+}
+
+/** Velocità: sale di uno (max 4) la prima volta per turno che un avversario perde vita nel tuo turno. */
+function lifeLost(state: GameState, pid: PlayerId) {
+  const a = state.players[state.active];
+  if (pid === state.active || !a.speed || a.speed >= 4 || a.speedTurn === state.turn) return;
+  a.speed++;
+  a.speedTurn = state.turn;
+  log(state, `La velocità di ${a.name} sale a ${a.speed}${a.speed === 4 ? ' (massima)' : ''}.`, a.id);
+}
+
+/** Scarta una carta: con Follia va in esilio e si può lanciare pagando il suo costo. */
+function discardObj(state: GameState, pid: PlayerId, o: CardObject) {
+  const pl = state.players[pid];
+  const i = pl.hand.indexOf(o);
+  if (i < 0) return;
+  pl.hand.splice(i, 1);
+  const mad = scriptFor(o.card).madness;
+  if (mad) {
+    pl.exile.push(o);
+    pushStack(state, { id: state.nextId++, kind: 'trigger', source: o, controller: pid, effects: [], text: `Follia: lancia ${o.card.name} per ${mad} o mettila nel cimitero.`, madness: mad });
+  } else pl.graveyard.push(o);
+}
+
+function resolveMadness(state: GameState, player: PlayerId, item: StackItem, payIt: boolean) {
+  const pl = state.players[player];
+  const o = item.source;
+  const i = pl.exile.indexOf(o);
+  if (i < 0) return;
+  const plan = payIt ? planPayment(state, player, parseCost(item.madness!)) : undefined;
+  if (payIt && !plan) throw new IllegalAction('Mana insufficiente: non puoi pagare.');
+  pl.exile.splice(i, 1);
+  if (plan) {
+    pay(state, player, plan);
+    castFreeAsAbility(state, player, o, 'Follia');
+  } else {
+    pl.graveyard.push(o);
+    log(state, `${pl.name} non lancia ${o.card.name}: va nel cimitero.`, player);
+  }
+}
+
+export function suspendable(state: GameState, player: PlayerId): CardObject[] {
+  if (!isSorcerySpeed(state, player)) return [];
+  return state.players[player].hand.filter((o) => {
+    const s = scriptFor(o.card).suspend;
+    return !!s && !!planPayment(state, player, parseCost(s.cost));
+  });
+}
+
+export function plottable(state: GameState, player: PlayerId): CardObject[] {
+  if (!isSorcerySpeed(state, player)) return [];
+  return state.players[player].hand.filter((o) => {
+    const s = scriptFor(o.card).plot;
+    return !!s && !!planPayment(state, player, parseCost(s));
+  });
+}
+
+export function graveReturnable(state: GameState, player: PlayerId): CardObject[] {
+  if (state.waitingFor !== player || state.step === 'mulligan' || state.step === 'gameOver') return [];
+  const sorcery = isSorcerySpeed(state, player);
+  return state.players[player].graveyard.filter((o) => {
+    const g = scriptFor(o.card).graveReturn;
+    return !!g && (sorcery || (!g.sorcery && canRespond(state, player))) && !!planPayment(state, player, parseCost(g.cost));
+  });
+}
+
+function countCast(state: GameState, player: PlayerId) {
+  const c = (state.castsThisTurn ??= {});
+  c[player] = (c[player] ?? 0) + 1;
+}
+
+// ————— carte a due facce —————
+
+const backCache = new WeakMap<Card, Card>();
+/** Il retro di una carta che si trasforma (come carta a sé), se c'è. */
+export function backFace(card: Card): Card | undefined {
+  const f = card.faces?.[1];
+  if (!f || card.layout === 'modal_dfc' || card.layout === 'split' || card.layout === 'adventure' || card.layout === 'flip') return undefined;
+  let b = backCache.get(card);
+  if (!b) {
+    b = {
+      ...card,
+      name: f.name,
+      manaCost: '',
+      typeLine: f.typeLine,
+      oracleText: f.oracleText,
+      power: f.power,
+      toughness: f.toughness,
+      loyalty: f.loyalty,
+      colors: f.colors ?? card.colors,
+      keywords: [],
+      faces: undefined,
+      image: f.image ?? card.image,
+    };
+    backCache.set(card, b);
+  }
+  return b;
+}
+
+/** Gira l'oggetto sull'altra faccia. False se non ha un retro. */
+function flipObj(obj: CardObject): boolean {
+  if (obj.front) {
+    obj.card = obj.front;
+    obj.image = obj.frontImage;
+    obj.front = undefined;
+    obj.frontImage = undefined;
+    return true;
+  }
+  const b = backFace(obj.card);
+  if (!b) return false;
+  obj.front = obj.card;
+  obj.frontImage = obj.image;
+  obj.card = b;
+  obj.image = b.image;
+  return true;
+}
+
+/** Quando lascia il campo una carta torna sul fronte. */
+function resetFace(obj: CardObject) {
+  if (obj.front) flipObj(obj);
+}
+
+export function transformPerm(state: GameState, perm: Permanent) {
+  const was = perm.obj.card.name;
+  if (!flipObj(perm.obj)) return;
+  if (isType(perm.obj, 'Planeswalker') && perm.loyalty === undefined) perm.loyalty = parseInt(perm.obj.card.loyalty ?? '0', 10) || 0;
+  log(state, `${was} si trasforma in ${perm.obj.card.name}.`, perm.controller);
+  refreshAttachments(state);
+}
+
+/** Giorno/notte e licantropi, all'inizio di ogni turno. */
+function dayNightAndWerewolves(state: GameState) {
+  const last = state.castsLastTurn ?? {};
+  const total = Object.values(last).reduce((a, b) => a + b, 0);
+  const most = Math.max(0, ...Object.values(last));
+  for (const perm of [...state.battlefield]) {
+    const w = scriptFor(perm.obj.card).werewolf;
+    if ((w === 'toNight' && total === 0) || (w === 'toDay' && most >= 2)) transformPerm(state, perm);
+  }
+  if (state.dayNight && state.prevActive !== undefined) {
+    const n = last[state.prevActive] ?? 0;
+    if (state.dayNight === 'day' && n === 0) state.dayNight = 'night';
+    else if (state.dayNight === 'night' && n >= 2) state.dayNight = 'day';
+    else return;
+    log(state, state.dayNight === 'night' ? 'Scende la notte.' : 'Torna il giorno.');
+    syncDayNight(state);
+  }
+}
+
+function syncDayNight(state: GameState) {
+  for (const perm of state.battlefield) {
+    const front = perm.obj.front ?? perm.obj.card;
+    if (!scriptFor(front).daybound) continue;
+    if ((state.dayNight === 'night') !== !!perm.obj.front) transformPerm(state, perm);
+  }
+}
+
+/** I tipi di creatura di una carta (dopo il trattino); cangiante = tutti. */
+export function hasSubtype(o: CardObject, t?: string): boolean {
+  if (!t) return false;
+  if (hasKw(o, 'changeling')) return true;
+  const sub = o.card.typeLine.split(' // ')[0].split(/[—-]/)[1] ?? '';
+  return sub.trim().split(/\s+/).includes(t);
+}
+
+/** Il tipo di creatura più frequente fra le carte del giocatore. */
+function favoriteType(state: GameState, player: PlayerId): string {
+  const p = state.players[player];
+  const count = new Map<string, number>();
+  const all = [...p.library, ...p.hand, ...p.graveyard, ...p.commandZone, ...state.battlefield.filter((x) => x.controller === player).map((x) => x.obj)];
+  for (const o of all) {
+    if (!/\bCreature\b/.test(frontTypeLine(o.card))) continue;
+    const sub = frontTypeLine(o.card).split(/[—-]/)[1] ?? '';
+    for (const t of sub.trim().split(/\s+/).filter(Boolean)) count.set(t, (count.get(t) ?? 0) + 1);
+  }
+  return [...count].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 'Human';
+}
+
+/** Il colore più frequente nei costi delle carte del giocatore (dentro la sua identità). */
+function favoriteColor(state: GameState, player: PlayerId): Color {
+  const p = state.players[player];
+  const count = new Map<Color, number>();
+  for (const o of [...p.library, ...p.hand, ...p.commandZone]) for (const m of o.card.manaCost.match(/\{([WUBRG])\}/g) ?? []) count.set(m[1] as Color, (count.get(m[1] as Color) ?? 0) + 1);
+  return [...count].filter(([c]) => !p.colorIdentity.length || p.colorIdentity.includes(c)).sort((a, b) => b[1] - a[1])[0]?.[0] ?? p.colorIdentity[0] ?? 'G';
+}
+
+/** Scarta N carte scelte dal motore (le meno utili). */
+function discardCards(state: GameState, pid: PlayerId, n: number) {
+  const pl = state.players[pid];
+  const lands = state.battlefield.filter((x) => x.controller === pid && isLand(x.obj)).length;
+  const worst = [...pl.hand].sort((a, b) => discardValue(a, lands) - discardValue(b, lands)).slice(0, n);
+  if (worst.length) log(state, `${pl.name} scarta ${worst.map((o) => o.card.name).join(', ')}.`, pid);
+  for (const o of worst) discardObj(state, pid, o);
+}
+
+/** Saga: un segnalino sapere in più e il capitolo che ne segue. */
+function addLore(state: GameState, perm: Permanent) {
+  perm.lore = (perm.lore ?? 0) + 1;
+  log(state, `${nm(state, perm.obj)}: capitolo ${perm.lore}.`, perm.controller);
+  fireTriggers(state, 'chapter', [perm], perm.lore);
 }
 
 /** Cascata: rivela finché trova una magia non terra di valore di mana minore e la lancia gratis. */
@@ -548,7 +784,7 @@ function resolveTop(state: GameState, player: PlayerId, targets: TargetRef[] | u
     const choice = item.modal.choices[mode ?? 0] ? (mode ?? 0) : 0;
     resolveEffects(state, player, obj, modalEffects(item.modal, choice), targets ?? []);
   } else resolveEffects(state, player, obj, item.effects, item.kind === 'ability' ? item.targets ?? [] : targets ?? []);
-  if (item.castFree && !state.players[obj.owner].lost) state.players[obj.owner].graveyard.push(obj);
+  if (item.castFree && !item.copy && !state.players[obj.owner].lost) state.players[obj.owner].graveyard.push(obj);
   void p;
 }
 
@@ -590,6 +826,8 @@ function settle(state: GameState) {
       case 'upkeep':
         drawCards(state, state.active, 1);
         state.step = 'main1';
+        // Saghe: dopo la pescata, un segnalino sapere e il capitolo corrispondente.
+        for (const sg of state.battlefield.filter((x) => x.controller === state.active && x.lore !== undefined)) addLore(state, sg);
         checkStateBased(state);
         continue;
       case 'block':
@@ -686,6 +924,8 @@ export interface CastChoices {
   sacrifice?: number;
   /** Evocare. */
   evoke?: boolean;
+  /** Scatto. */
+  dash?: boolean;
 }
 
 /** Lanciata dal cimitero con flashback? */
@@ -697,7 +937,8 @@ export function costOf(state: GameState, obj: CardObject, ch: CastChoices = {}, 
   const card = obj.card;
   const s = scriptFor(card);
   if (ch.faceDown) return { generic: 3, pips: [] };
-  const cost = ch.evoke && s.evoke ? parseCost(s.evoke) : isFlashbackCast(state, obj) ? parseCost(s.flashback!) : parseCost(card.faces?.[0]?.manaCost ?? card.manaCost.split(' // ')[0]);
+  if (isPlotCast(state, obj)) return { generic: 0, pips: [] };
+  const cost = ch.dash && s.dash ? parseCost(s.dash) : ch.evoke && s.evoke ? parseCost(s.evoke) : isFlashbackCast(state, obj) ? parseCost(s.flashback!) : parseCost(card.faces?.[0]?.manaCost ?? card.manaCost.split(' // ')[0]);
   const p = state.players[obj.owner];
   if (p.commandZone.includes(obj)) cost.generic += commanderTax(p, obj);
   if (ch.x) cost.generic += ch.x * s.xCount;
@@ -746,15 +987,19 @@ export function castableCards(state: GameState, player: PlayerId): CardObject[] 
   const sorcery = isSorcerySpeed(state, player);
   if (!sorcery && !canRespond(state, player)) return [];
   const p = state.players[player];
-  const flashback = p.graveyard.filter((o) => !!scriptFor(o.card).flashback);
+  const flashback = p.graveyard.filter((o) => !!scriptFor(o.card).flashback || (!!scriptFor(o.card).retrace && p.hand.some(isLand)));
+  const plotted = sorcery ? p.exile.filter((o) => (state.plotted ?? []).some((x) => x.obj === o.id && x.turn < state.turn)) : [];
   const sacOk = creaturesOf(state, player).length > 0;
-  return [...p.hand, ...p.commandZone, ...flashback].filter(
+  return [...p.hand, ...p.commandZone, ...flashback, ...plotted].filter(
     (o) =>
       !isLand(o) &&
       (sorcery || isInstantSpeed(o)) &&
       isPlayable(o.card) &&
       (!scriptFor(o.card).sacrificeCreature || sacOk) &&
-      (!!planCast(state, player, o) || (!!scriptFor(o.card).evoke && p.hand.includes(o) && !!planCast(state, player, o, { evoke: true }))) &&
+      p.hand.filter((x) => x !== o).length >= (scriptFor(o.card).discardCost ?? 0) &&
+      (!!planCast(state, player, o) ||
+        (!!scriptFor(o.card).evoke && p.hand.includes(o) && !!planCast(state, player, o, { evoke: true })) ||
+        (!!scriptFor(o.card).dash && p.hand.includes(o) && !!planCast(state, player, o, { dash: true }))) &&
       hasAllTargets(state, player, o),
   );
 }
@@ -851,6 +1096,8 @@ function matchesFilter(perm: Permanent, f: PermanentFilter, player: PlayerId): b
       return true;
     case 'artifact or creature':
       return isType(o, 'Artifact') || isCreature(o);
+    case 'creature or planeswalker':
+      return isCreature(o) || isType(o, 'Planeswalker');
   }
 }
 
@@ -871,16 +1118,20 @@ export function legalTargets(state: GameState, player: PlayerId, e: Effect, sour
     if (e.target === 'any' || e.target === 'player') for (const p of alivePlayers(state)) out.push({ kind: 'player', id: p.id });
     if (e.target === 'opponent') for (const p of opponents(state, player)) out.push({ kind: 'player', id: p.id });
     if (e.target === 'any' || e.target === 'creature') {
-      for (const p of state.battlefield) if ((isCreature(p.obj) || (e.target === 'any' && isType(p.obj, 'Planeswalker'))) && targetablePerm(p)) out.push({ kind: 'perm', id: p.obj.id });
+      for (const p of state.battlefield) if ((isCreature(p.obj) || (e.target === 'any' && (isType(p.obj, 'Planeswalker') || isType(p.obj, 'Battle')))) && targetablePerm(p)) out.push({ kind: 'perm', id: p.obj.id });
     }
   } else if (e.kind === 'counter') {
     for (const it of state.stack) {
       if (it.kind !== 'spell' || it.source === source || scriptFor(it.source.card).uncounterable) continue;
       if (spellFilterMatches(it.source, e.filter)) out.push({ kind: 'stack', id: it.id });
     }
+  } else if (e.kind === 'playerDraw' || e.kind === 'playerDiscard' || e.kind === 'playerMill') {
+    for (const p of e.who === 'opponent' ? opponents(state, player) : alivePlayers(state)) out.push({ kind: 'player', id: p.id });
   } else if (e.kind === 'prevent') {
     if (e.target === 'any') for (const p of alivePlayers(state)) out.push({ kind: 'player', id: p.id });
     for (const p of state.battlefield) if ((isCreature(p.obj) || (e.target === 'any' && isType(p.obj, 'Planeswalker'))) && targetablePerm(p)) out.push({ kind: 'perm', id: p.obj.id });
+  } else if (e.kind === 'exileUntil') {
+    for (const p of state.battlefield) if ((!e.opponent || p.controller !== player) && p.obj !== source && matchesFilter(p, e.target, player) && targetablePerm(p)) out.push({ kind: 'perm', id: p.obj.id });
   } else if (e.kind === 'threaten') {
     for (const p of state.battlefield) if (p.controller !== player && matchesFilter(p, e.target, player) && targetablePerm(p)) out.push({ kind: 'perm', id: p.obj.id });
   } else if (e.kind === 'counters' && e.on === 'target') {
@@ -1003,6 +1254,11 @@ export function perform(state: GameState, player: PlayerId, action: Action): voi
       }
       p.kept = true;
       log(state, `${p.name} tiene ${p.hand.length} carte.`, player);
+      for (const ley of p.hand.filter((o) => scriptFor(o.card).leyline)) {
+        p.hand.splice(p.hand.indexOf(ley), 1);
+        log(state, `${p.name} inizia la partita con ${ley.card.name} sul campo.`, player);
+        enterBattlefield(state, ley, player);
+      }
       const n = state.players.length;
       const next = Array.from({ length: n }, (_, i) => (state.active + i) % n).find((i) => !state.players[i].kept);
       if (next !== undefined) state.waitingFor = next;
@@ -1017,8 +1273,38 @@ export function perform(state: GameState, player: PlayerId, action: Action): voi
         castFaceDown(state, player, action.card);
         break;
       }
-      castSpell(state, player, obj, action.targets ?? [], action.mode, { x: action.x, kicked: action.kicked, buyback: action.buyback, sacrifice: action.sacrifice, evoke: action.evoke });
+      castSpell(state, player, obj, action.targets ?? [], action.mode, { x: action.x, kicked: action.kicked, buyback: action.buyback, sacrifice: action.sacrifice, evoke: action.evoke, dash: action.dash });
       break;
+    }
+    case 'suspend': {
+      const obj = suspendable(state, player).find((o) => o.id === action.card);
+      if (!obj) throw new IllegalAction('Non puoi sospendere questa carta adesso.');
+      const sp = scriptFor(obj.card).suspend!;
+      pay(state, player, planPayment(state, player, parseCost(sp.cost))!);
+      p.hand.splice(p.hand.indexOf(obj), 1);
+      p.exile.push(obj);
+      (state.suspended ??= []).push({ player, obj: obj.id, time: sp.n });
+      log(state, `${p.name} sospende ${obj.card.name} con ${sp.n} segnalini tempo.`, player);
+      return;
+    }
+    case 'plot': {
+      const obj = plottable(state, player).find((o) => o.id === action.card);
+      if (!obj) throw new IllegalAction('Non puoi complottare questa carta adesso.');
+      pay(state, player, planPayment(state, player, parseCost(scriptFor(obj.card).plot!))!);
+      p.hand.splice(p.hand.indexOf(obj), 1);
+      p.exile.push(obj);
+      (state.plotted ??= []).push({ player, obj: obj.id, turn: state.turn });
+      log(state, `${p.name} complotta ${obj.card.name}: potrà lanciarla gratis da un prossimo turno.`, player);
+      return;
+    }
+    case 'graveReturn': {
+      const obj = graveReturnable(state, player).find((o) => o.id === action.card);
+      if (!obj) throw new IllegalAction('Non puoi riprendere questa carta adesso.');
+      pay(state, player, planPayment(state, player, parseCost(scriptFor(obj.card).graveReturn!.cost))!);
+      p.graveyard.splice(p.graveyard.indexOf(obj), 1);
+      p.hand.push(obj);
+      log(state, `${p.name} riprende in mano ${obj.card.name} dal cimitero.`, player);
+      return;
     }
     case 'unearth': {
       const obj = unearthable(state, player).find((o) => o.id === action.card);
@@ -1055,6 +1341,11 @@ export function perform(state: GameState, player: PlayerId, action: Action): voi
       if (top?.upkeep) {
         state.stack.pop();
         resolveUpkeep(state, player, top, !!action.pay);
+        break;
+      }
+      if (top?.madness) {
+        state.stack.pop();
+        resolveMadness(state, player, top, !!action.pay);
         break;
       }
       resolveTop(state, player, action.targets, action.mode);
@@ -1108,12 +1399,9 @@ export function perform(state: GameState, player: PlayerId, action: Action): voi
       if (state.step !== 'discard') throw new IllegalAction('Non devi scartare.');
       const need = p.hand.length - MAX_HAND;
       if (action.cards.length !== need) throw new IllegalAction(`Devi scartare ${need} carte.`);
-      for (const id of action.cards) {
-        const obj = p.hand.find((o) => o.id === id);
-        if (!obj) throw new IllegalAction('Carta non in mano.');
-        p.hand.splice(p.hand.indexOf(obj), 1);
-        p.graveyard.push(obj);
-      }
+      const objs = action.cards.map((id) => p.hand.find((o) => o.id === id));
+      if (objs.some((o) => !o)) throw new IllegalAction('Carta non in mano.');
+      for (const obj of objs) discardObj(state, player, obj!);
       log(state, `${p.name} scarta ${action.cards.length} carte.`, player);
       nextTurn(state);
       break;
@@ -1181,6 +1469,16 @@ function enterBattlefield(state: GameState, obj: CardObject, controller: PlayerI
   if (!obj.token && s.echo) perm.echoDue = true;
   if (!obj.token && obj.kicked && s.statics.kickedCounters) perm.counters = (perm.counters ?? 0) + s.statics.kickedCounters;
   if (!obj.token && s.statics.vanishing) perm.time = s.statics.vanishing;
+  if (!obj.token && s.statics.fading) perm.fade = s.statics.fading;
+  if (!obj.token && s.statics.oil) perm.oil = s.statics.oil;
+  if (!obj.token && (s.statics.fabricate || s.statics.modular)) perm.counters = (perm.counters ?? 0) + (s.statics.fabricate ?? 0) + (s.statics.modular ?? 0);
+  if (obj.dashed || obj.suspendHaste) {
+    addTemp(perm, 0, 0, ['haste']);
+    if (obj.dashed) perm.dashed = true;
+    obj.dashed = undefined;
+    obj.suspendHaste = undefined;
+  }
+  if (!obj.token && s.engines && !state.players[controller].speed) state.players[controller].speed = 1;
   if (!obj.token && s.statics.bloodthirst && (state.damagedThisTurn ?? []).some((pid) => pid !== controller)) {
     perm.counters = (perm.counters ?? 0) + s.statics.bloodthirst;
     log(state, `${obj.card.name} ha sete di sangue: entra con ${s.statics.bloodthirst} segnalini +1/+1.`, controller);
@@ -1196,6 +1494,25 @@ function enterBattlefield(state: GameState, obj: CardObject, controller: PlayerI
       }
     }
   }
+  if (!obj.token && s.chooseType) {
+    perm.chosenType = favoriteType(state, controller);
+    log(state, `${state.players[controller].name} sceglie il tipo ${perm.chosenType} per ${obj.card.name}.`, controller);
+  }
+  if (!obj.token && s.chooseColor) {
+    perm.chosenColor = favoriteColor(state, controller);
+    log(state, `${state.players[controller].name} sceglie il colore ${perm.chosenColor} per ${obj.card.name}.`, controller);
+  }
+  if (isType(obj, 'Battle')) {
+    perm.defense = parseInt(obj.card.faces?.[0]?.defense ?? '0', 10) || 0;
+    // Assedio: lo protegge l'avversario con l'esercito più debole (così è più facile sconfiggerlo).
+    const opp = opponents(state, controller).sort((a, b) => creaturesOf(state, a.id).reduce((n, c) => n + power(c), 0) - creaturesOf(state, b.id).reduce((n, c) => n + power(c), 0))[0];
+    perm.protector = opp?.id;
+    if (opp) log(state, `${obj.card.name} entra con ${perm.defense} difesa, protetta da ${opp.name}.`, controller);
+  }
+  if (!obj.token && (s.daybound || scriptFor(obj.front ?? obj.card).daybound)) {
+    if (!state.dayNight) state.dayNight = 'day';
+    if (state.dayNight === 'night' && !obj.front) flipObj(obj);
+  }
   if (!obj.token && s.livingWeapon) {
     const germ = makeToken(state, controller, 'Germe', 0, 0, ['B'], []);
     perm.attachedTo = germ.obj.id;
@@ -1206,6 +1523,7 @@ function enterBattlefield(state: GameState, obj: CardObject, controller: PlayerI
     pushStack(state, { id: state.nextId++, kind: 'trigger', source: obj, controller, effects: [{ kind: 'sacrificeSelf' }], text: 'Evocare: sacrifica questa creatura.' });
   }
   fireTriggers(state, 'etb', [perm]);
+  if (!obj.token && scriptFor(obj.card).sagaFinal) addLore(state, perm);
   if (isLand(obj)) fireWatchers(state, 'landfall', perm);
   if (isCreature(obj)) fireWatchers(state, 'creatureEtb', perm);
   return perm;
@@ -1228,7 +1546,10 @@ function castSpell(state: GameState, player: PlayerId, obj: CardObject, targets:
   const buyback = !!ch.buyback && !!s0.buyback;
   const flashback = isFlashbackCast(state, obj);
   const evoke = !!ch.evoke && !!s0.evoke && p.hand.includes(obj);
-  const plan = planCast(state, player, obj, { x, kicked, buyback, evoke });
+  const dash = !!ch.dash && !!s0.dash && p.hand.includes(obj);
+  const plotCast = isPlotCast(state, obj);
+  const retrace = !flashback && !!s0.retrace && p.graveyard.includes(obj);
+  const plan = planCast(state, player, obj, { x, kicked, buyback, evoke, dash });
   if (!plan) throw new IllegalAction('Mana insufficiente.');
   // Bersagli: uno per effetto mirato, e devono essere legali.
   const nModes = modeCount(obj);
@@ -1264,11 +1585,24 @@ function castSpell(state: GameState, player: PlayerId, obj: CardObject, targets:
   if (fromCommand) {
     p.commandZone.splice(p.commandZone.indexOf(obj), 1);
     p.commanderCasts[obj.id] = (p.commanderCasts[obj.id] ?? 0) + 1;
-  } else if (flashback) {
+  } else if (flashback || retrace) {
     p.graveyard.splice(p.graveyard.indexOf(obj), 1);
+  } else if (plotCast) {
+    p.exile.splice(p.exile.indexOf(obj), 1);
+    state.plotted = (state.plotted ?? []).filter((x) => x.obj !== obj.id);
   } else {
     p.hand.splice(p.hand.indexOf(obj), 1);
   }
+  if (retrace) {
+    const land = p.hand.find(isLand);
+    if (land) discardObj(state, player, land);
+  }
+  for (let i = 0; i < (s0.discardCost ?? 0); i++) {
+    const lands = state.battlefield.filter((x) => x.controller === player && isLand(x.obj)).length;
+    const worst = [...p.hand].sort((a, b) => discardValue(a, lands) - discardValue(b, lands))[0];
+    if (worst) discardObj(state, player, worst);
+  }
+  obj.dashed = dash || undefined;
   obj.kicked = kicked;
   obj.xPaid = x;
   obj.evoked = evoke || undefined;
@@ -1289,6 +1623,16 @@ function castSpell(state: GameState, player: PlayerId, obj: CardObject, targets:
     ...(buyback && { buyback: true }),
     ...(rebound && { rebound: true }),
   });
+  // Tempesta: una copia per ogni magia lanciata prima in questo turno.
+  if (s0.storm) {
+    const before = Object.values(state.castsThisTurn ?? {}).reduce((a, b) => a + b, 0);
+    const modal = s0.modes && s0.modeChoices ? { modes: s0.modes, choices: s0.modeChoices } : undefined;
+    for (let i = 0; i < before; i++) {
+      pushStack(state, { id: state.nextId++, kind: 'trigger', source: obj, controller: player, effects: modal ? [] : withX(s0.spellEffects, x), text: `Copia di ${obj.card.name} (tempesta)`, copy: true, castFree: true, ...(modal && { modal }) });
+    }
+    if (before) log(state, `Tempesta: ${before} ${before === 1 ? 'copia' : 'copie'} di ${obj.card.name}.`, player);
+  }
+  countCast(state, player);
   fireWatchers(state, 'cast', { obj, controller: player });
   for (let i = 0; i < (s0.cascade ?? 0); i++) cascade(state, player, obj.card.cmc);
   // Prodezza: ogni magia non creatura dà +1/+1 fino a fine turno.
@@ -1360,7 +1704,7 @@ export function manaChoices(state: GameState, player: PlayerId, perm: Permanent)
   const out = new Set<ManaSymbol>();
   for (const a of scriptFor(perm.obj.card).manaAbilities.filter((x) => gateOpen(perm.obj, x.gate))) {
     if (a.genericCost > 0 && !planPayment(state, player, { generic: a.genericCost, pips: [] }, perm)) continue;
-    for (const o of abilityProduces(state, player, a)) for (const c of o) out.add(c);
+    for (const o of abilityProduces(state, player, a, perm)) for (const c of o) out.add(c);
   }
   return [...out];
 }
@@ -1371,7 +1715,7 @@ function tapForMana(state: GameState, player: PlayerId, perm: Permanent, choice?
   if (!canTapForMana(state, perm)) throw new IllegalAction('Non puoi TAPpare questo permanente adesso.');
   const s = scriptFor(perm.obj.card);
   const opts = s.manaAbilities.filter((a) => gateOpen(perm.obj, a.gate))
-    .map((a) => ({ a, prod: abilityProduces(state, player, a) }))
+    .map((a) => ({ a, prod: abilityProduces(state, player, a, perm) }))
     .filter((x) => x.prod.length && (!choice || x.prod.some((o) => o.includes(choice))))
     .sort((x, y) => x.a.genericCost - y.a.genericCost);
   const pick = opts[0];
@@ -1408,6 +1752,9 @@ export function activatableAbilities(state: GameState, player: PlayerId, perm: P
       if (ability.station && !stationCrew(state, perm)) return false;
       if (ability.oncePerTurn && perm.usedTurn?.[index] === state.turn) return false;
       if (perm.monstrous && ability.effects.some((e) => e.kind === 'monstrosity')) return false;
+      if (ability.energy && (state.players[player].energy ?? 0) < ability.energy) return false;
+      if (ability.maxSpeed && (state.players[player].speed ?? 0) < 4) return false;
+      if (ability.saddle && perm.obj.saddled) return false;
       if (ability.sacCost && !sacrificeCandidates(state, player, ability.sacCost, perm).length) return false;
       if (ability.tap && !canTapForMana(state, perm)) return false;
       if (ability.crew !== undefined && (perm.obj.crewed || !crewPick(state, perm, ability.crew))) return false;
@@ -1471,17 +1818,20 @@ function activateAbility(state: GameState, player: PlayerId, permId: number, ind
     log(state, `${nm(state, c.obj)} si mette in stazione su ${nm(state, perm.obj)}.`, player);
   }
   if (ab.classLevel !== undefined) effects = [{ kind: 'levelCounter' }];
-  if (crew) {
+  if (crew && ab.saddle) {
+    for (const c of crew) c.tapped = true;
+    perm.obj.saddled = true;
+    log(state, `${crew.map((c) => nm(state, c.obj)).join(', ')} sella ${nm(state, perm.obj)}.`, player);
+    effects = [];
+  } else if (crew) {
     for (const c of crew) c.tapped = true;
     log(state, `${crew.map((c) => c.obj.card.name).join(', ')} ${crew.length === 1 ? 'equipaggia' : 'equipaggiano'} ${nm(state, perm.obj)}.`, player);
   }
   if (ab.payLife) p.life -= ab.payLife;
+  if (ab.energy) p.energy = (p.energy ?? 0) - ab.energy;
   for (let i = 0; i < ab.discard; i++) {
     const worst = [...p.hand].sort((a, b) => a.card.cmc - b.card.cmc)[0];
-    if (worst) {
-      p.hand.splice(p.hand.indexOf(worst), 1);
-      p.graveyard.push(worst);
-    }
+    if (worst) discardObj(state, player, worst);
   }
   if (sacked) {
     log(state, `${p.name} sacrifica ${nm(state, sacked.obj)}.`, player);
@@ -1524,6 +1874,17 @@ export function stationCrew(state: GameState, ship: Permanent): Permanent | unde
 
 /** Ricalcola Equipaggiamenti, Aure, effetti statici e bonus fino a fine turno. */
 function refreshAttachments(state: GameState) {
+  // Aure che rubano una creatura ("You control enchanted creature").
+  for (const perm of state.battlefield) {
+    const thief = state.battlefield.find((a) => a.attachedTo === perm.obj.id && !a.obj.token && scriptFor(a.obj.card).equipBonus?.control);
+    if (thief && perm.controller !== thief.controller) {
+      perm.stolenFrom ??= perm.controller;
+      perm.controller = thief.controller;
+    } else if (!thief && perm.stolenFrom !== undefined) {
+      perm.controller = perm.stolenFrom;
+      perm.stolenFrom = undefined;
+    }
+  }
   const bonus = new Map<number, EquipBonus>();
   const add = (id: number, b: EquipBonus) => {
     const cur = bonus.get(id) ?? { power: 0, toughness: 0, keywords: [] };
@@ -1553,7 +1914,12 @@ function refreshAttachments(state: GameState) {
   for (const src of state.battlefield) {
     if (src.obj.token) continue;
     for (const a of scriptFor(src.obj.card).anthems.filter((x) => gateOpen(src.obj, x.gate))) {
-      for (const c of creaturesOf(state, src.controller)) if (!(a.others && c === src)) add(c.obj.id, a);
+      for (const c of creaturesOf(state, src.controller)) {
+        if (a.others && c === src) continue;
+        if (a.chosenType && !hasSubtype(c.obj, src.chosenType)) continue;
+        if (a.subtype && !hasSubtype(c.obj, a.subtype)) continue;
+        add(c.obj.id, a);
+      }
     }
   }
   for (const perm of state.battlefield) if (perm.tempBonus) add(perm.obj.id, perm.tempBonus);
@@ -1605,7 +1971,10 @@ function resolveEffects(state: GameState, player: PlayerId, source: CardObject, 
         log(state, `${p.name} pescherà ${e.n} ${e.n === 1 ? 'carta' : 'carte'} al prossimo mantenimento.`, player);
         break;
       case 'eachOpponentLoses':
-        for (const o of opponents(state, player)) o.life -= e.n;
+        for (const o of opponents(state, player)) {
+          o.life -= e.n;
+          lifeLost(state, o.id);
+        }
         log(state, `Ogni avversario di ${p.name} perde ${e.n} punti vita.`, player);
         break;
       case 'damage':
@@ -1687,16 +2056,9 @@ function resolveEffects(state: GameState, player: PlayerId, source: CardObject, 
         for (let i = 0; i < e.n; i++) createTreasure(state, player);
         log(state, `${p.name} crea ${e.n === 1 ? 'un Tesoro' : `${e.n} Tesori`}.`, player);
         break;
-      case 'discard': {
-        const lands = state.battlefield.filter((x) => x.controller === player && isLand(x.obj)).length;
-        const worst = [...p.hand].sort((a, b) => discardValue(a, lands) - discardValue(b, lands)).slice(0, e.n);
-        for (const o of worst) {
-          p.hand.splice(p.hand.indexOf(o), 1);
-          p.graveyard.push(o);
-        }
-        if (worst.length) log(state, `${p.name} scarta ${worst.map((o) => o.card.name).join(', ')}.`, player);
+      case 'discard':
+        discardCards(state, player, e.n);
         break;
-      }
       case 'pump': {
         const perms = e.target ? [findPerm(state, (target as { id: number }).id)!] : e.self ? state.battlefield.filter((x) => x.obj.id === source.id) : creaturesOf(state, player);
         if (!perms.length) break;
@@ -1751,6 +2113,92 @@ function resolveEffects(state: GameState, player: PlayerId, source: CardObject, 
           owner.hand.push(source);
           log(state, `${source.card.name} torna in mano a ${owner.name}.`, player);
         }
+        break;
+      }
+      case 'playerDraw': {
+        for (const pid of e.who === 'each' ? alivePlayers(state).map((x) => x.id) : [(target as TargetRef).id]) {
+          drawCards(state, pid, e.n);
+          log(state, `${state.players[pid].name} pesca ${e.n} ${e.n === 1 ? 'carta' : 'carte'}.`, pid);
+        }
+        break;
+      }
+      case 'playerDiscard': {
+        const who = e.who === 'eachOpponent' ? opponents(state, player).map((x) => x.id) : [(target as TargetRef).id];
+        for (const pid of who) discardCards(state, pid, e.n);
+        break;
+      }
+      case 'playerMill': {
+        const t = state.players[(target as TargetRef).id];
+        const milled = t.library.splice(0, e.n);
+        t.graveyard.push(...milled);
+        log(state, `${t.name} macina ${milled.length} ${milled.length === 1 ? 'carta' : 'carte'}.`, player);
+        break;
+      }
+      case 'raiseDead': {
+        const ok = (o: CardObject) => e.filter === 'card' || (e.filter === 'permanent' ? !isType(o, 'Instant') && !isType(o, 'Sorcery') : e.filter === 'instant or sorcery' ? isType(o, 'Instant') || isType(o, 'Sorcery') : e.filter === 'creature' ? isCreature(o) : isType(o, e.filter.charAt(0).toUpperCase() + e.filter.slice(1)));
+        const best = p.graveyard.filter((o) => o !== source && ok(o)).sort((a, b) => b.card.cmc - a.card.cmc)[0];
+        if (best) {
+          p.graveyard.splice(p.graveyard.indexOf(best), 1);
+          p.hand.push(best);
+          log(state, `${p.name} riprende ${best.card.name} dal cimitero.`, player);
+        }
+        break;
+      }
+      case 'tutor': {
+        // La carta più costosa che non sia una terra (se ha poche terre, una terra).
+        const lands = state.battlefield.filter((x) => x.controller === player && isLand(x.obj)).length;
+        const pick = lands < 4 ? p.library.find(isLand) : [...p.library].filter((o) => !isLand(o)).sort((a, b) => b.card.cmc - a.card.cmc)[0];
+        if (!pick) break;
+        p.library.splice(p.library.indexOf(pick), 1);
+        rng(state).shuffle(p.library);
+        if (e.top) p.library.unshift(pick);
+        else p.hand.push(pick);
+        log(state, `${p.name} cerca una carta nel grimorio e la mette ${e.top ? 'in cima' : 'in mano'}.`, player);
+        break;
+      }
+      case 'untapLands': {
+        const ls = state.battlefield.filter((x) => x.controller === player && isLand(x.obj) && x.tapped).slice(0, e.n);
+        for (const l of ls) l.tapped = false;
+        if (ls.length) log(state, `${p.name} STAPpa ${ls.length} terre.`, player);
+        break;
+      }
+      case 'energy':
+        p.energy = (p.energy ?? 0) + e.n;
+        log(state, `${p.name} ottiene ${e.n} energia (totale ${p.energy}).`, player);
+        break;
+      case 'tapEnchanted': {
+        const aura = findPerm(state, source.id);
+        const host = aura?.attachedTo !== undefined ? findPerm(state, aura.attachedTo) : undefined;
+        if (host) {
+          host.tapped = true;
+          log(state, `${nm(state, host.obj)} viene TAPpata.`, player);
+        }
+        break;
+      }
+      case 'exileUntil': {
+        const holder = findPerm(state, source.id);
+        const x = findPerm(state, (target as TargetRef).id);
+        if (!holder || !x) break;
+        removePermanent(state, x, 'exile');
+        if (state.players[x.obj.owner].exile.includes(x.obj)) (holder.holding ??= []).push(x.obj.id);
+        break;
+      }
+      case 'transform': {
+        const me = findPerm(state, source.id);
+        if (me) transformPerm(state, me);
+        break;
+      }
+      case 'exileReturnTransformed': {
+        const me = findPerm(state, source.id);
+        if (!me) break;
+        removePermanent(state, me, 'exile');
+        const owner = state.players[source.owner];
+        const i = owner.exile.indexOf(source);
+        if (i < 0 || !backFace(source.card)) break;
+        owner.exile.splice(i, 1);
+        flipObj(source);
+        log(state, `${source.front!.name} torna sul campo trasformata in ${source.card.name}.`, player);
+        enterBattlefield(state, source, player);
         break;
       }
       case 'sacrificeSelf': {
@@ -1851,6 +2299,7 @@ function counterItem(state: GameState, it: StackItem) {
   state.stack.splice(state.stack.indexOf(it), 1);
   log(state, `${nm(state, it.source)} viene neutralizzata.`, it.controller);
   if (it.kind !== 'spell') return;
+  resetFace(it.source);
   const owner = state.players[it.source.owner];
   if (owner.lost) return;
   if (it.source.isCommander) owner.commandZone.push(it.source);
@@ -1914,6 +2363,7 @@ function dealDamage(state: GameState, source: CardObject, target: TargetRef, n: 
   if (target.kind === 'player') {
     const pl = state.players[target.id];
     if (!(state.damagedThisTurn ??= []).includes(pl.id)) state.damagedThisTurn.push(pl.id);
+    if (!infect) lifeLost(state, pl.id);
     if (infect) {
       pl.poison += n;
       log(state, `${nm(state, source)} dà ${n} segnalini veleno a ${pl.name}.`);
@@ -1926,6 +2376,12 @@ function dealDamage(state: GameState, source: CardObject, target: TargetRef, n: 
     if (!perm) return;
     if (protectedFrom(perm.obj, source)) {
       log(state, `La protezione di ${nm(state, perm.obj)} previene il danno di ${nm(state, source)}.`);
+      return;
+    }
+    if (isType(perm.obj, 'Battle')) {
+      perm.defense = (perm.defense ?? 0) - n;
+      log(state, `${nm(state, source)} infligge ${n} danni a ${nm(state, perm.obj)} (difesa ${Math.max(0, perm.defense)}).`);
+      if (lifelinkController !== undefined) state.players[lifelinkController].life += n;
       return;
     }
     if (isType(perm.obj, 'Planeswalker') && !isCreature(perm.obj)) {
@@ -1991,9 +2447,28 @@ function removePermanent(state: GameState, perm: Permanent, to: 'graveyard' | 'e
   if (i < 0) return;
   if (perm.unearthed) to = 'exile';
   state.battlefield.splice(i, 1);
+  // Modulare: i segnalini passano a una tua creatura artefatto.
+  if (to === 'graveyard' && scriptFor(perm.obj.card).statics.modular && (perm.counters ?? 0) > 0) {
+    const heir = creaturesOf(state, perm.controller).filter((c) => isType(c.obj, 'Artifact')).sort((a, b) => permValue0(b) - permValue0(a))[0];
+    if (heir) {
+      heir.counters = (heir.counters ?? 0) + (perm.counters ?? 0);
+      log(state, `Modulare: ${nm(state, heir.obj)} prende ${perm.counters} segnalini +1/+1.`, perm.controller);
+    }
+  }
+  // Ciò che teneva in esilio torna sul campo.
+  for (const id of perm.holding ?? []) {
+    for (const pl of state.players) {
+      const o = pl.exile.find((x) => x.id === id);
+      if (!o || pl.lost) continue;
+      pl.exile.splice(pl.exile.indexOf(o), 1);
+      log(state, `${o.card.name} torna sul campo.`, o.owner);
+      enterBattlefield(state, o, o.owner);
+    }
+  }
   if (to === 'graveyard') fireTriggers(state, 'dies', [perm]);
   if (to === 'graveyard' && isCreature(perm.obj)) fireWatchers(state, 'creatureDies', perm);
   perm.obj.evoked = undefined;
+  resetFace(perm.obj);
   const owner = state.players[perm.obj.owner];
   // Una carta a faccia in giù torna una carta normale quando lascia il campo.
   if (perm.obj.faceDown) {
@@ -2037,7 +2512,9 @@ function declareAttackers(state: GameState, player: PlayerId, attacks: Attack[])
     if (a.defender === player || state.players[a.defender]?.lost !== false) throw new IllegalAction('Difensore non valido.');
     if (a.planeswalker !== undefined) {
       const pw = findPerm(state, a.planeswalker);
-      if (!pw || pw.controller !== a.defender || !isType(pw.obj, 'Planeswalker')) throw new IllegalAction('Planeswalker non valido.');
+      const okPw = !!pw && pw.controller === a.defender && isType(pw.obj, 'Planeswalker');
+      const okBattle = !!pw && isType(pw.obj, 'Battle') && pw.protector === a.defender && a.defender !== player;
+      if (!okPw && !okBattle) throw new IllegalAction('Bersaglio dell\'attacco non valido.');
     }
     seen.add(a.attacker);
   }
@@ -2057,6 +2534,16 @@ function declareAttackers(state: GameState, player: PlayerId, attacks: Attack[])
   const byDef = new Map<PlayerId, string[]>();
   for (const a of attacks) byDef.set(a.defender, [...(byDef.get(a.defender) ?? []), findPerm(state, a.attacker)!.obj.card.name]);
   for (const [d, names] of byDef) log(state, `${state.players[player].name} attacca ${state.players[d].name} con ${names.join(', ')}.`, player);
+  // Mentore: un segnalino +1/+1 su un'altra creatura attaccante con forza minore.
+  for (const a of attacks) {
+    const m = findPerm(state, a.attacker)!;
+    if (!hasKw(m.obj, 'mentor')) continue;
+    const pupil = attacks.map((x) => findPerm(state, x.attacker)!).filter((x) => x !== m && power(x) < power(m)).sort((x, y) => power(y) - power(x))[0];
+    if (pupil) {
+      pupil.counters = (pupil.counters ?? 0) + 1;
+      log(state, `Mentore: ${nm(state, pupil.obj)} prende un segnalino +1/+1.`, player);
+    }
+  }
   // Esaltato: una creatura che attacca da sola prende +1/+1 per ogni istanza.
   if (attacks.length === 1) {
     const n = state.battlefield.filter((x) => x.controller === player && hasKw(x.obj, 'exalted')).length;
@@ -2217,6 +2704,12 @@ export function checkStateBased(state: GameState) {
       log(state, `${nm(state, perm.obj)} non ha più fedeltà.`, perm.controller);
       removePermanent(state, perm, 'graveyard');
     }
+    if (isType(perm.obj, 'Battle') && (perm.defense ?? 0) <= 0) defeatBattle(state, perm);
+    const fin = scriptFor(perm.obj.card).sagaFinal;
+    if (fin && (perm.lore ?? 0) >= fin && !state.stack.some((it) => it.source === perm.obj) && findPerm(state, perm.obj.id)) {
+      log(state, `${nm(state, perm.obj)} ha finito i capitoli.`, perm.controller);
+      sacrifice(state, perm);
+    }
   }
   applyLethalDamage(state);
   refreshAttachments(state);
@@ -2238,12 +2731,29 @@ export function checkStateBased(state: GameState) {
   }
 }
 
+/** Battaglia sconfitta: va in esilio e chi la controlla la lancia trasformata senza pagarla. */
+function defeatBattle(state: GameState, perm: Permanent) {
+  const ctl = perm.controller;
+  log(state, `${nm(state, perm.obj)} è sconfitta.`, ctl);
+  removePermanent(state, perm, 'exile');
+  const owner = state.players[perm.obj.owner];
+  const i = owner.exile.indexOf(perm.obj);
+  if (i < 0 || !backFace(perm.obj.card) || state.players[ctl].lost) return;
+  owner.exile.splice(i, 1);
+  flipObj(perm.obj);
+  log(state, `${state.players[ctl].name} lancia ${perm.obj.card.name} senza pagarne il costo.`, ctl);
+  pushStack(state, { id: state.nextId++, kind: 'spell', source: perm.obj, controller: ctl, effects: [], text: perm.obj.card.oracleText });
+  countCast(state, ctl);
+}
+
 function loses(state: GameState, p: PlayerState, reason: string) {
   p.lost = true;
   p.lostReason = reason;
   log(state, `${p.name} perde la partita (${reason}).`, p.id);
   // I suoi permanenti lasciano la partita.
   state.battlefield = state.battlefield.filter((perm) => perm.controller !== p.id && perm.obj.owner !== p.id);
+  // Le battaglie che proteggeva passano a un altro avversario.
+  for (const b of state.battlefield.filter((x) => x.protector === p.id)) b.protector = opponents(state, b.controller).find((o) => o.id !== p.id && !o.lost)?.id;
   state.attacks = state.attacks.filter((a) => a.defender !== p.id && findPerm(state, a.attacker));
   if (state.monarch === p.id) state.monarch = state.players[state.active].lost ? undefined : state.active;
 }

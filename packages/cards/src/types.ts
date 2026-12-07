@@ -12,6 +12,10 @@ export interface CardFace {
   power?: string;
   toughness?: string;
   loyalty?: string;
+  /** Difesa (Battaglie). */
+  defense?: string;
+  /** Colori della faccia (per il retro delle carte che si trasformano). */
+  colors?: Color[];
   image?: string;
 }
 
@@ -87,6 +91,7 @@ export interface ScryfallFace {
   power?: string;
   toughness?: string;
   loyalty?: string;
+  defense?: string;
   oracle_id?: string;
   image_uris?: { normal?: string };
 }
@@ -115,6 +120,7 @@ export interface ScryfallCard {
   power?: string;
   toughness?: string;
   loyalty?: string;
+  defense?: string;
   keywords?: string[];
   legalities: Record<string, string>;
   card_faces?: ScryfallFace[];
@@ -122,8 +128,8 @@ export interface ScryfallCard {
   edhrec_rank?: number;
 }
 
-/** Sale quando cambiano le regole di generazione (2: carte legali degli Un-set). */
-export const CARD_DB_BUILDER_VERSION = 2;
+/** Sale quando cambiano le regole di generazione (2: carte legali degli Un-set; 3: difesa e colori delle facce). */
+export const CARD_DB_BUILDER_VERSION = 3;
 
 /** Il database va rigenerato? Sì se è uscito un set nuovo o se è più vecchio di `maxAgeDays`. */
 export function needsRefresh(db: Pick<CardDbFile, 'asOf' | 'nextRelease' | 'builderVersion'>, today: string, maxAgeDays = 14): boolean {

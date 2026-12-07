@@ -5,11 +5,11 @@
 import type { Effect } from './abilities.ts';
 import { X_N, effectNeedsTarget, scriptFor, withX } from './abilities.ts';
 import {
-  canBlock, canPayUpkeep, canTurnFaceUp, sacrificeCandidates, unearthable, castableCards, colorsOf, costOf, creaturesOf, crewPick, morphCastable, stationCrew, findPerm, hasKw, isCreature, isLand, isType, legalTargets,
+  canBlock, canPayUpkeep, canTurnFaceUp, sacrificeCandidates, unearthable, suspendable, graveReturnable, castableCards, colorsOf, costOf, creaturesOf, crewPick, morphCastable, stationCrew, findPerm, hasKw, isCreature, isLand, isType, legalTargets,
   MAX_HAND, activatableAbilities, maxX, modalEffects, modeCount, mulliganBottom, mustAttack, opponents, perform, planCast, playableLands,
   possibleAttackers, power, spellEffectsOf, stackTargetsNeeded, toughness,
 } from './game.ts';
-import { planPayment } from './mana.ts';
+import { parseCost, planPayment } from './mana.ts';
 import type { Action, Attack, Block, CardObject, GameState, Permanent, PlayerId, StackItem, TargetRef } from './types.ts';
 
 /** Valore di un permanente sul tavolo (quanto vale toglierlo o tenerlo). */
@@ -72,6 +72,18 @@ function effectScore(state: GameState, me: PlayerId, e: Effect): number {
       return state.players[me].life < 20 ? e.n * 0.3 : e.n * 0.1;
     case 'monstrosity':
       return e.n * 1.2;
+    case 'tutor':
+      return e.top ? 1.5 : 3;
+    case 'raiseDead':
+      return state.players[me].graveyard.length ? 2.5 : 0;
+    case 'untapLands':
+      return e.n * 0.4;
+    case 'energy':
+      return e.n * 0.3;
+    case 'playerDraw':
+      return e.who === 'each' ? e.n * (1 - opponents(state, me).length * 0.3) : 0;
+    case 'playerDiscard':
+      return e.who === 'eachOpponent' ? e.n * opponents(state, me).length * 0.6 : 0;
     case 'returnSelfToHand':
       return 2;
     case 'extraLand':
@@ -166,7 +178,12 @@ function bestTarget(state: GameState, me: PlayerId, e: Effect, source?: CardObje
   let best: { t: TargetRef; v: number } | undefined;
   for (const t of opts) {
     let v = -Infinity;
-    if (t.kind === 'player') {
+    if (t.kind === 'player' && e.kind === 'playerDraw') {
+      v = t.id === me ? e.n * 1.2 : -e.n;
+    } else if (t.kind === 'player' && (e.kind === 'playerDiscard' || e.kind === 'playerMill')) {
+      if (t.id === me) continue;
+      v = e.kind === 'playerDiscard' ? Math.min(e.n, state.players[t.id].hand.length) * 0.9 : e.n * 0.15;
+    } else if (t.kind === 'player') {
       if (t.id === me || e.kind !== 'damage') continue;
       const o = state.players[t.id];
       v = e.n >= o.life ? 100 : e.n * 0.5 + (40 - o.life) * 0.05;
@@ -176,7 +193,7 @@ function bestTarget(state: GameState, me: PlayerId, e: Effect, source?: CardObje
       if (e.kind === 'damage') {
         if (toughness(p) - p.damage > e.n || hasKw(p.obj, 'indestructible')) continue;
         v = mine ? -permValue(p) : permValue(p) + threat(state, me, p.controller) * 0.05;
-      } else if (e.kind === 'destroy' || e.kind === 'exile' || e.kind === 'bounce') {
+      } else if (e.kind === 'destroy' || e.kind === 'exile' || e.kind === 'bounce' || e.kind === 'exileUntil') {
         if (e.kind === 'destroy' && hasKw(p.obj, 'indestructible')) continue;
         v = mine ? -permValue(p) : permValue(p) * (e.kind === 'bounce' ? 0.4 : 1) + threat(state, me, p.controller) * 0.05;
         if (isLand(p.obj) && !mine) v = 0.5;
@@ -335,11 +352,14 @@ function chooseAttacks(state: GameState, me: PlayerId): Attack[] {
   }
   // Se non è un attacco letale, abbatte i planeswalker del bersaglio con gli attaccanti più piccoli.
   if (target.score < 1000) {
+    // Prima le mie Battaglie protette da lui (sconfiggerle mi dà il retro), poi i suoi planeswalker.
+    const battles = state.battlefield.filter((p) => p.controller === me && isType(p.obj, 'Battle') && p.protector === target.o.id).sort((a, b) => (a.defense ?? 0) - (b.defense ?? 0));
     const pws = state.battlefield.filter((p) => p.controller === target.o.id && isType(p.obj, 'Planeswalker') && !isCreature(p.obj)).sort((a, b) => (a.loyalty ?? 0) - (b.loyalty ?? 0));
     const free = [...attacks].sort((x, y) => power(findPerm(state, x.attacker)!) - power(findPerm(state, y.attacker)!));
-    for (const pw of pws) {
+    for (const pw of [...battles, ...pws]) {
       let dmg = 0;
-      while (dmg < (pw.loyalty ?? 0) && free.length) {
+      const hp = isType(pw.obj, 'Battle') ? pw.defense ?? 0 : pw.loyalty ?? 0;
+      while (dmg < hp && free.length) {
         const a = free.shift()!;
         a.planeswalker = pw.obj.id;
         dmg += power(findPerm(state, a.attacker)!);
@@ -484,6 +504,10 @@ export function decide(state: GameState, me: PlayerId): Action {
     const opt = castOptions(state, me).find((o) => o.score > 4);
     return opt ? opt.action : { type: 'pass' };
   }
+  if (top?.madness) {
+    const plan = planPayment(state, me, parseCost(top.madness));
+    return { type: 'resolve', pay: !!plan };
+  }
   if (top?.upkeep) {
     // Costi di mantenimento: paga se può e se il permanente vale qualcosa.
     const perm = findPerm(state, top.upkeep.perm);
@@ -524,6 +548,11 @@ export function decide(state: GameState, me: PlayerId): Action {
       const act = activationOptions(state, me)[0];
       if (act) return act.action;
       // Morph: gira le creature a faccia in giù se può, altrimenti ne lancia una se non ha di meglio.
+      // Sospendere: le carte che adesso non può lanciare.
+      const sus = suspendable(state, me).find((o) => !planCast(state, me, o));
+      if (sus) return { type: 'suspend', card: sus.id };
+      const gr = state.step === 'main2' ? graveReturnable(state, me)[0] : undefined;
+      if (gr) return { type: 'graveReturn', card: gr.id };
       const ue = state.step === 'main1' ? unearthable(state, me).find((o) => isCreature(o) && (parseInt(o.card.power ?? '0', 10) || 0) >= 2) : undefined;
       if (ue) return { type: 'unearth', card: ue.id };
       const fd = state.battlefield.find((p) => p.controller === me && canTurnFaceUp(state, me, p));

@@ -153,6 +153,8 @@ export function toCard(id: string, c: ScryfallCard, firstReleased: string): Card
     ...(f.power !== undefined && { power: f.power }),
     ...(f.toughness !== undefined && { toughness: f.toughness }),
     ...(f.loyalty !== undefined && { loyalty: f.loyalty }),
+    ...(f.defense !== undefined && { defense: f.defense }),
+    ...(f.colors && { colors: sortColors(f.colors) }),
     ...(f.image_uris?.normal && { image: f.image_uris.normal }),
   }));
   const front = c.card_faces?.[0];
