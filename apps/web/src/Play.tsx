@@ -11,6 +11,7 @@ import {
   findPerm,
   isCreature,
   isLand,
+  isType,
   legalTargets,
   MAX_HAND,
   perform,
@@ -159,7 +160,7 @@ type Mode =
   | { kind: 'payLife'; obj: CardObject; n: number }
   | { kind: 'menu'; perm: Permanent; mana: ManaSymbol[]; abilities: { index: number; ability: ActivatedAbility }[] }
   | { kind: 'bottom'; cards: number[] }
-  | { kind: 'attack'; attacks: Attack[]; defender: PlayerId }
+  | { kind: 'attack'; attacks: Attack[]; defender: PlayerId; /** Planeswalker del difensore da attaccare. */ pw?: number }
   | { kind: 'block'; blocks: Block[]; selected?: number }
   | { kind: 'discard'; cards: number[] };
 
@@ -310,7 +311,7 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
   };
 
   const currentEffect = mode.kind === 'target' ? mode.effects[mode.chosen.length] : undefined;
-  const validTargets = currentEffect ? legalTargets(s, ME, currentEffect) : [];
+  const validTargets = currentEffect && mode.kind === 'target' ? legalTargets(s, ME, currentEffect, mode.obj) : [];
   const isTarget = (t: TargetRef) => validTargets.some((x) => x.kind === t.kind && x.id === t.id);
 
   const attackers = new Set(mode.kind === 'attack' && myTurnToAct ? possibleAttackers(s, ME).map((p) => p.obj.id) : []);
@@ -324,7 +325,13 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
     }
     if (mode.kind === 'attack' && attackers.has(p.obj.id)) {
       const has = mode.attacks.some((a) => a.attacker === p.obj.id);
-      setMode({ ...mode, attacks: has ? mode.attacks.filter((a) => a.attacker !== p.obj.id) : [...mode.attacks, { attacker: p.obj.id, defender: mode.defender }] });
+      const atk: Attack = { attacker: p.obj.id, defender: mode.defender, ...(mode.pw !== undefined && { planeswalker: mode.pw }) };
+      setMode({ ...mode, attacks: has ? mode.attacks.filter((a) => a.attacker !== p.obj.id) : [...mode.attacks, atk] });
+      return;
+    }
+    // Un planeswalker avversario: le prossime creature scelte attaccano lui.
+    if (mode.kind === 'attack' && myTurnToAct && p.controller !== ME && isType(p.obj, 'Planeswalker')) {
+      setMode({ ...mode, defender: p.controller, pw: mode.pw === p.obj.id ? undefined : p.obj.id });
       return;
     }
     if ((mode.kind === 'idle' || mode.kind === 'menu') && myTurnToAct && p.controller === ME) {
@@ -371,11 +378,12 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
       if (b) return `blocca ${findPerm(s, b.attacker)?.obj.card.name}`;
     }
     const a = s.attacks.find((x) => x.attacker === p.obj.id);
-    if (a) return `→ ${s.players[a.defender].name}`;
+    if (a) return `→ ${a.planeswalker !== undefined ? findPerm(s, a.planeswalker)?.obj.card.name ?? s.players[a.defender].name : s.players[a.defender].name}`;
     if (p.attachedTo !== undefined) return `⚙ ${findPerm(s, p.attachedTo)?.obj.card.name ?? ''}`;
     if (mode.kind === 'attack') {
       const m = mode.attacks.find((x) => x.attacker === p.obj.id);
-      if (m) return `→ ${s.players[m.defender].name}`;
+      if (m) return `→ ${m.planeswalker !== undefined ? findPerm(s, m.planeswalker)?.obj.card.name : s.players[m.defender].name}`;
+      if (mode.pw === p.obj.id) return '🎯 bersaglio dell\'attacco';
     }
   };
 
@@ -417,7 +425,7 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
                 defenderSelected={mode.kind === 'attack' && mode.defender === p.id}
                 onPlayer={() => {
                   if (mode.kind === 'target' && isTarget({ kind: 'player', id: p.id })) pickTarget({ kind: 'player', id: p.id });
-                  else if (mode.kind === 'attack' && !p.lost) setMode({ ...mode, defender: p.id, attacks: mode.attacks.map((a) => ({ ...a, defender: p.id })) });
+                  else if (mode.kind === 'attack' && !p.lost) setMode({ ...mode, defender: p.id, pw: undefined, attacks: mode.attacks.map((a) => ({ attacker: a.attacker, defender: p.id })) });
                 }}
                 onPerm={clickPerm}
                 permState={permState}
@@ -426,7 +434,7 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
               />
             ))}
           </div>
-          <StackPanel s={s} onHover={setHover} />
+          <StackPanel s={s} onHover={setHover} isTarget={(id) => isTarget({ kind: 'stack', id })} onPick={(id) => pickTarget({ kind: 'stack', id })} />
           <PlayerArea
             s={s}
             id={ME}
@@ -628,6 +636,27 @@ function Controls({
     if (top) return <span className="muted">In pila: {top.source.card.name}. {s.players[top.controller].name} la sta risolvendo…</span>;
     return <span className="muted">Aspetta: sta giocando {s.players[s.waitingFor].name}…</span>;
   }
+  if (mode.kind === 'target' && !mode.resolving) {
+    const e = mode.effects[mode.chosen.length];
+    return (
+      <>
+        <span>
+          <b>{mode.obj.card.name}</b>: scegli il bersaglio {mode.effects.length > 1 ? `${mode.chosen.length + 1} di ${mode.effects.length} ` : ''}({effectLabel(e)}). Clicca {e?.kind === 'counter' ? 'una magia in pila' : 'un giocatore o un permanente'} evidenziato.
+        </span>
+        <button onClick={() => setMode({ kind: 'idle' })}>Annulla</button>
+      </>
+    );
+  }
+  if (top && top.controller !== ME) {
+    return (
+      <>
+        <span>
+          In pila: <b>{top.source.card.name}</b> di {s.players[top.controller].name}. Puoi rispondere con un istantaneo (o una carta con lampo) evidenziato in mano, oppure passare.
+        </span>
+        <button className="primary" onClick={() => act({ type: 'pass' })}>Passa</button>
+      </>
+    );
+  }
   if (top && top.modal && mode.kind === 'resolveMode') {
     return (
       <>
@@ -738,6 +767,10 @@ function effectLabel(e: Effect | undefined): string {
       return 'cosa TAPpare';
     case 'untap':
       return 'cosa STAPpare';
+    case 'counter':
+      return 'la magia da neutralizzare';
+    case 'counters':
+      return 'la creatura che riceve i segnalini';
     default:
       return '';
   }
@@ -870,7 +903,8 @@ function Perm({ p, cls, info, onClick, onHover }: { p: Permanent; cls: string[];
     >
       {p.obj.image ? <img src={p.obj.image} alt={p.obj.card.name} loading="lazy" draggable={false} /> : <span className="tile-name">{p.obj.card.name}</span>}
       {!p.obj.image && kws.length > 0 && <span className="kw muted">{kws.join(', ')}</span>}
-      {(p.counters ?? 0) > 0 && <span className="counters">+{p.counters}</span>}
+      {(p.counters ?? 0) !== 0 && <span className="counters">{(p.counters ?? 0) > 0 ? '+' : ''}{p.counters}</span>}
+      {p.loyalty !== undefined && !creature && <span className="loyalty" title="Fedeltà">◆ {p.loyalty}</span>}
       {info && <span className="perm-info">{info}</span>}
       {creature && (
         <span className="pt">
@@ -883,21 +917,23 @@ function Perm({ p, cls, info, onClick, onHover }: { p: Permanent; cls: string[];
   );
 }
 
-function StackPanel({ s, onHover }: { s: GameState; onHover: (o: CardObject) => void }) {
+function StackPanel({ s, onHover, isTarget, onPick }: { s: GameState; onHover: (o: CardObject) => void; isTarget: (id: number) => boolean; onPick: (id: number) => void }) {
   return (
     <div className={`stack ${s.stack.length ? 'busy' : ''}`}>
       <div className="stack-title">Pila {s.stack.length ? `(${s.stack.length})` : '· vuota'}</div>
       {[...s.stack].reverse().map((it, i) => (
-        <StackRow key={it.id} it={it} s={s} top={i === 0} onHover={onHover} />
+        <StackRow key={it.id} it={it} s={s} top={i === 0} onHover={onHover} targetable={isTarget(it.id)} onPick={() => onPick(it.id)} />
       ))}
     </div>
   );
 }
 
-function StackRow({ it, s, top, onHover }: { it: StackItem; s: GameState; top: boolean; onHover: (o: CardObject) => void }) {
-  const targets = (it.targets ?? []).map((t) => (t.kind === 'player' ? s.players[t.id].name : findPerm(s, t.id)?.obj.card.name ?? '—'));
+function StackRow({ it, s, top, onHover, targetable, onPick }: { it: StackItem; s: GameState; top: boolean; onHover: (o: CardObject) => void; targetable: boolean; onPick: () => void }) {
+  const targets = (it.targets ?? []).map((t) =>
+    t.kind === 'player' ? s.players[t.id].name : t.kind === 'stack' ? s.stack.find((x) => x.id === t.id)?.source.card.name ?? '—' : findPerm(s, t.id)?.obj.card.name ?? '—',
+  );
   return (
-    <div className={`stack-item ${top ? 'top' : ''} ${it.unsupported ? 'unsupported' : ''}`} onMouseEnter={() => onHover(it.source)}>
+    <div className={`stack-item ${top ? 'top' : ''} ${it.unsupported ? 'unsupported' : ''} ${targetable ? 'targetable' : ''}`} onMouseEnter={() => onHover(it.source)} onClick={() => targetable && onPick()}>
       {it.source.image && <img src={it.source.image} alt="" loading="lazy" />}
       <div className="stack-body">
         <div>

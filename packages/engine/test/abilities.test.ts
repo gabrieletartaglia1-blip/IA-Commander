@@ -45,7 +45,7 @@ describe('lettura delle abilità', () => {
     expect(s('Cultivate').spellEffects[0]).toMatchObject({ kind: 'searchBasics', n: 2, toBattlefield: 1 });
     expect(s('Rampant Growth').spellEffects[0]).toMatchObject({ kind: 'searchBasics', n: 1, toBattlefield: 1, tapped: true });
     expect(s('Raise the Alarm').spellEffects[0]).toMatchObject({ kind: 'token', n: 2, power: 1, toughness: 1, name: 'Soldier' });
-    expect(isPlayable(idx.get('Counterspell')!)).toBe(false); // niente pila per ora
+    expect(isPlayable(idx.get('Counterspell')!)).toBe(true); // contromagie dalla 0.11
     expect(isPlayable(idx.get('Fireball')!)).toBe(false); // X
   });
   it('abilità quando entra e terre che entrano TAPpate', () => {

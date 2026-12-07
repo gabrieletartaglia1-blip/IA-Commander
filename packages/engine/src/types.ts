@@ -44,6 +44,10 @@ export interface Permanent {
   tempBonus?: EquipBonus;
   /** Scudi di rigenerazione (fino a fine turno). */
   regen?: number;
+  /** Planeswalker: segnalini fedeltà. */
+  loyalty?: number;
+  /** Turno in cui ha già usato un'abilità di fedeltà. */
+  loyaltyUsedTurn?: number;
 }
 
 /** Un oggetto in pila: una magia o un'abilità innescata. */
@@ -101,6 +105,8 @@ export type Step = 'mulligan' | 'upkeep' | 'main1' | 'attack' | 'block' | 'main2
 export interface Attack {
   attacker: number; // id dell'oggetto
   defender: PlayerId;
+  /** Se attacca un planeswalker del difensore: il suo id. */
+  planeswalker?: number;
 }
 
 export interface Block {
@@ -108,7 +114,8 @@ export interface Block {
   attacker: number;
 }
 
-export type TargetRef = { kind: 'player'; id: PlayerId } | { kind: 'perm'; id: number };
+/** Bersaglio: un giocatore, un permanente o un oggetto in pila (per le contromagie). */
+export type TargetRef = { kind: 'player'; id: PlayerId } | { kind: 'perm'; id: number } | { kind: 'stack'; id: number };
 
 export type Action =
   | { type: 'playLand'; card: number; /** Per le terre "puoi pagare N punti vita": undefined = decide il motore. */ payLife?: boolean }
@@ -138,7 +145,9 @@ export type Action =
   | { type: 'endTurn' }
   | { type: 'discard'; cards: number[] }
   /** Risolve l'oggetto in cima alla pila (lo fa chi lo controlla); i bersagli servono per le abilità innescate. */
-  | { type: 'resolve'; targets?: TargetRef[]; /** Abilità modali: indice della scelta. */ mode?: number };
+  | { type: 'resolve'; targets?: TargetRef[]; /** Abilità modali: indice della scelta. */ mode?: number }
+  /** Non risponde a ciò che è in cima alla pila. */
+  | { type: 'pass' };
 
 export interface LogEntry {
   turn: number;
@@ -166,4 +175,6 @@ export interface GameState {
   winner?: PlayerId;
   /** Il monarca: pesca una carta in più alla fine del suo turno. */
   monarch?: PlayerId;
+  /** Priorità sull'oggetto in cima alla pila: chi ha già passato. */
+  priority?: { item: number; passed: PlayerId[] };
 }

@@ -9,8 +9,8 @@ import {
   MAX_HAND, activatableAbilities, maxX, modalEffects, modeCount, mulliganBottom, mustAttack, opponents, perform, planCast, playableLands,
   possibleAttackers, power, spellEffectsOf, stackTargetsNeeded, toughness,
 } from './game.ts';
-import { availableMana } from './mana.ts';
-import type { Action, Attack, Block, CardObject, GameState, Permanent, PlayerId, TargetRef } from './types.ts';
+import { planPayment } from './mana.ts';
+import type { Action, Attack, Block, CardObject, GameState, Permanent, PlayerId, StackItem, TargetRef } from './types.ts';
 
 /** Valore di un permanente sul tavolo (quanto vale toglierlo o tenerlo). */
 export function permValue(p: Permanent): number {
@@ -23,6 +23,7 @@ export function permValue(p: Permanent): number {
     return v;
   }
   if (isLand(p.obj)) return 1;
+  if (isType(p.obj, 'Planeswalker')) return 3 + (p.loyalty ?? 0) * 0.8 + p.obj.card.cmc * 0.5;
   return 2 + p.obj.card.cmc * 0.7;
 }
 
@@ -81,9 +82,47 @@ function effectScore(state: GameState, me: PlayerId, e: Effect): number {
   }
 }
 
+/** Quanto è pericolosa per `me` una magia in pila (per decidere se neutralizzarla). */
+export function stackThreat(state: GameState, me: PlayerId, it: StackItem): number {
+  if (it.controller === me) return -100;
+  const o = it.source;
+  let v = o.card.cmc * 0.9;
+  if (isCreature(o)) v += (parseInt(o.card.power ?? '0', 10) || 0) * 0.5;
+  if (o.isCommander) v += 2;
+  for (const t of it.targets ?? []) {
+    if (t.kind === 'player' && t.id === me) v += 3;
+    if (t.kind === 'perm') {
+      const p = findPerm(state, t.id);
+      if (p?.controller === me) v += 2 + permValue(p) * 0.5;
+    }
+    if (t.kind === 'stack' && state.stack.find((x) => x.id === t.id)?.controller === me) v += 5;
+  }
+  for (const e of it.effects) {
+    if (e.kind === 'destroyAll' || e.kind === 'damageEachCreature') v += creaturesOf(state, me).reduce((s, p) => s + permValue(p), 0) * 0.5;
+    if (e.kind === 'eachOpponentLoses' || e.kind === 'damageEachOpponent') v += e.n;
+  }
+  return v + threat(state, me, it.controller) * 0.03;
+}
+
 /** Sceglie il bersaglio migliore per un effetto mirato. */
 function bestTarget(state: GameState, me: PlayerId, e: Effect, source?: CardObject): { t: TargetRef; v: number } | undefined {
-  const opts = legalTargets(state, me, e);
+  const opts = legalTargets(state, me, e, source);
+  if (e.kind === 'counter') {
+    let best: { t: TargetRef; v: number } | undefined;
+    for (const t of opts) {
+      const it = state.stack.find((x) => x.id === t.id);
+      if (!it) continue;
+      // "A meno che paghi {N}": inutile se l'avversario può pagare.
+      if (e.unless && planPayment(state, it.controller, { generic: e.unless, pips: [] })) continue;
+      const v = stackThreat(state, me, it) - 4;
+      if (v > 0 && (!best || v > best.v)) best = { t, v };
+    }
+    return best;
+  }
+  if (e.kind === 'counters' && e.on === 'target') {
+    const mine = creaturesOf(state, me).sort((a, b) => permValue(b) - permValue(a))[0];
+    return mine ? { t: { kind: 'perm', id: mine.obj.id }, v: e.n * 1.2 } : undefined;
+  }
   if (e.kind === 'attach' || e.kind === 'pump' || e.kind === 'tap' || e.kind === 'untap') {
     // Aure ed equipaggiamenti "buoni" sulle mie creature migliori; quelli "cattivi" (Pacifismo) sulle loro.
     const bonus = source ? scriptFor(source.card).equipBonus : undefined;
@@ -269,6 +308,19 @@ function chooseAttacks(state: GameState, me: PlayerId): Attack[] {
     }
     if (survivesAll || trades || target.score >= 1000) attacks.push({ attacker: a.obj.id, defender: target.o.id });
   }
+  // Se non è un attacco letale, abbatte i planeswalker del bersaglio con gli attaccanti più piccoli.
+  if (target.score < 1000) {
+    const pws = state.battlefield.filter((p) => p.controller === target.o.id && isType(p.obj, 'Planeswalker') && !isCreature(p.obj)).sort((a, b) => (a.loyalty ?? 0) - (b.loyalty ?? 0));
+    const free = [...attacks].sort((x, y) => power(findPerm(state, x.attacker)!) - power(findPerm(state, y.attacker)!));
+    for (const pw of pws) {
+      let dmg = 0;
+      while (dmg < (pw.loyalty ?? 0) && free.length) {
+        const a = free.shift()!;
+        a.planeswalker = pw.obj.id;
+        dmg += power(findPerm(state, a.attacker)!);
+      }
+    }
+  }
   return attacks;
 }
 
@@ -339,6 +391,10 @@ function activationOptions(state: GameState, me: PlayerId): Option[] {
     if (perm.controller !== me) continue;
     for (const { index, ability } of activatableAbilities(state, me, perm)) {
       let score = -1 - (ability.sacrifice ? permValue(perm) : 0) - ability.payLife * 0.3 - ability.discard * 2;
+      if (ability.loyalty !== undefined) {
+        score += 1 + ability.loyalty * 0.6;
+        if ((perm.loyalty ?? 0) + ability.loyalty <= 0) score -= permValue(perm);
+      }
       const targets: TargetRef[] = [];
       let ok = true;
       for (const e of ability.effects) {
@@ -379,6 +435,11 @@ function activationOptions(state: GameState, me: PlayerId): Option[] {
 /** La prossima azione dell'IA per il giocatore `me`. */
 export function decide(state: GameState, me: PlayerId): Action {
   const top = state.stack[state.stack.length - 1];
+  if (top && top.controller !== me) {
+    // Risposta: la migliore magia istantanea che vale la pena giocare adesso, altrimenti passa.
+    const opt = castOptions(state, me).find((o) => o.score > 4);
+    return opt ? opt.action : { type: 'pass' };
+  }
   if (top) {
     // Abilità modali: sceglie il modo che vale di più.
     let mode: number | undefined;
@@ -432,7 +493,7 @@ export function runAI(state: GameState, maxActions = 2000): number {
       perform(state, me, action);
     } catch {
       // Se una scelta risulta illegale, ripiega su un'azione sempre valida.
-      action = state.step === 'mulligan' ? { type: 'keep', bottom: state.players[me].hand.slice(0, mulliganBottom(state.players[me])).map((o) => o.id) } : state.stack.length ? { type: 'resolve' } : state.step === 'attack' ? { type: 'declareAttackers', attacks: [] } : state.step === 'block' ? { type: 'declareBlockers', blocks: [] } : state.step === 'discard' ? { type: 'discard', cards: chooseDiscard(state, me) } : { type: 'endTurn' };
+      action = state.step === 'mulligan' ? { type: 'keep', bottom: state.players[me].hand.slice(0, mulliganBottom(state.players[me])).map((o) => o.id) } : state.stack.length ? (state.stack[state.stack.length - 1].controller === me ? { type: 'resolve' } : { type: 'pass' }) : state.step === 'attack' ? { type: 'declareAttackers', attacks: [] } : state.step === 'block' ? { type: 'declareBlockers', blocks: [] } : state.step === 'discard' ? { type: 'discard', cards: chooseDiscard(state, me) } : { type: 'endTurn' };
       perform(state, me, action);
     }
     n++;

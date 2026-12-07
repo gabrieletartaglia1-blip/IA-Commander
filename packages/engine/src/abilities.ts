@@ -12,7 +12,7 @@ export const KNOWN_KEYWORDS = [
   'flying', 'reach', 'trample', 'deathtouch', 'lifelink', 'vigilance', 'haste', 'first strike',
   'double strike', 'menace', 'defender', 'indestructible', 'hexproof', 'flash', 'shroud',
   'shadow', 'fear', 'intimidate', 'horsemanship', 'infect', 'wither', 'prowess', 'exalted', 'changeling', 'devoid',
-  'swampwalk', 'islandwalk', 'forestwalk', 'mountainwalk', 'plainswalk',
+  'swampwalk', 'islandwalk', 'forestwalk', 'mountainwalk', 'plainswalk', 'flanking', 'persist',
 ] as const;
 
 /** Valore segnaposto per "X" negli effetti: diventa la X pagata quando la magia si risolve. */
@@ -49,6 +49,8 @@ export interface ActivatedAbility {
   sorcery: boolean;
   /** Equipaggio N: TAPpa creature con forza totale N o più. */
   crew?: number;
+  /** Abilità di fedeltà dei planeswalker: segnalini da aggiungere (+1) o togliere (-2). */
+  loyalty?: number;
 }
 
 /** Bonus che un Equipaggiamento dà alla creatura equipaggiata. */
@@ -72,8 +74,12 @@ export interface SelfStatics {
   noUntap?: boolean;
   bushido?: number;
   toxic?: number;
-  /** "Entra con N segnalini +1/+1" (X_N = la X pagata). */
+  /** "Entra con N segnalini +1/+1" (X_N = la X pagata; negativo = segnalini -1/-1). */
   entersWithCounters?: number;
+  /** "Non può essere bloccata da creature con forza N o meno." */
+  evadePowerAtMost?: number;
+  /** "Può bloccare solo creature con volare." */
+  blockOnlyFlyers?: boolean;
 }
 
 /** Effetto statico sulle tue creature ("Creatures you control get +1/+1"). */
@@ -81,6 +87,8 @@ export interface Anthem extends EquipBonus {
   /** "Other creatures…": non questa. */
   others: boolean;
 }
+
+export type SpellFilter = 'spell' | 'noncreature spell' | 'creature spell' | 'instant or sorcery spell' | 'artifact or enchantment spell';
 
 export type PermanentFilter =
   | 'creature'
@@ -109,7 +117,12 @@ export type Effect =
   | { kind: 'token'; n: number; power: number; toughness: number; name: string; colors: Color[]; keywords: Keyword[] }
   | { kind: 'scry'; n: number }
   | { kind: 'loseLife'; n: number }
-  | { kind: 'counters'; n: number; on: 'self' | 'eachYours' }
+  | { kind: 'counters'; n: number; on: 'self' | 'eachYours' | 'target' }
+  /** Contromagia: `unless` = l'avversario può pagare {N} per evitarla. */
+  | { kind: 'counter'; filter: SpellFilter; unless?: number }
+  | { kind: 'mill'; n: number }
+  /** Pedine artefatto con abilità (Cibo, Indizio). */
+  | { kind: 'artifactToken'; token: 'Food' | 'Clue'; n: number }
   /** Equipaggiare: la fonte si attacca alla creatura bersaglio. */
   | { kind: 'attach'; target: PermanentFilter }
   | { kind: 'treasure'; n: number }
@@ -176,7 +189,8 @@ export type EntersTappedUnless =
 
 export function effectNeedsTarget(e: Effect): boolean {
   if (e.kind === 'pump') return !!e.target;
-  return e.kind === 'damage' || e.kind === 'destroy' || e.kind === 'exile' || e.kind === 'bounce' || e.kind === 'attach' || e.kind === 'tap' || e.kind === 'untap';
+  if (e.kind === 'counters') return e.on === 'target';
+  return e.kind === 'counter' || e.kind === 'damage' || e.kind === 'destroy' || e.kind === 'exile' || e.kind === 'bounce' || e.kind === 'attach' || e.kind === 'tap' || e.kind === 'untap';
 }
 
 export interface CardScript {
@@ -217,6 +231,16 @@ export interface CardScript {
   affinityArtifacts?: boolean;
   /** Costo aggiuntivo: sacrificare una creatura. */
   sacrificeCreature?: boolean;
+  /** Protezione dai colori indicati. */
+  protection?: Color[];
+  /** Non può essere neutralizzata. */
+  uncounterable?: boolean;
+  /** "Esilia ~": la magia va in esilio invece che nel cimitero. */
+  selfExile?: boolean;
+  /** Scavare: carte esiliate dal cimitero pagano il generico. */
+  delve?: boolean;
+  /** Improvvisare: artefatti TAPpati pagano il generico. */
+  improvise?: boolean;
   /** Ciclo: costo in mana; `landcycling`: cerca una base invece di pescare. */
   cycling?: { mana: string; landcycling?: boolean };
   /** Righe che il motore non sa ancora eseguire. */
@@ -341,6 +365,13 @@ export function parseEffectSentence(sentence: string): Effect[] | undefined {
     return kws ? [{ kind: 'pump', power: 0, toughness: 0, keywords: kws, self: true }] : undefined;
   }
   if (/^Regenerate ~$/.test(s)) return [{ kind: 'regenerate' }];
+  if ((m = /^Counter target (spell|noncreature spell|creature spell|instant or sorcery spell|artifact or enchantment spell)(?: unless its controller pays \{(\d+)\})?$/.exec(s))) {
+    return [{ kind: 'counter', filter: m[1] as SpellFilter, ...(m[2] && { unless: Number(m[2]) }) }];
+  }
+  if ((m = new RegExp(`^(?:You )?[Mm]ill ${NUM_RE} cards?$`).exec(s))) return [{ kind: 'mill', n: num(m[1]) }];
+  if ((m = new RegExp(`^(?:You )?[Cc]reate ${NUM_RE} (Food|Clue) tokens?$`).exec(s))) return [{ kind: 'artifactToken', token: m[2] as 'Food' | 'Clue', n: num(m[1]) }];
+  if ((m = new RegExp(`^[Pp]ut ${NUM_RE} \\+1/\\+1 counters? on target creature(?: you control)?$`).exec(s))) return [{ kind: 'counters', n: num(m[1]), on: 'target' }];
+  if (/^[Aa]ttach (?:it|~) to target creature you control$/.test(s)) return [{ kind: 'attach', target: 'creature you control' }];
   if (/^You become the monarch$/i.test(s)) return [{ kind: 'monarch' }];
   if ((m = /^[Tt]ap target (creature|artifact|land|permanent|nonland permanent)$/.exec(s))) return [{ kind: 'tap', target: filterFrom(m[1])! }];
   if ((m = /^[Uu]ntap target (creature|artifact|land|permanent)$/.exec(s))) return [{ kind: 'untap', target: filterFrom(m[1])! }];
@@ -436,9 +467,16 @@ function parseKeywordList(s: string): Keyword[] | undefined {
 function parseActivated(line: string): ActivatedAbility | undefined {
   const crew = /^Crew (\d+)$/.exec(line.replace(/\.$/, ''));
   if (crew) return { text: line, mana: '', tap: false, sacrifice: false, payLife: 0, discard: 0, sorcery: false, crew: Number(crew[1]), effects: [{ kind: 'crew' }] };
-  const equip = /^Equip \{(\d+)\}$/.exec(line.replace(/\.$/, ''));
+  const equip = /^Equip ((?:\{[0-9WUBRGC]\})+)$/.exec(line.replace(/\.$/, ''));
   if (equip) {
-    return { text: line, mana: `{${equip[1]}}`, tap: false, sacrifice: false, payLife: 0, discard: 0, sorcery: true, effects: [{ kind: 'attach', target: 'creature you control' }] };
+    return { text: line, mana: equip[1], tap: false, sacrifice: false, payLife: 0, discard: 0, sorcery: true, effects: [{ kind: 'attach', target: 'creature you control' }] };
+  }
+  const loy = /^([+−-]?)(\d+): (.+)$/.exec(line);
+  if (loy) {
+    const effects = parseEffects(loy[3]);
+    if (!effects) return undefined;
+    const n = Number(loy[2]) * (loy[1] === '+' ? 1 : loy[1] ? -1 : 0);
+    return { text: line, mana: '', tap: false, sacrifice: false, payLife: 0, discard: 0, sorcery: true, loyalty: loy[1] === '+' ? n : loy[1] ? n : 0, effects };
   }
   const m = /^([^:"]+): (.+)$/.exec(line);
   if (!m) return undefined;
@@ -628,16 +666,31 @@ export function scriptFor(card: Card): CardScript {
     // Righe che non cambiano il gioco per il motore
     if (/^(Partner|Partner with .+|Partner—.+|Friends forever|Choose a Background|Doctor's companion|~ can be your commander\.?)$/i.test(line)) continue;
     if (/^A deck can have (any number|up to \w+) of cards named ~\.?$/i.test(line) || /^A deck can have (any number|up to \w+) cards named ~\.?$/i.test(line)) continue;
-    if (/^This spell can't be countered\.?$/i.test(line) || /^~ can't be countered\.?$/i.test(line)) continue;
+    if (/^This spell can't be countered\.?$/i.test(line) || /^~ can't be countered\.?$/i.test(line)) {
+      script.uncounterable = true;
+      continue;
+    }
     // Regole del permanente stesso.
     const st = script.statics;
     const l0 = line.replace(/\.$/, '');
+    let sm: RegExpExecArray | null;
     if (l0 === "~ can't block") { st.cantBlock = true; continue; }
     if (l0 === "~ can't be blocked") { st.unblockable = true; continue; }
     if (l0 === '~ attacks each combat if able') { st.mustAttack = true; continue; }
     if (l0 === "~ doesn't untap during your untap step") { st.noUntap = true; continue; }
     if (l0 === 'You may choose not to untap ~ during your untap step') continue;
-    let sm: RegExpExecArray | null;
+    if (l0 === 'You may look at the top card of your library any time') continue;
+    if (l0 === '~ can block only creatures with flying') { st.blockOnlyFlyers = true; continue; }
+    if ((sm = /^~ can't be blocked by creatures with power (\d+) or less$/.exec(l0))) { st.evadePowerAtMost = Number(sm[1]); continue; }
+    if ((sm = new RegExp(`^~ enters(?: the battlefield)? with ${NUM_RE} -1/-1 counters? on it$`).exec(l0))) { st.entersWithCounters = -num(sm[1]); continue; }
+    if ((sm = /^Protection from (white|blue|black|red|green)(?: and from (white|blue|black|red|green))?$/.exec(l0))) {
+      const map: Record<string, Color> = { white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' };
+      script.protection = [...(script.protection ?? []), ...[sm[1], sm[2]].filter(Boolean).map((c) => map[c])];
+      continue;
+    }
+    if (l0 === 'Delve') { script.delve = true; continue; }
+    if (l0 === 'Improvise') { script.improvise = true; continue; }
+    if (/^Exile ~$/.test(l0) && isSpell) { script.selfExile = true; continue; }
     if ((sm = /^(Bushido|Toxic) (\d+)$/.exec(l0))) {
       if (sm[1] === 'Bushido') st.bushido = Number(sm[2]);
       else st.toxic = Number(sm[2]);

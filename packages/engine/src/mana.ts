@@ -123,6 +123,8 @@ function applyPool(pool: ManaSymbol[], cost: ManaCost): { rest: ManaCost; used: 
 export interface PaymentOptions {
   /** Convocare: le creature non TAPpate pagano {1} o un mana del loro colore. */
   convoke?: boolean;
+  /** Improvvisare: gli artefatti non TAPpati pagano {1}. */
+  improvise?: boolean;
 }
 
 export function planPayment(state: GameState, player: PlayerId, cost: ManaCost, exclude?: Permanent, opts: PaymentOptions = {}): PaymentPlan | undefined {
@@ -147,7 +149,13 @@ function convokeSources(state: GameState, player: PlayerId, already: Source[], e
 function tryPlan(state: GameState, player: PlayerId, cost: ManaCost, filtersFirst: boolean, exclude: Permanent | undefined, opts: PaymentOptions): { tap: Permanent[] } | undefined {
   const score = (s: Source) => baseScore(s) + (filtersFirst ? -s.ability.genericCost * 10 : s.ability.genericCost * 3);
   const base = manaSources(state, player, exclude);
-  const sources = opts.convoke ? [...base, ...convokeSources(state, player, base, exclude)] : base;
+  let sources = opts.convoke ? [...base, ...convokeSources(state, player, base, exclude)] : base;
+  if (opts.improvise) {
+    for (const perm of state.battlefield) {
+      if (perm.controller !== player || perm.tapped || perm === exclude || sources.some((s) => s.perm === perm) || !/\bArtifact\b/.test(perm.obj.card.typeLine)) continue;
+      sources = [...sources, { perm, ability: { genericCost: 0, produces: [['C']] }, produces: [['C']], convoke: true }];
+    }
+  }
   const used = new Set<Source>();
   // Mana in eccesso prodotto da fonti multiple, con la fonte che l'ha prodotto.
   const floating: { opt: ManaSymbol[]; from: Source }[] = [];
