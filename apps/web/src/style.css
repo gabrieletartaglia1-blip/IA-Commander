@@ -205,3 +205,8 @@ code { background: var(--panel2); padding: 1px 5px; border-radius: 4px; }
 .cov-type progress { width: 100%; accent-color: var(--ok); }
 .cov-list { font-size: 13px; line-height: 1.6; padding-left: 28px; }
 .cov-list code { font-size: 12px; }
+
+/* Ondata 2: scelta di X e kicker, monarca */
+.x-pick { display: inline-flex; align-items: center; gap: 0.3rem; }
+.x-pick input[type='number'] { width: 3.5rem; }
+.monarch { color: #c9a227; font-weight: 600; }

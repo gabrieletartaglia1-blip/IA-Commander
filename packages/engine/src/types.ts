@@ -1,5 +1,5 @@
 import type { Card, Color } from '@iac/cards';
-import type { Effect, EquipBonus, Keyword, ManaSymbol } from './abilities.ts';
+import type { Effect, EquipBonus, Keyword, ManaSymbol, Modal } from './abilities.ts';
 
 export type PlayerId = number;
 
@@ -15,6 +15,12 @@ export interface CardObject {
   isToken?: boolean;
   /** Parole chiave date da Equipaggiamenti (ricalcolate dal motore). */
   extraKeywords?: Keyword[];
+  /** Lanciata pagando il kicker. */
+  kicked?: boolean;
+  /** La X pagata quando è stata lanciata. */
+  xPaid?: number;
+  /** Veicolo equipaggiato: è una creatura fino a fine turno. */
+  crewed?: boolean;
   /** Pedina creata da un effetto. */
   token?: { power: number; toughness: number; colors: Color[]; keywords: Keyword[] };
 }
@@ -36,6 +42,8 @@ export interface Permanent {
   bonus?: EquipBonus;
   /** Bonus fino alla fine del turno. */
   tempBonus?: EquipBonus;
+  /** Scudi di rigenerazione (fino a fine turno). */
+  regen?: number;
 }
 
 /** Un oggetto in pila: una magia o un'abilità innescata. */
@@ -51,6 +59,12 @@ export interface StackItem {
   text: string;
   /** L'abilità si innesca ma il motore non sa ancora cosa fa: si risolve senza effetto. */
   unsupported?: boolean;
+  /** X pagata. */
+  x?: number;
+  /** Lanciata con flashback: va in esilio invece che nel cimitero. */
+  flashback?: boolean;
+  /** Abilità modale: il modo si sceglie quando si risolve. */
+  modal?: Modal;
 }
 
 export interface PlayerState {
@@ -78,6 +92,8 @@ export interface PlayerState {
   /** Mulligan fatti e se ha già tenuto la mano. */
   mulligans: number;
   kept: boolean;
+  /** Segnalini veleno (10 = perde). */
+  poison: number;
 }
 
 export type Step = 'mulligan' | 'upkeep' | 'main1' | 'attack' | 'block' | 'main2' | 'end' | 'discard' | 'gameOver';
@@ -103,7 +119,17 @@ export type Action =
   | { type: 'mulligan' }
   /** Tiene la mano mettendo in fondo le carte indicate (una per ogni mulligan dopo il primo). */
   | { type: 'keep'; bottom: number[] }
-  | { type: 'cast'; card: number; targets?: TargetRef[]; /** Magie modali: il modo scelto. */ mode?: number }
+  | {
+      type: 'cast';
+      card: number;
+      targets?: TargetRef[];
+      /** Magie modali: indice della scelta (CardScript.modeChoices). */
+      mode?: number;
+      /** Valore di X. */
+      x?: number;
+      /** Paga anche il kicker. */
+      kicked?: boolean;
+    }
   /** Ciclo: scarta la carta pagando il costo e pesca (o cerca una base). */
   | { type: 'cycle'; card: number }
   | { type: 'goToCombat' }
@@ -112,7 +138,7 @@ export type Action =
   | { type: 'endTurn' }
   | { type: 'discard'; cards: number[] }
   /** Risolve l'oggetto in cima alla pila (lo fa chi lo controlla); i bersagli servono per le abilità innescate. */
-  | { type: 'resolve'; targets?: TargetRef[] };
+  | { type: 'resolve'; targets?: TargetRef[]; /** Abilità modali: indice della scelta. */ mode?: number };
 
 export interface LogEntry {
   turn: number;
@@ -138,4 +164,6 @@ export interface GameState {
   rngState: number;
   log: LogEntry[];
   winner?: PlayerId;
+  /** Il monarca: pesca una carta in più alla fine del suo turno. */
+  monarch?: PlayerId;
 }

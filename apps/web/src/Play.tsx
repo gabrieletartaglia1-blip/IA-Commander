@@ -31,6 +31,10 @@ import {
   targetedEffects,
   toughness,
   keywords,
+  effectNeedsTarget,
+  maxX,
+  modeLabel,
+  mustAttack,
 } from '@iac/engine';
 import type { ActivatedAbility, Attack, Block, CardObject, Effect, GameState, ManaSymbol, Permanent, PlayerId, PlayerSetup, StackItem, TargetRef } from '@iac/engine';
 import { CardPreview, ManaCost } from './Mana.tsx';
@@ -135,15 +139,34 @@ function Setup({ decks, index, onStart, onBack }: { decks: Deck[]; index: CardIn
 
 type Mode =
   | { kind: 'idle' }
-  | { kind: 'target'; obj: CardObject; effects: Effect[]; chosen: TargetRef[]; resolving?: boolean; activation?: { perm: number; index: number }; castMode?: number }
-  /** Carta in mano con più scelte: lanciarla (eventualmente in un modo) o ciclarla. */
-  | { kind: 'handMenu'; obj: CardObject; castable: boolean; cyclable: boolean }
+  | {
+      kind: 'target';
+      obj: CardObject;
+      effects: Effect[];
+      chosen: TargetRef[];
+      resolving?: boolean;
+      activation?: { perm: number; index: number };
+      castMode?: number;
+      /** Scelte del lancio: X e kicker. */
+      cast?: CastOpts;
+      /** Abilità modale in pila: il modo scelto. */
+      resolveMode?: number;
+    }
+  /** Carta in mano con più scelte: lanciarla (in un modo, con X o kicker) o ciclarla. */
+  | { kind: 'handMenu'; obj: CardObject; castable: boolean; cyclable: boolean; x: number; kicked: boolean }
+  /** Abilità modale in cima alla pila: scegli il modo. */
+  | { kind: 'resolveMode' }
   | { kind: 'payLife'; obj: CardObject; n: number }
   | { kind: 'menu'; perm: Permanent; mana: ManaSymbol[]; abilities: { index: number; ability: ActivatedAbility }[] }
   | { kind: 'bottom'; cards: number[] }
   | { kind: 'attack'; attacks: Attack[]; defender: PlayerId }
   | { kind: 'block'; blocks: Block[]; selected?: number }
   | { kind: 'discard'; cards: number[] };
+
+interface CastOpts {
+  x?: number;
+  kicked?: boolean;
+}
 
 const AI_DELAY = 280;
 /** Quanto resta visibile in pila ciò che risolve l'IA. */
@@ -194,7 +217,10 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
     }
     if (s.step === 'attack' && mode.kind !== 'attack') {
       const opp = s.players.find((p) => p.id !== ME && !p.lost);
-      setMode({ kind: 'attack', attacks: [], defender: opp?.id ?? 1 });
+      const def = opp?.id ?? 1;
+      // Le creature che devono attaccare sono già scelte.
+      const forced = possibleAttackers(s, ME).filter(mustAttack).map((p) => ({ attacker: p.obj.id, defender: def }));
+      setMode({ kind: 'attack', attacks: forced, defender: def });
     } else if (s.step === 'block' && mode.kind !== 'block') setMode({ kind: 'block', blocks: [] });
     else if (s.step === 'discard' && mode.kind !== 'discard') setMode({ kind: 'discard', cards: [] });
     else if ((s.step === 'main1' || s.step === 'main2') && (mode.kind === 'attack' || mode.kind === 'block' || mode.kind === 'discard' || mode.kind === 'bottom')) setMode({ kind: 'idle' });
@@ -232,15 +258,18 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
       return act({ type: 'playLand', card: o.id });
     }
     const canCycle = cyclable.has(o.id);
-    if (castable.has(o.id) && !canCycle && modeCount(o) === 0) return castWith(o);
-    if (castable.has(o.id) || canCycle) setMode({ kind: 'handMenu', obj: o, castable: castable.has(o.id), cyclable: canCycle });
+    const sc = scriptFor(o.card);
+    const choices = modeCount(o) > 0 || sc.xCount > 0 || !!sc.kicker;
+    if (castable.has(o.id) && !canCycle && !choices) return castWith(o);
+    if (castable.has(o.id) || canCycle) setMode({ kind: 'handMenu', obj: o, castable: castable.has(o.id), cyclable: canCycle, x: maxX(s, ME, o), kicked: false });
   };
 
-  /** Lancia una carta nel modo indicato, chiedendo i bersagli se servono. */
-  const castWith = (o: CardObject, castMode?: number) => {
-    const effects = targetedEffects(o, castMode);
-    if (effects.length === 0) return act({ type: 'cast', card: o.id, ...(castMode !== undefined && { mode: castMode }) });
-    setMode({ kind: 'target', obj: o, effects, chosen: [], castMode });
+  /** Lancia una carta nel modo indicato (con X e kicker), chiedendo i bersagli se servono. */
+  const castWith = (o: CardObject, castMode?: number, opts: CastOpts = {}) => {
+    const effects = targetedEffects(o, castMode, opts.kicked);
+    const extra = { ...(castMode !== undefined && { mode: castMode }), ...(opts.x && { x: opts.x }), ...(opts.kicked && { kicked: true }) };
+    if (effects.length === 0) return act({ type: 'cast', card: o.id, ...extra });
+    setMode({ kind: 'target', obj: o, effects, chosen: [], castMode, cast: opts });
   };
 
   const pickTarget = (t: TargetRef) => {
@@ -248,25 +277,34 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
     const chosen = [...mode.chosen, t];
     if (chosen.length === mode.effects.length) {
       if (mode.activation) act({ type: 'activate', perm: mode.activation.perm, ability: mode.activation.index, targets: chosen });
-      else act(mode.resolving ? { type: 'resolve', targets: chosen } : { type: 'cast', card: mode.obj.id, targets: chosen, ...(mode.castMode !== undefined && { mode: mode.castMode }) });
+      else if (mode.resolving) act({ type: 'resolve', targets: chosen, ...(mode.resolveMode !== undefined && { mode: mode.resolveMode }) });
+      else act({ type: 'cast', card: mode.obj.id, targets: chosen, ...(mode.castMode !== undefined && { mode: mode.castMode }), ...(mode.cast?.x && { x: mode.cast.x }), ...(mode.cast?.kicked && { kicked: true }) });
     }
     else setMode({ ...mode, chosen });
   };
   const skipTarget = () => {
     // Le abilità innescate possono restare senza bersaglio: quell'effetto non fa nulla.
     if (mode.kind !== 'target') return;
-    act({ type: 'resolve', targets: mode.chosen });
+    act({ type: 'resolve', targets: mode.chosen, ...(mode.resolveMode !== undefined && { mode: mode.resolveMode }) });
   };
   const top = s.stack[s.stack.length - 1];
   const resolveTop = () => {
     if (!top) return;
+    if (top.modal) return setMode({ kind: 'resolveMode' });
     const needs = stackTargetsNeeded(top);
     if (needs.length) setMode({ kind: 'target', obj: top.source, effects: needs, chosen: [], resolving: true });
     else act({ type: 'resolve' });
   };
+  /** Abilità modale in pila: dopo il modo, i bersagli. */
+  const resolveWithMode = (m: number) => {
+    if (!top) return;
+    const needs = stackTargetsNeeded(top, m);
+    if (needs.length) setMode({ kind: 'target', obj: top.source, effects: needs, chosen: [], resolving: true, resolveMode: m });
+    else act({ type: 'resolve', mode: m });
+  };
 
   const activate = (perm: Permanent, index: number, ability: ActivatedAbility) => {
-    const needs = ability.effects.filter((e) => e.kind === 'attach' || e.kind === 'damage' || e.kind === 'destroy' || e.kind === 'exile' || e.kind === 'bounce');
+    const needs = ability.effects.filter(effectNeedsTarget);
     if (needs.length) setMode({ kind: 'target', obj: perm.obj, effects: needs, chosen: [], activation: { perm: perm.obj.id, index } });
     else act({ type: 'activate', perm: perm.obj.id, ability: index });
   };
@@ -305,7 +343,7 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
       const atk = incoming.find((a) => a.attacker === p.obj.id);
       if (atk && mode.selected !== undefined) {
         const blocker = findPerm(s, mode.selected)!;
-        if (!canBlock(blocker, p)) return setError(`${blocker.obj.card.name} non può bloccare ${p.obj.card.name}.`);
+        if (!canBlock(blocker, p, s)) return setError(`${blocker.obj.card.name} non può bloccare ${p.obj.card.name}.`);
         setError(undefined);
         setMode({ kind: 'block', blocks: [...mode.blocks, { blocker: mode.selected, attacker: p.obj.id }], selected: undefined });
       }
@@ -400,11 +438,12 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
             onHover={setHover}
           />
           <div className="controls">
-            <Controls s={s} mode={mode} myTurn={myTurnToAct} act={act} setMode={setMode} skipTarget={skipTarget} resolveTop={resolveTop} activate={activate} castWith={castWith} />
+            <Controls s={s} mode={mode} myTurn={myTurnToAct} act={act} setMode={setMode} skipTarget={skipTarget} resolveTop={resolveTop} resolveWithMode={resolveWithMode} activate={activate} castWith={castWith} />
           </div>
           <div className="hand">
-            {[...me.commandZone, ...me.hand].map((o) => {
+            {[...me.commandZone, ...me.hand, ...me.graveyard.filter((o) => castable.has(o.id))].map((o) => {
               const inCZ = me.commandZone.includes(o);
+              const inGY = me.graveyard.includes(o);
               const cls = [
                 'card-tile',
                 castable.has(o.id) || lands.has(o.id) || cyclable.has(o.id) ? 'can-act' : '',
@@ -426,6 +465,7 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
                     </>
                   )}
                   {inCZ && <span className="tile-badge">Zona di comando{commanderTax(me, o) ? ` · tassa +${commanderTax(me, o)}` : ''}</span>}
+                  {inGY && <span className="tile-badge">Flashback dal cimitero {scriptFor(o.card).flashback}</span>}
                   {!scriptFor(o.card).fullySupported && <span className="tile-warn" title="Alcune abilità di questa carta non sono ancora gestite">⚠</span>}
                 </button>
               );
@@ -481,6 +521,7 @@ function Controls({
   setMode,
   skipTarget,
   resolveTop,
+  resolveWithMode,
   activate,
   castWith,
 }: {
@@ -491,8 +532,9 @@ function Controls({
   setMode: (m: Mode) => void;
   skipTarget: () => void;
   resolveTop: () => void;
+  resolveWithMode: (m: number) => void;
   activate: (perm: Permanent, index: number, ability: ActivatedAbility) => void;
-  castWith: (o: CardObject, mode?: number) => void;
+  castWith: (o: CardObject, mode?: number, opts?: CastOpts) => void;
 }) {
   if (s.step === 'gameOver') return null;
   if (s.step === 'mulligan' && myTurn) {
@@ -530,18 +572,34 @@ function Controls({
     );
   }
   if (mode.kind === 'handMenu' && myTurn) {
-    const modes = scriptFor(mode.obj.card).modes;
-    const lines = (mode.obj.card.faces?.[0]?.oracleText ?? mode.obj.card.oracleText).split('\n').filter((l) => l.startsWith('•'));
-    const cyc = scriptFor(mode.obj.card).cycling;
+    const sc = scriptFor(mode.obj.card);
+    const n = modeCount(mode.obj);
+    const cyc = sc.cycling;
+    const top = maxX(s, ME, mode.obj, mode.kicked);
+    const opts: CastOpts = { ...(sc.xCount && { x: Math.min(mode.x, top) }), ...(mode.kicked && { kicked: true }) };
     return (
       <>
         <span><b>{mode.obj.card.name}</b>:</span>
-        {mode.castable && !modes && <button className="primary" onClick={() => castWith(mode.obj)}>Lancia</button>}
-        {mode.castable && modes?.map((_, i) => (
-          <button key={i} onClick={() => castWith(mode.obj, i)} title={lines[i]}>
-            {(lines[i] ?? `Modo ${i + 1}`).replace(/^•\s*/, '').slice(0, 50)}
-          </button>
-        ))}
+        {mode.castable && sc.xCount > 0 && (
+          <label className="x-pick">
+            X = <input type="number" min={0} max={top} value={Math.min(mode.x, top)} onChange={(e) => setMode({ ...mode, x: Math.max(0, Math.min(top, Number(e.target.value) || 0)) })} />
+            <span className="muted small">(max {top})</span>
+          </label>
+        )}
+        {mode.castable && sc.kicker && (
+          <label className="x-pick">
+            <input type="checkbox" checked={mode.kicked} onChange={(e) => setMode({ ...mode, kicked: e.target.checked, x: maxX(s, ME, mode.obj, e.target.checked) })} /> Kicker {sc.kicker}
+          </label>
+        )}
+        {mode.castable && !n && <button className="primary" onClick={() => castWith(mode.obj, undefined, opts)}>Lancia</button>}
+        {mode.castable && Array.from({ length: n }, (_, i) => {
+          const label = modeLabel(mode.obj, i);
+          return (
+            <button key={i} onClick={() => castWith(mode.obj, i, opts)} title={label}>
+              {label.length > 60 ? `${label.slice(0, 57)}…` : label}
+            </button>
+          );
+        })}
         {mode.cyclable && cyc && <button onClick={() => act({ type: 'cycle', card: mode.obj.id })}>{cyc.landcycling ? 'Ciclo terre' : 'Ciclo'} {cyc.mana}</button>}
         <button onClick={() => setMode({ kind: 'idle' })}>Annulla</button>
       </>
@@ -569,6 +627,21 @@ function Controls({
   if (!myTurn) {
     if (top) return <span className="muted">In pila: {top.source.card.name}. {s.players[top.controller].name} la sta risolvendo…</span>;
     return <span className="muted">Aspetta: sta giocando {s.players[s.waitingFor].name}…</span>;
+  }
+  if (top && top.modal && mode.kind === 'resolveMode') {
+    return (
+      <>
+        <span><b>{top.source.card.name}</b>: scegli il modo.</span>
+        {top.modal.choices.map((_, i) => {
+          const label = modeLabel(top.source, i, top.modal);
+          return (
+            <button key={i} onClick={() => resolveWithMode(i)} title={label}>
+              {label.length > 60 ? `${label.slice(0, 57)}…` : label}
+            </button>
+          );
+        })}
+      </>
+    );
   }
   if (top && !(mode.kind === 'target' && mode.resolving)) {
     return (
@@ -717,6 +790,8 @@ function PlayerArea({
             {cmdDmg.map(([cid, v]) => `${commanderName(s, Number(cid))}: ${v}/21`).join(' · ')}
           </span>
         )}
+        {p.poison > 0 && <span className="small warn" title="Segnalini veleno: a 10 si perde">☠ {p.poison}/10</span>}
+        {s.monarch === id && <span className="small monarch" title="Il monarca pesca una carta in più alla fine del suo turno">♛ Monarca</span>}
         {p.lost && <span className="warn small">Eliminato ({p.lostReason})</span>}
         {p.manaPool.length > 0 && (
           <span className="pool" title="Mana nella riserva">
