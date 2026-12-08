@@ -2815,6 +2815,8 @@ export function activatableAbilities(state: GameState, player: PlayerId, perm: P
       if (ability.saddle && perm.obj.saddled) return false;
       if (ability.sacCost && !sacrificeCandidates(state, player, ability.sacCost, perm).length) return false;
       if (ability.cost17 && !cost17Ok(state, player, perm, ability)) return false;
+      if (ability.exhaust17 && perm.x11?.exh17?.[index]) return false;
+      if (ability.boast17 && perm.x11?.att17 !== state.turn) return false;
       if (ability.threshold && state.players[player].graveyard.length < 7) return false;
       if (ability.removeCounters && (ability.removeCounters.name === '+1/+1' ? perm.counters ?? 0 : perm.named?.[ability.removeCounters.name] ?? 0) < ability.removeCounters.n) return false;
       if (ability.unattach && perm.attachedTo === undefined) return false;
@@ -2900,6 +2902,7 @@ function activateAbility(state: GameState, player: PlayerId, permId: number, ind
     perm.loyaltyUsedTurn = state.turn;
   }
   if (ab.oncePerTurn) perm.usedTurn = { ...perm.usedTurn, [index]: state.turn };
+  if (ab.exhaust17) bag(perm).exh17 = { ...(perm.x11?.exh17 ?? {}), [index]: true };
   if (ab.requires10 === "twice16" || ab.requires10 === "thrice16") used16(state, perm, index);
   let effects = ab.loyaltyX || ab.x11 ? withX(ab.effects, xVal) : ab.effects;
   if (stationer) {
@@ -8977,6 +8980,18 @@ function requires11(state: GameState, player: PlayerId, perm: Permanent, r: stri
 
 /** Costo di un'abilità (Puresteel Paladin: Equipaggiare {0} con metallurgia). */
 function equipCost11(state: GameState, perm: Permanent, ab: ActivatedAbility): string {
+  if (ab.powerUp17 && perm.enteredTurn === state.turn) {
+    const c = parseCost(ab.mana);
+    const sub = parseCost(perm.obj.card.manaCost ?? '');
+    let extra = sub.generic;
+    for (const pip of sub.pips) {
+      const i = c.pips.findIndex((q) => q.join('/') === pip.join('/'));
+      if (i >= 0) c.pips.splice(i, 1);
+      else extra++;
+    }
+    c.generic = Math.max(0, c.generic - extra);
+    return (c.generic ? `{${c.generic}}` : '') + c.pips.map((q) => `{${q.join('/')}}`).join('');
+  }
   if (/^Equip\b/.test(ab.text) && x11Perms(state, 'puresteel', perm.controller).length && mineN11(state, perm.controller, (x) => isType(x.obj, 'Artifact')) >= 3) return '';
   return ab.mana;
 }
@@ -11768,6 +11783,10 @@ function discard16(state: GameState, player: PlayerId, o: CardObject) {
 /** Attacchi: "quando attacchi", "attacca da sola". */
 function attack16(state: GameState, attacks: Attack[]) {
   if (!attacks.length) return;
+  for (const a of attacks) {
+    const x = findPerm(state, a.attacker);
+    if (x) bag(x).att17 = state.turn;
+  }
   const pl = state.active;
   const ws = state.battlefield.filter((x) => x.controller === pl && !x.obj.token);
   for (const w of ws) {

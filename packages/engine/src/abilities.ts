@@ -132,6 +132,10 @@ export interface ActivatedAbility {
   equipOnly11?: string;
   /** Ondata 17: altri costi (sacrifica/TAPpa/fai tornare/esilia/scarta N cose, togli segnalini…). */
   cost17?: Cost17[];
+  /** Ondata 17: Esaurire (una sola volta), Potenziamento (costa meno se è entrata in questo turno), Vantarsi (solo se ha attaccato). */
+  exhaust17?: boolean;
+  powerUp17?: boolean;
+  boast17?: boolean;
 }
 
 /** Ondata 17: una parte di costo di un'abilità attivata. */
@@ -1029,7 +1033,7 @@ export function parseEffectSentence(sentence: string): Effect[] | undefined {
 function parseEffectSentence0(sentence: string): Effect[] | undefined {
   const s = sentence.trim().replace(/\.$/, '').replace(/\b[Uu]p to one target\b/g, (x) => (x[0] === 'U' ? 'Target' : 'target'));
   let m: RegExpExecArray | null;
-  if (/protection from the color of your choice until end of turn$/.test(s)) return parseEffect17(s);
+  if (/protection from the color of your choice until end of turn$/.test(s) || /^Exile (?:another )?target .+\. Return (?:that card|it|that creature|the exiled card) to the battlefield under (?:its owner's|your) control at the beginning of the next end step$/.test(s)) return parseEffect17(s);
   { const w10 = /^[A-Z]/.test(s) ? parseEffect10(s) : undefined; if (w10) return w10; }
   if ((m = new RegExp(`^Each player draws ${NUM_RE} cards?$`).exec(s))) return [{ kind: 'playerDraw', n: num(m[1]), who: 'each' }];
   if ((m = new RegExp(`^Target player draws ${NUM_RE} cards?$`).exec(s))) return [{ kind: 'playerDraw', n: num(m[1]), who: 'target' }];
@@ -2128,7 +2132,7 @@ export function scriptFor(card: Card): CardScript {
     }
   }
   // Una X che non viene dal costo ("dove X è…") non la sappiamo ancora calcolare.
-  const allEffects = [...script.spellEffects, ...script.triggers.flatMap((t) => t.effects), ...script.activated.flatMap((a) => a.effects), ...(script.modes ?? []).flat(), ...(script.kickedEffects ?? [])];
+  const allEffects = [...script.spellEffects, ...script.triggers.flatMap((t) => t.effects), ...script.activated.filter((a) => !a.x11 && !a.loyaltyX).flatMap((a) => a.effects), ...(script.modes ?? []).flat(), ...(script.kickedEffects ?? [])];
   if (!script.hasX && !script.xLife && (usesX(allEffects) || script.statics.entersWithCounters === X_N)) script.unsupported.push('X non pagata');
   if (script.hasX && (script.flashback || script.kicker)) script.unsupported.push('Costo con X e costo alternativo');
   script.fullySupported = script.unsupported.length === 0;
@@ -4136,6 +4140,19 @@ function anthem17(l: string): Anthem | undefined {
 function fallback17(script: CardScript, l0: string, isSpell: boolean): boolean {
   let m: RegExpExecArray | null;
   const x = (): X11 => (script.x11 ??= {});
+  // Parola d'abilità o nome dell'abilità davanti ("Smear Campaign — {1}, {T}: …"): conta solo il resto.
+  if ((m = /^([A-Z][\w' ,!.-]{1,40}) — (.+)$/.exec(l0)) && !isSpell && !/^(Channel|Bloodrush|Renew|Forecast|Transmute|Ninjutsu|Reinforce|Craft|Waterbend|Firebending|Airbend|Earthbend|Disturb|Unearth|Scavenge|Outlast|Station|Prototype|Blitz|Spectacle|Dash|Embalm|Eternalize|Encore|Plot|Suspend|Foretell|Morph|Disguise|Cleave|Teamwork|Level up|Sneak|Warp|Offspring|Gift|Impending|Mobilize|Harmonize|Freerunning|Job select|Web-slinging|Mayhem|Paradigm|Specialize|Read ahead|Squad|Toxic|Ward|Escape|Flashback|Kicker|Overload|Miracle|Madness|Evoke|Emerge|Surge|Awaken|Entwine|Buyback|Retrace|Jump-start|Aftermath|Embalm|Afterlife|Backup|Bargain|Casualty|Cipher|Companion|Daybound|Exploit|Fabricate|Mentor|Mutate|Partner|Ravenous|Riot|Soulbond|Spree|Training|Undying|Persist)$/i.test(m[1])) {
+    const sub = sub16(m[2], false);
+    if (sub && sub.activated.length + sub.triggers.length + sub.manaAbilities.length === 1 && !sub.anthems.length && !sub.spellEffects.length) {
+      const nm17 = m[1];
+      script.activated.push(...sub.activated.map((a) => ({ ...a, text: l0, ...(nm17 === 'Max speed' && { maxSpeed: true }), ...(nm17 === 'Exhaust' && { exhaust17: true }), ...(nm17 === 'Power-up' && { exhaust17: true, powerUp17: true }), ...(nm17 === 'Boast' && { oncePerTurn: true, boast17: true }) })));
+      if (sub.manaAbilities.length && /^(Max speed|Exhaust|Power-up|Boast)$/.test(nm17)) return false;
+      script.triggers.push(...sub.triggers.map((t) => ({ ...t, text: l0 })));
+      script.manaAbilities.push(...sub.manaAbilities);
+      for (const t of sub.triggers) if (t.event === 'etb') script.etbEffects.push(...t.effects);
+      return true;
+    }
+  }
   // Canalizzare e simili: "{cost}, Discard ~: effetto" (dalla mano).
   if ((m = /^(?:[A-Z][\w' ]+ — )?(?:((?:\{[^}X]+\})+), )?Discard ~: (.+?)(?:\. Activate only as a sorcery)?$/.exec(l0)) && !script.channel) {
     const e = eff16(m[2]);

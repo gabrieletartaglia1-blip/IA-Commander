@@ -2991,6 +2991,45 @@ describe('ondata 17 (costi)', () => {
     }
   });
 
+  it('guarda le prime quattro carte: il giocatore sceglie una creatura, il resto in fondo', () => {
+    const g = emptyGame();
+    g.players[0].isHuman = true;
+    const lib = g.players[0].library;
+    const top4 = lib.slice(0, 4);
+    top4[2].card = bear('Scelta');
+    const s = obj(g, card({ name: 'Prova', manaCost: '{0}', cmc: 0, typeLine: 'Sorcery', oracleText: 'Look at the top four cards of your library. You may reveal a creature card with power 2 or less from among them and put it into your hand. Put the rest on the bottom of your library in a random order.' }));
+    g.players[0].hand.push(s);
+    perform(g, 0, { type: 'cast', card: s.id, targets: [] });
+    resolveAll(g);
+    const ch = g.stack.at(-1)?.choice as { options: string[] };
+    expect(ch.options).toEqual(['Scelta']);
+    perform(g, 0, { type: 'resolve', pick: [0] });
+    expect(g.players[0].hand.map((o) => o.card.name)).toEqual(['Scelta']);
+    expect(lib.slice(-3).every((o) => top4.includes(o))).toBe(true);
+  });
+
+  it('esilia e torna alla fine del turno', () => {
+    const g = emptyGame();
+    const v = onField(g, bear('Viaggiatore'), 1);
+    const s = obj(g, card({ name: 'Prova', manaCost: '{0}', cmc: 0, typeLine: 'Instant', oracleText: 'Exile target creature. Return that card to the battlefield under its owner\'s control at the beginning of the next end step.' }));
+    g.players[0].hand.push(s);
+    perform(g, 0, { type: 'cast', card: s.id, targets: [{ kind: 'perm', id: v.id }] });
+    resolveAll(g);
+    expect(g.battlefield.some((x) => x.obj === v)).toBe(false);
+    for (let i = 0; i < 30 && g.step !== 'end'; i++) perform(g, g.waitingFor, g.stack.length ? { type: 'pass' } : { type: 'endTurn' });
+    expect(g.battlefield.find((x) => x.obj === v)?.controller).toBe(1);
+  });
+
+  it('Esaurire: una volta sola', () => {
+    const g = emptyGame();
+    const z = onField(g, card({ name: 'Prova', typeLine: 'Creature — Human', oracleText: 'Exhaust — {0}: Draw a card.', power: '2', toughness: '2' }));
+    const perm = g.battlefield.find((x) => x.obj === z)!;
+    expect(activatableAbilities(g, 0, perm).length).toBe(1);
+    perform(g, 0, { type: 'activate', perm: z.id, ability: 0 });
+    resolveAll(g);
+    expect(activatableAbilities(g, 0, perm).length).toBe(0);
+  });
+
   it('canalizzare generico dalla mano', () => {
     const g = emptyGame();
     for (let i = 0; i < 2; i++) put(g, 0, 'Forest');
