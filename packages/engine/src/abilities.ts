@@ -172,6 +172,10 @@ export interface EquipBonus {
   /** Ondata 15: non può attaccare; è provocata (goad) finché l'Aura resta. */
   cantAttack15?: boolean;
   goad15?: boolean;
+  /** Ondata 19: abilità concesse ("~" = la creatura che le riceve). */
+  grant19?: string[];
+  /** Ondata 19: tipi aggiunti ("is a Wizard in addition to its other types"). */
+  add19?: string;
 }
 
 /** Regole statiche del permanente stesso. */
@@ -1384,15 +1388,52 @@ function parseEquipBonus(line: string): EquipBonus | undefined {
   let m = /^Equipped creature gets ([+-]\d+)\/([+-]\d+)(?: and has (.+))?$/.exec(l);
   if (m) {
     const kws = m[3] ? parseKeywordList(m[3]) : [];
-    if (!kws) return undefined;
-    return { power: Number(m[1]), toughness: Number(m[2]), keywords: kws };
+    if (kws) return { power: Number(m[1]), toughness: Number(m[2]), keywords: kws };
   }
   m = /^Equipped creature has (.+)$/.exec(l);
   if (m) {
     const kws = parseKeywordList(m[1]);
-    return kws ? { power: 0, toughness: 0, keywords: kws } : undefined;
+    if (kws) return { power: 0, toughness: 0, keywords: kws };
   }
-  return undefined;
+  return equipBonus19(l);
+}
+
+/** Ondata 19: "Equipped creature gets +N/+N, has X and "…", and is a Y in addition to its other types". */
+function equipBonus19(l: string): EquipBonus | undefined {
+  const m = /^Equipped creature (?:gets ([+-]\d+)\/([+-]\d+))?(?:(?:,| and)? (?:has|have) (.+?))?(?:,? and is (?:an? )?(.+?) in addition to its other (?:creature )?types)?$/.exec(l);
+  if (!m || (!m[1] && !m[3] && !m[4])) return undefined;
+  const kq = m[3] ? kwq19(m[3]) : { kws: [], grants: [] };
+  if (!kq) return undefined;
+  if (m[4] && !/^(?:[a-z]+ )?[A-Z][a-z]+(?: [A-Z][a-z]+)*$|^artifact$|^(white|blue|black|red|green) [A-Z][a-z]+$/.test(m[4])) return undefined;
+  return { power: Number(m[1] ?? 0), toughness: Number(m[2] ?? 0), keywords: kq.kws, ...(kq.grants.length && { grant19: kq.grants }), ...(m[4] && { add19: m[4].replace(/^(white|blue|black|red|green) /, '') }) };
+}
+
+/** Ondata 19: un elenco di parole chiave e abilità tra virgolette ("flying and "{T}: …""). */
+export function kwq19(text: string): { kws: Keyword[]; grants: string[] } | undefined {
+  const grants: string[] = [];
+  const rest = text.replace(/"([^"]+)"/g, (_x, q: string) => {
+    grants.push(q.replace(/\.$/, ''));
+    return '';
+  }).replace(/,? and\s*$/, '').replace(/^\s*,?\s*(?:and )?/, '').replace(/,\s*,/g, ',').replace(/,?\s*and\s*,?\s*$/, '').replace(/,\s*$/, '').trim();
+  if (!grants.length) return undefined;
+  const kws = rest ? parseKeywordList(rest.replace(/^and /, '')) : [];
+  if (!kws) return undefined;
+  for (const g of grants) if (!grantOk19(g)) return undefined;
+  return { kws, grants };
+}
+
+const GRANT_OK19 = new Map<string, boolean>();
+/** Un'abilità concessa a una creatura ("~" = la creatura) che il motore sa gestire. */
+export function grantOk19(text: string): boolean {
+  const hit = GRANT_OK19.get(text);
+  if (hit !== undefined) return hit;
+  GRANT_OK19.set(text, false);
+  const card = { id: `grant19:${text}`, name: 'Ospite Prova', manaCost: '{2}', cmc: 2, colors: [], colorIdentity: [], keywords: [], layout: 'normal', legality: 'legal', firstReleased: '', typeLine: 'Creature — Human', oracleText: `${text.replace(/~/g, 'Ospite Prova')}.`, power: '2', toughness: '2' } as unknown as Card;
+  const sv = CUR16;
+  const ok = scriptFor(card).unsupported.length === 0;
+  CUR16 = sv;
+  GRANT_OK19.set(text, ok);
+  return ok;
 }
 
 const SINGULAR: Record<string, string> = { Elves: 'Elf', Wolves: 'Wolf', Dwarves: 'Dwarf', Merfolk: 'Merfolk', Faeries: 'Faerie', Zombies: 'Zombie', Sphinxes: 'Sphinx', Fungi: 'Fungus', Mice: 'Mouse', Werewolves: 'Werewolf', Allies: 'Ally', Kor: 'Kor', Slivers: 'Sliver', Phyrexians: 'Phyrexian' };
@@ -2082,6 +2123,8 @@ export function scriptFor(card: Card): CardScript {
       if (bonus.unblockable) b.unblockable = true;
       if (bonus.noUntap) b.noUntap = true;
       if (bonus.control) b.control = true;
+      if (bonus.grant19) b.grant19 = [...(b.grant19 ?? []), ...bonus.grant19];
+      if (bonus.add19) b.add19 = `${b.add19 ? `${b.add19} ` : ''}${bonus.add19}`;
       return;
     }
     const act = !isSpell ? parseActivated(line) : undefined;
@@ -3872,6 +3915,12 @@ function handleLine15(script: CardScript, l0: string, isSpell: boolean): boolean
       const cw = an[1] ?? an[7];
       const cc = cw ? cond18(cw) : undefined;
       if (sp && kws && (!cw || cc) && /creature|^[A-Z]/.test(sp)) return F('anth18', `${String(script.x11?.anth18 ?? '')};${sp}|${an[3] ?? 0}|${an[4] ?? 0}|${kws.join(',')}|${cc ? `g18:${cc}` : ''}`);
+      const kq = kw && !kws && !/\b(?:Unattach|attached)\b/.test(kw) ? kwq19(kw) : undefined;
+      if (sp && kq && (!cw || cc) && /creature|^[A-Z]/.test(sp)) {
+        const list = JSON.parse(String(script.x11?.anthG19 ?? '[]')) as unknown[];
+        list.push({ sp, p: Number(an[3] ?? 0), t: Number(an[4] ?? 0), kws: kq.kws, g: kq.grants, c: cc ? `g18:${cc}` : '' });
+        return F('anthG19', JSON.stringify(list));
+      }
     }
   }
   {
@@ -3884,6 +3933,12 @@ function handleLine15(script: CardScript, l0: string, isSpell: boolean): boolean
       const kw = fr[4] ?? fr[5];
       const kws = kw ? parseKeywordList(kw) : [];
       if (cc && kws) return F('condSelf15', `${String(script.x11?.condSelf15 ?? '')};${cc}|${fr[2] ?? 0}|${fr[3] ?? 0}|${kws.join(',')}`);
+      const kq = cc && kw && !kws && !/\b(?:Unattach|attached)\b/.test(kw) ? kwq19(kw) : undefined;
+      if (kq) {
+        const list = JSON.parse(String(script.x11?.anthG19 ?? '[]')) as unknown[];
+        list.push({ sp: 'self', p: Number(fr[2] ?? 0), t: Number(fr[3] ?? 0), kws: kq.kws, g: kq.grants, c: cc });
+        return F('anthG19', JSON.stringify(list));
+      }
     }
     const hit = g ?? t;
     const c18 = g && !cond[g[5]] ? cond18(g[5]) : undefined;
@@ -3891,6 +3946,12 @@ function handleLine15(script: CardScript, l0: string, isSpell: boolean): boolean
     if (hit && c) {
       const kw = hit[3] ?? hit[4];
       const kws = kw ? parseKeywordList(kw) : [];
+      const kq = kw && !kws && !/\b(?:Unattach|attached)\b/.test(kw) ? kwq19(kw) : undefined;
+      if (kq) {
+        const list = JSON.parse(String(script.x11?.anthG19 ?? '[]')) as unknown[];
+        list.push({ sp: 'self', p: Number(hit[1] ?? 0), t: Number(hit[2] ?? 0), kws: kq.kws, g: kq.grants, c });
+        return F('anthG19', JSON.stringify(list));
+      }
       if (!kws) return false;
       return F('condSelf15', `${String(script.x11?.condSelf15 ?? '')};${c}|${hit[1] ?? 0}|${hit[2] ?? 0}|${kws.join(',')}`);
     }

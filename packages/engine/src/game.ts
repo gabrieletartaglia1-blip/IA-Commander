@@ -2472,6 +2472,7 @@ function enterBattlefield(state: GameState, obj: CardObject, controller: PlayerI
     pushStack(state, { id: state.nextId++, kind: 'trigger', source: obj, controller, effects: [{ kind: 'sacrificeSelf' }], text: 'Evocare: sacrifica questa creatura.' });
   }
   enter11(state, perm, human);
+  if (state.battlefield.some((x) => F15(x.obj)?.anthG19)) refreshAttachments(state);
   fireTriggers(state, 'etb', [perm]);
   if (!obj.token && scriptFor(obj.card).sagaFinal && !perm.x11?.readAhead14) addLore(state, perm);
   if (isLand(obj)) fireWatchers(state, 'landfall', perm);
@@ -3033,6 +3034,8 @@ export function refreshAttachments(state: GameState) {
       ...((cur.noUntap || b.noUntap) && { noUntap: true }),
       ...((cur.cantAttack15 || b.cantAttack15) && { cantAttack15: true }),
       ...((cur.goad15 || b.goad15) && { goad15: true }),
+      ...((cur.grant19 || b.grant19) && { grant19: [...(cur.grant19 ?? []), ...(b.grant19 ?? [])] }),
+      ...((cur.add19 || b.add19) && { add19: [cur.add19, b.add19].filter(Boolean).join(' ') }),
     });
   };
   for (const eq of [...state.battlefield]) {
@@ -3090,6 +3093,7 @@ export function refreshAttachments(state: GameState) {
   statics16(state, add);
   statics18(state, add);
   statics17(state, add);
+  statics19(state, add);
   for (const perm of state.battlefield) if (perm.tempBonus) add(perm.obj.id, perm.tempBonus);
   for (const perm of state.battlefield) if (perm.ntBonus) add(perm.obj.id, perm.ntBonus);
   for (const perm of state.battlefield) if (perm.permKw?.length) add(perm.obj.id, { power: 0, toughness: 0, keywords: perm.permKw });
@@ -3097,8 +3101,67 @@ export function refreshAttachments(state: GameState) {
     const b = bonus.get(perm.obj.id);
     perm.bonus = b;
     perm.obj.extraKeywords = b?.keywords;
+    if (b?.grant19 || b?.add19 || perm.obj.x11?.g19) grant19Apply(perm.obj, b?.grant19 ?? [], b?.add19);
   }
   lostKw11(state);
+}
+
+// ————— Ondata 19: abilità concesse da Equipaggiamenti, Aure ed effetti statici —————
+function statics19(state: GameState, add: (id: number, b: EquipBonus) => void) {
+  for (const w of [...state.battlefield, ...emblemPerms(state)]) {
+    const f = F15(w.obj);
+    if (!f?.anthG19 || w.obj.faceDown) continue;
+    for (const a of JSON.parse(String(f.anthG19)) as { sp: string; p: number; t: number; kws: Keyword[]; g: string[]; c: string }[]) {
+      if (a.c && !condSelf15(state, w, a.c)) continue;
+      const b = { power: a.p, toughness: a.t, keywords: a.kws, grant19: a.g };
+      if (a.sp === 'self') { add(w.obj.id, b); continue; }
+      const sp = filterSpec(a.sp);
+      const cr = /creature/.test(a.sp) || !/\b(?:land|artifact|enchantment|permanent|planeswalker|Mountain|Forest|Island|Plains|Swamp|Treasure|Food|Clue|Equipment|Vehicle)s?\b/i.test(a.sp);
+      for (const c of state.battlefield) if ((!cr || isCreature(c.obj)) && specMatches(c, sp, w.controller, w.obj)) add(c.obj.id, b);
+    }
+  }
+}
+
+const GCARD19 = new Map<string, Card>();
+type G19 = { base: Card; card: Card; key: string };
+/** La carta del permanente con le abilità concesse aggiunte al testo (si ricalcola a ogni aggiornamento). */
+function grant19Apply(o: CardObject, grants: string[], add?: string) {
+  const g = o.x11?.g19 as G19 | undefined;
+  const live = g && o.card === g.card;
+  const base = live ? g.base : o.card;
+  const key = `${[...new Set(grants)].join('\n')}|${add ?? ''}`;
+  if (key === '|') {
+    if (live) o.card = g.base;
+    if (g) delete o.x11!.g19;
+    return;
+  }
+  if (live && g.key === key) return;
+  const ck = `${base.id}|${base.name}|${base.oracleText}|${key}`;
+  let c = GCARD19.get(ck);
+  if (!c) {
+    const txt = [...new Set(grants)].map((t) => `${t.replace(/~/g, base.name)}.`).join('\n');
+    const addT = (tl: string) => {
+      if (!add) return tl;
+      const words = add.split(' ');
+      const sup = words.filter((w) => /^[a-z]/.test(w)).map((w) => w[0].toUpperCase() + w.slice(1)).filter((w) => !new RegExp(`\\b${w}\\b`).test(tl.split(' — ')[0]));
+      const sub = words.filter((w) => /^[A-Z]/.test(w) && !new RegExp(`\\b${w}\\b`).test(tl.split(' — ')[1] ?? ''));
+      const [l, r] = tl.split(' — ');
+      return `${sup.map((w) => `${w} `).join('')}${l}${r || sub.length ? ` — ${[r, ...sub].filter(Boolean).join(' ')}` : ''}`;
+    };
+    c = { ...base, typeLine: addT(base.typeLine), oracleText: txt ? `${base.oracleText}\n${txt}` : base.oracleText };
+    if (base.faces?.length) c.faces = [{ ...base.faces[0], typeLine: addT(base.faces[0].typeLine), oracleText: txt ? `${base.faces[0].oracleText}\n${txt}` : base.faces[0].oracleText }, ...base.faces.slice(1)];
+    GCARD19.set(ck, c);
+  }
+  o.card = c;
+  bag(o).g19 = { base, card: c, key };
+}
+
+/** Quando il permanente lascia il campo torna la carta senza abilità concesse. */
+function ungrant19(o: CardObject) {
+  const g = o.x11?.g19 as G19 | undefined;
+  if (!g) return;
+  if (o.card === g.card) o.card = g.base;
+  delete o.x11!.g19;
 }
 
 function cdaCount(state: GameState, player: PlayerId, what: 'lands' | 'creatures' | 'hand' | 'graveyard' | 'artifacts'): number {
@@ -4195,6 +4258,7 @@ function removePermanent(state: GameState, perm: Permanent, to: 'graveyard' | 'e
   if (r11 === 'done') return;
   to = leave14(state, perm, r11);
   leave15(state, perm, to);
+  ungrant19(perm.obj);
   if (perm.obj.orig10) {
     perm.obj.card = perm.obj.orig10;
     perm.obj.orig10 = undefined;

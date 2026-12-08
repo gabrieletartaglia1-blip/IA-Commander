@@ -3207,4 +3207,21 @@ describe('ondata 19', () => {
     onField(g, card({ name: 'Zombi', typeLine: 'Creature — Zombie', oracleText: '', power: '2', toughness: '2' }));
     expect(castableCards(g, 0).some((o) => o.id === c.id)).toBe(true);
   });
+
+  it('un Equipaggiamento concede un\'abilità attivata tra virgolette', () => {
+    const g = emptyGame();
+    const k = onField(g, card({ name: 'Soldato', typeLine: 'Creature — Human', oracleText: '', power: '1', toughness: '1' }));
+    const e = onField(g, card({ name: 'Mortaio', typeLine: 'Artifact — Equipment', oracleText: 'Equipped creature gets +0/+1 and has "Sacrifice this creature: This creature deals 1 damage to any target."\nEquip {2}' }));
+    permOf(g, e).attachedTo = k.id;
+    refreshAttachments(g);
+    const x = permOf(g, k);
+    expect(x.obj.card.name).toBe('Soldato');
+    const ab = scriptFor(x.obj.card).activated.findIndex((a) => a.sacrifice);
+    expect(ab).toBeGreaterThanOrEqual(0);
+    const life = g.players[1].life;
+    perform(g, 0, { type: 'activate', perm: k.id, ability: ab, targets: [{ kind: 'player', id: 1 }] });
+    resolveAll(g);
+    expect(g.players[1].life).toBe(life - 1);
+    expect(g.players[0].graveyard.find((o) => o.id === k.id)?.card.oracleText).toBe('');
+  });
 });
