@@ -4,7 +4,12 @@ import type { Effect, EquipBonus, Keyword, ManaSymbol, Modal } from './abilities
 export type PlayerId = number;
 
 /** Una copia fisica di una carta durante la partita. */
+/** Ondata 11: dati vari per regola (chiave = regola). */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export type Bag11 = Record<string, any>;
+
 export interface CardObject {
+  x11?: Bag11;
   id: number;
   card: Card;
   owner: PlayerId;
@@ -65,6 +70,7 @@ export interface CardObject {
 }
 
 export interface Permanent {
+  x11?: Bag11;
   obj: CardObject;
   controller: PlayerId;
   tapped: boolean;
@@ -204,6 +210,7 @@ export type Choice =
   | { kind: 'yesno'; perm: number; why: 'unleash' | 'explore' | 'extort' | 'riot' | 'graft' | 'tax' | 'shuffle' | 'mayDraw' | 'search' | 'may'; other?: number; cost?: number; then?: string; owner?: PlayerId; effects?: Effect[] };
 
 export interface PlayerState {
+  x11?: Bag11;
   id: PlayerId;
   name: string;
   isHuman: boolean;
@@ -300,6 +307,9 @@ export type Action =
       evoke?: boolean;
       /** Ondata 10: costo alternativo (Sovraccarico, Force of Will…). */
       alt10?: boolean;
+      /** Ondata 11: quale costo aggiuntivo (0 o 1) e quante volte il multikicker. */
+      addCost11?: number;
+      kicks11?: number;
       /** Paga il costo di Scatto. */
       dash?: boolean;
       /** Paga anche il costo di Intrecciare (tutti i modi). */
@@ -385,6 +395,7 @@ export interface W9State {
 }
 
 export interface GameState {
+  x11?: Bag11;
   players: PlayerState[];
   battlefield: Permanent[];
   turn: number;

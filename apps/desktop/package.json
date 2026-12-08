@@ -1,7 +1,7 @@
 {
   "name": "ia-commander",
   "productName": "IA Commander",
-  "version": "0.18.0",
+  "version": "0.19.0",
   "description": "Gioca a Commander contro tre avversari controllati dall'IA",
   "author": "Gabriele",
   "private": true,

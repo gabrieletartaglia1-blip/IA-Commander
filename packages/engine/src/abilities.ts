@@ -68,6 +68,12 @@ export interface ManaAbility {
   spendOnly?: string;
   /** Ondata 10: la magia pagata con questo mana non può essere neutralizzata. */
   spendUncounter?: boolean;
+  /** Ondata 11: i colori della carta impressa (Chrome Mox). */
+  imprint11?: boolean;
+  /** Ondata 11: per usarla si TAPpa anche una tua creatura non TAPpata (Springleaf Drum). */
+  tapAlso11?: string;
+  /** Ondata 11: tre mana se ha un segnalino +1/+1 (Incubation Druid). */
+  incubation11?: boolean;
 }
 
 /** Un'abilità attivata "costo: effetto" che non produce mana. */
@@ -115,10 +121,17 @@ export interface ActivatedAbility {
   requires10?: string;
   /** Ondata 10: costo "Exile ~". */
   exileSelf10?: boolean;
+  /** Ondata 11: il costo contiene {X} (x2: {X}{X}). */
+  x11?: boolean;
+  x2?: boolean;
+  /** Ondata 11: Equipaggiare solo un comandante / una creatura leggendaria. */
+  equipOnly11?: string;
 }
 
 /** Bonus che un Equipaggiamento dà alla creatura equipaggiata. */
 export interface EquipBonus {
+  /** Ondata 11: protezione da questi colori (lettere). */
+  prot11?: string;
   /** Ondata 10: protezione temporanea da questi colori. */
   prot10?: Color[];
   power: number;
@@ -513,6 +526,15 @@ export interface TriggerFilter {
   powerMin?: number;
   /** Ondata 10: forza massima della creatura che entra. */
   powerMax10?: number;
+  /** Ondata 11: prima magia non creatura del turno; non la prima pescata nella fase di acquisizione; N-esima pescata; più terre di te; parola chiave; creatura modificata; nessun mana speso; non nel suo turno. */
+  first11?: boolean;
+  exceptFirst11?: boolean;
+  nth11?: number;
+  moreLands11?: boolean;
+  kw11?: string;
+  modified11?: boolean;
+  noMana11?: boolean;
+  notTheirTurn11?: boolean;
   /** Ondata 9: forza / valore di mana massimi, colore, una volta per turno, seconda magia del turno. */
   powerMax?: number;
   mvMax?: number;
@@ -560,6 +582,9 @@ export type EntersTappedUnless =
   | { kind: 'earlyTurns' }
   /** Ondata 10: puoi rivelare una carta di quei tipi dalla mano. */
   | { kind: 'revealType'; types: string[] }
+  /** Ondata 11: controlli N o più altre terre di quel tipo; controlli una creatura leggendaria. */
+  | { kind: 'landTypeCount'; type: string; n: number }
+  | { kind: 'legendaryCreature' }
   | { kind: 'never' };
 
 export function effectNeedsTarget(e: Effect): boolean {
@@ -667,7 +692,9 @@ export interface CardScript {
   /** Ondata 10: X si paga in punti vita (Toxic Deluge). */
   xLife?: boolean;
   /** Ondata 10: entra come copia (Phyrexian Metamorph, Spark Double, Sculpting Steel, Mockingbird). */
-  clone10?: { from: 'artifactOrCreature' | 'creatureOrPwYou' | 'artifact' | 'creatureMv'; extra?: 'artifact' | 'counter' | 'bird' };
+  clone10?: { from: 'artifactOrCreature' | 'creatureOrPwYou' | 'artifact' | 'creatureMv' | 'creatureAny' | 'land'; extra?: 'artifact' | 'counter' | 'bird' | 'hasteEot' | 'tapped' };
+  /** Ondata 11: regole varie (vedi X11). */
+  x11?: X11;
   /** "Esilia ~": la magia va in esilio invece che nel cimitero. */
   selfExile?: boolean;
   /** Ondata 10: Mox Diamond (scarta una terra o va nel cimitero). */
@@ -701,13 +728,13 @@ export interface CardScript {
   /** Costo aggiuntivo: scarta N carte. */
   discardCost?: number;
   /** "{…}: Return ~ from your graveyard to your hand." */
-  graveReturn?: { cost: string; sorcery: boolean; battlefield?: boolean };
+  graveReturn?: { cost: string; sorcery: boolean; battlefield?: boolean; eternalize11?: boolean };
   /** Ondata 9: costo ridotto della carta stessa ("costs {1} less for each creature on the battlefield"). */
   selfCost?: string;
   /** "If you control a commander, you may cast ~ without paying its mana cost". */
   freeCommander?: boolean;
   /** Canalizzare (e simili): si attiva dalla mano scartando/mettendo la carta. */
-  channel?: { cost: string; effects: Effect[]; legendDiscount?: boolean };
+  channel?: { cost: string; effects: Effect[]; legendDiscount?: boolean; exile11?: boolean };
   dash?: string;
   retrace?: boolean;
   /** "Start your engines!" (velocità). */
@@ -2450,6 +2477,8 @@ function handleLine9(script: CardScript, l0: string, isSpell: boolean): boolean 
 const cap = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
 
 function parseEffect10(s: string): Effect[] | undefined {
+  const w11 = parseEffect11(s);
+  if (w11) return w11;
   let m: RegExpExecArray | null;
   if (/^All creatures get -X\/-X until end of turn$/.test(s)) return [C9('allMinus', { n: X_N })];
   if ((m = /^Put a \+1\/\+1 counter on each ([A-Z][a-z]+) creature you control$/.exec(s))) return [C9('counterEachType', { s: m[1] })];
@@ -2524,6 +2553,7 @@ function parseEffect10(s: string): Effect[] | undefined {
 const COST_RE = '((?:\\{(?:\\d+|[WUBRGC]|[WUBRG]\\/P|2\\/[WUBRG]|[WUBRG]\\/[WUBRG])\\})+)';
 
 function handleLine10(script: CardScript, l0: string, isSpell: boolean): boolean {
+  if (handleLine11(script, l0, isSpell)) return true;
   let m: RegExpExecArray | null;
   const w9 = (): W9Flags => (script.statics.w9 ??= {});
   // Mana con restrizione di spesa.
@@ -2658,5 +2688,614 @@ function handleLine10(script: CardScript, l0: string, isSpell: boolean): boolean
     script.spellEffects.push({ kind: 'counter', filter: 'noncreature spell' });
     return true;
   }
+  return false;
+}
+
+// ───────────────────────── Ondata 11 ─────────────────────────
+
+/** Ondata 11: regole varie della carta, lette da game.ts (chiave = regola). */
+export type X11 = Record<string, string | number | boolean | undefined>;
+
+const act11 = (text: string, mana: string, effects: Effect[], extra: Partial<ActivatedAbility> = {}): ActivatedAbility => ({ text, mana, tap: false, sacrifice: false, payLife: 0, discard: 0, sorcery: false, effects, ...extra });
+const trig11 = (event: TriggerEvent, effects: Effect[], text: string, extra: Partial<Trigger> = {}): Trigger => ({ event, effects, text, supported: true, ...extra });
+const ANY5: ManaSymbol[] = ['W', 'U', 'B', 'R', 'G'];
+
+/** Frasi d'effetto dell'ondata 11. */
+function parseEffect11(s: string): Effect[] | undefined {
+  let m: RegExpExecArray | null;
+  if (/^One or two target creatures can't block this turn$/.test(s)) return [C9('cantBlock11', { target: 'creature' })];
+  if (/^Copy target instant spell, sorcery spell, activated ability, or triggered ability\. You may choose new targets for the copy$/.test(s)) return [C9('copySpell', { target: 'spell' })];
+  if (/^Put a \+1\/\+1 counter on target creature you control\. It deals damage equal to its power to target creature you don't control$/.test(s)) return [C9('biteCounter11', { target: 'creature you control' })];
+  if (/^Search your library for a creature or land card and reveal it\. Put it onto the battlefield tapped if it's a land card\. Otherwise, put it into your hand\. Then shuffle$/.test(s)) return [C9('archdruid11')];
+  if (/^Target permanent gains hexproof and indestructible until end of turn(\. You gain 3 life)?$/.test(s)) return [C9('hexInd11', { target: 'permanent' }), ...(/3 life/.test(s) ? [{ kind: 'gainLife', n: 3 } as Effect] : [])];
+  if (/^Permanents you control gain hexproof and indestructible until end of turn\. You gain 6 life$/.test(s)) return [C9('hexIndAll11'), { kind: 'gainLife', n: 6 }];
+  if (/^Return target spell you don't control to its owner's hand$/.test(s)) return [C9('bounceSpell', { target: 'spell' })];
+  if (/^Each opponent loses 3 life$/.test(s)) return [{ kind: 'eachOpponentLoses', n: 3 }];
+  if ((m = /^Target creature you control gets \+(\d+)\/\+(\d+) until end of turn\. It fights up to one target creature you don't control$/.exec(s))) return [{ kind: 'pump', power: Number(m[1]), toughness: Number(m[2]), keywords: [], target: 'creature you control' }, { kind: 'fight', target: "creature you don't control" }];
+  if (/^~ deals 5 damage to target creature or planeswalker an opponent controls$/.test(s)) return [{ kind: 'damage', n: 5, target: 'creatureOrPlaneswalker' }];
+  return undefined;
+}
+
+function parseEffects9b(s: string): Effect[] | undefined {
+  return parseEffects(s);
+}
+
+/** Righe intere dell'ondata 11 (carte precise e meccaniche nuove). */
+function handleLine11(script: CardScript, l0: string, isSpell: boolean): boolean {
+  let m: RegExpExecArray | null;
+  const x = (): X11 => (script.x11 ??= {});
+  const st = script.statics;
+  const T = (t: Trigger) => { script.triggers.push(t); return true; };
+  const A = (a: ActivatedAbility) => { script.activated.push(a); return true; };
+  const S = (...e: Effect[]) => { script.spellEffects.push(...e); return true; };
+  const F = (k: string, v: string | number | boolean = true) => { x()[k] = v; return true; };
+  // ——— meccaniche ———
+  if ((m = /^Hideaway (\d+)$/.exec(l0))) return T(trig11('etb', [C9('hideaway11', { n: Number(m[1]) })], l0));
+  if ((m = /^((?:\{[^}]+\})+), \{T\}: You may play the exiled card without paying its mana cost if (.+)$/.exec(l0))) {
+    const cond = /total power 10/.test(m[2]) ? 'power10' : /three or more creatures/.test(m[2]) ? 'attacked3' : /7 or more damage/.test(m[2]) ? 'opp7' : '';
+    if (!cond) return false;
+    return A(act11(l0, m[1], [C9('hideawayPlay11', { s: cond })], { tap: true }));
+  }
+  if ((m = /^Mobilize (\d+)$/.exec(l0))) return T(trig11('attacks', [C9('mobilize11', { n: Number(m[1]) })], l0));
+  if ((m = /^(Plains|Island|Swamp|Mountain|Forest)cycling ((?:\{[^}]+\})+)$/.exec(l0))) { script.cycling = { mana: m[2], landcycling: true }; return F('typecycling', m[1]); }
+  if ((m = /^Eternalize ((?:\{[^}]+\})+)$/.exec(l0))) { script.graveReturn = { cost: m[1], sorcery: true, eternalize11: true }; return true; }
+  if (/^Whenever you discard a card, choose one that hasn't been chosen this turn —/.test(l0)) return F('monument');
+  if (/^• (Draw a card|Create a Treasure token|Each opponent loses 3 life)\.?$/.test(l0) && script.x11?.monument) return true;
+  // ——— carte ———
+  switch (l0) {
+    case 'Whenever this creature attacks, the Ring tempts you':
+    case 'Whenever ~ attacks, the Ring tempts you':
+      return T(trig11('attacks', [C9('tempt11')], l0));
+    case '{1}{B}: Each player mills a card':
+      return A(act11(l0, '{1}{B}', [C9('millEach11', { n: 1 })]));
+    case 'Target creature you control gets +2/+2 until end of turn. It fights up to one target creature you don\'t control':
+      return S({ kind: 'pump', power: 2, toughness: 2, keywords: [], target: 'creature you control' }, { kind: 'fight', target: "creature you don't control" });
+    case 'Until end of turn, your life total can\'t change, and permanents you control gain hexproof and indestructible':
+      return S(C9('flare11', { s: 'noCmd' }));
+    case 'Search your library for a creature card with mana value X or less, where X is 2 plus the sacrificed creature\'s mana value. Put that card onto the battlefield, then shuffle. Exile ~':
+      script.selfExile = true;
+      return S(C9('eldritch11'));
+    case 'Proliferate, then choose any number of permanents you control that had a counter put on them this way. Those permanents phase out':
+      return S(C9('proliferate'), C9('ripplesPhase11'));
+    case 'Sacrifice ~: Creatures you control gain indestructible until end of turn. The Ring tempts you':
+      return A(act11(l0, '', [C9('indYours11'), C9('tempt11')], { sacrifice: true }));
+    case '~ costs {X} less to cast, where X is the total mana value of historic permanents you control':
+      return F('excalibur');
+    case '{T}, Sacrifice ~: Choose an exiled card an opponent owns with a void counter on it. You may play it this turn without paying its mana cost':
+      return A(act11(l0, '', [C9('dauthiPlay11')], { tap: true, sacrifice: true }));
+    case 'Whenever a player casts a spell, you may put a +1/+1 counter on ~':
+      return T(trig11('cast', [C9('may', { inner: [{ kind: 'counters', n: 1, on: 'self' }] })], l0, { filter: { whose: 'any' } }));
+    case 'At the beginning of your upkeep, you may move any number of +1/+1 counters from ~ onto other creatures':
+      return T(trig11('upkeep', [C9('ancient11')], l0));
+    case 'Whenever an opponent casts their first noncreature spell each turn, draw a card unless that player pays {X}, where X is ~\'s power':
+      return T(trig11('cast', [C9('esper11')], l0, { filter: { whose: 'opponent', spell: 'noncreature', first11: true } }));
+    case 'When ~ enters, if you cast it, you gain protection from everything until your next turn':
+      return T(trig11('etb', [C9('protAll11')], l0, { gate9: 'wasCast' }));
+    case 'At the beginning of your upkeep, you lose 1 life for each burden counter on ~':
+      return T(trig11('upkeep', [C9('loseNamed11', { s: 'burden' })], l0));
+    case '{T}: Put a burden counter on ~, then draw a card for each burden counter on ~':
+      return A(act11(l0, '', [{ kind: 'namedCounter', name: 'burden', n: 1 }, C9('drawNamed11', { s: 'burden' })], { tap: true }));
+    case 'Until your next turn, your life total can\'t change and you gain protection from everything. All permanents you control phase out':
+      return S(C9('teferiProt11'));
+    case 'I — ~ gains "{T}: Add {C}."':
+      script.manaAbilities.push({ genericCost: 0, produces: [['C']], gate: { min: 1 } });
+      script.sagaFinal = Math.max(script.sagaFinal ?? 0, 1);
+      return T(trig11('chapter', [C9('sagaLevel11', { n: 1 })], l0, { chapter: 1 }));
+    case 'II — ~ gains "{2}, {T}: Create a 0/0 colorless Construct artifact creature token with \'~ gets +1/+1 for each artifact you control.\'"':
+      script.activated.push(act11('{2}, {T}: crea un Costrutto 0/0 (+1/+1 per ogni artefatto)', '{2}', [C9('construct11')], { tap: true, gate: { min: 2 } }));
+      script.sagaFinal = Math.max(script.sagaFinal ?? 0, 2);
+      return T(trig11('chapter', [C9('sagaLevel11', { n: 2 })], l0, { chapter: 2 }));
+    case 'III — Search your library for an artifact card with mana cost {0} or {1}, put it onto the battlefield, then shuffle':
+      script.sagaFinal = 3;
+      return T(trig11('chapter', [{ kind: 'search', n: 1, filter: 'artifact', dest: 'battlefield', maxMv: 1 }], l0, { chapter: 3 }));
+    case 'Choose two target creature cards in your graveyard. Sacrifice a creature. If you do, return the chosen cards to the battlefield tapped':
+      return S(C9('victimize11'));
+    case 'Imprint — When ~ enters, you may exile a nonartifact, nonland card from your hand':
+      return T(trig11('etb', [C9('imprint11', { s: 'nonartifact, nonland' })], l0));
+    case 'Imprint — When ~ enters, you may exile an instant card with mana value 2 or less from your hand':
+      return T(trig11('etb', [C9('imprint11', { s: 'instant2' })], l0));
+    case '{2}, {T}: You may copy the exiled card. If you do, you may cast the copy without paying its mana cost':
+      return A(act11(l0, '{2}', [C9('isochron11')], { tap: true }));
+    case '{T}: Add one mana of any of the exiled card\'s colors':
+      script.manaAbilities.push({ genericCost: 0, produces: [[...ANY5]], imprint11: true });
+      return true;
+    case 'Return target spell or nonland permanent an opponent controls to its owner\'s hand':
+      if (!isSpell) return false;
+      script.modes = [[C9('bounceSpell', { target: 'spell' })], [{ kind: 'bounce', target: 'nonland permanent an opponent controls' }]];
+      script.modeChoices = [[0], [1]];
+      return true;
+    case '~ enters tapped unless you control three or more other Islands':
+      script.entersTappedUnless = { kind: 'landTypeCount', type: 'Island', n: 3 };
+      return true;
+    case '~ enters tapped unless you control three or more other Swamps':
+      script.entersTappedUnless = { kind: 'landTypeCount', type: 'Swamp', n: 3 };
+      return true;
+    case 'When ~ enters untapped, you may put target instant or sorcery card from your graveyard on top of your library':
+      return T(trig11('etb', [C9('graveToTop11', { s: 'instant or sorcery' })], l0, { gate9: 'untapped' }));
+    case 'When ~ enters untapped, you may put target creature card from your graveyard on top of your library':
+      return T(trig11('etb', [C9('graveToTop11', { s: 'creature' })], l0, { gate9: 'untapped' }));
+    case '{2}, {T}: Choose a color. Add an amount of mana of that color equal to the number of creatures you control of the chosen type':
+      script.manaAbilities.push({ genericCost: 2, produces: [[...ANY5]], perCount: 'creatures of the chosen type' });
+      return true;
+    case '{T}: Draw a card. Activate only if you created a token this turn':
+      return A(act11(l0, '', [{ kind: 'draw', n: 1 }], { tap: true, requires10: 'tokenThisTurn' }));
+    case 'Enchant creature card in a graveyard':
+      return F('animateDead');
+    case 'When ~ enters, if it\'s on the battlefield, it loses "enchant creature card in a graveyard" and gains "enchant creature put onto the battlefield with ~." Return enchanted creature card to the battlefield under your control and attach ~ to it. When ~ leaves the battlefield, that creature\'s controller sacrifices it':
+      return T(trig11('etb', [C9('animateDead11')], l0));
+    case 'Choose target creature. You lose 2 life. Until end of turn, that creature gains "When ~ dies, return it to the battlefield tapped under its owner\'s control."':
+      return S(C9('rebirth11', { target: 'creature' }), { kind: 'loseLife', n: 2 });
+    case 'Whenever you create or sacrifice a token, each opponent loses 1 life':
+      return F('bats');
+    case 'Landfall — Whenever a land you control enters, create a 1/1 green Insect creature token. If you control six or more lands, create a token that\'s a copy of ~ instead':
+      return T(trig11('landfall', [C9('scute11')], l0, { filter: { whose: 'you' } }));
+    case 'Search your library for a card, put that card into your hand, discard a card at random, then shuffle':
+      return S({ kind: 'search', n: 1, filter: 'any', dest: 'hand' }, C9('discardRandom11'));
+    case 'During your turn, your opponents can\'t cast spells or activate abilities of artifacts, creatures, or enchantments':
+      (st.w9 ??= {}).oppNoCastYourTurn = true;
+      return F('abolisher');
+    case 'At the beginning of your draw step, you may draw two additional cards. If you do, choose two cards in your hand drawn this turn. For each of those cards, pay 4 life or put the card on top of your library':
+      return T(trig11('eachDrawStep', [C9('sylvan11')], l0, { gate9: 'yourTurn' }));
+    case 'At the beginning of your upkeep, if you control three or more artifacts, you gain 1 life':
+      return T(trig11('upkeep', [{ kind: 'gainLife', n: 1 }], l0, { gate9: 'artifacts3' }));
+    case 'If you would create a Clue, Food, or Treasure token, instead create one of each':
+      return F('manufactor');
+    case 'When ~ enters and whenever an opponent draws a card except the first one they draw in each of their draw steps, ~ deals 1 damage to any target. Then amass Orcs 1': {
+      const eff: Effect[] = [{ kind: 'damage', n: 1, target: 'any' }, C9('amass11', { n: 1 })];
+      script.triggers.push(trig11('etb', eff, l0), trig11('draw', eff, l0, { filter: { whose: 'opponent', exceptFirst11: true } }));
+      return true;
+    }
+    case 'Whenever another creature dies, or a creature card is put into a graveyard from anywhere other than the battlefield, or a creature card leaves your graveyard, ~ deals 1 damage to each opponent':
+      script.triggers.push(trig11('creatureDies', [{ kind: 'damageEachOpponent', n: 1 }], l0, { filter: { whose: 'any', other: true } }));
+      return F('konrad');
+    case 'Whenever you cast a spell, choose up to one — • Return target spell you don\'t control to its owner\'s hand. • Return target nonland permanent to its owner\'s hand':
+      return T(trig11('cast', [], l0, { filter: { whose: 'you' }, modal: { modes: [[C9('bounceSpell', { target: 'spell' })], [{ kind: 'bounce', target: 'nonland permanent' }]], choices: [[], [0], [1]] } }));
+    case '{T}, Sacrifice ten nonland permanents: Each opponent loses 10 life':
+      return A(act11(l0, '', [C9('sacN11', { n: 10, s: 'nonland permanent' }), { kind: 'eachOpponentLoses', n: 10 }], { tap: true, requires10: 'tenNonland' }));
+    case 'Whenever an opponent draws their second card each turn, you draw a card':
+      return T(trig11('draw', [{ kind: 'draw', n: 1 }], l0, { filter: { whose: 'opponent', nth11: 2 } }));
+    case 'Whenever ~ attacks, exile the top card of each player\'s library, then you may cast any number of spells from among those cards without paying their mana costs':
+      return T(trig11('attacks', [C9('etali11')], l0));
+    case 'When ~ enters, each player exiles cards from the top of their library until they exile a nonland card. You may cast any number of spells from among the nonland cards exiled this way without paying their mana costs':
+      return T(trig11('etb', [C9('etali11', { n: 1 })], l0));
+    case 'Exile target creature. Its controller manifests the top card of their library':
+      return S(C9('realityShift11', { target: 'creature' }));
+    case 'Search your library and/or graveyard for a creature card with mana value X or less and put it onto the battlefield. If you search your library this way, shuffle. If X is 10 or more, creatures you control get +X/+X and gain haste until end of turn':
+      return S(C9('finale11'));
+    case 'At the beginning of your end step, you may sacrifice an artifact, creature, enchantment, land, or planeswalker. If you do, each opponent may sacrifice a permanent of their choice that shares a card type with it. For each opponent who doesn\'t, that player loses 2 life and you draw a card':
+      return T(trig11('endStep', [C9('braids11')], l0));
+    case '{1}: Permanents your opponents control lose hexproof and indestructible until end of turn':
+      return A(act11(l0, '{1}', [C9('shadowspear11')]));
+    case 'Whenever a creature you control leaves the battlefield, if it had counters on it, put those counters on ~':
+      return F('ozolith');
+    case 'At the beginning of combat on your turn, if ~ has counters on it, you may move all counters from ~ onto target creature': 
+      return T(trig11('beginCombat', [C9('ozolithMove11')], l0));
+    case 'Whenever a nontoken creature you control enters, if it doesn\'t have the same name as another creature you control or a creature card in your graveyard, draw a card':
+      return T(trig11('creatureEtb', [C9('guardianProject11')], l0, { filter: { whose: 'you', nontoken: true } }));
+    case 'Equipped creature can\'t be blocked and has shroud':
+      script.equipBonus = { ...(script.equipBonus ?? { power: 0, toughness: 0, keywords: [] }), unblockable: true };
+      script.equipBonus.keywords.push('shroud');
+      return true;
+    case 'Return target permanent card with mana value 3 or less from your graveyard to the battlefield. If ~ was cast from a graveyard, you may copy ~ and may choose a new target for the copy':
+      return S(C9('sevinne11'));
+    case 'Whenever ~ attacks or becomes the target of a spell, create a Treasure token':
+      script.triggers.push(trig11('attacks', [{ kind: 'treasure', n: 1 }], l0));
+      return F('goldspanTarget');
+    case 'Treasures you control have "{T}, Sacrifice ~: Add two mana of any one color."':
+      return F('goldspan');
+    case 'Equipped creature gets +1/+1 for each land you control':
+      script.equipBonus ??= { power: 0, toughness: 0, keywords: [] };
+      return F('equipPerLand');
+    case 'At the beginning of your next upkeep, pay {3}{U}{U}. If you don\'t, you lose the game':
+      return S(C9('pact11', { s: '{3}{U}{U}' }));
+    case 'At the beginning of your next upkeep, pay {2}{G}{G}. If you don\'t, you lose the game':
+      return S(C9('pact11', { s: '{2}{G}{G}' }));
+    case 'Each nonland card in your graveyard has escape. The escape cost is equal to the card\'s mana cost plus exile three other cards from your graveyard':
+      return F('breach');
+    case '{X}{R}{G}, {T}: Target creature gets +X/+0 and gains trample until end of turn':
+      return A(act11(l0, '{R}{G}', [{ kind: 'pump', power: X_N, toughness: 0, keywords: ['trample'], target: 'creature' }], { tap: true, x11: true }));
+    case '{X}{X}, {T}, Sacrifice ~: Create X Treasure tokens':
+      return A(act11(l0, '', [C9('treasureX11')], { tap: true, sacrifice: true, x11: true, x2: true }));
+    case 'As ~ enters, you may have it become a copy of any creature on the battlefield until end of turn, except it has haste':
+      script.clone10 = { from: 'creatureAny', extra: 'hasteEot' };
+      return true;
+    case 'As an additional cost to cast ~, sacrifice an artifact or discard a card':
+      return F('addCost', 'sacArtifact|discard');
+    case 'As an additional cost to cast ~, pay 5 life or pay {2}':
+      return F('addCost', 'life5|mana2');
+    case 'As an additional cost to cast ~, discard a card or pay 3 life':
+      return F('addCost', 'discard|life3');
+    case '~ enters tapped unless you control a legendary creature':
+      script.entersTappedUnless = { kind: 'legendaryCreature' };
+      return true;
+    case '{1}{W}, {T}: Draw a card. Activate only if you attacked with two or more creatures this turn':
+      return A(act11(l0, '{1}{W}', [{ kind: 'draw', n: 1 }], { tap: true, requires10: 'attacked2' }));
+    case 'Metalcraft — If you control three or more artifacts, exile that creature':
+      return S(C9('exileSameIf11', { s: 'artifacts3' }));
+    case 'Exile ~ from your hand: Add {R}':
+      script.channel = { cost: '', effects: [{ kind: 'addMana', color: 'R', n: 1 }], exile11: true };
+      return true;
+    case 'Exile ~ from your hand: Add {G}':
+      script.channel = { cost: '', effects: [{ kind: 'addMana', color: 'G', n: 1 }], exile11: true };
+      return true;
+    case '{1}{W/P}{W/P}, Sacrifice two other artifacts and/or creatures: Put an indestructible counter on ~':
+      return A(act11(l0, '{1}{W/P}{W/P}', [C9('sacN11', { n: 2, s: 'other artifact or creature' }), C9('indCounter11')], { requires10: 'twoOtherArtCre' }));
+    case '{1}{R/P}{R/P}, Discard two cards: Put an indestructible counter on ~':
+      return A(act11(l0, '{1}{R/P}{R/P}', [C9('indCounter11')], { discard: 2 }));
+    case '{1}{U}, {T}: Creatures your opponents control attack this turn if able':
+      return A(act11(l0, '{1}{U}', [C9('lure11')], { tap: true }));
+    case 'Sacrifice a land. Search your library for up to two basic land cards, put them onto the battlefield tapped, then shuffle. If you control a creature with power 4 or greater, instead search your library for up to three basic land cards, put them onto the battlefield tapped, then shuffle':
+      return S(C9('sacLands', { n: 1 }), C9('entish11'));
+    case 'Equipped creature gets +3/+3 and has protection from each color that\'s not in your commander\'s color identity':
+      script.equipBonus = { ...(script.equipBonus ?? { power: 0, toughness: 0, keywords: [] }), power: 3, toughness: 3 };
+      return F('plate');
+    case 'Equip commander {3}':
+      return A(act11(l0, '{3}', [{ kind: 'attach', target: 'creature you control' }], { sorcery: true, equipOnly11: 'commander' }));
+    case 'Equip legendary creature {3}':
+    case 'Equip legendary creature {2}':
+    case 'Equip legendary creature {1}':
+      return A(act11(l0, /\{\d\}/.exec(l0)![0], [{ kind: 'attach', target: 'creature you control' }], { sorcery: true, equipOnly11: 'legendary' }));
+    case 'Whenever you attack, for each opponent, create a 1/1 white Human creature token that\'s tapped and attacking that player or a planeswalker they control':
+      return F('adeline');
+    case 'Creatures you control are every creature type. The same is true for creature spells you control and creature cards you own that aren\'t on the battlefield':
+      return F('maskwood');
+    case 'Other creatures you control have "Ward—Pay 2 life."':
+      return true;
+    case 'Spells your opponents cast that target ~ cost an additional 3 life to cast':
+      return F('terror');
+    case 'Whenever you cast a spell, add {R}. Until end of turn, you don\'t lose this mana as steps and phases end':
+      return T(trig11('cast', [C9('birgi11')], l0, { filter: { whose: 'you' } }));
+    case 'Creatures you control can boast twice during each of your turns':
+      return true;
+    case '{T}: Target nonland permanent becomes an artifact in addition to its other types until end of turn':
+      return A(act11(l0, '', [C9('becomeArtifact11', { target: 'nonland permanent' })], { tap: true }));
+    case 'Draw a card if an opponent has cast a blue or black spell this turn. Spells you control can\'t be countered this turn. You and permanents you control gain hexproof from blue and from black until end of turn':
+      return S(C9('veil11'));
+    case 'Put any number of cards from your hand on the bottom of your library, then draw that many cards plus one':
+      return S(C9('valakut11'));
+    case 'Tap an untapped legendary creature you control: Add one mana of any color':
+      return F('relic');
+    case '{T}, Tap an untapped creature you control: Add one mana of any color':
+      script.manaAbilities.push({ genericCost: 0, produces: [[...ANY5]], tapAlso11: 'creature' });
+      return true;
+    case 'Tap an untapped artifact you control: Add {U}':
+      return F('urzaArt');
+    case 'Whenever you discard a card, exile that card from your graveyard':
+      return F('necroDiscard');
+    case 'Pay 1 life: Exile the top card of your library face down. Put that card into your hand at the beginning of your next end step':
+      return A(act11(l0, '', [C9('necro11')], { payLife: 1 }));
+    case '~ enters with three wish counters on it':
+      return F('wish3');
+    case '{1}, {T}, Remove a wish counter from ~: Search your library for a card, put it into your hand, then shuffle. An opponent gains control of ~. Activate only during your turn':
+      return A(act11(l0, '{1}', [{ kind: 'search', n: 1, filter: 'any', dest: 'hand' }, C9('giveToOpp11')], { tap: true, removeCounters: { name: 'wish', n: 1 }, requires10: 'yourTurn' }));
+    case 'At the beginning of your first main phase, mill three cards. Then you may pay {1} and 3 life. If you do, put a card from among those cards into your hand':
+      return T(trig11('firstMain', [C9('ripples11')], l0));
+    case 'Equipped creature gets +1/+1 and has trample and "Whenever ~ deals combat damage to a player or planeswalker, create that many Treasure tokens."':
+      script.equipBonus = { power: 1, toughness: 1, keywords: ['trample'] };
+      return T(trig11('equippedCombatDamage', [C9('treasureThatMuch')], l0));
+    case 'Flashback—Sacrifice three creatures':
+      script.flashback = '{0}';
+      return F('flashbackSac', 3);
+    case 'Avoidance — Whenever you cast a noncreature spell, exile up to one target nonland permanent you control, then return that card to the battlefield under its owner\'s control':
+      return T(trig11('cast', [C9('flickerNow11', { target: 'nonland permanent you control' })], l0, { filter: { whose: 'you', spell: 'noncreature' } }));
+    case 'Equipped creature gets +2/+2 and has protection from black and from green':
+      script.equipBonus = { power: 2, toughness: 2, keywords: [], prot11: 'BG' } as EquipBonus;
+      return true;
+    case 'Equipped creature gets +2/+2 and has protection from green and from white':
+      script.equipBonus = { power: 2, toughness: 2, keywords: [], prot11: 'GW' } as EquipBonus;
+      return true;
+    case 'Whenever equipped creature deals combat damage to a player, that player discards a card and you untap all lands you control':
+      return T(trig11('equippedCombatDamage', [C9('thatDiscards11'), C9('untapAllLands11')], l0));
+    case 'Whenever equipped creature deals combat damage to a player, exile up to one target creature you own, then search your library for a basic land card. Put both cards onto the battlefield under your control, then shuffle':
+      return T(trig11('equippedCombatDamage', [C9('hearthHome11')], l0));
+    case 'Exile any number of target spells':
+      return S(C9('exileSpells11'));
+    case '{1}, {T}: Move a counter from target permanent you control onto a second target permanent. Activate only as a sorcery':
+      return A(act11(l0, '{1}', [C9('moveCounter11')], { tap: true, sorcery: true }));
+    case 'When ~ enters, up to one target creature phases out':
+      return T(trig11('etb', [C9('phaseOut11', { target: 'creature' })], l0));
+    case '{T}: Untap target attacking creature. Prevent all combat damage that would be dealt to and dealt by that creature this turn':
+      return A(act11(l0, '', [C9('maze11', { target: 'attacking creature' })], { tap: true }));
+    case 'Destroy target creature. If that creature dies this way, its controller creates two tokens that are copies of that creature, except their power is half that creature\'s power and their toughness is half that creature\'s toughness. Round up each time':
+      return S(C9('sawInHalf11', { target: 'creature' }));
+    case 'Equipped creature has ward {2}, is an Assassin in addition to its other types, and can\'t be blocked':
+      script.equipBonus = { power: 0, toughness: 0, keywords: [], unblockable: true };
+      return true;
+    case 'Whenever enchanted creature deals damage to an opponent, you may draw a card':
+      return T(trig11('equippedCombatDamage', [C9('may', { inner: [{ kind: 'draw', n: 1 }] })], l0, { gate9: 'opponentHit' }));
+    case 'Addendum — If you cast ~ during your main phase, put a +1/+1 counter on each of those creatures and they gain vigilance until end of turn':
+      return S(C9('addendum11', { inner: [C9('counterEachVig')] }));
+    case 'Enchanted creature is an Insect artifact creature with base power and toughness 0/1 and has indestructible, and it loses all other abilities, card types, and creature types':
+      return F('becomes', 'darksteel');
+    case 'Enchanted creature loses all abilities and is a green Elk creature with base power and toughness 3/3':
+      return F('becomes', 'elk');
+    case 'Enchanted permanent is a colorless land with "{T}: Add {C}" and loses all other card types and abilities':
+      return F('becomes', 'moon');
+    case 'Enchant creature, land, or planeswalker':
+      script.enchant = 'creature, land, or planeswalker';
+      return true;
+    case 'Enchant creature or planeswalker you control':
+      script.enchant = 'creature or planeswalker you control';
+      return true;
+    case 'During your turn, nonland permanent cards in your graveyard have retrace':
+      return F('six');
+    case 'Metalcraft — Equipment you control have equip {0} as long as you control three or more artifacts':
+      return F('puresteel');
+    case 'As ~ enters, choose artifact, creature, enchantment, instant, or sorcery':
+      return F('chooseCardType');
+    case 'Spells you cast of the chosen type cost {1} less to cast':
+      return F('cloudKey');
+    case '{T}: Choose target artifact card in your graveyard. You may cast that card this turn':
+      return A(act11(l0, '', [C9('emry11')], { tap: true }));
+    case 'When ~ enters, you may change the target of target instant or sorcery spell with a single target to ~':
+      return T(trig11('etb', [C9('retargetSelf11', { target: 'spell' })], l0));
+    case 'Whenever an opponent attacks with creatures, if two or more of those creatures are attacking you and/or planeswalkers you control, draw a card':
+      return F('mangara');
+    case '{2}, {T}: Copy target triggered ability you control. You may choose new targets for the copy':
+      return A(act11(l0, '{2}', [C9('copyTrigger11')], { tap: true }));
+    case 'If an opponent would begin an extra turn, that player skips that turn instead':
+      return F('noExtraTurns');
+    case 'Whenever an opponent attacks you with two or more creatures, draws their second card each turn, or casts their second spell each turn, you draw a card':
+      script.triggers.push(trig11('draw', [{ kind: 'draw', n: 1 }], l0, { filter: { whose: 'opponent', nth11: 2 } }));
+      script.triggers.push(trig11('cast', [{ kind: 'draw', n: 1 }], l0, { filter: { whose: 'opponent', second: true } }));
+      return F('mangara');
+    case 'As ~ enters, choose a creature type. ~ enters with a fellowship counter on it for each creature you control of the chosen type':
+      script.chooseType = true;
+      return F('banner');
+    case 'Creatures you control of the chosen type get +1/+1 for each fellowship counter on ~':
+      return F('bannerAnthem');
+    case '{T}: Exile target land card from a graveyard. Add one mana of any color':
+      return A(act11(l0, '', [C9('deathrite11', { s: 'land' })], { tap: true }));
+    case '{B}, {T}: Exile target instant or sorcery card from a graveyard. Each opponent loses 2 life':
+      return A(act11(l0, '{B}', [C9('deathrite11', { s: 'instant or sorcery' })], { tap: true }));
+    case '{G}, {T}: Exile target creature card from a graveyard. You gain 2 life':
+      return A(act11(l0, '{G}', [C9('deathrite11', { s: 'creature' })], { tap: true }));
+    case 'Repeat the following process X times. Each opponent loses 3 life unless that player sacrifices a nonland permanent of their choice or discards a card':
+      return S(C9('torment11', { n: X_N }));
+    case 'You may cast ~ from your graveyard as long as you control a Zombie':
+      return F('castFromGrave', 'Zombie');
+    case '{4}{G}{G}, {T}: Distribute two +1/+1 counters among one or two target creatures you control':
+      return A(act11(l0, '{4}{G}{G}', [C9('distribute11', { n: 2 })], { tap: true }));
+    case '{4}{R}{R}, {T}: Create a token that\'s a copy of target creature you control. Sacrifice it at the beginning of the next end step':
+      return A(act11(l0, '{4}{R}{R}', [C9('fireCrystal11', { target: 'creature you control' })], { tap: true }));
+    case '{T}: Add one mana of any type that a land you control could produce. If ~ has a +1/+1 counter on it, add three mana of that type instead':
+      script.manaAbilities.push({ genericCost: 0, produces: [[...ANY5]], ownLands: true, incubation11: true });
+      return true;
+    case 'Whenever a land an opponent controls enters, if that player controls more lands than you, you may put a land card from your hand onto the battlefield':
+      return T(trig11('landfall', [C9('landFromHand')], l0, { filter: { whose: 'opponent', moreLands11: true } }));
+    case 'Enchanted creature gets +1/+1 for each artifact and/or enchantment you control':
+      script.equipBonus ??= { power: 0, toughness: 0, keywords: [] };
+      return F('glitters');
+    case 'Equipped creature has nonbasic landwalk':
+      script.equipBonus ??= { power: 0, toughness: 0, keywords: [] };
+      return F('nonbasicWalk');
+    case 'When the twelfth hour counter is put on ~, shuffle your hand and graveyard into your library, then draw seven cards. Exile ~':
+      return F('midnight');
+    case 'Whenever a creature you control attacks, it gets +1/+0 until end of turn for each other attacking creature that shares a creature type with it':
+      return T(trig11('creatureAttacks', [C9('animosity11')], l0, { filter: { whose: 'you' } }));
+    case 'Whenever enchanted player is attacked, create a Gold token. Each opponent attacking that player does the same':
+      return T(trig11('enchantedAttacked', [C9('opulence11')], l0));
+    case 'Destroy target land. Its controller may search their library for a basic land card, put it onto the battlefield tapped, then shuffle. Creatures without flying can\'t block this turn':
+      return S({ kind: 'destroy', target: 'land' }, { kind: 'controllerGets', what: 'basicTapped', n: 1 }, C9('groundNoBlock11'));
+    case '{3}{R}{R}: Untap all creatures you control. After this main phase, there is an additional combat phase followed by an additional main phase. Activate only as a sorcery':
+      return A(act11(l0, '{3}{R}{R}', [C9('untapAllCreatures11'), C9('extraCombat11')], { sorcery: true }));
+    case 'When ~ dies, create X 1/1 blue Squid creature tokens with islandwalk, where X is the number of +1/+1 counters on ~':
+      return T(trig11('dies', [C9('squids11')], l0));
+    case 'As long as your devotion to red is less than five, ~ isn\'t a creature':
+      return F('godDevotion', 'R');
+    case 'Whenever you cast a spell of the chosen type, copy that spell':
+      script.chooseType = true;
+      return T(trig11('cast', [C9('copySpellCast11')], l0, { filter: { whose: 'you', chosenType10: true } }));
+    case 'Permanents you control with counters on them have ward {1}':
+      return true;
+    case 'If you would put one or more counters on a permanent or player, put twice that many of each of those kinds of counters on that permanent or player instead':
+      return F('innkeeper');
+    case '{2}{B}{B}, {T}: Return target creature card from your graveyard to the battlefield. It gains haste. Exile it at the beginning of the next end step. If it would leave the battlefield, exile it instead of putting it anywhere else. Activate only as a sorcery':
+      return A(act11(l0, '{2}{B}{B}', [C9('whip11')], { tap: true, sorcery: true }));
+    case 'Whenever ~ or another Equipment you control enters, you may attach that Equipment to target creature you control':
+      script.triggers.push(trig11('etb', [C9('attachEntering11')], l0));
+      return T(trig11('permEtb', [C9('attachEntering11')], l0, { filter: { whose: 'you', other: true, spell: 'Equipment' } }));
+    case 'At the beginning of your end step, discover 5':
+      return T(trig11('endStep', [C9('discover11', { n: 5 })], l0));
+    case 'Whenever ~ deals combat damage to a player, gain control of all artifacts that player controls':
+      return T(trig11('combatDamagePlayer', [C9('stealArtifacts11')], l0));
+    case 'At the beginning of your upkeep, if you control twenty or more artifacts, you win the game':
+      return T(trig11('upkeep', [C9('winGame11')], l0, { gate9: 'artifacts20' }));
+    case 'As long as equipped creature is legendary, it has hexproof':
+      return F('helmLegend');
+    case '{2}{G}{G}, {T}: Add six {G}. Spend this mana only to cast creature spells or activate abilities of creatures':
+      script.manaAbilities.push({ genericCost: 4, produces: Array.from({ length: 6 }, () => ['G'] as ManaSymbol[]), spendOnly: 'creatureSpell', costPip: ['G', 'G'] as ManaSymbol[] });
+      return true;
+    case 'Discard your hand, Sacrifice ~: Add three mana of any one color. Activate only as an instant':
+      return A(act11(l0, '', [C9('discardHand11'), C9('lotus11', { n: 3 })], { sacrifice: true }));
+    case 'You may sacrifice a nontoken white creature rather than pay ~\'s mana cost':
+      script.alt10 = { kind: 'alt', mana: '', cond: 'sacWhite' };
+      return true;
+    case 'Until end of turn, your life total can\'t change, and permanents you control gain hexproof and indestructible. If you control a commander, creatures you control also get +2/+0 until end of turn':
+      return S(C9('flare11'));
+    case 'When ~ enters, draw a card, then you may put a land card from your hand onto the battlefield. If you put a Cave onto the battlefield this way, you gain 4 life':
+      return T(trig11('etb', [{ kind: 'draw', n: 1 }, C9('landFromHandCave11')], l0));
+    case 'Lieutenant — At the beginning of combat on your turn, if you control your commander, create a 1/1 colorless Thopter artifact creature token with flying. That token gains haste until end of turn':
+      return T(trig11('beginCombat', [C9('thopterHaste11')], l0, { gate9: 'commander' }));
+    case 'Whenever you tap ~ for mana, target opponent creates a 1/1 colorless Spirit creature token':
+      return F('orchard');
+    case '{T}: Put a +1/+1 counter on each green creature that entered this turn':
+      return A(act11(l0, '', [C9('oranRief11')], { tap: true }));
+    case 'Enchanted creature loses all abilities and is a green Elk creature with base power and toughness 3/3.':
+      return F('becomes', 'elk');
+    case 'Whenever you cast a noncreature spell, Birds, Frogs, Otters, and Rats you control get +1/+1 until end of turn. Untap them':
+      return T(trig11('cast', [C9('floodcaller11')], l0, { filter: { whose: 'you', spell: 'noncreature' } }));
+    case 'When enchanted permanent dies or is put into exile, return that card to the battlefield under your control':
+      return F('ghostform');
+    case 'Search your library for a creature card with mana value X or less, where X is 2 plus the sacrificed creature\'s mana value. Put that card onto the battlefield, then shuffle':
+      return S(C9('eldritch11'));
+    case '{6}{B}, {T}, Exile a creature you control: Harness ~':
+      return A(act11(l0, '{6}{B}', [C9('harness11')], { tap: true }));
+    case '∞ — At the beginning of your upkeep, return target creature card from your graveyard to the battlefield':
+      return T(trig11('upkeep', [{ kind: 'raiseDead', filter: 'creature', dest: 'battlefield' }], l0, { gate9: 'harnessed' }));
+    case 'Prevent all combat damage that would be dealt to you this turn. For each 1 damage prevented this way, create a 2/1 white and black Inkling creature token with flying':
+      return S(C9('inkshield11'));
+    case '{1}{U}, Sacrifice two artifacts: Draw a card':
+      return A(act11(l0, '{1}{U}', [C9('sacN11', { n: 2, s: 'artifact' }), { kind: 'draw', n: 1 }], { requires10: 'twoArtifacts' }));
+    case 'Sacrifice three Foods: Draw a card':
+      return A(act11(l0, '', [C9('sacN11', { n: 3, s: 'Food' }), { kind: 'draw', n: 1 }], { requires10: 'threeFoods' }));
+    case '{5}: Shuffle your library, then exile the top card. Until end of turn, you may play that card without paying its mana cost':
+      return A(act11(l0, '{5}', [C9('urzaPlay11')]));
+    case 'Until end of turn, whenever a player taps an Island for mana, that player adds an additional {U}':
+      return S(C9('highTide11'));
+    case 'Whenever ~ attacks for the first time each turn, untap all creatures you control. After this phase, there is an additional combat phase':
+      return T(trig11('attacks', [C9('aurelia11')], l0));
+    case 'Whenever equipped creature deals combat damage to a player, draw a card, then you may cast a spell from your hand with mana value less than or equal to that damage without paying its mana cost':
+      return T(trig11('equippedCombatDamage', [{ kind: 'draw', n: 1 }, C9('freeFromHandDmg11')], l0));
+    case 'Equipped creature gets +10/+10 and loses flying':
+      script.equipBonus = { power: 10, toughness: 10, keywords: [] };
+      return F('losesFlying');
+    case 'Exile target card that\'s an instant or sorcery from your graveyard. For each card exiled this way, copy it, and you may cast the copy without paying its mana cost. Exile ~':
+      script.selfExile = true;
+      return S(C9('mizzix11'));
+    case '{G}, {T}: Add {G} for each creature you control':
+      script.manaAbilities.push({ genericCost: 0, produces: [['G']], perCount: 'creatures you control', costPip: ['G'] as ManaSymbol[] });
+      return true;
+    case 'Whenever ~ is dealt damage, it deals that much damage to target opponent':
+      return F('brash');
+    case '{2}{R}, {T}: ~ fights another target creature':
+      return A(act11(l0, '{2}{R}', [C9('fightSelf11', { target: 'creature' })], { tap: true }));
+    case 'Protection from Humans':
+      return F('protHumans');
+    case 'Pay 1 life, Sacrifice another creature: Put a -1/-1 counter on up to one target creature and draw a card':
+      return A(act11(l0, '', [C9('minusCounterDraw11', { target: 'creature' })], { payLife: 1, sacCost: 'another creature' }));
+    case 'Whenever a creature you control with flying enters, it gains haste until end of turn':
+      return T(trig11('creatureEtb', [C9('hasteThat11')], l0, { filter: { whose: 'you', kw11: 'flying' } }));
+    case 'Whenever a Dragon you control enters, it deals X damage to any target, where X is the number of Dragons you control':
+      return T(trig11('creatureEtb', [{ kind: 'damage', n: 0, target: 'any', count: 'dragons11' }], l0, { filter: { whose: 'you', subtype: 'Dragon' } }));
+    case 'Whenever a player casts their second spell each turn, ~ connives':
+      return T(trig11('cast', [C9('connive11')], l0, { filter: { whose: 'any', second: true } }));
+    case 'Nontoken creatures you control are Forest lands in addition to their other types':
+      (st.w9 ??= {}).grantMana = 'nontokenCreaturesForest';
+      return true;
+    case '{1}, Sacrifice ~: Choose one — • Destroy target artifact. • Destroy target enchantment. • Proliferate':
+      script.activated.push(act11('{1}, sacrifica: distruggi un artefatto bersaglio', '{1}', [{ kind: 'destroy', target: 'artifact' }], { sacrifice: true }));
+      script.activated.push(act11('{1}, sacrifica: distruggi un incantesimo bersaglio', '{1}', [{ kind: 'destroy', target: 'enchantment' }], { sacrifice: true }));
+      return A(act11('{1}, sacrifica: proliferare', '{1}', parseEffects('Proliferate.') ?? [], { sacrifice: true }));
+    case '{4}{G}{G}, {T}: Look at the top six cards of your library. You may reveal a creature card with mana value less than or equal to the number of lands you control from among them and put it onto the battlefield. Put the rest on the bottom in a random order':
+      return A(act11(l0, '{4}{G}{G}', [C9('loot11')], { tap: true }));
+    case 'Threshold — {U}, {T}, Sacrifice ~: Target player draws three cards, then discards three cards. Activate only if there are seven or more cards in your graveyard':
+      return A(act11(l0, '{U}', [C9('coliseum11', { target: 'player' })], { tap: true, sacrifice: true, threshold: true }));
+    case 'Search your library for a card, exile it face down, then shuffle. If ~ was bargained, you may cast the exiled card without paying its mana cost if that spell\'s mana value is 4 or less. Put the exiled card into your hand if it wasn\'t cast this way':
+      return S(C9('beseech11'));
+    case '{0}: Remove target attacking creature you control from combat and untap it':
+      return A(act11(l0, '', [C9('removeCombat11', { target: 'attacking creature' })]));
+    case 'Whenever you discard a card, choose one that hasn\'t been chosen this turn — • Draw a card. • Create a Treasure token. • Each opponent loses 3 life':
+      return F('monument');
+    case 'Whenever a token you control leaves the battlefield, each opponent loses 1 life and you gain 1 life':
+      return F('nightblade');
+    case 'Creatures you control with power 2 or less can\'t be blocked by creatures with power 3 or greater':
+      return F('delney');
+    case 'Look at the top three cards of your library. Put one of them into your hand, put one of them on the bottom of your library, and exile one of them. You may play the exiled card this turn':
+      return S(C9('expressive11'));
+    case 'Whenever ~ or another artifact you control enters, put a +1/+1 counter on ~. It can\'t be blocked this turn':
+      script.triggers.push(trig11('etb', [C9('kappa11')], l0));
+      return T(trig11('permEtb', [C9('kappa11')], l0, { filter: { whose: 'you', other: true, spell: 'artifact' } }));
+    case 'Equipped creature has myriad':
+      return T(trig11('equippedAttacks', [C9('myriadEquipped11')], l0));
+    case 'At the beginning of your upkeep, if you control the artifact with the greatest mana value or tied for the greatest mana value, draw a card':
+      return T(trig11('upkeep', [{ kind: 'draw', n: 1 }], l0, { gate9: 'greatestArtifact' }));
+    case 'Exile X target creatures. For each creature exiled this way, its controller creates a 2/2 green Boar creature token':
+      return S(C9('swine11', { n: X_N }));
+    case 'Whenever a modified creature you control deals combat damage to a player, search your library for a basic land card, put it onto the battlefield tapped, then shuffle':
+      return T(trig11('creatureCombatDamage', [{ kind: 'search', n: 1, filter: 'basic land', dest: 'battlefield', tapped: true }], l0, { filter: { whose: 'you', modified11: true } }));
+    case 'Each player mills ten cards. For each player, choose a creature or planeswalker card in that player\'s graveyard. Put those cards onto the battlefield under your control. Then each creature you control becomes a Phyrexian in addition to its other types':
+      return S(C9('breachMulti11'));
+    case 'Goad all creatures you don\'t control':
+      return S(C9('goadAll11'));
+    case 'Whenever an opponent casts a spell, if no mana was spent to cast it, counter that spell':
+      return T(trig11('cast', [C9('boromir11')], l0, { filter: { whose: 'opponent', noMana11: true } }));
+    case 'Sacrifice ~: Creatures you control gain indestructible until end of turn. If none of them have legendary, create a 1/1 white Human Soldier creature token with "Whenever ~ attacks, the Ring tempts you."':
+      return A(act11(l0, '', [C9('indYours11'), C9('boromirToken11')], { sacrifice: true }));
+    case 'Whenever ~ dies or another artifact you control is put into a graveyard from the battlefield, return to your hand target artifact card in your graveyard with lesser mana value':
+      script.triggers.push(trig11('dies', [C9('scrapTrawler11')], l0));
+      return T(trig11('permDies', [C9('scrapTrawler11')], l0, { filter: { whose: 'you', other: true, spell: 'artifact' } }));
+    case 'Morbid — That creature gets -13/-13 until end of turn instead if a creature died this turn':
+      return S(C9('morbidSlip11'));
+    case 'At the beginning of your upkeep, if you control seven or more Plains, you may return target creature card from your graveyard to the battlefield':
+      return T(trig11('upkeep', [{ kind: 'raiseDead', filter: 'creature', dest: 'battlefield', optional: true }], l0, { gate9: 'plains7' }));
+    case 'At the beginning of your upkeep, sacrifice ~ unless you sacrifice a land':
+      return T(trig11('upkeep', [C9('gitrogUpkeep11')], l0));
+    case 'Whenever one or more land cards are put into your graveyard from anywhere, draw a card':
+      return F('gitrog');
+    case 'At the beginning of your upkeep, put two descent counters on ~. Then each player creates X Treasure tokens and ~ deals X damage to each player, where X is the number of descent counters on ~':
+      return T(trig11('upkeep', [{ kind: 'namedCounter', name: 'descent', n: 2 }, C9('avernus11')], l0));
+    case 'Each player puts a vow counter on a creature they control and sacrifices the rest. Each of those creatures can\'t attack you or planeswalkers you control for as long as it has a vow counter on it':
+      return S(C9('promise11'));
+    case 'Tempting offer — Search your library for a land card and put it onto the battlefield. Each opponent may search their library for a land card and put it onto the battlefield. For each opponent who searches a library this way, search your library for a land card and put it onto the battlefield. Then each player who searched a library this way shuffles':
+      return S(C9('temptDiscovery11'));
+    case 'Exile the top card of your library. You may put that card into your hand unless it has the same name as another card exiled this way. Repeat this process until you put a card into your hand or you exile two cards with the same name, whichever comes first':
+      return S(C9('taintedPact11'));
+    case 'You may have ~ enter tapped as a copy of any land on the battlefield':
+      script.clone10 = { from: 'land', extra: 'tapped' };
+      return true;
+    case 'Scions\' Secretary — Whenever an opponent draws a card, if it isn\'t that player\'s turn, create a tapped Treasure token. This ability triggers only once each turn':
+      return T(trig11('draw', [C9('tappedTreasure11')], l0, { filter: { whose: 'opponent', notTheirTurn11: true, once: true } }));
+    case 'Whenever ~ attacks, you may tap X untapped Myr you control. If you do, ~ gets +X/+0 until end of turn and deals X damage to the player or planeswalker it\'s attacking':
+      return T(trig11('attacks', [C9('battlesphere11')], l0));
+    case 'Enchanted creature gets +2/+2 and has "Whenever ~ attacks, untap all lands you control."':
+      script.equipBonus = { power: 2, toughness: 2, keywords: [] };
+      return T(trig11('enchantedAttacks', [C9('untapAllLands11')], l0));
+    case 'Choose a card name. Exile the top six cards of your library, then reveal cards from the top of your library until you reveal a card with the chosen name. Put that card into your hand and exile all other cards revealed this way':
+      return S(C9('consultation11'));
+    case 'If ~ would be put into a graveyard from anywhere, reveal ~ and shuffle it into its owner\'s library instead':
+      return F('blightsteel');
+    case 'If ~ was cast from your hand and you\'ve cast another spell named ~ this game, you win the game. Otherwise, put ~ into its owner\'s library seventh from the top and you gain 7 life':
+      return S(C9('approach11'));
+    case 'Each creature you control gets +1/+0 for each time it has attacked this turn':
+      return F('moraug');
+    case 'Landfall — Whenever a land you control enters, if it\'s your main phase, there\'s an additional combat phase after this phase. At the beginning of that combat, untap all creatures you control':
+      return T(trig11('landfall', [C9('extraCombat11', { n: 1 })], l0, { filter: { whose: 'you' }, gate9: 'mainPhase' }));
+    case 'This spell costs {X} less to cast, where X is the total mana value of historic permanents you control':
+      script.selfCost = 'the total mana value of historic permanents you control';
+      return true;
+    case 'When ~ dies, return it to the battlefield tapped and transformed under its owner\'s control':
+      return T(trig11('dies', [C9('returnTransformed11')], l0));
+    case 'Return from your graveyard to the battlefield any number of target creature cards that each have a different mana value X or less':
+      return S(C9('agadeem11'));
+    case 'Create a token that\'s a copy of target creature you control, except the token has flying and it isn\'t legendary':
+      return S(C9('copyFlying11', { target: 'creature you control' }));
+    case 'Enchant artifact you control':
+      script.enchant = 'artifact you control';
+      return true;
+    case 'At the beginning of your upkeep, create a token that\'s a copy of enchanted artifact. Then if you control eight or more artifacts with the same name as one another, you win the game':
+      return T(trig11('upkeep', [C9('mechanized11')], l0));
+    case 'When ~ enters, exile up to two target artifacts and/or enchantments':
+      return T(trig11('etb', [C9('exileUpTo11', { n: 2, s: 'artifact or enchantment' })], l0));
+    case '~ has haste as long as an opponent has 10 or less life':
+      return F('bloodghastHaste');
+    case 'Landfall — Whenever a land you control enters, you may return ~ from your graveyard to the battlefield':
+      return F('bloodghast');
+    case 'Whenever equipped creature attacks, if it\'s the first combat phase of the turn, untap it. After this phase, there is an additional combat phase':
+      return T(trig11('equippedAttacks', [C9('genji11')], l0));
+    case 'Nonartifact spells you cast have improvise':
+      return F('statuary');
+    case 'Return target nonland permanent to its owner\'s hand. Then that permanent\'s controller may sacrifice a land of their choice. If the player does, they may copy ~ and may choose a new target for that copy':
+      return S(C9('chainVapor11', { target: 'nonland permanent' }));
+    case 'When ~ enters, it deals 5 damage to target creature or planeswalker an opponent controls':
+      return T(trig11('etb', [{ kind: 'damage', n: 5, target: 'creatureOrPlaneswalker' }], l0));
+    case 'Whenever another creature enters, its controller may draw a card if its power is greater than each other creature\'s power':
+      return T(trig11('creatureEtb', [C9('selvala11')], l0, { filter: { whose: 'any', other: true } }));
+    case '{G}, {T}: Add X mana in any combination of colors, where X is the greatest power among creatures you control':
+      script.manaAbilities.push({ genericCost: 0, produces: [[...ANY5]], perCount: 'the greatest power among creatures you control', costPip: ['G'] as ManaSymbol[] });
+      return true;
+    case 'Whenever one or more creatures you control each with power greater than its base power deals combat damage to a player, draw a card':
+      return T(trig11('oneOrMoreCombat', [{ kind: 'draw', n: 1 }], l0, { filter: { whose: 'you', spell: 'boosted11' } }));
+    case 'If a card would be put into an opponent\'s graveyard from anywhere, instead exile it with a void counter on it':
+      return F('dauthi');
+    case 'Whenever an opponent draws a card, if it isn\'t that player\'s turn, create a tapped Treasure token. This ability triggers only once each turn':
+      return T(trig11('draw', [C9('tappedTreasure11')], l0, { filter: { whose: 'opponent', notTheirTurn11: true, once: true } }));
+    case 'Landfall — Whenever a land you control enters, you may pay {1}{G} if ~ is attached to a creature you control. If you do, create a token that\'s a copy of that creature. If you didn\'t create a token this way, create a 1/1 green Insect creature token':
+      return T(trig11('landfall', [C9('springheart11')], l0, { filter: { whose: 'you' } }));
+    case 'Whenever one or more +1/+1 counters are put on ~, return target permanent card from your graveyard to your hand':
+      return false;
+  }
+  if (/^Tiered$/.test(l0) && isSpell) return F('tiered');
+  if ((m = /^Tiered • (\w+) — (\{[^}]*\}(?:\{[^}]*\})*) — (.+?) • (\w+) — (\{[^}]*\}(?:\{[^}]*\})*) — (.+?) • (\w+) — (\{[^}]*\}(?:\{[^}]*\})*) — (.+)$/.exec(l0))) return false;
   return false;
 }

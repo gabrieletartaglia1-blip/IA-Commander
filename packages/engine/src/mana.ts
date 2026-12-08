@@ -52,6 +52,41 @@ function landColors(state: GameState, players: PlayerId[]): ManaSymbol[] {
 
 /** Cosa produce davvero un'abilità di mana adesso (identità del comandante, terre degli avversari…). */
 export function abilityProduces(state: GameState, player: PlayerId, a: ManaAbility, perm?: Permanent): ManaSymbol[][] {
+  const r11 = produces11(state, player, a, perm);
+  if (r11) return r11;
+  return produces0(state, player, a, perm);
+}
+
+function x11Of(perm: Permanent) {
+  return perm.obj.token ? undefined : scriptFor(perm.obj.card).x11;
+}
+
+/** Ondata 11: Chrome Mox, Springleaf Drum, Incubation Druid, Goldspan, High Tide. */
+function produces11(state: GameState, player: PlayerId, a: ManaAbility, perm?: Permanent): ManaSymbol[][] | undefined {
+  if (a.imprint11) {
+    const cols = (perm?.x11?.imprintColors ?? []) as ManaSymbol[];
+    return cols.length ? [[...cols]] : [];
+  }
+  if (a.tapAlso11) {
+    const ok = state.battlefield.some((x) => x !== perm && x.controller === player && !x.tapped && /\bCreature\b/.test(tl(x)));
+    return ok ? a.produces : [];
+  }
+  if (a.incubation11) {
+    const base = produces0(state, player, { ...a, incubation11: undefined }, perm);
+    return base.length && (perm?.counters ?? 0) > 0 ? [base[0], base[0], base[0]] : base;
+  }
+  if (perm && a.sacrifice && /\bTreasure\b/.test(tl(perm)) && state.battlefield.some((x) => x.controller === player && x11Of(x)?.goldspan)) {
+    const base = produces0(state, player, a, perm);
+    return base.length ? [...base, ...base] : base;
+  }
+  if (perm && state.x11?.highTide === state.turn && /\bIsland\b/.test(tl(perm)) && !a.genericCost) {
+    const base = produces0(state, player, a, perm);
+    return base.length ? [...base, ['U']] : base;
+  }
+  return undefined;
+}
+
+function produces0(state: GameState, player: PlayerId, a: ManaAbility, perm?: Permanent): ManaSymbol[][] {
   const p = state.players[player];
   const n9 = produces9(state, player, a, perm);
   if (n9) return extras9(state, player, perm, n9);
@@ -152,6 +187,7 @@ export function spendOk10(state: GameState, obj: CardObject | undefined, only: s
   const tl = obj.card.faces?.[0]?.typeLine ?? obj.card.typeLine;
   if (only === 'legendary') return /\bLegendary\b/.test(tl);
   if (only === 'chosenCreature') return /\bCreature\b/.test(tl) && (!src.chosenType || new RegExp(`\\b${src.chosenType}\\b`).test(tl) || /\bChangeling\b/i.test(obj.card.oracleText));
+  if (only === 'creatureSpell') return /\bCreature\b/.test(tl);
   if (only === 'monoChosen') return obj.card.colors.length === 1 && (!src.chosenColor || obj.card.colors[0] === src.chosenColor);
   return true;
 }
@@ -340,6 +376,7 @@ export function manaCount9(state: GameState, player: PlayerId, what: string, per
   if (what === 'the greatest power among creatures you control') return Math.max(0, ...mine.filter(isCre).map(powerOf));
   if (what === 'the total power of creatures you control') return mine.filter(isCre).reduce((n, x) => n + Math.max(0, powerOf(x)), 0);
   if (what === "~'s power") return perm ? Math.max(0, powerOf(perm)) : 0;
+  if (what === 'creatures of the chosen type') return perm?.chosenType ? mine.filter((x) => isCre(x) && (new RegExp(`\\b${perm.chosenType}\\b`).test(tl(x)) || !!x.obj.x11?.everyType)).length : 0;
   if ((m = /^your devotion to (white|blue|black|red|green)$/.exec(what))) return devotion9(state, player, { white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' }[m[1]]!);
   if (what === 'colors among permanents you control') return new Set(mine.flatMap((x) => (x.obj.token ? x.obj.token.colors : x.obj.card.colors))).size;
   if (what === 'the total mana value of historic permanents you control') return mine.filter((x) => /\b(Legendary|Artifact|Saga)\b/.test(tl(x))).reduce((n, x) => n + x.obj.card.cmc, 0);
@@ -424,6 +461,20 @@ function granted9(state: GameState, perm: Permanent): ManaAbility[] {
 /** Tutte le abilità di mana di un permanente, comprese quelle concesse. */
 export function manaAbilitiesOf(state: GameState, perm: Permanent): ManaAbility[] {
   const own = scriptFor(perm.obj.card).manaAbilities;
-  const g = granted9(state, perm);
+  const g = [...granted9(state, perm), ...granted11(state, perm)];
   return g.length ? [...own, ...g] : own;
+}
+
+/** Ondata 11: Relic of Legends (leggendarie: un mana qualsiasi), Urza (artefatti: {U}). */
+function granted11(state: GameState, perm: Permanent): ManaAbility[] {
+  const out: ManaAbility[] = [];
+  const t = tl(perm);
+  for (const w of state.battlefield) {
+    if (w.controller !== perm.controller) continue;
+    const f = x11Of(w);
+    if (!f) continue;
+    if (f.relic && /\bLegendary\b/.test(t) && /\bCreature\b/.test(t)) out.push({ genericCost: 0, produces: [[...ALL_COLORS]] });
+    if (f.urzaArt && /\bArtifact\b/.test(t)) out.push({ genericCost: 0, produces: [['U']] });
+  }
+  return out;
 }

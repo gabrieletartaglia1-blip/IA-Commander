@@ -222,3 +222,13 @@ code { background: var(--panel2); padding: 1px 5px; border-radius: 4px; }
 /* Ondata 4: stazione, livelli, a faccia in giù */
 .perm .charge { position: absolute; top: 4px; left: 4px; background: #14526b; color: #fff; border-radius: 6px; padding: 0 5px; font-weight: 700; font-size: 0.75rem; }
 .perm.face-down:not(.with-image) { background: repeating-linear-gradient(45deg, #2a2a33, #2a2a33 6px, #33333f 6px, #33333f 12px); }
+
+/* Cimitero ed esilio consultabili */
+.zone-btn { font-size: 12px; padding: 1px 6px; margin-left: 4px; background: transparent; border: 1px solid rgba(255,255,255,0.25); border-radius: 4px; color: inherit; cursor: pointer; }
+.zone-btn.on { background: rgba(255,255,255,0.15); }
+.zone-view { margin: 4px 0 6px; padding: 6px; border: 1px solid rgba(255,255,255,0.15); border-radius: 6px; background: rgba(0,0,0,0.25); }
+.zone-title { font-size: 12px; margin-bottom: 4px; display: flex; gap: 8px; align-items: center; }
+.zone-close { font-size: 11px; padding: 0 6px; margin-left: auto; }
+.zone-cards { display: flex; flex-wrap: wrap; gap: 4px; max-height: 140px; overflow-y: auto; }
+.zone-card { font-size: 12px; padding: 2px 6px; border-radius: 4px; background: rgba(255,255,255,0.08); cursor: default; }
+.zone-card.hidden-card { font-style: italic; opacity: 0.7; }
