@@ -449,7 +449,7 @@ export interface GameState {
   /** Curvatura: carte esiliate a fine turno, da rilanciare in un turno successivo. */
   warped?: { player: PlayerId; obj: number; turn: number }[];
   /** Ondata 10: carte esiliate che un giocatore può giocare fino alla fine del turno `turn` (free = senza pagare). */
-  impulse10?: { player: PlayerId; obj: number; turn: number; free?: boolean }[];
+  impulse10?: { player: PlayerId; obj: number; turn: number; free?: boolean; next17?: boolean; exp17?: number }[];
   /** Ondata 10: mana incolore da aggiungere alla prossima fase principale (Mana Drain). */
   manaDrain10?: { player: PlayerId; n: number }[];
   /** Ondata 10: la prossima magia del giocatore in questo turno non può essere neutralizzata. */
