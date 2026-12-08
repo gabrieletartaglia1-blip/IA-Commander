@@ -545,7 +545,7 @@ export type TriggerEvent =
   /** Ondata 17: per ogni creatura che blocca o da cui è bloccata (soggetto = l'altra creatura). */
   | 'blockedBy17' | 'blocksCr17' | 'dmgCreature17' | 'scry17' | 'surveil17'
   /** Ondata 18. */
-  | 'crime18' | 'graveLeave18' | 'eachEnd18' | 'oppEnd18' | 'targeted18' | 'attacksYou18' | 'yourBlocked18' | 'unblocked18' | 'dungeonDone18';
+  | 'crime18' | 'graveLeave18' | 'eachEnd18' | 'oppEnd18' | 'targeted18' | 'attacksYou18' | 'yourBlocked18' | 'unblocked18' | 'dungeonDone18' | 'dmgAnyCr18' | 'enchDealt18' | 'dmgPw18' | 'explores18' | 'anyBlocks18' | 'enchBlocks18' | 'anyFaceUp18';
 
 /** Per gli eventi su altri oggetti: di chi devono essere e se contano anche questo permanente. */
 export interface TriggerFilter {
@@ -3932,6 +3932,7 @@ export interface Watch16 {
   oppTurn18?: boolean;
   self18?: boolean;
   gate18?: string;
+  kicked18?: boolean;
   /** Bersagliato: chi viene bersagliato, da chi, solo magie, solo la prima volta nel turno. */
   who18?: 'self' | 'ench' | 'yourCreature' | 'yourPerm' | 'anyCreature' | 'youOrPerm';
   by18?: 'opp' | 'you';
@@ -3943,7 +3944,7 @@ export interface Watch16 {
   myTurn18?: boolean;
 }
 
-const SPEC16_WORDS = new Set(['white', 'blue', 'black', 'red', 'green', 'multicolored', 'monocolored', 'colorless', 'historic', 'creature', 'noncreature', 'instant', 'sorcery', 'artifact', 'nonartifact', 'enchantment', 'nonenchantment', 'planeswalker', 'land', 'nonland', 'legendary', 'nonlegendary', 'token', 'nontoken', 'permanent', 'kindred', 'battle', 'snow']);
+const SPEC16_WORDS = new Set(['nonwhite', 'nonblue', 'nonblack', 'nonred', 'nongreen', 'white', 'blue', 'black', 'red', 'green', 'multicolored', 'monocolored', 'colorless', 'historic', 'creature', 'noncreature', 'instant', 'sorcery', 'artifact', 'nonartifact', 'enchantment', 'nonenchantment', 'planeswalker', 'land', 'nonland', 'legendary', 'nonlegendary', 'token', 'nontoken', 'permanent', 'kindred', 'battle', 'snow']);
 
 /** La descrizione a parole è di quelle che il motore sa confrontare? */
 export function spec16Ok(s: string): boolean {
@@ -3968,6 +3969,19 @@ function sub16(text: string, isSpell: boolean): CardScript | undefined {
 const HEADS16: [RegExp, (m: RegExpExecArray) => { events: TriggerEvent[]; filter?: TriggerFilter } | undefined][] = [
   [/^When ~ leaves the battlefield$/, () => ({ events: ['leaves16'] })],
   [/^Whenever you commit a crime$/, () => ({ events: ['crime18'] })],
+  [/^At the beginning of each player's draw step$/, () => ({ events: ['eachDrawStep'] })],
+  [/^Whenever ~ deals combat damage to a player or planeswalker$/, () => ({ events: ['combatDamagePlayer', 'dmgPw18'] })],
+  [/^Whenever you cast a kicked spell$/, () => ({ events: ['cast'], filter: { whose: 'you', w16: { kicked18: true } } })],
+  [/^Whenever (a|another) (.+?) you control explores$/, (m) => (spec16Ok(m[2]) ? { events: ['explores18'], filter: { whose: 'you', ...(m[1] === 'another' && { other: true }), w16: { spec: m[2] } } } : undefined)],
+  [/^Whenever a permanent (?:you control )?is turned face up$/, (m) => ({ events: ['anyFaceUp18'], filter: { whose: /you control/.test(m[0]) ? 'you' : 'any', w16: {} } })],
+  [/^Whenever (a|another) (.+?) (?:(you control) )?blocks$/, (m) => (spec16Ok(m[2]) && !/~/.test(m[2]) ? { events: ['anyBlocks18'], filter: { whose: m[3] ? 'you' : 'any', ...(m[1] === 'another' && { other: true }), w16: { spec: m[2] } } } : undefined)],
+  [/^Whenever an opponent draws their second card each turn$/, () => ({ events: ['draw'], filter: { whose: 'opponent', nth11: 2 } })],
+  [/^Whenever enchanted creature attacks or blocks$/, () => ({ events: ['enchantedAttacks', 'enchBlocks18'] })],
+  [/^Whenever enchanted creature blocks$/, () => ({ events: ['enchBlocks18'] })],
+  [/^When(?:ever)? enchanted creature is dealt damage$/, () => ({ events: ['enchDealt18'] })],
+  [/^Whenever you cycle another card$/, () => ({ events: ['cycleAny16'], filter: { whose: 'you', other: true, w16: {} } })],
+  [/^Whenever ~ deals damage to a creature$/, () => ({ events: ['dmgAnyCr18'], filter: { whose: 'any', w16: {} } })],
+  [/^When(?:ever)? (a|an|another) (.+?) you control (dies|leaves the battlefield)$/, (m) => (spec16Ok(m[2]) && m[3] === 'dies' ? { events: ['permDies'], filter: { whose: 'you', ...(m[1] === 'another' && { other: true }), w16: { spec: m[2] } } } : undefined)],
   [/^Whenever you complete a dungeon$/, () => ({ events: ['dungeonDone18'] })],
   [/^Whenever ~ attacks and isn't blocked$/, () => ({ events: ['unblocked18'] })],
   [/^When ~ blocks$/, () => ({ events: ['blocks15'] })],

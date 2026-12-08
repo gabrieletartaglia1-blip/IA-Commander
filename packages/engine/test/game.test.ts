@@ -3041,3 +3041,108 @@ describe('ondata 17 (costi)', () => {
     expect(g.players[0].graveyard).toContain(o);
   });
 });
+
+describe('ondata 18', () => {
+  const obj = (g: GameState, cd: Card, owner = 0): CardObject => ({ id: g.nextId++, card: cd, owner, isCommander: false });
+  const onField = (g: GameState, cd: Card, owner = 0) => {
+    const o = obj(g, cd, owner);
+    g.battlefield.push({ obj: o, controller: owner, tapped: false, enteredTurn: 0, damage: 0, deathtouched: false });
+    return o;
+  };
+  const resolveAll = (g: GameState) => {
+    for (let i = 0; i < 50 && g.stack.length && !g.stack.at(-1)!.choice; i++) perform(g, g.waitingFor, g.stack.at(-1)!.controller === g.waitingFor ? { type: 'resolve' } : { type: 'pass' });
+  };
+  const bear = (name = 'Orso', extra: Partial<Card> = {}) => card({ name, manaCost: '{1}{G}', cmc: 2, typeLine: 'Creature — Bear', oracleText: '', power: '2', toughness: '2', ...extra });
+  const permOf = (g: GameState, o: CardObject) => g.battlefield.find((x) => x.obj === o)!;
+
+  it('riconosce le forme nuove', () => {
+    const lines: [string, string][] = [
+      ['Land', '{T}: Add {C}.\n{1}{W}: Until end of turn, Prova becomes a 2/2 white Knight creature with first strike. It\'s still a land.'],
+      ['Creature — Human', 'Raid — When Prova enters, if you attacked this turn, draw a card.'],
+      ['Creature — Human', 'Whenever you commit a crime, put a +1/+1 counter on Prova. This ability triggers only once each turn.'],
+      ['Creature — Human', 'When Prova enters, venture into the dungeon.'],
+      ['Creature — Human', 'Whenever one or more cards leave your graveyard, Prova gets +1/+1 until end of turn.'],
+      ['Creature — Human', 'Whenever Prova becomes the target of a spell or ability an opponent controls, draw a card.'],
+      ['Creature — Human', 'Prova gets +1/+1 as long as you control a Forest.'],
+      ['Creature — Human', "Prova can't be blocked by artifact creatures."],
+      ['Sorcery', 'Prova deals 4 damage divided as you choose among one or two targets.'],
+      ['Creature — Human', '{1}: Prova gets +1/+1 until end of turn. Any player may activate this ability.'],
+      ['Creature — Human', 'When Prova enters, manifest dread.'],
+      ['Creature — Human', 'Converge — Prova enters with a +1/+1 counter on it for each color of mana spent to cast it.'],
+    ];
+    const bad = lines.flatMap(([typeLine, oracleText]) => scriptFor(card({ name: 'Prova', typeLine, oracleText, power: '2', toughness: '2' })).unsupported.map((u) => `${oracleText}: ${u}`));
+    expect(bad).toEqual([]);
+  });
+
+  it('una terra diventa creatura fino a fine turno e torna terra', () => {
+    const g = emptyGame();
+    const l = onField(g, card({ name: 'Rocca', typeLine: 'Land', oracleText: '{T}: Add {C}.\n{0}: Prova becomes a 3/3 Elemental creature with haste until end of turn. It\'s still a land.'.replace(/Prova/g, 'Rocca') }));
+    const ab = scriptFor(l.card).activated.findIndex((a) => !a.tap);
+    perform(g, 0, { type: 'activate', perm: l.id, ability: ab, targets: [] });
+    resolveAll(g);
+    const x = permOf(g, l);
+    expect(isCreature(x.obj)).toBe(true);
+    expect(power(x)).toBe(3);
+    expect(isLand(x.obj)).toBe(true);
+  });
+
+  it('innesco con condizione: Raid solo se hai attaccato', () => {
+    const g = emptyGame();
+    const c = obj(g, card({ name: 'Prova', manaCost: '{0}', cmc: 0, typeLine: 'Artifact', oracleText: 'When Prova enters, if you attacked this turn, draw a card.' }));
+    g.players[0].hand.push(c);
+    perform(g, 0, { type: 'cast', card: c.id, targets: [] });
+    resolveAll(g);
+    expect(g.players[0].hand.length).toBe(0);
+  });
+
+  it('il dungeon: scegli il dungeon e la prima stanza fa il suo effetto', () => {
+    const g = emptyGame();
+    g.players[0].isHuman = true;
+    const c = obj(g, card({ name: 'Prova', manaCost: '{0}', cmc: 0, typeLine: 'Sorcery', oracleText: 'Venture into the dungeon.' }));
+    g.players[0].hand.push(c);
+    perform(g, 0, { type: 'cast', card: c.id, targets: [] });
+    resolveAll(g);
+    expect(g.stack.at(-1)?.choice?.kind).toBe('opt');
+    perform(g, 0, { type: 'resolve', pick: [1] });
+    resolveAll(g);
+    expect(g.players[0].life).toBe(41);
+  });
+
+  it('danno diviso: il giocatore assegna ogni punto', () => {
+    const g = emptyGame();
+    g.players[0].isHuman = true;
+    const a = onField(g, bear('A'), 1);
+    const c = obj(g, card({ name: 'Prova', manaCost: '{0}', cmc: 0, typeLine: 'Sorcery', oracleText: 'Prova deals 3 damage divided as you choose among one or two targets.' }));
+    g.players[0].hand.push(c);
+    perform(g, 0, { type: 'cast', card: c.id, targets: [] });
+    resolveAll(g);
+    for (let i = 0; i < 3; i++) {
+      const ch = g.stack.at(-1)?.choice as { ids?: number[] } | undefined;
+      expect(ch).toBeTruthy();
+      const k = i < 2 ? ch!.ids!.indexOf(a.id) : ch!.ids!.indexOf(-2);
+      perform(g, 0, { type: 'resolve', pick: [k] });
+      resolveAll(g);
+    }
+    expect(g.battlefield.some((x) => x.obj === a)).toBe(false);
+    expect(g.players[1].life).toBe(39);
+  });
+
+  it('non può essere bloccata dalle creature artefatto', () => {
+    const g = emptyGame();
+    const att = onField(g, card({ name: 'Prova', typeLine: 'Creature — Human', oracleText: "Prova can't be blocked by artifact creatures.", power: '2', toughness: '2' }));
+    const b1 = onField(g, card({ name: 'Golem', typeLine: 'Artifact Creature — Golem', oracleText: '', power: '2', toughness: '2' }), 1);
+    const b2 = onField(g, bear('B'), 1);
+    expect(canBlock(permOf(g, b1), permOf(g, att), g)).toBe(false);
+    expect(canBlock(permOf(g, b2), permOf(g, att), g)).toBe(true);
+  });
+
+  it('bonus statico a parole e con condizione', () => {
+    const g = emptyGame();
+    const z = onField(g, card({ name: 'Prova', typeLine: 'Creature — Human', oracleText: 'Prova gets +1/+1 as long as you control a Forest.', power: '2', toughness: '2' }));
+    refreshAttachments(g);
+    expect(power(permOf(g, z))).toBe(2);
+    onField(g, card({ name: 'Forest', typeLine: 'Basic Land — Forest', oracleText: '({T}: Add {G}.)' }));
+    refreshAttachments(g);
+    expect(power(permOf(g, z))).toBe(3);
+  });
+});

@@ -2752,6 +2752,7 @@ function turnFaceUp(state: GameState, player: PlayerId, id: number) {
   log(state, `${state.players[player].name} gira a faccia in su ${nm(state, perm.obj)}.`, player);
   refreshAttachments(state);
   fireTriggers(state, 'faceUp16', [perm]);
+  fireWatchers(state, 'anyFaceUp18', perm);
   checkStateBased(state);
 }
 
@@ -3299,6 +3300,7 @@ function resolveEffects(state: GameState, player: PlayerId, source: CardObject, 
         break;
       case 'explore': {
         const me = findPerm(state, source.id);
+        if (me) fireWatchers(state, 'explores18', me);
         const top = p.library[0];
         if (top && isLand(top)) {
           p.library.shift();
@@ -11075,6 +11077,8 @@ function blocked15(state: GameState, blocks: Block[]) {
   const attackers = [...new Set(blocks.map((b) => b.attacker))].map((id) => findPerm(state, id)).filter((x): x is Permanent => !!x);
   fireTriggers(state, 'blocks15', blockers);
   fireTriggers(state, 'blocked15', attackers);
+  for (const b of blockers) fireWatchers(state, 'anyBlocks18', b);
+  fireTriggers(state, 'enchBlocks18', state.battlefield.filter((a) => a.attachedTo !== undefined && blockers.some((b) => b.obj.id === a.attachedTo) && hasSubtype(a.obj, 'Aura')));
   for (const a of attackers) {
     for (const w of state.battlefield) {
       if (w.obj.token || w.controller !== a.controller) continue;
@@ -11800,6 +11804,7 @@ export function castSpec16(o: CardObject, spec: string): boolean {
       case 'multicolored': return cs.length > 1;
       case 'monocolored': return cs.length === 1;
       case 'colorless': return cs.length === 0;
+      case 'nonwhite': case 'nonblue': case 'nonblack': case 'nonred': case 'nongreen': return !cs.includes(COLOR16[w.slice(3)]);
       case 'historic': return isType(o, 'Artifact') || isType(o, 'Legendary') || hasSubtype(o, 'Saga');
       case 'creature': return isCreature(o) || isType(o, 'Creature');
       case 'noncreature': return !isType(o, 'Creature');
@@ -11829,6 +11834,7 @@ function watch16(state: GameState, w: { obj: CardObject; controller: PlayerId },
     if (!it?.targets?.some((x) => x.kind === 'perm' && x.id === w.obj.id)) return false;
   }
   if (f.oppTurn18 && state.active === w.controller) return false;
+  if (f.kicked18 && !subject.obj.kicked) return false;
   if (f.myTurn18 && state.active !== w.controller) return false;
   if (f.firstOppTurn) {
     if (state.active === w.controller) return false;
@@ -11873,6 +11879,9 @@ function dmg16b(state: GameState, source: CardObject, target: TargetRef, n: numb
     const tp = findPerm(state, target.id);
     if (tp) fireTriggers(state, 'dealt16', [tp]);
     if (sp && tp && COMBAT_DMG && isCreature(tp.obj)) pairTrig17(state, sp, 'dmgCreature17', tp);
+    if (sp && tp && isCreature(tp.obj)) pairTrig17(state, sp, 'dmgAnyCr18', tp);
+    if (tp) fireTriggers(state, 'enchDealt18', state.battlefield.filter((a) => a.attachedTo === tp.obj.id && hasSubtype(a.obj, 'Aura')));
+    if (sp && COMBAT_DMG && tp && isType(tp.obj, 'Planeswalker')) fireTriggers(state, 'dmgPw18', [sp], undefined, tp.controller);
   }
 }
 
