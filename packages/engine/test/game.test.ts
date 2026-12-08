@@ -2433,3 +2433,101 @@ describe('ondata 12', () => {
     expect(keywords(findPerm(g, wc.id)!.obj).has('flying')).toBe(true);
   });
 });
+
+describe('ondata 13: scelte del giocatore', () => {
+  const obj = (g: GameState, cd: Card, owner = 0): CardObject => ({ id: g.nextId++, card: cd, owner, isCommander: false });
+  const onField = (g: GameState, cd: Card, owner = 0) => {
+    const o = obj(g, cd, owner);
+    g.battlefield.push({ obj: o, controller: owner, tapped: false, enteredTurn: 0, damage: 0, deathtouched: false });
+    return o;
+  };
+  const lands = (g: GameState, name: string, n: number, owner = 0) => {
+    for (let i = 0; i < n; i++) put(g, owner, name);
+  };
+  const resolveAll = (g: GameState) => {
+    for (let i = 0; i < 50 && g.stack.length && !g.stack.at(-1)!.choice; i++) perform(g, g.waitingFor, g.stack.at(-1)!.controller === g.waitingFor ? { type: 'resolve' } : { type: 'pass' });
+  };
+  const human = () => {
+    const g = emptyGame();
+    g.players[0].isHuman = true;
+    return g;
+  };
+
+  it('Profetizzare: scegli tu, e si pesca solo dopo la scelta', () => {
+    const g = human();
+    lands(g, 'Island', 1);
+    const opt = obj(g, card({ name: 'Opzione', manaCost: '{U}', cmc: 1, typeLine: 'Instant', oracleText: 'Scry 1.\nDraw a card.' }));
+    g.players[0].hand.push(opt);
+    const [first, second] = g.players[0].library;
+    perform(g, 0, { type: 'cast', card: opt.id, targets: [] });
+    resolveAll(g);
+    const top = g.stack.at(-1)!;
+    expect(top.choice?.kind === 'opt' && top.choice.why).toBe('scry13');
+    expect(g.players[0].hand).toHaveLength(0);
+    perform(g, 0, { type: 'resolve', pick: [] });
+    resolveAll(g);
+    expect(g.players[0].hand.map((o) => o.id)).toEqual([second.id]);
+    expect(g.players[0].library.at(-1)!.id).toBe(first.id);
+  });
+
+  it('Sorvegliare: le carte non tenute vanno nel cimitero', () => {
+    const g = human();
+    lands(g, 'Island', 1);
+    const sv = obj(g, card({ name: 'Sguardo', manaCost: '{U}', cmc: 1, typeLine: 'Sorcery', oracleText: 'Surveil 2.' }));
+    g.players[0].hand.push(sv);
+    const [a, b] = g.players[0].library;
+    perform(g, 0, { type: 'cast', card: sv.id, targets: [] });
+    resolveAll(g);
+    perform(g, 0, { type: 'resolve', pick: [1] });
+    expect(g.players[0].library[0].id).toBe(b.id);
+    expect(g.players[0].graveyard.some((o) => o.id === a.id)).toBe(true);
+  });
+
+  it('Costo "scarta una carta": scarti quella che scegli tu', () => {
+    const g = human();
+    lands(g, 'Mountain', 1);
+    const sp = obj(g, card({ name: 'Rabbia', manaCost: '{R}', cmc: 1, typeLine: 'Sorcery', oracleText: 'As an additional cost to cast Rabbia, discard a card.\nDraw two cards.' }));
+    const big = obj(g, card({ name: 'Grosso', manaCost: '{8}', cmc: 8, typeLine: 'Creature — Giant', oracleText: '', power: '8', toughness: '8' }));
+    const land = obj(g, c('Forest'));
+    g.players[0].hand.push(sp, big, land);
+    perform(g, 0, { type: 'cast', card: sp.id, targets: [], discard13: [land.id] });
+    expect(g.players[0].graveyard.some((o) => o.id === land.id)).toBe(true);
+    expect(g.players[0].hand.some((o) => o.id === big.id)).toBe(true);
+  });
+
+  it('Terra deposito: scegli quanti segnalini togliere', () => {
+    const g = human();
+    const st = onField(g, card({ name: 'Deposito', typeLine: 'Land', oracleText: 'Deposito enters the battlefield tapped.\nYou may choose not to untap Deposito during your untap step.\nAt the beginning of your upkeep, if Deposito is tapped, put a storage counter on it.\n{T}, Remove any number of storage counters from Deposito: Add {B} for each storage counter removed this way.' }));
+    const perm = findPerm(g, st.id)!;
+    perm.named = { storage: 3 };
+    const abil = activatableAbilities(g, 0, perm);
+    expect(abil.length).toBeGreaterThan(0);
+    perform(g, 0, { type: 'activate', perm: st.id, ability: abil[0].index });
+    resolveAll(g);
+    const top = g.stack.at(-1)!;
+    expect(top.choice?.kind === 'opt' && top.choice.why).toBe('storage13:B');
+    perform(g, 0, { type: 'resolve', pick: [2] });
+    expect(g.players[0].manaPool.filter((m) => m === 'B')).toHaveLength(2);
+    expect(findPerm(g, st.id)!.named!.storage).toBe(1);
+  });
+
+  it('Copia di una magia: scegli tu i nuovi bersagli', () => {
+    const g = human();
+    lands(g, 'Island', 2);
+    const foe = onField(g, card({ name: 'Nemico', typeLine: 'Creature — Ogre', oracleText: '', power: '3', toughness: '3' }), 1);
+    const bolt = obj(g, card({ name: 'Fulmine', manaCost: '{R}', cmc: 1, typeLine: 'Instant', oracleText: 'Fulmine deals 3 damage to any target.' }), 1);
+    g.stack.push({ id: g.nextId++, kind: 'spell', source: bolt, controller: 1, effects: [{ kind: 'damage', n: 3, target: 'any' }], targets: [{ kind: 'player', id: 0 }], text: 'Fulmine' });
+    const twin = obj(g, card({ name: 'Gemello', manaCost: '{U}{U}', cmc: 2, typeLine: 'Instant', oracleText: 'Copy target instant or sorcery spell. You may choose new targets for the copy.' }));
+    g.players[0].hand.push(twin);
+    const spellId = g.stack[0].id;
+    perform(g, 0, { type: 'cast', card: twin.id, targets: [{ kind: 'stack', id: spellId }] });
+    resolveAll(g);
+    const top = g.stack.at(-1)!;
+    expect(top.choice?.kind === 'opt' && top.choice.why).toBe('newTarget13');
+    const opts = top.choice?.kind === 'opt' ? top.choice.options : [];
+    const k = opts.findIndex((o) => o.startsWith('Nemico'));
+    perform(g, 0, { type: 'resolve', pick: [k] });
+    resolveAll(g);
+    expect(findPerm(g, foe.id)).toBeUndefined();
+  });
+});

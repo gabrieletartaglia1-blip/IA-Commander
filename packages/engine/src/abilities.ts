@@ -448,7 +448,7 @@ export type Effect =
   | { kind: 'destroyAll'; filter: 'creatures' }
   | { kind: 'searchBasics'; n: number; toBattlefield: number; tapped: boolean }
   | { kind: 'token'; n: number; power: number; toughness: number; name: string; colors: Color[]; keywords: Keyword[]; count?: string; text?: string }
-  | { kind: 'scry'; n: number }
+  | { kind: 'scry'; n: number; surveil?: boolean }
   | { kind: 'loseLife'; n: number }
   | { kind: 'counters'; n: number; on: 'self' | 'eachYours' | 'target'; same?: boolean; filter?: string }
   /** Contromagia: `unless` = l'avversario può pagare {N} per evitarla. */
@@ -1012,7 +1012,7 @@ export function parseEffectSentence(sentence: string): Effect[] | undefined {
   if ((m = new RegExp(`^You draw ${NUM_RE} cards? and (?:you )?lose ${NUM_RE} life$`).exec(s))) return [{ kind: 'draw', n: num(m[1]) }, { kind: 'loseLife', n: num(m[2]) }];
   if ((m = new RegExp(`^[Pp]ut ${NUM_RE} \\+1/\\+1 counters? on ~$`).exec(s))) return [{ kind: 'counters', n: num(m[1]), on: 'self' }];
   if ((m = new RegExp(`^[Pp]ut ${NUM_RE} \\+1/\\+1 counters? on each creature you control$`).exec(s))) return [{ kind: 'counters', n: num(m[1]), on: 'eachYours' }];
-  if ((m = new RegExp(`^(?:Scry|Surveil) ${NUM_RE}$`).exec(s))) return [{ kind: 'scry', n: num(m[1]) }];
+  if ((m = new RegExp(`^(Scry|Surveil) ${NUM_RE}$`).exec(s))) return [{ kind: 'scry', n: num(m[2]), ...(m[1] === 'Surveil' && { surveil: true }) }];
   if (/^You may draw a card$/i.test(s)) return [{ kind: 'draw', n: 1 }];
   if ((m = new RegExp(`^(?:You )?[Cc]reate ${NUM_RE} Treasure tokens?$`).exec(s))) return [{ kind: 'treasure', n: num(m[1]) }];
   if ((m = new RegExp(`^[Dd]raw ${NUM_RE} cards?, then discard ${NUM_RE} cards?$`).exec(s))) return [{ kind: 'draw', n: num(m[1]) }, { kind: 'discard', n: num(m[2]) }];
