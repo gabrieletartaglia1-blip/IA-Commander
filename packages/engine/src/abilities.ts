@@ -543,7 +543,7 @@ export type TriggerEvent =
   /** Ondata 17: per ogni creatura che blocca o da cui è bloccata (soggetto = l'altra creatura). */
   | 'blockedBy17' | 'blocksCr17' | 'dmgCreature17' | 'scry17' | 'surveil17'
   /** Ondata 18. */
-  | 'crime18' | 'graveLeave18' | 'eachEnd18' | 'oppEnd18' | 'targeted18' | 'attacksYou18';
+  | 'crime18' | 'graveLeave18' | 'eachEnd18' | 'oppEnd18' | 'targeted18' | 'attacksYou18' | 'yourBlocked18';
 
 /** Per gli eventi su altri oggetti: di chi devono essere e se contano anche questo permanente. */
 export interface TriggerFilter {
@@ -3790,11 +3790,24 @@ function handleLine15(script: CardScript, l0: string, isSpell: boolean): boolean
     return F('allType15', `${String(script.x11?.allType15 ?? '')};${sub}|${m[2] ?? 0}|${m[3] ?? 0}|${kws.join(',')}`);
   }
   {
+    // Ondata 18: "<descrizione> get +N/+N (and have …)" per creature descritte a parole, anche con "as long as …".
+    const an = /^(?:[A-Z][a-z]+(?: [a-z]+)? — )?(?:As long as (.+?), )?(.+?) (?:get ([+-]\d+)\/([+-]\d+)(?: and (?:have|gain) (.+?))?|have (.+?))(?: as long as (.+))?$/.exec(l0);
+    if (an && !/\b(target|~|enchanted|equipped|this turn|until)\b/.test(an[2]) && !/^(?:Other )?Creatures you control$/.test(an[2]) && !/power|toughness/.test(an[2])) {
+      const sp = single16(an[2].replace(/^All (?:other )?/, (x) => (/other/.test(x) ? 'other ' : '')).replace(/^Other /, 'other ').replace(/^(\w+) tokens\b/, (_x: string, w: string) => `token ${w.toLowerCase()}s`).replace(/^(Creatures?|Artifacts?|Enchantments?|Lands?|Nontoken|Tokens?|Legendary|White|Blue|Black|Red|Green|Attacking|Blocking|Tapped|Untapped|Multicolored|Monocolored|Colorless|Noncreature|Nonland|Nonartifact)\b/, (c) => c.toLowerCase()));
+      const kw = an[5] ?? an[6];
+      const kws = kw ? parseKeywordList(kw) : [];
+      const cw = an[1] ?? an[7];
+      const cc = cw ? cond18(cw) : undefined;
+      if (sp && kws && (!cw || cc) && /creature|^[A-Z]/.test(sp)) return F('anth18', `${String(script.x11?.anth18 ?? '')};${sp}|${an[3] ?? 0}|${an[4] ?? 0}|${kws.join(',')}|${cc ? `g18:${cc}` : ''}`);
+    }
+  }
+  {
     const cond: Record<string, string> = { 'you control three or more artifacts': 'metalcraft', 'seven or more cards are in your graveyard': 'threshold', 'there are four or more card types among cards in your graveyard': 'delirium', "it's attacking": 'attacking', "it's blocking": 'blocking', "you have 30 or more life": 'life30' };
-    const g = /^(?:(?:Metalcraft|Threshold|Delirium) — )?~ (?:gets ([+-]\d+)\/([+-]\d+)(?: and has (.+?))?|has (.+?)) as long as (.+)$/.exec(l0);
+    const g = /^(?:(?:Metalcraft|Threshold|Delirium|[A-Z][a-z]+(?: [a-z]+)?) — )?~ (?:gets ([+-]\d+)\/([+-]\d+)(?: and has (.+?))?|has (.+?)) as long as (.+)$/.exec(l0);
     const t = /^During your turn, ~ (?:gets ([+-]\d+)\/([+-]\d+)(?: and has (.+?))?|has (.+?))$/.exec(l0);
     const hit = g ?? t;
-    const c = g ? cond[g[5]] : t ? 'yourTurn' : undefined;
+    const c18 = g && !cond[g[5]] ? cond18(g[5]) : undefined;
+    const c = g ? cond[g[5]] ?? (c18 && `g18:${c18}`) : t ? 'yourTurn' : undefined;
     if (hit && c) {
       const kw = hit[3] ?? hit[4];
       const kws = kw ? parseKeywordList(kw) : [];
@@ -3890,6 +3903,7 @@ export interface Watch16 {
   /** Ondata 18: solo durante il turno di un avversario / il tuo turno. */
   oppTurn18?: boolean;
   self18?: boolean;
+  gate18?: string;
   /** Bersagliato: chi viene bersagliato, da chi, solo magie, solo la prima volta nel turno. */
   who18?: 'self' | 'ench' | 'yourCreature' | 'yourPerm' | 'anyCreature' | 'youOrPerm';
   by18?: 'opp' | 'you';
@@ -3926,6 +3940,10 @@ function sub16(text: string, isSpell: boolean): CardScript | undefined {
 const HEADS16: [RegExp, (m: RegExpExecArray) => { events: TriggerEvent[]; filter?: TriggerFilter } | undefined][] = [
   [/^When ~ leaves the battlefield$/, () => ({ events: ['leaves16'] })],
   [/^Whenever you commit a crime$/, () => ({ events: ['crime18'] })],
+  [/^When (a|an|another) (.+?) you control enters$/, (m) => (spec16Ok(m[2]) ? { events: ['permEtb'], filter: { whose: 'you', ...(m[1] === 'another' && { other: true }), w16: { spec: m[2] } } } : undefined)],
+  [/^When (you cast|a player casts|an opponent casts) (?:a|an) (.+?) spell$/, (m) => (spec16Ok(m[2]) ? { events: ['cast'], filter: { whose: m[1] === 'you cast' ? 'you' : m[1] === 'a player casts' ? 'any' : 'opponent', w16: { spec: m[2] } } } : undefined)],
+  [/^Whenever you attack while (.+)$/, (m) => { const g = cond18(m[1]); return g ? { events: ['youAttack16'], filter: { whose: 'you', w16: { gate18: g } } } : undefined; }],
+  [/^Whenever (?:a|an) (.+?) you control becomes blocked$/, (m) => (spec16Ok(m[1]) ? { events: ['yourBlocked18'], filter: { whose: 'you', w16: { spec: m[1] } } } : undefined)],
   [/^When(?:ever)? (~|enchanted creature|equipped creature|a creature you control|a permanent you control|a creature|you or a permanent you control) becomes the target of a (spell or ability|spell)(?: (an opponent controls|you control))?( for the first time each turn)?$/, (m) => {
     const who = ({ '~': 'self', 'enchanted creature': 'ench', 'equipped creature': 'ench', 'a creature you control': 'yourCreature', 'a permanent you control': 'yourPerm', 'a creature': 'anyCreature', 'you or a permanent you control': 'youOrPerm' } as const)[m[1] as '~'];
     return { events: ['targeted18'], filter: { whose: 'any', w16: { who18: who, ...(m[3] && { by18: m[3] === 'you control' ? 'you' : 'opp' }), ...(m[2] === 'spell' && { spellOnly18: true }), ...(m[4] && { first18: true }) } } };
@@ -4032,6 +4050,15 @@ function tail16(script: CardScript, line: string, isSpell: boolean): boolean {
     else a.requires10 = req;
     script.activated.push(a);
     return true;
+  }
+  // Ondata 18: "Activate only if <condizione>" con le condizioni degli inneschi.
+  if ((m = /^(.+)\. Activate only if (.+?)( and only once each turn| and only as a sorcery)?$/.exec(line)) && !isSpell) {
+    const g = cond18(m[2]);
+    const sb = g ? sub16(m[1], false) : undefined;
+    if (g && sb && sb.activated.length === 1 && !sb.triggers.length && !sb.manaAbilities.length && !sb.activated[0].requires10) {
+      script.activated.push({ ...sb.activated[0], text: line, requires10: `g18:${g}`, ...(m[3] === ' and only once each turn' && { oncePerTurn: true }), ...(m[3] === ' and only as a sorcery' && { sorcery: true }) });
+      return true;
+    }
   }
   // "This ability triggers only once each turn."
   if ((m = /^(.+)\. This ability triggers only once each turn$/.exec(line)) && !isSpell) {
@@ -4282,6 +4309,12 @@ export function parseEffect17(s: string): Effect[] | undefined {
   if ((m = /^Creatures your opponents control get ([+-]\d+)\/([+-]\d+) until end of turn$/.exec(s))) return [C9('oppPump17', { n: Number(m[1]), m: Number(m[2]) })];
   if (/^(?:It's|It is|They're) still an? lands?$/.test(s)) return [];
   if (/^Manifest the top card of your library$/.test(s)) return [C9('manifest18')];
+  if (/^You gain life equal to the life lost this way$/.test(s)) return [C9('gainLost18')];
+  if ((m = new RegExp(`^That player draws (an|${NUM_RE}) additional cards?$`).exec(s))) return [C9('thatDraw18', { n: m[1] === 'an' ? 1 : num(m[2]) })];
+  if ((m = /^Sacrifice (?:it|~) unless you pay \{(\d+)\}$/.exec(s))) return [C9('sacUnless18', { n: Number(m[1]) })];
+  if ((m = /^(?:~|It) endures (\d+|X)$/.exec(s)) && m[1] !== 'X') return [C9('endure18', { n: Number(m[1]) })];
+  if ((m = /^Target (.+?)'s owner puts it on their choice of the top or bottom of their library$/.exec(s)) && (f = filterFrom(m[1]))) return [C9('tuckChoice18', { target: f })];
+  if ((m = /^(?:~|It) deals (\d+) damage divided as you choose among (one or two|one, two, or three|any number of) targets$/.exec(s))) return [C9('divDmg18', { n: Number(m[1]), m: m[2] === 'one or two' ? 2 : m[2] === 'any number of' ? 99 : 3 })];
   if ((m = /^(?:~|It) deals (\d+) damage to each (.+)$/.exec(s))) {
     const parts: string[] = [];
     let ok = true;
@@ -4616,6 +4649,9 @@ export function cond18(c: string): string | undefined {
     'you have more life than each opponent': 'mostLife18',
     'an opponent has more life than you': 'lessLife18',
     "it's a creature": 'selfCr18',
+    'you control three or more creatures with different powers': 'coven18',
+    'a nonland permanent left the battlefield this turn or a spell was warped this turn': 'void18',
+    'a nonland permanent left the battlefield this turn': 'void18',
     'an opponent lost life this turn': 'oppLost18',
     'you cast it from your hand': 'fromHand18',
     'it was cast from your hand': 'fromHand18',
