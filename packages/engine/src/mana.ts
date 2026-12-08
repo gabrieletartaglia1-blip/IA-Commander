@@ -189,6 +189,16 @@ export function spendOk10(state: GameState, obj: CardObject | undefined, only: s
   if (only === 'legendary') return /\bLegendary\b/.test(tl);
   if (only === 'chosenCreature') return /\bCreature\b/.test(tl) && (!src.chosenType || new RegExp(`\\b${src.chosenType}\\b`).test(tl) || /\bChangeling\b/i.test(obj.card.oracleText));
   if (only === 'creatureSpell') return /\bCreature\b/.test(tl);
+  if (only.startsWith('spec17:')) {
+    const sp = only.slice(7);
+    const w = (x: string) => {
+      if (x === 'noncreature') return !/\bCreature\b/.test(tl);
+      if (x === 'multicolored') return obj.card.colors.length > 1;
+      if (x === 'any') return true;
+      return new RegExp(`\\b${x.charAt(0).toUpperCase()}${x.slice(1)}\\b`).test(tl);
+    };
+    return sp.split(' or ').some((alt) => alt.split(' ').every(w));
+  }
   if (only === 'monoChosen') return obj.card.colors.length === 1 && (!src.chosenColor || obj.card.colors[0] === src.chosenColor);
   return true;
 }

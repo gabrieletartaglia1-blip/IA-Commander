@@ -2140,6 +2140,8 @@ export function scriptFor(card: Card): CardScript {
   }
   // Una X che non viene dal costo ("dove X è…") non la sappiamo ancora calcolare.
   const allEffects = [...script.spellEffects, ...script.triggers.flatMap((t) => t.effects), ...script.activated.filter((a) => !a.x11 && !a.loyaltyX).flatMap((a) => a.effects), ...(script.modes ?? []).flat(), ...(script.kickedEffects ?? [])];
+  // Ondata 18: "that many/that much" solo dopo un innesco che porta una quantità (danno).
+  if (script.triggers.some((t) => t.effects.some((e) => e.kind === 'c9' && e.id === 'amt17') && !['dealt16', 'dmgAny16', 'dmgCombat16', 'dmgPlayer16', 'dmgOpp16', 'combatDamagePlayer', 'creatureCombatDamage'].includes(t.event)) || script.spellEffects.concat(script.activated.flatMap((a) => a.effects)).some((e) => e.kind === 'c9' && e.id === 'amt17')) script.unsupported.push('Quantità senza innesco');
   if (!script.hasX && !script.xLife && (usesX(allEffects) || script.statics.entersWithCounters === X_N)) script.unsupported.push('X non pagata');
   if (script.hasX && (script.flashback || script.kicker)) script.unsupported.push('Costo con X e costo alternativo');
   script.fullySupported = script.unsupported.length === 0;
@@ -4158,6 +4160,15 @@ function anthem17(l: string): Anthem | undefined {
 function fallback17(script: CardScript, l0: string, isSpell: boolean): boolean {
   let m: RegExpExecArray | null;
   const x = (): X11 => (script.x11 ??= {});
+  // Mana che si può spendere solo per certe magie.
+  if ((m = /^(.+?)\. Spend this mana only to cast (?:an? )?(creature|noncreature|instant or sorcery|instant and sorcery|artifact|legendary|planeswalker|multicolored|enchantment|[A-Z][a-z]+)? ?spells?$/.exec(l0)) && !isSpell) {
+    const sub = sub16(m[1] + '.', false);
+    if (sub && sub.manaAbilities.length === 1 && !sub.activated.length && !sub.triggers.length) {
+      const sp = (m[2] ?? 'any').replace(' and ', ' or ').replace(/^instant or sorcery$/, 'instant or sorcery');
+      script.manaAbilities.push({ ...sub.manaAbilities[0], spendOnly: `spec17:${sp}` });
+      return true;
+    }
+  }
   // Parola d'abilità o nome dell'abilità davanti ("Smear Campaign — {1}, {T}: …"): conta solo il resto.
   if ((m = /^([A-Z][\w' ,!.-]{1,40}) — (.+)$/.exec(l0)) && !isSpell && !/^(Channel|Bloodrush|Renew|Forecast|Transmute|Ninjutsu|Reinforce|Craft|Waterbend|Firebending|Airbend|Earthbend|Disturb|Unearth|Scavenge|Outlast|Station|Prototype|Blitz|Spectacle|Dash|Embalm|Eternalize|Encore|Plot|Suspend|Foretell|Morph|Disguise|Cleave|Teamwork|Level up|Sneak|Warp|Offspring|Gift|Impending|Mobilize|Harmonize|Freerunning|Job select|Web-slinging|Mayhem|Paradigm|Specialize|Read ahead|Squad|Toxic|Ward|Escape|Flashback|Kicker|Overload|Miracle|Madness|Evoke|Emerge|Surge|Awaken|Entwine|Buyback|Retrace|Jump-start|Aftermath|Embalm|Afterlife|Backup|Bargain|Casualty|Cipher|Companion|Daybound|Exploit|Fabricate|Mentor|Mutate|Partner|Ravenous|Riot|Soulbond|Spree|Training|Undying|Persist)$/i.test(m[1])) {
     const sub = sub16(m[2], false);
@@ -4228,6 +4239,13 @@ export function parseEffect17(s: string): Effect[] | undefined {
     if (g && kws && !/X/.test(m[2] + m[3])) return [C9('groupPump17', { s: g, n: Number(m[2]), m: Number(m[3]), ...(kws.length && { inner: kws as never }), ...(tp17 && { target: 'player' }) })];
   }
   if ((m = new RegExp(`^Target player gains ${NUM_RE} life$`).exec(s)) && m[1] !== 'X') return [C9('gainTarget17', { n: num(m[1]), target: 'player' })];
+  if ((m = new RegExp(`^Exile the top (?:${NUM_RE} )?cards? of your library\\. Until the end of your next turn, you may play (?:that card|those cards|them|it|the exiled cards|cards exiled this way)$`).exec(s))) return [C9('impulseNext17', { n: m[1] ? num(m[1]) : 1 })];
+  if (/^Draw that many cards$/.test(s)) return [C9('amt17', { s: 'draw' })];
+  if (/^You gain that much life$/.test(s)) return [C9('amt17', { s: 'gain' })];
+  if (/^Put that many \+1\/\+1 counters on ~$/.test(s)) return [C9('amt17', { s: 'ctr' })];
+  if ((m = /^(?:~|It) deals that much damage to (any target|target creature|target player|target opponent)$/.exec(s))) return [C9('amt17', { s: 'dmg', target: m[1] === 'any target' ? 'any' : m[1] === 'target creature' ? 'creature' : m[1] === 'target opponent' ? 'opponent' : 'player' })];
+  if (/^Each opponent loses that much life$/.test(s)) return [C9('amt17', { s: 'oppLose' })];
+  if (/^Mill that many cards$/.test(s)) return [C9('amt17', { s: 'mill' })];
   if ((m = /^Goad target (.+)$/.exec(s))) { const f = filterFrom(m[1]); if (f) return [C9('goad17', { target: f })]; }
   if ((m = /^(Exile (?:target|another target) .+?)\. Return (?:that card|it|that creature|the exiled card) to the battlefield under (its owner's|your) control at the beginning of the next end step$/.exec(s))) {
     const ex = parseEffects(m[1]);

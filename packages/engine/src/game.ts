@@ -180,6 +180,7 @@ function startTurn(state: GameState, player: PlayerId, draw = true) {
   state.castsLastTurn = state.castsThisTurn ?? {};
   state.castsThisTurn = {};
   state.active = player;
+  for (const x of state.impulse10 ?? []) if (x.next17 && x.exp17 === undefined && x.player === player && state.turn > x.turn) x.exp17 = state.turn;
   state.attacks = [];
   state.blocks = [];
   state.pendingBlockers = [];
@@ -441,6 +442,7 @@ function fireTriggers(state: GameState, event: TriggerEvent, perms: { obj: CardO
         effects: withX(t.effects, perm.obj.xPaid ?? 0),
         text: triggerText(t),
         ...(subjectPlayer !== undefined && { subjectPlayer }),
+        ...(AMT17 !== undefined && { amount: AMT17 }),
         ...(!t.supported && { unsupported: true }),
         ...(t.modal && { modal: t.modal }),
       });
@@ -4454,7 +4456,14 @@ function combatDamageStep0(state: GameState, strikes: (p: Permanent) => boolean)
 function dealCombatToPlayer(state: GameState, atk: Permanent, defender: PlayerId, n: number, lifelink?: PlayerId) {
   dealDamage(state, atk.obj, { kind: 'player', id: defender }, n, false, lifelink);
   if (n > 0) CD10?.push({ atk, defender, n });
-  if (n > 0) fireTriggers(state, 'combatDamagePlayer', [atk], undefined, defender);
+  if (n > 0) {
+    AMT17 = n;
+    try {
+      fireTriggers(state, 'combatDamagePlayer', [atk], undefined, defender);
+    } finally {
+      AMT17 = undefined;
+    }
+  }
   if (n > 0) {
     const before = state.stack.length;
     fireTriggers(state, 'equippedCombatDamage', state.battlefield.filter((e) => e.attachedTo === atk.obj.id && (hasSubtype(e.obj, 'Equipment') || hasSubtype(e.obj, 'Aura'))), undefined, defender);
@@ -6180,6 +6189,10 @@ function resolveC10(state: GameState, player: PlayerId, source: CardObject, e: E
       impulse10(state, player, p.library.slice(0, e.n ?? 1));
       return true;
     }
+    case 'impulseNext17': {
+      impulse10(state, player, p.library.slice(0, e.n ?? 1), false, true);
+      return true;
+    }
     case 'impulseThat': {
       const who = item?.subjectPlayer;
       if (who === undefined) return true;
@@ -6629,7 +6642,7 @@ function resolveC10(state: GameState, player: PlayerId, source: CardObject, e: E
 
 /** Carte esiliate che `player` può giocare in questo turno (Jeska's Will, Ragavan…). */
 export function impulseCards10(state: GameState, player: PlayerId): CardObject[] {
-  const list = (state.impulse10 ?? []).filter((x) => x.player === player && x.turn === state.turn);
+  const list = (state.impulse10 ?? []).filter((x) => x.player === player && impOk17(state, x));
   if (!list.length) return [];
   return state.players.flatMap((q) => q.exile).filter((o) => list.some((x) => x.obj === o.id));
 }
@@ -6660,18 +6673,26 @@ function freeCast10(state: GameState, obj: CardObject): boolean {
   const pid = obj.owner;
   const p = state.players[pid];
   if (p.library[0] === obj) return scriptFor(topRule10(state, pid, obj)?.card ?? obj.card).statics.w9?.castFromTop === 'citadel';
-  return (state.impulse10 ?? []).some((x) => x.obj === obj.id && x.free && x.turn === state.turn);
+  return (state.impulse10 ?? []).some((x) => x.obj === obj.id && x.free && impOk17(state, x));
 }
 
 /** Esilia `cards` e li rende giocabili da `player` fino a fine turno. */
-function impulse10(state: GameState, player: PlayerId, cards: CardObject[], free = false) {
+function impulse10(state: GameState, player: PlayerId, cards: CardObject[], free = false, next17 = false) {
   for (const o of cards) {
     const owner = state.players[o.owner];
     for (const z of [owner.library, owner.hand, owner.graveyard]) if (z.includes(o)) z.splice(z.indexOf(o), 1);
     if (!owner.exile.includes(o)) owner.exile.push(o);
-    (state.impulse10 ??= []).push({ player, obj: o.id, turn: state.turn, ...(free && { free }) });
+    (state.impulse10 ??= []).push({ player, obj: o.id, turn: state.turn, ...(free && { free }), ...(next17 && { next17: true }) });
   }
-  if (cards.length) log(state, `${state.players[player].name} esilia ${cards.map((o) => o.card.name).join(', ')}: può giocarle in questo turno.`, player);
+  if (cards.length) log(state, `${state.players[player].name} esilia ${cards.map((o) => o.card.name).join(', ')}: può giocarle ${next17 ? 'fino alla fine del suo prossimo turno' : 'in questo turno'}.`, player);
+}
+
+/** Ondata 17/18: una carta esiliata è ancora giocabile? ("until the end of your next turn"). */
+function impOk17(state: GameState, x: { player: PlayerId; turn: number; next17?: boolean; exp17?: number }): boolean {
+  if (x.turn === state.turn) return true;
+  if (!x.next17) return false;
+  if (x.exp17 === undefined && state.active === x.player && state.turn > x.turn) x.exp17 = state.turn;
+  return x.exp17 === undefined || x.exp17 === state.turn;
 }
 
 /** Danni da combattimento ai giocatori in questo passo (per "one or more creatures you control deal combat damage"). */
@@ -11759,6 +11780,14 @@ function once16(state: GameState, obj: CardObject, t: Trigger): boolean {
 /** Danni: "quando infligge danno", "quando subisce danno". */
 function dmg16(state: GameState, source: CardObject, target: TargetRef, n: number) {
   if (n <= 0) return;
+  AMT17 = n;
+  try {
+    dmg16b(state, source, target, n);
+  } finally {
+    AMT17 = undefined;
+  }
+}
+function dmg16b(state: GameState, source: CardObject, target: TargetRef, n: number) {
   const sp = findPerm(state, source.id);
   if (sp) {
     fireTriggers(state, 'dmgAny16', [sp]);
@@ -12410,6 +12439,23 @@ function resolveC17(state: GameState, player: PlayerId, source: CardObject, e: E
         log(state, `${state.players[target.id].name} guadagna ${e.n} punti vita.`, player);
       }
       return true;
+    case 'amt17': {
+      const n = (item?.amount ?? 0) * (e.m ?? 1);
+      if (n <= 0) return true;
+      const act = String(e.s);
+      if (act === 'draw') drawCards(state, player, n);
+      else if (act === 'gain') {
+        p.life += n;
+        log(state, `${p.name} guadagna ${n} punti vita.`, player);
+      } else if (act === 'ctr') {
+        const x = findPerm(state, source.id);
+        if (x) addPlusCounters(state, x, n);
+      } else if (act === 'dmg') {
+        if (target) dealDamage(state, source, target, n);
+      } else if (act === 'oppLose') for (const q of opponents(state, player)) { q.life -= n; }
+      else if (act === 'mill') { const milled = p.library.splice(0, n); p.graveyard.push(...milled); }
+      return true;
+    }
     case 'tapSelf17':
     case 'untapSelf17': {
       const x = findPerm(state, source.id);
@@ -12904,3 +12950,6 @@ function spec17Pair(x: Permanent, sp: string): boolean {
   }
   return castSpec16(x.obj, s);
 }
+
+/** Ondata 18: la quantità (danno inflitto) che passa agli inneschi "that many / that much". */
+let AMT17: number | undefined;
