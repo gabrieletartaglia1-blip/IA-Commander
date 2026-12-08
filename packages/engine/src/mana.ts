@@ -136,7 +136,7 @@ function manaSources0(state: GameState, player: PlayerId, exclude: Permanent | u
 }
 
 function flex(produces: ManaSymbol[][], a: ManaAbility): number {
-  return produces.reduce((s, x) => s + x.length, 0) * 10 + produces.length - a.genericCost * 5;
+  return produces.reduce((s, x) => s + x.length, 0) * 10 + produces.length - a.genericCost * 5 - (a.noUntap14 ? 1000 : 0);
 }
 
 export interface PaymentPlan {

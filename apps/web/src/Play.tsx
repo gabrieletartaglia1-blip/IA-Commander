@@ -235,6 +235,7 @@ interface CastOpts {
   askBargain?: boolean;
 }
 
+const ALT14: Record<string, string> = { freerun: 'Corsa libera', prowl: 'Aggirarsi', proto: 'Prototipo', awaken: 'Risveglio' };
 const UNDERCITY = ['Entrata segreta', 'Forgia', 'Pozzo perduto', 'Trappola!', 'Arena', 'Nascondiglio', 'Archivi', 'Catacombe', 'Trono dei Tre Morti'];
 const ADD_COST11: Record<string, string> = { sacArtifact: 'sacrificando un artefatto', discard: 'scartando una carta', life5: 'pagando 5 punti vita', life3: 'pagando 3 punti vita', mana2: 'pagando {2} in più' };
 
@@ -526,7 +527,11 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
         const blocker = findPerm(s, mode.selected)!;
         if (!canBlock(blocker, p, s)) return setError(`${blocker.obj.card.name} non può bloccare ${p.obj.card.name}.`);
         setError(undefined);
-        setMode({ kind: 'block', blocks: [...mode.blocks, { blocker: mode.selected, attacker: p.obj.id }], selected: undefined });
+        if (mode.blocks.some((b) => b.blocker === mode.selected && b.attacker === p.obj.id)) return;
+        const blocks = [...mode.blocks, { blocker: mode.selected, attacker: p.obj.id }];
+        const extra = Number(scriptFor(blocker.obj.card).x11?.blockExtra14 ?? 0);
+        // Chi può bloccare più creature resta selezionato finché non le ha scelte tutte.
+        setMode({ kind: 'block', blocks, selected: blocks.filter((b) => b.blocker === mode.selected).length < 1 + extra ? mode.selected : undefined });
       }
     }
   };
@@ -937,7 +942,7 @@ function Controls({
         )}
         {mode.castable && sc.kicker && sc.x11?.multikicker && (
           <label className="x-pick">
-            Multikicker {sc.kicker} × <input type="number" min={0} max={10} value={mode.kicks ?? 0} onChange={(e) => setMode({ ...mode, kicks: Math.max(0, Math.min(10, Number(e.target.value) || 0)) })} />
+            {sc.x11?.squad14 ? 'Squadra' : 'Multikicker'} {sc.kicker} × <input type="number" min={0} max={10} value={mode.kicks ?? 0} onChange={(e) => setMode({ ...mode, kicks: Math.max(0, Math.min(10, Number(e.target.value) || 0)) })} />
           </label>
         )}
         {mode.castable && sc.kicker && !sc.x11?.multikicker && (
@@ -979,7 +984,7 @@ function Controls({
             }}
             title="Costo alternativo"
           >
-            {sc.alt10.kind === 'overload' ? `Sovraccarico ${sc.alt10.mana}` : sc.alt10.cond === 'sacWhite' ? 'Sacrifica una creatura bianca invece di pagare' : [sc.alt10.life && `Paga ${sc.alt10.life} punti vita`, sc.alt10.pitch && 'esilia una carta blu', sc.alt10.mana && `paga ${sc.alt10.mana}`].filter(Boolean).join(' e ') || 'Lancia gratis'}
+            {sc.alt10.kind === 'overload' ? `Sovraccarico ${sc.alt10.mana}` : ALT14[sc.alt10.cond ?? ''] ? `${ALT14[sc.alt10.cond!]} ${sc.alt10.mana}` : sc.alt10.cond === 'sacWhite' ? 'Sacrifica una creatura bianca invece di pagare' : [sc.alt10.life && `Paga ${sc.alt10.life} punti vita`, sc.alt10.pitch && 'esilia una carta blu', sc.alt10.mana && `paga ${sc.alt10.mana}`].filter(Boolean).join(' e ') || 'Lancia gratis'}
           </button>
         )}
         {mode.castable && sc.bestow && !!planCast(s, ME, mode.obj, { bestow: true }) && <button onClick={() => castWith(mode.obj, undefined, { ...opts, bestow: true })}>Conferisci {sc.bestow}</button>}
@@ -1183,7 +1188,7 @@ function Controls({
           const atk = findPerm(s, o.attacker)!;
           return (
             <button key={`${o.card}-${o.attacker}`} onClick={() => act({ type: 'ninjutsu', card: o.card, attacker: o.attacker })}>
-              Ninjutsu {scriptFor(ninja.card).ninjutsu}: {ninja.card.name} al posto di {atk.obj.card.name}
+              {scriptFor(ninja.card).ninjutsu ? `Ninjutsu ${scriptFor(ninja.card).ninjutsu}` : `Sneak ${scriptFor(ninja.card).x11?.sneak14 ?? ''}`}: {ninja.card.name} al posto di {atk.obj.card.name}
             </button>
           );
         })}

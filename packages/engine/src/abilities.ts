@@ -70,6 +70,8 @@ export interface ManaAbility {
   spendUncounter?: boolean;
   /** Ondata 12: un colore fisso oppure il colore scelto (Thriving, Gate). */
   orChosen12?: boolean;
+  /** Ondata 14: chi la TAPpa per mana non la STAPpa al prossimo STAP. */
+  noUntap14?: boolean;
   /** Ondata 11: i colori della carta impressa (Chrome Mox). */
   imprint11?: boolean;
   /** Ondata 11: per usarla si TAPpa anche una tua creatura non TAPpata (Springleaf Drum). */
@@ -587,6 +589,8 @@ export type EntersTappedUnless =
   /** Ondata 11: controlli N o più altre terre di quel tipo; controlli una creatura leggendaria. */
   | { kind: 'landTypeCount'; type: string; n: number }
   | { kind: 'legendaryCreature' }
+  /** Ondata 14: controlli un permanente di quel tipo. */
+  | { kind: 'controlType14'; type: string }
   /** Ondata 12: un giocatore ha N o meno punti vita. */
   | { kind: 'lowLife'; n: number }
   | { kind: 'never' };
@@ -723,6 +727,10 @@ export interface CardScript {
   werewolf?: 'toNight' | 'toDay';
   /** Giorno/notte: fronte di giorno, retro di notte. */
   daybound?: boolean;
+  /** Ondata 14: "whenever day becomes night or night becomes day". */
+  dayChange14?: Effect[];
+  /** Ondata 14: Infestare, l'effetto quando muore la creatura infestata. */
+  hauntDies14?: Effect[];
   nightbound?: boolean;
   madness?: string;
   storm?: boolean;
@@ -732,7 +740,7 @@ export interface CardScript {
   /** Costo aggiuntivo: scarta N carte. */
   discardCost?: number;
   /** "{…}: Return ~ from your graveyard to your hand." */
-  graveReturn?: { cost: string; sorcery: boolean; battlefield?: boolean; eternalize11?: boolean; encore12?: boolean };
+  graveReturn?: { cost: string; sorcery: boolean; battlefield?: boolean; eternalize11?: boolean; encore12?: boolean; embalm14?: boolean };
   /** Ondata 9: costo ridotto della carta stessa ("costs {1} less for each creature on the battlefield"). */
   selfCost?: string;
   /** "If you control a commander, you may cast ~ without paying its mana cost". */
@@ -3313,6 +3321,7 @@ const N12 = (w: string) => num(w);
 
 /** Righe dell'ondata 12: parole chiave e formule comuni in tutto il pool. */
 function handleLine12(script: CardScript, l0: string, isSpell: boolean): boolean {
+  if (handleLine14(script, l0, isSpell)) return true;
   let m: RegExpExecArray | null;
   const x = (): X11 => (script.x11 ??= {});
   const T = (t: Trigger) => { script.triggers.push(t); return true; };
@@ -3388,5 +3397,104 @@ function handleLine12(script: CardScript, l0: string, isSpell: boolean): boolean
     x().pairBonus = JSON.stringify({ p, t, kws });
     return true;
   }
+  return false;
+}
+
+// ===================== Ondata 14: meccaniche frequenti del pool =====================
+
+const COST14 = '((?:\\{[^}]+\\})+)';
+function handleLine14(script: CardScript, l0: string, isSpell: boolean): boolean {
+  let m: RegExpExecArray | null;
+  const x = (): X11 => (script.x11 ??= {});
+  const T = (t: Trigger) => { script.triggers.push(t); return true; };
+  const S = (...e: Effect[]) => { script.spellEffects.push(...e); return true; };
+  const F = (k: string, v: string | number | boolean = true) => { x()[k] = v; return true; };
+  const re = (s: string) => new RegExp(s);
+  // Regole che in una partita non fanno nulla (draft, posta).
+  if (/^Draft ~ face up$/.test(l0) || /^Remove ~ from your deck before playing if you're not playing for ante$/.test(l0)) return true;
+  if (/^Cast ~ only during the declare attackers step and only if you've been attacked this step$/.test(l0)) return F('ambush14');
+  if ((m = re(`^Squad ${COST14}$`).exec(l0)) && !script.kicker) { script.kicker = m[1]; F('multikicker'); return F('squad14'); }
+  if ((m = /^Gain control of target creature until end of turn\. Untap that creature\. It gets \+(\d+)\/\+0 and gains haste until end of turn$/.exec(l0)) && isSpell)
+    return S({ kind: 'threaten', target: 'creature' }, { kind: 'pump', power: Number(m[1]), toughness: 0, keywords: [], same: true });
+  if (/^~ must be blocked if able$/.test(l0)) return F('mustBeBlocked14');
+  if (/^All creatures able to block ~ do so$/.test(l0)) return F('lure14');
+  if ((m = re(`^(Freerunning|Prowl) ${COST14}$`).exec(l0)) && !script.alt10) { script.alt10 = { kind: 'alt', mana: m[2], cond: m[1] === 'Prowl' ? 'prowl' : 'freerun' }; return true; }
+  if ((m = re(`^Mayhem ${COST14}$`).exec(l0))) return F('mayhem14', m[1]);
+  if ((m = re(`^Prototype ${COST14} — (\\d+)/(\\d+)$`).exec(l0)) && !script.alt10) { script.alt10 = { kind: 'alt', mana: m[1], cond: 'proto' }; return F('proto14', `${m[2]}/${m[3]}`); }
+  if (/^Read ahead$/.test(l0)) return F('readAhead14');
+  if (/^When ~ enters(?: the battlefield)?, target creature can't block this turn$/.test(l0)) return T(trig11('etb', [C9('cantBlock14', { target: 'creature' })], l0));
+  if ((m = /^\{T\}: Add \{([WUBRG])\} or \{([WUBRG])\}\. ~ doesn't untap during your next untap step$/.exec(l0))) {
+    script.manaAbilities.push({ genericCost: 0, produces: [[m[1] as ManaSymbol, m[2] as ManaSymbol]], noUntap14: true });
+    return true;
+  }
+  if (/^~ costs \{1\} less to cast for each creature in your party$/.test(l0)) return F('party14');
+  if (/^~ enters(?: the battlefield)? tapped unless you control a planeswalker$/.test(l0)) { script.entersTappedUnless = { kind: 'controlType14', type: 'Planeswalker' }; return true; }
+  if (/^Whenever ~ deals damage, you gain that much life$/.test(l0)) { script.keywords.add('lifelink'); return true; }
+  if (/^When ~ enters(?: the battlefield)?, tap target creature an opponent controls\. That creature doesn't untap during its controller's next untap step$/.test(l0))
+    return T(trig11('etb', [C9('tapFreeze14', { target: 'creature' })], l0));
+  if ((m = /^Rampage (\d+)$/.exec(l0))) return F('rampage14', Number(m[1]));
+  if ((m = re(`^Embalm ${COST14}$`).exec(l0))) { script.graveReturn = { cost: m[1], sorcery: true, embalm14: true }; return true; }
+  if ((m = re(`^You may cast ~ as though it had flash if you pay ${COST14} more to cast it$`).exec(l0))) return F('flashFor14', m[1]);
+  if ((m = /^Amplify (\d+)$/.exec(l0))) return F('amplify14', Number(m[1]));
+  if (/^Players can't gain life$/.test(l0)) return F('noGain14');
+  if (/^Ingest$/.test(l0)) return F('ingest14');
+  if ((m = /^~ deals (\d+) damage to target creature\. If that creature would die this turn, exile it instead$/.exec(l0)) && isSpell) return S(C9('dmgExile14', { target: 'creature', n: Number(m[1]) }));
+  if (/^~ enters(?: the battlefield)? tapped\. As it enters, choose a color$/.test(l0)) { script.entersTapped = true; script.chooseColor = true; return true; }
+  if ((m = /^(?:When ~ enters(?: the battlefield)?, i|I)ncubate (\d+)$/.exec(l0))) {
+    const e = C9('incubate14', { n: Number(m[1]) });
+    return l0.startsWith('When') ? T(trig11('etb', [e], l0)) : isSpell ? S(e) : false;
+  }
+  if (/^\{2\}: Transform (?:this artifact|~)$/.test(l0)) { script.activated.push(act11(l0, '{2}', [C9('incubFlip14')])); return true; }
+  if ((m = re(`^Awaken (\\d+)—${COST14}$`).exec(l0)) && !script.alt10 && isSpell) { script.alt10 = { kind: 'alt', mana: m[2], cond: 'awaken' }; return F('awaken14', Number(m[1])); }
+  if (/^Whenever ~ or another Ally you control enters(?: the battlefield)?, you may put a \+1\/\+1 counter on ~$/.test(l0))
+    return T(trig11('creatureEtb', [{ kind: 'counters', n: 1, on: 'self' }], l0, { filter: { whose: 'you', subtype: 'Ally' } }));
+  if ((m = re(`^Miracle ${COST14}$`).exec(l0)) && isSpell) return F('miracle14', m[1]);
+  if (/^Each creature you control with a \+1\/\+1 counter on it has trample$/.test(l0)) return F('ctrTrample14');
+  if (/^Increment$/.test(l0)) return F('increment14');
+  if (/^Whenever you cast a Spirit or Arcane spell, you may put a ki counter on ~$/.test(l0))
+    return T(trig11('cast', [{ kind: 'namedCounter', name: 'ki', n: 1 }], l0, { filter: { whose: 'you', spell: 'spirit or arcane' } }));
+  if (/^Conspire$/.test(l0) && isSpell) return F('conspire14');
+  if (/^Haunt$/.test(l0) && !isSpell) return F('haunt14');
+  if ((m = /^When ~ enters(?: the battlefield)? or the creature it haunts dies, (.+)$/.exec(l0)) && !isSpell) {
+    const inner = parseEffects(m[1]) ?? parseEffects(m[1].charAt(0).toUpperCase() + m[1].slice(1));
+    if (!inner) return false;
+    script.hauntDies14 = inner;
+    return T(trig11('etb', inner, l0));
+  }
+  if ((m = /^When the creature ~ haunts dies, (.+)$/.exec(l0)) && !isSpell) {
+    const inner = parseEffects(m[1]) ?? parseEffects(m[1].charAt(0).toUpperCase() + m[1].slice(1));
+    if (!inner) return false;
+    script.hauntDies14 = inner;
+    return true;
+  }
+  if ((m = /^~ can block (an|two|three) additional creatures? each combat$/.exec(l0))) return F('blockExtra14', m[1] === 'an' ? 1 : m[1] === 'two' ? 2 : 3);
+  if (/^If it's neither day nor night, it becomes day as ~ enters(?: the battlefield)?$/.test(l0)) return F('dayEnter14');
+  if ((m = /^Whenever day becomes night or night becomes day, (.+)$/.exec(l0)) && !isSpell) {
+    const inner = parseEffects(m[1]);
+    if (!inner || inner.some(effectNeedsTarget)) return false;
+    script.dayChange14 = inner;
+    return true;
+  }
+  if ((m = /^Gift (?:a|an) (card|extra card|Food|tapped Fish|Treasure|Octopus)$/.exec(l0))) return F('gift14', m[1]);
+  if (script.x11?.gift14) {
+    const gift = (s: string, not: boolean): Effect[] | undefined => {
+      const inner = parseEffects(s) ?? parseEffects(s.charAt(0).toUpperCase() + s.slice(1));
+      return inner && !inner.some(effectNeedsTarget) ? [C9(not ? 'ifNoGift14' : 'ifGift14', { inner })] : undefined;
+    };
+    if ((m = /^If the gift (was|wasn't) promised, (.+)$/.exec(l0)) && isSpell) {
+      const g = gift(m[2], m[1] === "wasn't");
+      return g ? S(...g) : false;
+    }
+    if ((m = /^(.+?)\. If the gift (was|wasn't) promised, (.+)$/.exec(l0)) && isSpell) {
+      const first = parseEffects(m[1]);
+      const g = gift(m[3], m[2] === "wasn't");
+      return first && g ? S(...first, ...g) : false;
+    }
+    if ((m = /^When ~ enters(?: the battlefield)?, if the gift was promised, (.+)$/.exec(l0)) && !isSpell) {
+      const inner = parseEffects(m[1]);
+      return inner && !inner.some(effectNeedsTarget) ? T(trig11('etb', [C9('ifGift14', { inner })], l0)) : false;
+    }
+  }
+  if ((m = re(`^Sneak ${COST14}$`).exec(l0)) && !isSpell && !script.ninjutsu) return F('sneak14', m[1]);
   return false;
 }

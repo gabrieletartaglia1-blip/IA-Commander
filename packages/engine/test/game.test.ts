@@ -2531,3 +2531,116 @@ describe('ondata 13: scelte del giocatore', () => {
     expect(findPerm(g, foe.id)).toBeUndefined();
   });
 });
+
+describe('ondata 14', () => {
+  const obj = (g: GameState, cd: Card, owner = 0): CardObject => ({ id: g.nextId++, card: cd, owner, isCommander: false });
+  const onField = (g: GameState, cd: Card, owner = 0) => {
+    const o = obj(g, cd, owner);
+    g.battlefield.push({ obj: o, controller: owner, tapped: false, enteredTurn: 0, damage: 0, deathtouched: false });
+    return o;
+  };
+  const lands = (g: GameState, name: string, n: number, owner = 0) => {
+    for (let i = 0; i < n; i++) put(g, owner, name);
+  };
+  const resolveAll = (g: GameState) => {
+    for (let i = 0; i < 50 && g.stack.length && !g.stack.at(-1)!.choice; i++) perform(g, g.waitingFor, g.stack.at(-1)!.controller === g.waitingFor ? { type: 'resolve' } : { type: 'pass' });
+  };
+
+  it('riconosce le nuove righe', () => {
+    const lines: [string, string][] = [
+      ['Creature — Human', 'Squad {2}'],
+      ['Artifact Creature — Construct', 'Prototype {1}{W} — 1/1\nVigilance'],
+      ['Creature — Elf', 'Prova must be blocked if able.'],
+      ['Creature — Eldrazi', 'All creatures able to block Prova do so.'],
+      ['Instant', 'Freerunning {1}{U}\nDraw three cards.'],
+      ['Sorcery', 'Mayhem {R}\nProva deals 3 damage to any target.'],
+      ['Sorcery', 'Draw two cards.\nMiracle {1}{U}'],
+      ['Creature — Cat', 'Lifelink\nEmbalm {W}'],
+      ['Creature — Bird Soldier', 'Amplify 1\nFlying'],
+      ['Creature — Dragon', 'Players can\'t gain life.'],
+      ['Creature — Eldrazi Drone', 'Ingest'],
+      ['Sorcery', 'Prova deals 4 damage to target creature. If that creature would die this turn, exile it instead.'],
+      ['Creature — Human Berserker', 'Rampage 3'],
+      ['Creature — Goblin Rogue', 'Prowl {1}{B}'],
+      ['Instant', 'Gift a card\nDraw a card. If the gift was promised, draw a card.'],
+      ['Creature — Mutant Ninja Turtle', 'Sneak {3}{W}\nDouble strike'],
+      ['Sorcery', 'Incubate 3.'],
+      ['Land', 'Prova enters tapped unless you control a planeswalker.\n{T}: Add {W}.'],
+    ];
+    const bad = lines.flatMap(([typeLine, oracleText]) => scriptFor(card({ name: 'Prova', typeLine, oracleText, power: '2', toughness: '2' })).unsupported);
+    expect(bad).toEqual([]);
+  });
+
+  it('Squadra: una copia per ogni volta che si paga', () => {
+    const g = emptyGame();
+    lands(g, 'Plains', 7);
+    const sq = obj(g, card({ name: 'Marine', manaCost: '{2}{W}', cmc: 3, typeLine: 'Creature — Astartes', oracleText: 'Squad {2}', power: '2', toughness: '2' }));
+    g.players[0].hand.push(sq);
+    perform(g, 0, { type: 'cast', card: sq.id, targets: [], kicks11: 2 });
+    resolveAll(g);
+    expect(creaturesOf(g, 0).filter((x) => x.obj.card.name === 'Marine')).toHaveLength(3);
+  });
+
+  it('Prototipo: entra con la forza e costituzione ridotte', () => {
+    const g = emptyGame();
+    lands(g, 'Plains', 2);
+    const pr = obj(g, card({ name: 'Assemblatore', manaCost: '{7}', cmc: 7, typeLine: 'Artifact Creature — Construct', oracleText: 'Prototype {1}{W} — 1/1\nVigilance', power: '5', toughness: '5' }));
+    g.players[0].hand.push(pr);
+    perform(g, 0, { type: 'cast', card: pr.id, targets: [], alt10: true });
+    resolveAll(g);
+    const x = findPerm(g, pr.id)!;
+    expect([power(x), x.obj.card.colors]).toEqual([1, ['W']]);
+  });
+
+  it('Lava Coil: la creatura uccisa viene esiliata', () => {
+    const g = emptyGame();
+    lands(g, 'Mountain', 2);
+    const foe = onField(g, card({ name: 'Orco', typeLine: 'Creature — Ogre', oracleText: '', power: '3', toughness: '3' }), 1);
+    const coil = obj(g, card({ name: 'Spira', manaCost: '{1}{R}', cmc: 2, typeLine: 'Sorcery', oracleText: 'Spira deals 4 damage to target creature. If that creature would die this turn, exile it instead.' }));
+    g.players[0].hand.push(coil);
+    perform(g, 0, { type: 'cast', card: coil.id, targets: [{ kind: 'perm', id: foe.id }] });
+    resolveAll(g);
+    expect(g.players[1].exile.some((o) => o.id === foe.id)).toBe(true);
+  });
+
+  it('Nessuno può guadagnare punti vita', () => {
+    const g = emptyGame();
+    onField(g, card({ name: 'Drago', typeLine: 'Creature — Dragon', oracleText: "Players can't gain life.", power: '5', toughness: '5' }), 1);
+    lands(g, 'Plains', 1);
+    const heal = obj(g, card({ name: 'Cura', manaCost: '{W}', cmc: 1, typeLine: 'Instant', oracleText: 'You gain 5 life.' }));
+    g.players[0].hand.push(heal);
+    const before = g.players[0].life;
+    perform(g, 0, { type: 'cast', card: heal.id, targets: [] });
+    resolveAll(g);
+    expect(g.players[0].life).toBe(before);
+  });
+
+  it('Dono: prometti, l\'avversario pesca e tu peschi di più', () => {
+    const g = emptyGame();
+    g.players[0].isHuman = true;
+    lands(g, 'Island', 1);
+    const sp = obj(g, card({ name: 'Regalo', manaCost: '{U}', cmc: 1, typeLine: 'Instant', oracleText: 'Gift a card\nDraw a card. If the gift was promised, draw a card.' }));
+    g.players[0].hand.push(sp);
+    perform(g, 0, { type: 'cast', card: sp.id, targets: [] });
+    const top = g.stack.at(-1)!;
+    expect(top.choice?.kind === 'opt' && top.choice.why).toBe('gift14');
+    perform(g, 0, { type: 'resolve', pick: [1] });
+    resolveAll(g);
+    expect(g.players[0].hand).toHaveLength(2);
+    expect(g.players[1].hand).toHaveLength(1);
+  });
+
+  it('Caos: una carta scartata si lancia dal cimitero in questo turno', () => {
+    const g = emptyGame();
+    lands(g, 'Mountain', 1);
+    const sp = obj(g, card({ name: 'Notte', manaCost: '{3}{R}', cmc: 4, typeLine: 'Sorcery', oracleText: 'Mayhem {R}\nNotte deals 3 damage to any target.' }));
+    g.players[0].hand.push(sp);
+    g.players[0].hand.splice(g.players[0].hand.indexOf(sp), 1);
+    g.players[0].graveyard.push(sp);
+    (sp.x11 ??= {}).discTurn = g.turn;
+    expect(castableCards(g, 0).some((o) => o.id === sp.id)).toBe(true);
+    perform(g, 0, { type: 'cast', card: sp.id, targets: [{ kind: 'player', id: 1 }] });
+    resolveAll(g);
+    expect(g.players[1].life).toBe(37);
+  });
+});
