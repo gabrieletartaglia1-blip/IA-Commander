@@ -2060,7 +2060,7 @@ export function scriptFor(card: Card): CardScript {
       }
       const h18 = modalHead18(modal.head);
       if (h18) {
-        for (const event of h18.events) script.triggers.push({ event, ...(h18.filter && { filter: h18.filter }), effects: [], text: line, supported: true, modal: modal.modal });
+        for (const event of h18.events) script.triggers.push({ event, ...(h18.filter && { filter: h18.filter }), ...(h18.gate9 && { gate9: h18.gate9 }), effects: [], text: line, supported: true, modal: modal.modal });
         return;
       }
     }
@@ -3492,6 +3492,7 @@ function handleLine12(script: CardScript, l0: string, isSpell: boolean): boolean
   if ((m = new RegExp(`^~ enters(?: the battlefield)? tapped (?:and )?with ${NUM} charge counters? on it$`).exec(l0))) { script.entersTapped = true; return F('charge', N12(m[1])); }
   if (/^(?:Converge — )?~ enters with a \+1\/\+1 counter on it for each color of mana spent to cast it$/.test(l0) && !isSpell) { script.statics.sunburst = true; return true; }
   if ((m = new RegExp(`^(?:Raid — )?~ enters with ${NUM} \\+1/\\+1 counters? on it if you attacked this turn$`).exec(l0)) && !isSpell) return F('raid18', N12(m[1]));
+  if ((m = new RegExp(`^(?:[A-Z][a-z]+ — )?~ enters with ${NUM} \\+1/\\+1 counters? on it if (.+)$`).exec(l0)) && !isSpell && cond18(m[2])) return F('ewc18', `${String(script.x11?.ewc18 ?? '')};${N12(m[1])}|${cond18(m[2])}`);
   if ((m = /^~ can't be blocked by creatures with power (\d+) or greater$/.exec(l0))) return F('evadePowerMin', Number(m[1]));
   if (/^Creatures with power less than ~'s power can't block it$/.test(l0)) return F('evadeLessPower');
   if ((m = /^~ enters(?: the battlefield)? tapped unless a player has (\d+) or less life$/.exec(l0))) { script.entersTappedUnless = { kind: 'lowLife', n: Number(m[1]) }; return true; }
@@ -3603,6 +3604,11 @@ function handleLine14(script: CardScript, l0: string, isSpell: boolean): boolean
     return true;
   }
   if ((m = /^~ can block (an|two|three) additional creatures? each combat$/.exec(l0))) return F('blockExtra14', m[1] === 'an' ? 1 : m[1] === 'two' ? 2 : 3);
+  if (/^~ can block any number of creatures$/.test(l0)) return F('blockExtra14', 99);
+  if ((m = /^~ can't be blocked (by|except by) (.+)$/.exec(l0)) && !/ as long as | this turn|more than|power \d/.test(m[2])) {
+    const ok = m[2].split(/ and\/or | or /).every((alt) => /^(?:creatures )?with (flying|reach|defender|horsemanship)$/.test(alt.trim()) || alt.trim() === 'creatures with greater power' || /^tokens?$/.test(alt.trim()) || spec16Ok(alt.trim().replace(/ creatures?$/, '').replace(/s$/, '')));
+    if (ok) return F(m[1] === 'by' ? 'evade18' : 'evadeEx18', m[2]);
+  }
   if (/^If it's neither day nor night, it becomes day as ~ enters(?: the battlefield)?$/.test(l0)) return F('dayEnter14');
   if ((m = /^Whenever day becomes night or night becomes day, (.+)$/.exec(l0)) && !isSpell) {
     const inner = parseEffects(m[1]);
@@ -4345,6 +4351,28 @@ export function parseEffect17(s: string): Effect[] | undefined {
   if (/^(?:It's|It is|They're) still an? lands?$/.test(s)) return [];
   if (/^Manifest the top card of your library$/.test(s)) return [C9('manifest18')];
   if (/^(?:You )?[Vv]enture into the dungeon$/.test(s)) return [C9('venture18')];
+  if ((m = /^(?:~|Target (.+?)) gets \+X\/\+(X|\d+) until end of turn, where X is its power$/.exec(s))) {
+    const f = m[1] ? filterFrom(m[1]) : undefined;
+    if (m[1] && !f) return undefined;
+    return [C9('powPump18', { s: JSON.stringify({ t: m[2] }), ...(f && { target: f }) })];
+  }
+  if ((m = new RegExp(`^(Defending player|That player) gets ${NUM_RE} poison counters?$`).exec(s))) return [C9('poison18', { n: num(m[2]), s: JSON.stringify({ w: m[1] === 'Defending player' ? 'def' : 'that' }) })];
+  if (/^Reveal the top card of your library and put that card into your hand$/.test(s)) return [C9('bob18', { s: '{}' })];
+  if ((m = /^Reveal the top card of your library and put that card into your hand\. You (lose|gain) life equal to its mana value$/.exec(s))) return [C9('bob18', { s: JSON.stringify({ life: m[1] }) })];
+  if ((m = new RegExp(`^Create ${NUM_RE} tapped Treasure tokens?$`).exec(s))) return [C9('tapTreasure18', { n: num(m[1]) })];
+  if ((m = /^Put target (?:(.+?) )?card from your graveyard on top of your library$/.exec(s)) && (!m[1] || spec16Ok(m[1]))) return [C9('graveTop18', { s: JSON.stringify({ spec: m[1] ?? '' }) })];
+  if ((m = /^(?:~|It) deals (\d+) damage to defending player$/.exec(s))) return [C9('dmgDef18', { n: Number(m[1]) })];
+  if (/^Return enchanted creature to its owner's hand$/.test(s)) return [C9('bounceHost18')];
+  if ((m = /^Gain control of target (.+)$/.exec(s)) && !/until|for as long/.test(m[1]) && (f = filterFrom(m[1]))) return [C9('steal18', { target: f })];
+  if ((m = new RegExp(`^Discard up to ${NUM_RE} cards?, then draw that many cards$`).exec(s))) return [C9('rummage18', { n: num(m[1]) })];
+  if (/^You lose that much life$/.test(s)) return [C9('amt17', { s: 'loseSelf' })];
+  if (/^(?:~|It) deals that much damage to each opponent$/.test(s)) return [C9('amt17', { s: 'dmgOpp' })];
+  if (/^(?:~|It) deals that much damage to each other opponent$/.test(s)) return [C9('amt17', { s: 'dmgOtherOpp' })];
+  if ((m = /^(?:~|It) deals (\d+) damage to each (player|opponent)$/.exec(s))) return [C9('dmgMass18', { s: JSON.stringify({ n: Number(m[1]), parts: [m[2]] }) })];
+  if ((m = new RegExp(`^Up to ${NUM_RE} target (.+?) each get ([+-]\\d+)/([+-]\\d+) until end of turn$`).exec(s))) {
+    const f = filterFrom(m[2].replace(/\b(creatures|permanents)\b/, (x) => x.slice(0, -1)));
+    if (f) return [C9('multiT18', { s: JSON.stringify({ v: 'pump', n: num(m[1]), f, upTo: true, p: Number(m[3]), t: Number(m[4]) }) })];
+  }
   if (/^You gain life equal to the life lost this way$/.test(s)) return [C9('gainLost18')];
   if ((m = new RegExp(`^That player draws (an|${NUM_RE}) additional cards?$`).exec(s))) return [C9('thatDraw18', { n: m[1] === 'an' ? 1 : num(m[2]) })];
   if ((m = /^Sacrifice (?:it|~) unless you pay \{(\d+)\}$/.exec(s))) return [C9('sacUnless18', { n: Number(m[1]) })];
@@ -4375,7 +4403,7 @@ export function parseEffect17(s: string): Effect[] | undefined {
     if (sp) return [C9('massDo18', { s: JSON.stringify({ v: m[2] === 'block' ? 'noBlock' : 'noAttack', spec: sp }) })];
   }
   if ((m = /^Double target (.+?)'s power and toughness until end of turn$/.exec(s)) && (f = filterFrom(m[1]))) return [C9('doublePT18', { target: f })];
-  if ((m = new RegExp(`^(Tap|Untap|Destroy|Exile|Return) (up to )?(?:${NUM_RE}|(one|two|three) or (two|three|four)) target (.+?)( to (?:their|its) owners?'s? hands?)?$`).exec(s))) {
+  if ((m = new RegExp(`^(Tap|Untap|Destroy|Exile|Return) (up to )?(?:${NUM_RE}|(one|two|three) or (two|three|four)) (?:other )?target (.+?)( to (?:their|its) owners?'s? hands?)?$`).exec(s))) {
     const v = m[1] === 'Return' ? (m[7] ? 'bounce' : '') : m[1].toLowerCase();
     const n = m[3] ? num(m[3]) : num(m[5]);
     const sp = m[6].replace(/\b(creatures|artifacts|enchantments|lands|planeswalkers|permanents)\b/g, (x) => x.slice(0, -1)).replace(/ and\/or /g, ' or ');
@@ -4733,8 +4761,15 @@ function ifTrig18(script: CardScript, line: string, l0: string): boolean {
 }
 
 /** Ondata 18: testa di un'abilità modale scritta in una forma generale. */
-function modalHead18(head: string): { events: TriggerEvent[]; filter?: TriggerFilter } | undefined {
+function modalHead18(head: string): { events: TriggerEvent[]; filter?: TriggerFilter; gate9?: string } | undefined {
   const h = head.replace(/,$/, '').trim();
+  if (/^When ~ enters untapped$/.test(h)) return { events: ['etb'], gate9: 'untapped' };
+  const ig = /^((?:When|Whenever|At) [^,]+), if (.+)$/.exec(h);
+  if (ig) {
+    const g = cond18(ig[2]);
+    const inner: { events: TriggerEvent[]; filter?: TriggerFilter; gate9?: string } | undefined = g ? modalHead18(ig[1]) ?? (() => { const t = parseTrigger(`${ig[1]}, draw a card`); return t ? { events: t.events } : undefined; })() : undefined;
+    if (inner && !inner.gate9) return { ...inner, gate9: g };
+  }
   for (const [re, mk] of HEADS16) {
     const hm = re.exec(h);
     if (hm) return mk(hm);

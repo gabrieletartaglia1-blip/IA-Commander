@@ -2365,6 +2365,10 @@ function enterBattlefield(state: GameState, obj: CardObject, controller: PlayerI
   if (!obj.token && (s.statics.fabricate || s.statics.modular)) perm.counters = (perm.counters ?? 0) + (s.statics.fabricate ?? 0) + (s.statics.modular ?? 0);
   if (!obj.token && s.statics.sunburst && obj.colorsSpent) perm.counters = (perm.counters ?? 0) + obj.colorsSpent;
   if (!obj.token && s.x11?.sunCharge18 && obj.colorsSpent) obj.charge = (obj.charge ?? 0) + obj.colorsSpent;
+  if (!obj.token && s.x11?.ewc18) for (const part of String(s.x11.ewc18).split(';').filter(Boolean)) {
+    const [n, g] = part.split('|');
+    if (gate9Open(state, controller, g, { obj, controller })) perm.counters = (perm.counters ?? 0) + Number(n);
+  }
   if (!obj.token && s.x11?.raid18 && st11(state)[`raid18:${controller}`] === state.turn) perm.counters = (perm.counters ?? 0) + Number(s.x11.raid18);
   obj.colorsSpent = undefined;
   if (isCreature(obj)) for (const mm of w9Perms(state, controller, (f) => f.mimic)) if (mm.chosenType && hasSubtype(obj, mm.chosenType)) perm.counters = (perm.counters ?? 0) + 1;
@@ -9321,6 +9325,11 @@ function brash11(state: GameState, permId: number, n: number) {
 /** Restrizioni nuove sui bloccanti. */
 function canBlock11(state: GameState, blocker: Permanent, attacker: Permanent): boolean {
   if (blocker.x11?.noBlockTurn === state.turn) return false;
+  if (!attacker.obj.token) {
+    const x = scriptFor(attacker.obj.card).x11;
+    if (x?.evade18 && blockSpec18(blocker, attacker, String(x.evade18))) return false;
+    if (x?.evadeEx18 && !blockSpec18(blocker, attacker, String(x.evadeEx18))) return false;
+  }
   if (attacker.x11?.unblockTurn === state.turn) return false;
   if (st11(state).groundNoBlock === state.turn && !hasKw(blocker.obj, 'flying')) return false;
   if (x11Perms(state, 'delney', attacker.controller).length && power(attacker) <= 2 && power(blocker) >= 3) return false;
@@ -12532,6 +12541,8 @@ function resolveC17(state: GameState, player: PlayerId, source: CardObject, e: E
       } else if (act === 'dmg') {
         if (target) dealDamage(state, source, target, n);
       } else if (act === 'oppLose') for (const q of opponents(state, player)) { q.life -= n; }
+      else if (act === 'loseSelf') loseLife11(state, player, n);
+      else if (act === 'dmgOpp' || act === 'dmgOtherOpp') for (const q of opponents(state, player)) { if (act === 'dmgOtherOpp' && q.id === item?.subjectPlayer) continue; dealDamage(state, source, { kind: 'player', id: q.id }, n); }
       else if (act === 'mill') { const milled = p.library.splice(0, n); p.graveyard.push(...milled); }
       return true;
     }
@@ -13155,7 +13166,7 @@ function resolveC18(state: GameState, player: PlayerId, source: CardObject, e: E
       return true;
     }
     case 'multiT18': {
-      const harm = d.v !== 'untap';
+      const harm = d.v !== 'untap' && !(d.v === 'pump' && d.p >= 0);
       const cs = state.battlefield.filter((x) => matchesFilter(x, d.f, player) && !hasKw(x.obj, 'shroud') && !(hasKw(x.obj, 'hexproof') && x.controller !== player) && (d.v !== 'tap' || !x.tapped) && (d.v !== 'untap' || x.tapped));
       if (!cs.length) return true;
       const order = [...cs].sort((a, b) => (harm ? Number(a.controller === player) - Number(b.controller === player) : Number(b.controller === player) - Number(a.controller === player)) || permValue0(b) - permValue0(a));
@@ -13163,6 +13174,10 @@ function resolveC18(state: GameState, player: PlayerId, source: CardObject, e: E
       const max = Math.min(d.n, order.length);
       pickPerms11(state, player, source, 'multiT18', order, `${d.v === 'tap' ? 'quali TAPpi' : d.v === 'untap' ? 'quali STAPpi' : d.v === 'destroy' ? 'quali distruggi' : d.v === 'exile' ? 'quali esili' : 'quali fai tornare in mano'}? (${d.upTo ? 'fino a ' : ''}${d.n})`, d.upTo ? 0 : max, max, [...Array(d.upTo ? Math.min(max, good) : max).keys()]);
       bag(source).mt18 = d.v;
+      if (d.v === 'pump') {
+        bag(source).mtp18 = d.p;
+        bag(source).mtt18 = d.t;
+      }
       return true;
     }
     case 'dmgMass18': {
@@ -13251,6 +13266,73 @@ function resolveC18(state: GameState, player: PlayerId, source: CardObject, e: E
     case 'venture18':
       venture18(state, player, source);
       return true;
+    case 'powPump18': {
+      const x = e.target ? tp() : findPerm(state, source.id);
+      if (x) {
+        addTemp(x, Math.max(0, power(x)), d.t === 'X' ? Math.max(0, power(x)) : Number(d.t ?? 0));
+        refreshAttachments(state);
+      }
+      return true;
+    }
+    case 'poison18': {
+      const who = d.w === 'def' ? state.attacks.filter((a) => a.attacker === source.id).map((a) => a.defender) : [item?.subjectPlayer ?? -1];
+      for (const id of who) {
+        const q = state.players[id];
+        if (!q) continue;
+        q.poison = (q.poison ?? 0) + (e.n ?? 1);
+        log(state, `${q.name} riceve ${e.n} segnalini veleno.`, player);
+      }
+      return true;
+    }
+    case 'bob18': {
+      const o = p.library.shift();
+      if (!o) return true;
+      p.hand.push(o);
+      log(state, `${p.name} rivela ${o.card.name} e la mette in mano.`, player);
+      if (d.life === 'lose') loseLife11(state, player, cmcOf(o));
+      else if (d.life === 'gain') gainLife(state, player, cmcOf(o));
+      return true;
+    }
+    case 'tapTreasure18':
+      for (let i = 0; i < (e.n ?? 1); i++) {
+        createTreasure(state, player);
+        const t = state.battlefield[state.battlefield.length - 1];
+        if (t) t.tapped = true;
+      }
+      return true;
+    case 'graveTop18': {
+      const cs = p.graveyard.filter((o) => !d.spec || castSpec16(o, d.spec));
+      if (cs.length) pickCards11(state, player, source, 'graveToTop', bestFirst(cs), 'quale carta metti in cima al grimorio?', 1, 1);
+      return true;
+    }
+    case 'dmgDef18': {
+      for (const a of state.attacks.filter((z) => z.attacker === source.id)) dealDamage(state, source, { kind: 'player', id: a.defender }, e.n ?? 1);
+      return true;
+    }
+    case 'bounceHost18': {
+      const h = host16(state, source);
+      if (h) {
+        removePermanent(state, h, 'hand');
+        log(state, `${h.obj.card.name} torna in mano al proprietario.`, player);
+      }
+      return true;
+    }
+    case 'steal18': {
+      const x = tp();
+      if (x && x.controller !== player) {
+        x.controller = player;
+        x.threatenedFrom = undefined;
+        x.enteredTurn = state.turn;
+        refreshAttachments(state);
+        log(state, `${p.name} prende il controllo di ${nm(state, x.obj)}.`, player);
+      }
+      return true;
+    }
+    case 'rummage18': {
+      if (!p.hand.length) return true;
+      pickCards11(state, player, source, 'rummage18', p.hand, `quali carte scarti (fino a ${e.n})? Poi peschi lo stesso numero.`, 0, Math.min(e.n ?? 1, p.hand.length), []);
+      return true;
+    }
     case 'tutorName18': {
       const cs = p.library.filter((o) => o.card.name === source.card.name);
       bag(source).tn18 = d.dest;
@@ -13304,6 +13386,11 @@ function resolveOpt18(state: GameState, player: PlayerId, c: Choice & { kind: 'o
     for (const id of chosen) {
       const x = findPerm(state, id);
       if (!x) continue;
+      if (v === 'pump') {
+        addTemp(x, Number(src.x11?.mtp18 ?? 0), Number(src.x11?.mtt18 ?? 0));
+        refreshAttachments(state);
+        continue;
+      }
       if (v === 'tap') x.tapped = true;
       else if (v === 'untap') x.tapped = false;
       else if (v === 'destroy') destroy(state, x);
@@ -13403,6 +13490,12 @@ function resolveOpt18(state: GameState, player: PlayerId, c: Choice & { kind: 'o
   if (c.why === 'sac18') {
     const x = findPerm(state, chosen[0] ?? -1);
     if (x) sacrifice(state, x);
+    return;
+  }
+  if (c.why === 'rummage18') {
+    const cs = chosen.map((id) => p.hand.find((o) => o.id === id)).filter((o): o is CardObject => !!o);
+    for (const o of cs) discardObj(state, player, o);
+    if (cs.length) drawCards(state, player, cs.length);
     return;
   }
   if (c.why === 'tutorName18' && src) {
@@ -13794,4 +13887,18 @@ function enterRoom18(state: GameState, pid: PlayerId, src: CardObject, d: number
     log(state, `${p.name} completa ${DUNGEONS18[d].name}.`, pid);
     fireTriggers(state, 'dungeonDone18', state.battlefield.filter((x) => x.controller === pid));
   }
+}
+
+/** Ondata 18: il bloccante corrisponde alla descrizione ("artifact creatures", "Walls and/or creatures with flying"…)? */
+function blockSpec18(b: Permanent, a: Permanent, spec: string): boolean {
+  return spec.split(/ and\/or | or /).some((alt) => {
+    let t = alt.trim().replace(/^creatures? /, '').replace(/ creatures?$/, '');
+    if (t === 'with greater power') return power(b) > power(a);
+    const kw = /^(?:creatures )?with (flying|reach|defender|horsemanship)$/.exec(alt.trim()) ?? /^with (flying|reach|defender|horsemanship)$/.exec(t);
+    if (kw) return hasKw(b.obj, kw[1] as Keyword);
+    if (t === 'tokens' || t === 'token') return !!(b.obj.token || b.obj.isToken);
+    t = t.replace(/s$/, '');
+    if (t === '' || t === 'creature') return true;
+    return castSpec16(b.obj, t);
+  });
 }
