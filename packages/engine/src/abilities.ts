@@ -1052,6 +1052,20 @@ export function parseEffectSentence(sentence: string): Effect[] | undefined {
   const n = sentence.replace(/ of their choice\b/g, '').replace(/\b([Aa])nother target (?!player|opponent|spell)/g, (_x, a: string) => (a === 'A' ? 'Target another ' : 'target another '));
   const r3 = n !== sentence ? parseEffectSentence0(n) : undefined;
   if (r3) return r3;
+  // Ondata 19: due frasi unite da "and" / ", then" (ognuna deve essere riconosciuta da sola).
+  { const r6 = splitAnd19(sentence.trim().replace(/\.$/, '')); if (r6) return r6; }
+  // Ondata 19: "You may have X <verbo>" = facoltativo "X <verbo>s".
+  {
+    const mh = /^You may have (.+?) (deal|get|gain|lose|mill|discard|sacrifice|fight|become|block|exchange|return|put|draw|create|tap|untap|gets)\b(.*?)\.?$/s.exec(sentence.trim());
+    if (mh && !/\b(?:deal|get|gain|lose)\b/.test(mh[1])) {
+      const subj = mh[1];
+      const plural = /(?:creatures|Allies|Elves|players|[a-z]s) you control$|players$|^other [a-z ]*creatures$|^(?:two|three|\d+) target/.test(subj);
+      const v = plural ? mh[2] : ({ deal: 'deals', get: 'gets', gain: 'gains', lose: 'loses', mill: 'mills', discard: 'discards', sacrifice: 'sacrifices', fight: 'fights', become: 'becomes', block: 'blocks', exchange: 'exchanges', return: 'returns', put: 'puts', draw: 'draws', create: 'creates', tap: 'taps', untap: 'untaps', gets: 'gets' } as Record<string, string>)[mh[2]];
+      const t = `${subj[0].toUpperCase()}${subj.slice(1)} ${v}${mh[3]}`;
+      const inner = parseEffectSentence(t);
+      if (inner?.length) return inner.some(effectNeedsTarget) ? inner : [C9('may', { inner })];
+    }
+  }
   // Ondata 19: prevenzione del danno in forma generale.
   { const pv = prev19(sentence.trim().replace(/\.$/, ''), false); if (pv) return pv.target ? [C9('prev19', { s: JSON.stringify(pv), target: pv.target as PermanentFilter })] : [C9('prev19', { s: JSON.stringify(pv) })]; }
   // Ondata 19: "target <descrizione>" = "target creature" con il filtro della descrizione.
@@ -4304,6 +4318,7 @@ function fallback16b(script: CardScript, line: string, isSpell: boolean): boolea
   if (fallback17(script, l0, isSpell)) return true;
   if (isSpell) return false;
   if (ifTrig18(script, line, l0)) return true;
+  if (orTrig19(script, line, l0)) return true;
   const m = /^((?:When|Whenever|At) [^,]+), (.+)$/.exec(l0);
   if (!m) return false;
   for (const [re, mk] of HEADS16) {
@@ -5096,6 +5111,43 @@ export function prev19(s: string, stat: boolean): Prev19 | undefined {
     const w = m[3] ? who19(m[3], true) : { who: 'any' };
     if (!src || !w || w.who === 'host') return undefined;
     return { who: w.who, by: `@${src}`, kind: m[1] ? 'combat' : 'all', ...(src === 'target' && { target: 'creature' }) };
+  }
+  return undefined;
+}
+
+/** Ondata 19: "Whenever ~ or another X you control dies, …" = due inneschi. */
+function orTrig19(script: CardScript, line: string, l0: string): boolean {
+  let m = /^(Whenever) ~ or ((?:another|a|an|one or more) .+?|equipped creature|enchanted creature) ((?:dies|enters|attacks|leaves the battlefield|blocks|becomes blocked|deals combat damage to a player|is put into a graveyard from the battlefield|is turned face up)\b.*?), (.+)$/.exec(l0);
+  let parts: string[] | undefined;
+  if (m) parts = [`${m[1]} ~ ${m[3]}, ${m[4]}.`, `${m[1]} ${m[2]} ${m[3]}, ${m[4]}.`];
+  else if ((m = /^(When|Whenever) ~ (enters|attacks|dies|blocks) or (attacks|blocks|dies|deals combat damage to a player|becomes blocked|leaves the battlefield), (.+)$/.exec(l0))) parts = [`${m[1]} ~ ${m[2]}, ${m[4]}.`, `Whenever ~ ${m[3]}, ${m[4]}.`];
+  if (!parts) return false;
+  const subs = parts.map((t) => sub16(t, false));
+  if (subs.some((x) => !x || !x.triggers.length || x.activated.length || x.manaAbilities.length || x.triggers.some((t) => !t.supported))) return false;
+  for (const x of subs) for (const t of x!.triggers) script.triggers.push({ ...t, text: line });
+  return true;
+}
+
+let SPLIT19 = 0;
+function splitAnd19(s: string): Effect[] | undefined {
+  if (SPLIT19 > 1 || s.includes('"')) return undefined;
+  const re = /, then | and (?=(?:it|he|she|they|that creature|that player|you|~|draw|add|tap|untap|create|put|return|exile|destroy|sacrifice|each|target|scry|surveil|mill|investigate|proliferate)\b)/g;
+  let mm: RegExpExecArray | null;
+  SPLIT19++;
+  try {
+    while ((mm = re.exec(s))) {
+      const a = s.slice(0, mm.index);
+      let b = s.slice(mm.index + mm[0].length).replace(/^(he|she) /, 'it ');
+      b = `${b[0].toUpperCase()}${b.slice(1)}`;
+      if (/^(?:It|They) /.test(b) && !/\b(?:target|~)\b|^(?:Put|Exile|Return|Destroy|Tap|Untap)/.test(a)) continue;
+      const ea = parseEffectSentence(a);
+      if (!ea?.length) continue;
+      const eb = parseEffectSentence(b);
+      if (!eb?.length) continue;
+      return [...ea, ...eb];
+    }
+  } finally {
+    SPLIT19--;
   }
   return undefined;
 }
