@@ -2692,6 +2692,7 @@ function castSpell(state: GameState, player: PlayerId, obj: CardObject, targets:
   targetedTriggers(state, targets, player, true);
   cast14(state, player, obj, ch, plan);
   cast15(state, player, obj, ch);
+  addCost19(state, player, obj);
   // Tempesta: una copia per ogni magia lanciata prima in questo turno.
   if (s0.storm) {
     const before = Object.values(state.castsThisTurn ?? {}).reduce((a, b) => a + b, 0);
@@ -3110,6 +3111,20 @@ export function refreshAttachments(state: GameState) {
 
 // ————— Ondata 19: abilità concesse da Equipaggiamenti, Aure ed effetti statici —————
 function statics19(state: GameState, add: (id: number, b: EquipBonus) => void) {
+  for (const w of state.battlefield) {
+    const cd = F15(w.obj)?.cda19;
+    if (!cd || w.obj.faceDown) continue;
+    const prev = SRC17;
+    SRC17 = w.obj;
+    const dyn: { power?: number; toughness?: number } = { ...(w.dyn ?? {}) };
+    for (const a of JSON.parse(String(cd)) as { k: 'p' | 't'; c: string; mul: number; plus: number }[]) {
+      const p = state.players[w.controller];
+      const n = a.c === 'life19' ? Math.max(0, p.life) : a.c === 'hands19' ? state.players.reduce((t, q) => t + q.hand.length, 0) : evalCount17(state, w.controller, a.c);
+      dyn[a.k === 'p' ? 'power' : 'toughness'] = a.plus + a.mul * n;
+    }
+    SRC17 = prev;
+    w.dyn = dyn;
+  }
   for (const w of [...state.battlefield, ...emblemPerms(state)]) {
     const f = F15(w.obj);
     if (!f?.anthG19 || w.obj.faceDown) continue;
@@ -10992,6 +11007,8 @@ function oppLands15(state: GameState, controller: PlayerId, n: number): boolean 
 /** Requisiti per lanciare: esiliare una carta creatura dal cimitero. */
 function castReq15(state: GameState, player: PlayerId, o: CardObject): boolean {
   if (F15(o)?.exileGraveCreature15 && !state.players[player].graveyard.some((c) => c !== o && isCreature(c))) return false;
+  const ac = F15(o)?.addCost19;
+  if (ac && !mayOk17(state, player, o, JSON.parse(String(ac)) as MayCost17)) return false;
   return true;
 }
 
@@ -13471,6 +13488,7 @@ function resolveC18(state: GameState, player: PlayerId, source: CardObject, e: E
 }
 
 function resolveOpt18(state: GameState, player: PlayerId, c: Choice & { kind: 'opt' }, picks: number[], ids: number[], src?: CardObject) {
+  if (c.why.endsWith('19') && resolveOpt19(state, player, c, picks, ids, src)) return;
   const p = state.players[player];
   const chosen = picks.map((i) => ids[i]);
   if (c.why === 'attachSubj18' && src) {
@@ -14076,6 +14094,37 @@ function blockSpec18(b: Permanent, a: Permanent, spec: string): boolean {
     if (t === '' || t === 'creature') return true;
     return castSpec16(b.obj, t);
   });
+}
+
+// ————— Ondata 19: costi addizionali delle magie ("As an additional cost to cast ~, sacrifice a creature") —————
+function addCost19(state: GameState, player: PlayerId, obj: CardObject) {
+  const ac = F15(obj)?.addCost19;
+  if (!ac) return;
+  const mc = JSON.parse(String(ac)) as MayCost17;
+  const p = state.players[player];
+  if (!p.isHuman) {
+    payMay17(state, player, obj, mc);
+    return;
+  }
+  const steps = mc.cost17 ? costSteps17(state, player, costHost17(state, player, obj), { ...NOAB17, cost17: mc.cost17 }) : [];
+  if (!steps.length) {
+    payMay17(state, player, obj, mc);
+    return;
+  }
+  const st = steps[0];
+  const ids = st.perms ?? st.cards!.map((o) => o.id);
+  const names = st.perms ? st.perms.map((id) => nm(state, findPerm(state, id)!.obj)) : st.cards!.map((o) => o.card.name);
+  const n = Math.min(st.n, ids.length);
+  askOpt10(state, player, obj, { why: 'addCost19', options: names, min: n, max: n, ai: names.slice(0, n).map((_x, i) => i), ids }, `${st.title}${mc.life ? ` (e paghi ${mc.life} punti vita)` : ''}`);
+}
+
+function resolveOpt19(state: GameState, player: PlayerId, c: Choice & { kind: 'opt' }, picks: number[], ids: number[], src?: CardObject): boolean {
+  if (c.why === 'addCost19' && src) {
+    const ac = F15(src)?.addCost19;
+    if (ac) payMay17(state, player, src, JSON.parse(String(ac)) as MayCost17, [picks.map((i) => ids[i])]);
+    return true;
+  }
+  return false;
 }
 
 // ————— Ondata 19: effetti generali —————

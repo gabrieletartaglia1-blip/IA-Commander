@@ -3269,4 +3269,37 @@ describe('ondata 19', () => {
     const src = obj(g, c);
     expect(legalTargets(g, 0, e, src).map((t) => t.id)).toEqual([small.id]);
   });
+
+  it('forza e costituzione definite da caratteristiche (Elfi che controlli)', () => {
+    const g = emptyGame();
+    for (let i = 0; i < 3; i++) onField(g, card({ name: 'Elfo', typeLine: 'Creature — Elf', oracleText: '', power: '1', toughness: '1' }));
+    const c = obj(g, card({ name: 'Capo', manaCost: '{G}', cmc: 1, typeLine: 'Creature — Elf', oracleText: "Capo's power and toughness are each equal to the number of Elves you control.", power: '*', toughness: '*' }));
+    onField(g, card({ name: 'Forest', typeLine: 'Basic Land — Forest', oracleText: '({T}: Add {G}.)' }));
+    g.players[0].hand.push(c);
+    perform(g, 0, { type: 'cast', card: c.id });
+    resolveAll(g);
+    checkStateBased(g);
+    expect(power(permOf(g, c))).toBe(4);
+  });
+
+  it('costo addizionale di una magia: l\'umano sceglie cosa sacrificare', () => {
+    const g = emptyGame();
+    g.players[0].isHuman = true;
+    onField(g, card({ name: 'Swamp', typeLine: 'Basic Land — Swamp', oracleText: '({T}: Add {B}.)' }));
+    const a = onField(g, card({ name: 'Uno', typeLine: 'Creature — Elf', oracleText: '', power: '1', toughness: '1' }));
+    const b = onField(g, card({ name: 'Due', typeLine: 'Creature — Elf', oracleText: '', power: '2', toughness: '2' }));
+    const c = obj(g, card({ name: 'Patto', manaCost: '{B}', cmc: 1, typeLine: 'Sorcery', oracleText: 'As an additional cost to cast this spell, sacrifice a creature.\nDraw two cards.' }));
+    expect(scriptFor(c.card).unsupported).toEqual([]);
+    g.players[0].hand.push(c);
+    expect(castableCards(g, 0).some((o) => o.id === c.id)).toBe(true);
+    perform(g, 0, { type: 'cast', card: c.id });
+    const top = g.stack.at(-1)!;
+    expect(top.choice).toBeDefined();
+    const opts = (top.choice as { ids?: number[] }).ids!;
+    perform(g, 0, { type: 'resolve', pick: [opts.indexOf(b.id)] });
+    expect(findPerm(g, b.id)).toBeUndefined();
+    expect(findPerm(g, a.id)).toBeDefined();
+    resolveAll(g);
+    expect(g.players[0].hand.length).toBe(2);
+  });
 });

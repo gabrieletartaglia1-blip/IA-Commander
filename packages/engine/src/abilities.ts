@@ -1967,6 +1967,20 @@ export function scriptFor(card: Card): CardScript {
       (st.costReduction ??= []).push({ kind: sm[1].toLowerCase() || 'spell', n: Number(sm[2]) });
       return;
     }
+    {
+      const cm = /^~'s (power and toughness are each|power is|toughness is) equal to (.+?)(?: and its toughness is equal to (.+))?$/.exec(l0);
+      const c1 = cm ? cnt19(cm[2]) : undefined;
+      const c2 = cm?.[3] ? cnt19(cm[3]) : undefined;
+      if (cm && c1 && (!cm[3] || c2) && !/^the number of (lands you control|creatures you control|cards in your hand|cards in your graveyard|artifacts you control)$/.test(cm[2])) {
+        const x = (script.x11 ??= {});
+        const list = JSON.parse(String(x.cda19 ?? '[]')) as unknown[];
+        if (cm[1] !== 'toughness is') list.push({ k: 'p', ...c1 });
+        if (cm[1] === 'toughness is' || cm[1].startsWith('power and')) list.push({ k: 't', ...c1 });
+        if (c2) list.push({ k: 't', ...c2 });
+        x.cda19 = JSON.stringify(list);
+        return;
+      }
+    }
     if ((sm = /^~'s (power and toughness are each|power is|toughness is) equal to the number of (lands you control|creatures you control|cards in your hand|cards in your graveyard|artifacts you control)$/.exec(l0))) {
       const what = ({ 'lands you control': 'lands', 'creatures you control': 'creatures', 'cards in your hand': 'hand', 'cards in your graveyard': 'graveyard', 'artifacts you control': 'artifacts' } as const)[sm[2] as 'lands you control'];
       st.cda = { what, power: sm[1] !== 'toughness is', toughness: sm[1] !== 'power is' };
@@ -3862,6 +3876,10 @@ function handleLine15(script: CardScript, l0: string, isSpell: boolean): boolean
   }
   if ((m = re(`^Surge ${COST14}$`).exec(l0)) && !script.alt10) { script.alt10 = { kind: 'alt', mana: m[1], cond: 'surge15' }; return true; }
   if (/^As an additional cost to cast ~, exile a creature card from your graveyard$/.test(l0)) return F('exileGraveCreature15');
+  if ((m = /^As an additional cost to cast ~, (.+)$/.exec(l0)) && isSpell && !script.x11?.addCost19) {
+    const mc = mayCost17(m[1]);
+    if (mc && !mc.mana && (mc.cost17?.length ?? 0) <= 1 && !mc.cost17?.some((c) => c.k === 'sacSelf' || c.k === 'selfBounce' || c.k === 'exert' || c.k === 'ctrSelf' || c.k === 'rmAny')) return F('addCost19', JSON.stringify(mc));
+  }
   if (/^~ costs \{1\} less to cast for each creature card in your graveyard$/.test(l0) || /^Undergrowth — ~ costs \{1\} less to cast for each creature card in your graveyard$/.test(l0)) { script.selfCost = 'creature cards in your graveyard'; return true; }
   if ((m = /^~ costs \{1\} less to cast for each (artifact|enchantment|land|instant and sorcery|card type among cards) (?:card )?(?:you control|in your graveyard)$/.exec(l0)) && /graveyard|control/.test(l0)) {
     script.selfCost = l0.includes('graveyard') ? `${m[1]} cards in your graveyard` : `${m[1]}s you control`;
@@ -5006,4 +5024,22 @@ function specTarget19(s: string): Effect[] | undefined {
   const hits = r.filter((e) => (e as { target?: unknown }).target === f.base);
   if (hits.length !== 1) return undefined;
   return r.map((e) => (e === hits[0] ? ({ ...e, target: f.spec } as Effect) : e));
+}
+
+/** Ondata 19: un numero per forza/costituzione definite da caratteristiche ("twice the number of …", "1 plus …"). */
+export function cnt19(c0: string): { c: string; mul: number; plus: number } | undefined {
+  let c = c0.trim();
+  let mul = 1;
+  let plus = 0;
+  let m: RegExpExecArray | null;
+  if ((m = /^(\d+) plus (.+)$/.exec(c))) { plus = Number(m[1]); c = m[2]; }
+  if ((m = /^twice (.+)$/.exec(c))) { mul = 2; c = m[1]; }
+  c = c.replace(/^the total number of /, 'the number of ');
+  if (c === 'your life total') return { c: 'life19', mul, plus };
+  if (c === "the number of cards in all players' hands") return { c: 'hands19', mul, plus };
+  if (c === 'the number of cards in all graveyards') return { c: 'zone|all graveyards|', mul, plus };
+  if ((m = /^the number of (.+?) cards in all graveyards$/.exec(c))) { const k = count17(`${m[1]} cards in all graveyards`); return k ? { c: k, mul, plus } : undefined; }
+  if ((m = /^the number of (.+?) on the battlefield$/.exec(c)) && /^[A-Z]/.test(m[1])) { const k = count17(`${m[1]} on the battlefield`); return k ? { c: k, mul, plus } : undefined; }
+  const k = count17(c);
+  return k ? { c: k, mul, plus } : undefined;
 }
