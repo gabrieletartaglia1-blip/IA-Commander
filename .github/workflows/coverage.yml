@@ -31,7 +31,13 @@ jobs:
       - name: Copertura su main
         run: node packages/engine/scripts/coverage.ts "$RUNNER_TEMP/cards.json" --engine base/packages/engine/src/index.ts --json "$RUNNER_TEMP/base.json" --lines 0
       - name: Copertura sul branch
-        run: node packages/engine/scripts/coverage.ts "$RUNNER_TEMP/cards.json" --json "$RUNNER_TEMP/branch.json" --lines 200
+        run: node packages/engine/scripts/coverage.ts "$RUNNER_TEMP/cards.json" --json "$RUNNER_TEMP/branch.json" --lines 200 --dump "$RUNNER_TEMP/mancanti.tsv"
       - name: Differenza
         run: |
           node -e "const b=require(process.env.RUNNER_TEMP+'/base.json'),n=require(process.env.RUNNER_TEMP+'/branch.json');const s='Carte gestite: '+b.full+' -> '+n.full+' ('+(n.full-b.full>=0?'+':'')+(n.full-b.full)+'), top-1000 '+b.topFull+' -> '+n.topFull;console.log('=== DIFFERENZA: '+s);require('fs').appendFileSync(process.env.GITHUB_STEP_SUMMARY,s+'\n')"
+      - name: Elenco righe mancanti (per scegliere la prossima ondata)
+        uses: actions/upload-artifact@v4
+        with:
+          name: mancanti
+          path: ${{ runner.temp }}/mancanti.tsv
+          retention-days: 1

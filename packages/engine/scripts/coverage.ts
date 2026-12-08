@@ -38,6 +38,21 @@ async function main() {
   for (const p of report.unlocking) console.log(`${p.unlocks}/${p.count}\t${p.text}\t(es. ${p.example})`);
   console.log('\n=== RIGHE PIÙ COMUNI');
   for (const p of report.patterns) console.log(`${p.count}\t${p.text}\t(es. ${p.example})`);
+  const dump = arg('dump');
+  if (dump && mod.cardUnsupported) {
+    // Una riga per carta non gestita: rank, nome, righe mancanti (per scegliere la prossima ondata).
+    const rows: string[] = [];
+    const hist = new Map<number, number>();
+    for (const c of cards) {
+      const un: string[] = mod.cardUnsupported(c);
+      if (!un.length) continue;
+      hist.set(un.length, (hist.get(un.length) ?? 0) + 1);
+      rows.push([c.edhrecRank ?? '', c.name, ...un].join('\t'));
+    }
+    writeFileSync(dump, rows.join('\n'));
+    console.log('\n=== CARTE PER NUMERO DI RIGHE MANCANTI');
+    for (const [k, v] of [...hist].sort((a, b) => a[0] - b[0])) console.log(`${k}: ${v}`);
+  }
   console.log('\n=== TOP-1000 NON GESTITE');
   for (const c of report.topMissing) console.log(`${c.rank}\t${c.name}\t${c.lines.join(' || ')}`);
 }
