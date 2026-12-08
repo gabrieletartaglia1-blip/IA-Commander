@@ -1782,6 +1782,8 @@ export function specMatches(perm: Permanent, spec: FilterSpec | undefined, playe
   if (spec.nonbasic10 && isLand(o) && /\bBasic\b/.test(frontTypeLine(o.card))) return false;
   if (spec.notSubtype && hasSubtype(o, spec.notSubtype)) return false;
   if (spec.notColor && colorsOf(o).includes(spec.notColor as Color)) return false;
+  if (spec.color && !colorsOf(o).includes(spec.color as Color)) return false;
+  if (spec.colors19 && !spec.colors19.some((c) => colorsOf(o).includes(c as Color))) return false;
   if (spec.colored && !colorsOf(o).length) return false;
   if (spec.who === 'you' && perm.controller !== player) return false;
   if ((spec.who === 'opponent' || spec.who === 'notYou') && perm.controller === player) return false;

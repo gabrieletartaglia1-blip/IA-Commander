@@ -3257,4 +3257,16 @@ describe('ondata 19', () => {
       expect(g.players[0].hand.length).toBe(fae ? 1 : 0);
     }
   });
+
+  it('"target creature you control with power 2 or less" limita i bersagli', () => {
+    const g = emptyGame();
+    const c = card({ name: 'Varco', typeLine: 'Instant', manaCost: '{U}', cmc: 1, oracleText: 'Target creature you control with power 2 or less can\'t be blocked this turn.' });
+    const e = scriptFor(c).spellEffects[0];
+    expect(scriptFor(c).unsupported).toEqual([]);
+    const small = onField(g, card({ name: 'Piccolo', typeLine: 'Creature — Elf', oracleText: '', power: '1', toughness: '1' }));
+    onField(g, card({ name: 'Grande', typeLine: 'Creature — Elf', oracleText: '', power: '4', toughness: '4' }));
+    onField(g, card({ name: 'Altrui', typeLine: 'Creature — Elf', oracleText: '', power: '1', toughness: '1' }), 1);
+    const src = obj(g, c);
+    expect(legalTargets(g, 0, e, src).map((t) => t.id)).toEqual([small.id]);
+  });
 });

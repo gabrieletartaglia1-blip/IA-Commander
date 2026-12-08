@@ -891,6 +891,8 @@ function parseManaWhat(what: string, genericCost: number): ManaAbility | undefin
 
 /** Un filtro di permanenti scritto a parole, scomposto. */
 export interface FilterSpec {
+  /** Ondata 19: almeno uno di questi colori ("white or blue creature"). */
+  colors19?: string[];
   /** Ondata 10: le terre devono essere non base. */
   nonbasic10?: boolean;
   types: string[];
@@ -974,6 +976,11 @@ export function filterSpec(f: string): FilterSpec | undefined {
     spec.noncreature = true;
     s = 'artifact or enchantment';
   }
+  if ((m = /^(white|blue|black|red|green),? (?:(white|blue|black|red|green),? )?(?:and\/)?or (white|blue|black|red|green) /.exec(s))) {
+    const C: Record<string, string> = { black: 'B', white: 'W', blue: 'U', red: 'R', green: 'G' };
+    spec.colors19 = [m[1], m[2], m[3]].filter(Boolean).map((c) => C[c]);
+    s = s.slice(m[0].length);
+  }
   if ((m = /^(white|blue|black|red|green) /.exec(s))) {
     spec.color = ({ black: 'B', white: 'W', blue: 'U', red: 'R', green: 'G' } as Record<string, string>)[m[1]];
     s = s.slice(m[0].length);
@@ -1045,6 +1052,8 @@ export function parseEffectSentence(sentence: string): Effect[] | undefined {
   const n = sentence.replace(/ of their choice\b/g, '').replace(/\b([Aa])nother target (?!player|opponent|spell)/g, (_x, a: string) => (a === 'A' ? 'Target another ' : 'target another '));
   const r3 = n !== sentence ? parseEffectSentence0(n) : undefined;
   if (r3) return r3;
+  // Ondata 19: "target <descrizione>" = "target creature" con il filtro della descrizione.
+  { const r5 = specTarget19(sentence.trim().replace(/\.$/, '')); if (r5) return r5; }
   // Ondata 19: "If <condizione>, <effetto>" (senza "instead").
   const cf = /^If (.+?), (.+?)\.?$/s.exec(sentence.trim());
   if (cf && !/\binstead\b/.test(cf[2]) && !/^(?:you do|you don't|they do|they don't|that player does|that player doesn't|it was kicked|~ was kicked)$/.test(cf[1])) {
@@ -3727,7 +3736,7 @@ function parseEffect15(s: string): Effect[] | undefined {
   let m: RegExpExecArray | null;
   if ((m = /^Empower Jace (\d+)$/i.exec(s))) return [C9('empowerJace15', { n: Number(m[1]) })];
   if ((m = /^Return all creature cards with power (\d+) or less from your graveyard to your hand$/.exec(s))) return [C9('smallPowGraveHand15', { n: Number(m[1]) })];
-  if ((m = /^~ deals (\d+) damage to target (.+)$/.exec(s)) && !/\b(any|player|opponent|or planeswalker|target)\b/.test(m[2]) && filterSpec(m[2]) && /creature|permanent|artifact|planeswalker/.test(m[2])) return [C9('dmgFilter15', { n: Number(m[1]), target: m[2] })];
+  if ((m = /^~ deals (\d+) damage to target (.+)$/.exec(s)) && !/\b(any|target)\b|(?:^|or )(?:player|opponent)\b|\b(?:and|unless|instead|where|that's)\b/.test(m[2]) && filterSpec(m[2]) && /creature|permanent|artifact|planeswalker/.test(m[2])) return [C9('dmgFilter15', { n: Number(m[1]), target: m[2] })];
   if ((m = /^~ deals (\d+) damage to each (creature without flying|creature with flying|attacking creature|blocking creature|attacking or blocking creature|creature you don't control|creature your opponents control|tapped creature|untapped creature)$/.exec(s))) return [C9('dmgEach15', { n: Number(m[1]), s: m[2].replace('your opponents control', "you don't control") })];
   if ((m = /^Target player gains (\d+) life$/.exec(s))) return [C9('playerGain15', { n: Number(m[1]), target: 'player' })];
   if ((m = /^(Attacking|Blocking) creatures( you control)? get \+(\d+)\/\+(\d+) until end of turn$/.exec(s))) return [C9('pumpCombat15', { n: Number(m[3]), m: Number(m[4]), s: `${m[1]}${m[2] ? ':you' : ''}` })];
@@ -4959,4 +4968,42 @@ function modalHead18(head: string): { events: TriggerEvent[]; filter?: TriggerFi
     if (hm) return mk(hm);
   }
   return undefined;
+}
+
+/** Ondata 19: una frase con "target <descrizione lunga>": si analizza con il tipo base e poi si mette il filtro. */
+let SPECT19 = 0;
+function specTarget19(s: string): Effect[] | undefined {
+  if (SPECT19 > 0) return undefined;
+  const re = /\b([Tt])arget /g;
+  let mm: RegExpExecArray | null;
+  const found: { start: number; end: number; spec: string; base: string }[] = [];
+  while ((mm = re.exec(s))) {
+    const from = mm.index + mm[0].length;
+    const words = s.slice(from).split(' ');
+    for (let n = Math.min(words.length, 9); n >= 2; n--) {
+      const ph = words.slice(0, n).join(' ').replace(/[,.]$/, '');
+      if (/[,.]/.test(words.slice(0, n - 1).join(' '))) continue;
+      const sp = filterSpec(ph);
+      if (!sp || sp.types.length !== 1) continue;
+      const base = sp.types[0];
+      if (ph === base) break;
+      if (!['creature', 'artifact', 'enchantment', 'land', 'permanent', 'planeswalker'].includes(base)) break;
+      found.push({ start: from, end: from + ph.length, spec: ph, base });
+      break;
+    }
+  }
+  if (found.length !== 1) return undefined;
+  const f = found[0];
+  const t = `${s.slice(0, f.start)}${f.base}${s.slice(f.end)}`;
+  SPECT19++;
+  let r: Effect[] | undefined;
+  try {
+    r = parseEffectSentence(t);
+  } finally {
+    SPECT19--;
+  }
+  if (!r) return undefined;
+  const hits = r.filter((e) => (e as { target?: unknown }).target === f.base);
+  if (hits.length !== 1) return undefined;
+  return r.map((e) => (e === hits[0] ? ({ ...e, target: f.spec } as Effect) : e));
 }
