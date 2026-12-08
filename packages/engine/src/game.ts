@@ -212,6 +212,7 @@ function startTurn(state: GameState, player: PlayerId, draw = true) {
   }
   state.delayedDraws = undefined;
   pacts11(state, player);
+  if (initiative12(state) === player) venture12(state, player, { id: state.nextId++, card: { ...BLANK11, name: "L'Iniziativa" }, owner: player, isCommander: false });
   dayNightAndWerewolves(state);
   // Svanire: toglie un segnalino tempo; all'ultimo si sacrifica.
   for (const perm of state.battlefield.filter((x) => x.controller === player && x.time !== undefined)) {
@@ -251,11 +252,11 @@ function startTurn(state: GameState, player: PlayerId, draw = true) {
   fireTriggers(state, 'eachUpkeep', [...state.battlefield], undefined, player);
   fireTriggers(state, 'oppUpkeep', state.battlefield.filter((x) => x.controller !== player), undefined, player);
   // Fuori fase: tornano.
-  for (const ph of (state.phased ?? []).filter((x) => x.controller === player)) {
+  for (const ph of (state.phased ?? []).filter((x) => x.controller === player && x.x11?.phasedTurn !== state.turn)) {
     state.battlefield.push(ph);
     log(state, `${nm(state, ph.obj)} torna in fase.`, player);
   }
-  state.phased = (state.phased ?? []).filter((x) => x.controller !== player);
+  state.phased = (state.phased ?? []).filter((x) => x.controller !== player || x.x11?.phasedTurn === state.turn);
   fireTriggers(state, 'enchantedUpkeep', state.battlefield.filter((x) => x.enchantedPlayer === player));
 }
 
@@ -1216,6 +1217,7 @@ function resolveTop(state: GameState, player: PlayerId, targets: TargetRef[] | u
       }
       if (obj.prepCopyOf !== undefined) return;
       if (!owner.lost) (item.buyback && !toExile ? owner.hand : toExile ? owner.exile : owner.graveyard).push(obj);
+      if (!toExile && !item.buyback && !owner.lost) cipherAfter12(state, player, obj);
       if (item.buyback && !toExile) log(state, `${nm(state, obj)} torna in mano (buyback).`, player);
       if (item.flashback) log(state, `${nm(state, obj)} viene esiliata (flashback).`, player);
     } else {
@@ -1414,6 +1416,7 @@ export function drawCards(state: GameState, player: PlayerId, n: number) {
         p.hand.push(extra);
       }
     }
+    if (dredgeDraw12(state, player)) continue;
     const c = p.library.shift();
     if (!c) {
       p.drewFromEmpty = true;
@@ -1462,11 +1465,13 @@ export interface CastChoices {
   mode?: number;
   /** Ondata 11: quale dei due costi aggiuntivi. */
   addCost11?: number;
+  /** Ondata 12: quante volte si paga il multikicker. */
+  kicks11?: number;
 }
 
 /** Lanciata dal cimitero con flashback? */
 export function isFlashbackCast(state: GameState, obj: CardObject): boolean {
-  return !!scriptFor(obj.card).flashback && state.players[obj.owner].graveyard.includes(obj);
+  return (!!scriptFor(obj.card).flashback || !!X11OF(obj)?.jumpstart) && state.players[obj.owner].graveyard.includes(obj);
 }
 
 export function costOf(state: GameState, obj: CardObject, ch: CastChoices = {}, noDelve = false): ManaCost {
@@ -1494,7 +1499,12 @@ export function costOf(state: GameState, obj: CardObject, ch: CastChoices = {}, 
   if (ch.x) cost.generic += ch.x * s.xCount;
   cost.generic += addCostMana11(obj, ch);
   const spree = s.modeCosts && ch.mode !== undefined ? (s.modeChoices?.[ch.mode] ?? []).map((i) => s.modeCosts![i]) : [];
-  for (const extra of [ch.kicked && s.kicker, ch.buyback && s.buyback, ch.entwine && s.entwine, ch.offspring && s.offspring, ...spree]) {
+  if (ch.kicks11 && s.x11?.multikicker && s.kicker) {
+    const k = parseCost(s.kicker);
+    cost.generic += k.generic * ch.kicks11;
+    for (let i = 0; i < ch.kicks11; i++) cost.pips.push(...k.pips);
+  }
+  for (const extra of [ch.kicked && !s.x11?.multikicker && s.kicker, ch.buyback && s.buyback, ch.entwine && s.entwine, ch.offspring && s.offspring, ...spree]) {
     if (!extra) continue;
     const k = parseCost(extra);
     cost.generic += k.generic;
@@ -1776,7 +1786,7 @@ export function legalTargets(state: GameState, player: PlayerId, e: Effect, sour
   } else if (e.kind === 'destroy' || e.kind === 'exile' || e.kind === 'bounce' || e.kind === 'attach' || e.kind === 'tap' || e.kind === 'untap' || (e.kind === 'pump' && e.target)) {
     for (const p of state.battlefield) if (matchesFilter(p, e.target!, player) && targetablePerm(p)) out.push({ kind: 'perm', id: p.obj.id });
   }
-  return out;
+  return out.filter((t) => t.kind !== 'player' || !playerHexproof12(state, t.id, player));
 }
 
 function spellFilterMatches(o: CardObject, f: SpellFilter): boolean {
@@ -1918,7 +1928,7 @@ export function perform(state: GameState, player: PlayerId, action: Action): voi
         castFaceDown(state, player, action.card);
         break;
       }
-      castSpell(state, player, obj, action.targets ?? [], action.mode, { x: action.x, kicked: action.kicked, buyback: action.buyback, sacrifice: action.sacrifice, evoke: action.evoke, alt10: action.alt10, dash: action.dash, entwine: action.entwine, exile: action.exile, bestow: action.bestow, warp: action.warp, blitz: action.blitz, offspring: action.offspring, casualty: action.casualty, bargain: action.bargain, addCost11: action.addCost11 });
+      castSpell(state, player, obj, action.targets ?? [], action.mode, { x: action.x, kicked: action.kicked, buyback: action.buyback, sacrifice: action.sacrifice, evoke: action.evoke, alt10: action.alt10, dash: action.dash, entwine: action.entwine, exile: action.exile, bestow: action.bestow, warp: action.warp, blitz: action.blitz, offspring: action.offspring, casualty: action.casualty, bargain: action.bargain, addCost11: action.addCost11, kicks11: action.kicks11 });
       break;
     }
     case 'foretell': {
@@ -1971,6 +1981,18 @@ export function perform(state: GameState, player: PlayerId, action: Action): voi
       if (!obj) throw new IllegalAction('Non puoi riprendere questa carta adesso.');
       pay(state, player, planPayment(state, player, parseCost(scriptFor(obj.card).graveReturn!.cost))!);
       p.graveyard.splice(p.graveyard.indexOf(obj), 1);
+      if (scriptFor(obj.card).graveReturn!.encore12) {
+        p.exile.push(obj);
+        for (const q of opponents(state, player)) {
+          const t = tokenCopy(state, player, obj);
+          addTemp(t, 0, 0, ['haste']);
+          bag(t).goad = { by: -1, turn: state.turn };
+          bag(t).encoreTo = q.id;
+          (st11(state).sacAtEnd ??= []).push(t.obj.id);
+        }
+        log(state, `${p.name} usa Bis su ${obj.card.name}: una copia per ogni avversario.`, player);
+        return;
+      }
       if (scriptFor(obj.card).graveReturn!.eternalize11) {
         p.exile.push(obj);
         const card: Card = { ...(obj.front ?? obj.card), id: `${obj.card.id}-etern`, colors: ['B'], typeLine: frontTypeLine(obj.card).replace(/ — /, ' — Zombie ') };
@@ -2165,6 +2187,8 @@ function entersTapped(state: GameState, obj: CardObject, controller: PlayerId, p
       return state.turn > state.players.length * 3;
     case 'landTypeCount':
       return lands.filter((x) => new RegExp(`\\b${u.type}\\b`).test(typeLine(x.obj))).length < u.n;
+    case 'lowLife':
+      return !state.players.some((q) => !q.lost && q.life <= u.n);
     case 'legendaryCreature':
       return !state.battlefield.some((x) => x.controller === controller && isCreature(x.obj) && /\bLegendary\b/.test(typeLine(x.obj)));
     case 'revealType': {
@@ -2335,7 +2359,7 @@ function castSpell(state: GameState, player: PlayerId, obj: CardObject, targets:
   const alt10 = !!ch.alt10 && !!s0.alt10;
   if (alt10) alt10Check(state, player, obj, ch);
   obj.overloaded = (alt10 && s0.alt10!.kind === 'overload') || undefined;
-  const kicked = !!ch.kicked && !!s0.kicker;
+  const kicked = (!!ch.kicked && !!s0.kicker && !s0.x11?.multikicker) || (!!s0.x11?.multikicker && (ch.kicks11 ?? 0) > 0);
   const buyback = !!ch.buyback && !!s0.buyback;
   const flashback = isFlashbackCast(state, obj);
   const evoke = !!ch.evoke && !!s0.evoke && p.hand.includes(obj);
@@ -2353,7 +2377,7 @@ function castSpell(state: GameState, player: PlayerId, obj: CardObject, targets:
   const prepCast = obj.prepCopyOf !== undefined && p.exile.includes(obj);
   const impulse10Cast = !fromHand && impulseCards10(state, player).includes(obj);
   const top10Cast = !fromHand && p.library[0] === obj ? topRule10(state, player, obj) : undefined;
-  const plan = planCast(state, player, obj, { x: s0.xLife ? 0 : x, kicked, buyback, evoke, dash, entwine, bestow, warp, blitz, offspring, alt10, addCost11: ch.addCost11, ...(mode !== undefined && { mode }) });
+  const plan = planCast(state, player, obj, { x: s0.xLife ? 0 : x, kicked, buyback, evoke, dash, entwine, bestow, warp, blitz, offspring, alt10, addCost11: ch.addCost11, kicks11: ch.kicks11, ...(mode !== undefined && { mode }) });
   if (!plan) {
     obj.overloaded = undefined;
     throw new IllegalAction('Mana insufficiente.');
@@ -2461,6 +2485,11 @@ function castSpell(state: GameState, player: PlayerId, obj: CardObject, targets:
     if (host) host.prepared = undefined;
   } else {
     p.hand.splice(p.hand.indexOf(obj), 1);
+  }
+  if (alt === 'grave11' && X11OF(obj)?.jumpstart) {
+    const lands = mineN11(state, player, (x) => isLand(x.obj));
+    const worst = [...p.hand].sort((a, b) => discardValue(a, lands) - discardValue(b, lands))[0];
+    if (worst) discardObj(state, player, worst);
   }
   if (retrace) {
     const land = p.hand.find(isLand);
@@ -2876,6 +2905,7 @@ function refreshAttachments(state: GameState) {
   statics9(state, add);
   statics10(state, add);
   statics11(state, add);
+  statics12(state, add);
   for (const perm of state.battlefield) if (perm.tempBonus) add(perm.obj.id, perm.tempBonus);
   for (const perm of state.battlefield) if (perm.ntBonus) add(perm.obj.id, perm.ntBonus);
   for (const perm of state.battlefield) if (perm.permKw?.length) add(perm.obj.id, { power: 0, toughness: 0, keywords: perm.permKw });
@@ -3842,6 +3872,7 @@ function dealDamage(state: GameState, source: CardObject, target: TargetRef, n: 
   if (target.kind === 'player' && COMBAT_DMG && inkshield11(state, target.id, n)) return;
   if (target.kind === 'player') dmgTrack11(state, target.id, n);
   if (target.kind === 'player' && COMBAT_DMG) ringHit11(state, source);
+  if (target.kind === 'player' && COMBAT_DMG) combatHit12(state, source, target.id);
   if (target.kind === 'perm') brash11(state, target.id, n);
   if (target.kind === 'player') {
     const pl = state.players[target.id];
@@ -4138,6 +4169,7 @@ function declareBlockers(state: GameState, player: PlayerId, blocks: Block[]) {
     }
   }
   for (const b of blocks) log(state, `${findPerm(state, b.blocker)!.obj.card.name} blocca ${findPerm(state, b.attacker)!.obj.card.name}.`, player);
+  blocked12(state, player, blocks);
   state.pendingBlockers.shift();
   // settle() passa al prossimo difensore o risolve il combattimento.
 }
@@ -5755,6 +5787,7 @@ function silence9Noncreature(state: GameState, player: PlayerId): boolean {
 }
 /** Lampo concesso: "puoi lanciare magie come se avessero lampo". */
 function flash9(state: GameState, player: PlayerId, o: CardObject): boolean {
+  if (X11OF(o)?.flashSac) return true;
   if ((state.w9?.flash ?? []).some((f) => f.player === player && f.turn === state.turn)) return true;
   return w9Perms(state, player, (f) => f.flashAll).some((w) => {
     const k = W9OF(w)!.flashAll;
@@ -7715,7 +7748,7 @@ function resolveC11(state: GameState, player: PlayerId, source: CardObject, e: E
       return true;
     }
     default:
-      return false;
+      return resolveC12(state, player, source, e, target, item);
   }
 }
 
@@ -8570,6 +8603,8 @@ function resolveOpt11(state: GameState, player: PlayerId, item: StackItem, c: Ch
       token11(state, player, 'Insect', 1, 1, ['G']);
       return;
     }
+    default:
+      resolveOpt12(state, player, item, c, picks, src);
   }
 }
 
@@ -8975,6 +9010,7 @@ function canBlock11(state: GameState, blocker: Permanent, attacker: Permanent): 
   if (x11Perms(state, 'delney', attacker.controller).length && power(attacker) <= 2 && power(blocker) >= 3) return false;
   if (attacker.obj.x11?.nbWalk && state.battlefield.some((x) => x.controller === blocker.controller && isLand(x.obj) && !/\bBasic\b/.test(typeLine(x.obj)))) return false;
   if (attacker.obj.x11?.protHumans && hasSubtype(blocker.obj, 'Human')) return false;
+  if (!canBlock12(blocker, attacker)) return false;
   const ring = st11(state).ring?.[attacker.controller];
   if (ring?.bearer === attacker.obj.id && power(blocker) > power(attacker)) return false;
   return true;
@@ -8994,6 +9030,7 @@ function lifeLock11(state: GameState) {
 function startTurn11(state: GameState, player: PlayerId) {
   const s = st11(state);
   if (s.protAll?.[player] !== undefined) delete s.protAll[player];
+  phasing12(state, player);
   if (s.lifeLock?.[player] !== undefined) delete s.lifeLock[player];
   for (const x of state.battlefield) if (x.x11?.goad && x.x11.goad.by === player && x.x11.goad.turn < state.turn) delete x.x11.goad;
 }
@@ -9073,6 +9110,12 @@ function attacksCheck11(state: GameState, player: PlayerId, attacks: Attack[]) {
   const others = (by: PlayerId) => opponents(state, player).filter((o) => o.id !== by);
   for (const a of attacks) {
     const x = findPerm(state, a.attacker);
+    const to = x?.x11?.encoreTo as PlayerId | undefined;
+    if (to !== undefined && a.defender !== to && !state.players[to].lost) {
+      if (state.players[player].isHuman) throw new IllegalAction(`${x!.obj.card.name} deve attaccare ${state.players[to].name}.`);
+      a.defender = to;
+      a.planeswalker = undefined;
+    }
     const g = x?.x11?.goad as { by: PlayerId } | undefined;
     if (!g || a.defender !== g.by || !others(g.by).length) continue;
     if (state.players[player].isHuman) throw new IllegalAction(`${x!.obj.card.name} è provocata: deve attaccare un giocatore diverso da ${state.players[g.by].name}.`);
@@ -9135,6 +9178,8 @@ function cast11(state: GameState, player: PlayerId, obj: CardObject, ch: CastCho
   const s = st11(state);
   const b = bag(obj);
   b.cast = true;
+  b.flashCast = !isSorcerySpeed(state, player) || undefined;
+  b.kicks = ch.kicks11 && X11OF(obj)?.multikicker ? ch.kicks11 : undefined;
   b.fromHand = fromHand;
   b.noMana = !plan.tap.length && !plan.pool.length ? true : undefined;
   if (!isCreature(obj)) (s.ncCast ??= {})[player] = { turn: state.turn, n: turnN11(s.ncCast[player], state) + 1 };
@@ -9245,6 +9290,7 @@ function graveAlt11(state: GameState, obj: CardObject): 'retrace' | 'grave11' | 
   if (!p.graveyard.includes(obj)) return undefined;
   if (state.active === obj.owner && !isLand(obj) && /\b(Creature|Artifact|Enchantment|Planeswalker|Battle)\b/.test(frontTypeLine(obj.card)) && x11Perms(state, 'six', obj.owner).length) return 'retrace';
   const f = X11OF(obj);
+  if (f?.jumpstart && p.hand.length > 0) return 'grave11';
   if (f?.castFromGrave && state.battlefield.some((x) => x.controller === obj.owner && hasSubtype(x.obj, String(f.castFromGrave)))) return 'grave11';
   if (((st11(state).graveCast ?? []) as { player: PlayerId; obj: number; turn: number }[]).some((g) => g.obj === obj.id && g.turn === state.turn && g.player === obj.owner)) return 'grave11';
   return undefined;
@@ -9258,6 +9304,7 @@ function enter11(state: GameState, perm: Permanent, human: boolean) {
     (st11(state).tokenTurn ??= {})[ctl] = state.turn;
     batsDrain11(state, ctl);
   }
+  enter12(state, perm);
   const f = X11OF(o);
   if (!f) return;
   if (f.wish3) (perm.named ??= {}).wish = 3;
@@ -9322,4 +9369,490 @@ function ringHit11(state: GameState, source: CardObject) {
 function excalibur11(state: GameState, obj: CardObject): number {
   if (!X11OF(obj)?.excalibur) return 0;
   return state.battlefield.filter((x) => x.controller === obj.owner && /\b(Legendary|Artifact|Saga)\b/.test(typeLine(x.obj))).reduce((n, x) => n + cmcOf(x.obj), 0);
+}
+
+// ───────────────────────── Ondata 12 ─────────────────────────
+
+const st12 = (state: GameState) => (st11(state).w12 ??= {}) as Bag11;
+const ROOMS12 = ['Entrata segreta', 'Forgia', 'Pozzo perduto', 'Trappola!', 'Arena', 'Nascondiglio', 'Archivi', 'Catacombe', 'Trono dei Tre Morti'];
+const NEXT12: Record<number, number[]> = { 0: [1, 2], 1: [3, 4], 2: [4, 5], 3: [6], 4: [6, 7], 5: [7], 6: [8], 7: [8], 8: [] };
+
+/** Chi ha l'iniziativa (undefined: nessuno). */
+export function initiative12(state: GameState): PlayerId | undefined {
+  return st12(state).initiative as PlayerId | undefined;
+}
+
+function takeInitiative12(state: GameState, pid: PlayerId) {
+  const src: CardObject = { id: state.nextId++, card: { ...BLANK11, name: "L'Iniziativa" }, owner: pid, isCommander: false };
+  st12(state).initiative = pid;
+  log(state, `${state.players[pid].name} prende l'iniziativa.`, pid);
+  venture12(state, pid, src);
+}
+
+/** Avanza nella Sottocittà: la stanza dopo (o la prima). */
+function venture12(state: GameState, pid: PlayerId, src: CardObject) {
+  const b = bag(state.players[pid]);
+  const cur = b.undercity as number | undefined;
+  if (cur === undefined || cur === 8) {
+    enterRoom12(state, pid, src, 0);
+    return;
+  }
+  const next = NEXT12[cur];
+  if (next.length === 1) {
+    enterRoom12(state, pid, src, next[0]);
+    return;
+  }
+  const ai = next.includes(7) && creaturesOf(state, pid).length < 3 ? next.indexOf(7) : next.includes(1) && creaturesOf(state, pid).length ? next.indexOf(1) : next.includes(6) ? next.indexOf(6) : 0;
+  askOpt10(state, pid, src, { why: 'room12', options: next.map((r) => ROOMS12[r]), min: 1, max: 1, ai: [ai], ids: next }, 'in quale stanza della Sottocittà entri?');
+}
+
+function enterRoom12(state: GameState, pid: PlayerId, src: CardObject, room: number) {
+  const p = state.players[pid];
+  bag(p).undercity = room;
+  log(state, `${p.name} entra in: ${ROOMS12[room]}.`, pid);
+  switch (room) {
+    case 0: {
+      const ls = p.library.filter((o) => isLand(o) && /\bBasic\b/.test(frontTypeLine(o.card)));
+      if (ls.length) pickCards11(state, pid, src, 'libToHand', ls, 'quale terra base metti in mano?', 0, 1);
+      return;
+    }
+    case 1: {
+      const cs = state.battlefield.filter((x) => isCreature(x.obj));
+      if (cs.length) pickPerms11(state, pid, src, 'forge12', [...cs].sort((a, b) => Number(b.controller === pid) - Number(a.controller === pid) || permValue0(b) - permValue0(a)), 'su quale creatura metti due segnalini +1/+1?', 1, 1);
+      return;
+    }
+    case 2:
+      resolveEffects(state, pid, src, [{ kind: 'scry', n: 2 }], []);
+      return;
+    case 3: {
+      const opps = opponents(state, pid);
+      const weakest = [...opps].sort((a, b) => a.life - b.life)[0];
+      if (opps.length) askOpt10(state, pid, src, { why: 'trap12', options: opps.map((o) => o.name), min: 1, max: 1, ai: [opps.indexOf(weakest)], ids: opps.map((o) => o.id) }, 'quale giocatore perde 5 punti vita?');
+      return;
+    }
+    case 4: {
+      const cs = state.battlefield.filter((x) => isCreature(x.obj) && x.controller !== pid);
+      if (cs.length) pickPerms11(state, pid, src, 'arena12', [...cs].sort((a, b) => permValue0(b) - permValue0(a)), 'quale creatura provochi?', 1, 1);
+      return;
+    }
+    case 5:
+      createTreasure(state, pid);
+      return;
+    case 6:
+      drawCards(state, pid, 1);
+      return;
+    case 7:
+      token11(state, pid, 'Skeleton', 4, 1, ['B'], ['menace']);
+      return;
+    case 8: {
+      const top = p.library.slice(0, 10);
+      const cs = top.filter(isCreature);
+      if (cs.length) pickCards11(state, pid, src, 'throne12', bestFirst(cs), 'quale creatura metti sul campo con tre segnalini +1/+1?', 0, 1, [0]);
+      else rng(state).shuffle(p.library);
+      log(state, `${p.name} completa la Sottocittà.`, pid);
+      return;
+    }
+  }
+}
+
+function resolveC12(state: GameState, player: PlayerId, source: CardObject, e: Effect & { kind: 'c9' }, target: TargetRef | undefined, item: StackItem | undefined): boolean {
+  void target; void item;
+  const p = state.players[player];
+  const srcPerm = () => findPerm(state, source.id);
+  switch (e.id) {
+    case 'annihilator12': {
+      const atk = state.attacks.find((a) => a.attacker === source.id);
+      if (!atk) return true;
+      const def = atk.defender;
+      const mine = state.battlefield.filter((x) => x.controller === def);
+      const n = Math.min(e.n ?? 1, mine.length);
+      if (n) pickPerms11(state, def, source, 'annihilator12', worstFirst(mine), `Annientatore: scegli ${n} permanenti da sacrificare.`, n, n);
+      return true;
+    }
+    case 'support12': {
+      const cs = creaturesOf(state, player).filter((x) => e.s !== 'other' || x.obj.id !== source.id);
+      if (cs.length) pickPerms11(state, player, source, 'support12', [...cs].sort((a, b) => permValue0(b) - permValue0(a)), `su quali creature (fino a ${e.n}) metti un segnalino +1/+1?`, 0, Math.min(e.n ?? 1, cs.length));
+      return true;
+    }
+    case 'tapUpTo12': {
+      const cs = state.battlefield.filter((x) => isCreature(x.obj) && !x.tapped && !hasKw(x.obj, 'shroud') && !(hasKw(x.obj, 'hexproof') && x.controller !== player));
+      if (cs.length) pickPerms11(state, player, source, 'tapUpTo12', [...cs].sort((a, b) => Number(a.controller === player) - Number(b.controller === player) || permValue0(b) - permValue0(a)), `quali creature (fino a ${e.n}) TAPpi?`, 0, Math.min(e.n ?? 1, cs.length), [...Array(Math.min(e.n ?? 1, cs.filter((c) => c.controller !== player).length)).keys()]);
+      return true;
+    }
+    case 'pumpEnchanted12': {
+      const a = srcPerm();
+      const h = a?.attachedTo !== undefined ? findPerm(state, a.attachedTo) : undefined;
+      if (h) addTemp(h, e.n ?? 0, e.m ?? 0);
+      return true;
+    }
+    case 'damageEachPlayer12':
+      for (const q of state.players.filter((x) => !x.lost)) dealDamage(state, source, { kind: 'player', id: q.id }, e.n ?? 0);
+      return true;
+    case 'enlist12': {
+      const sp = srcPerm();
+      const cs = creaturesOf(state, player).filter((x) => x !== sp && !x.tapped && !state.attacks.some((a) => a.attacker === x.obj.id) && (x.enteredTurn !== state.turn || hasKw(x.obj, 'haste')));
+      if (sp && cs.length) pickPerms11(state, player, source, 'enlist12', [...cs].sort((a, b) => power(b) - power(a)), `Arruolare: TAPpi una creatura per aggiungere la sua forza a ${source.card.name}?`, 0, 1, cs.some((c) => power(c) >= 2 && !hasKw(c.obj, 'defender')) ? [] : [0]);
+      return true;
+    }
+    case 'initiative12':
+      takeInitiative12(state, player);
+      return true;
+    case 'kinship12': {
+      const top = p.library[0];
+      const sp = srcPerm();
+      if (!top || !sp || !isCreature(top)) return true;
+      const types = (frontTypeLine(sp.obj.card).split(' — ')[1] ?? '').split(' ').filter(Boolean);
+      const shares = types.some((t) => hasSubtype(top, t)) || hasKw(top, 'changeling') || hasKw(sp.obj, 'changeling');
+      if (!shares) {
+        if (p.isHuman) log(state, `Affinità: in cima al grimorio c'è ${top.card.name}, nessun tipo in comune.`, player);
+        return true;
+      }
+      askOpt10(state, player, source, { why: 'kinship12', options: [`Rivela ${top.card.name}`, 'Non rivelare'], min: 1, max: 1, ai: [0], ids: [] }, `${top.card.name} condivide un tipo di creatura: la riveli?`);
+      return true;
+    }
+    case 'tribute12': {
+      const opps = opponents(state, player);
+      if (!opps.length) return true;
+      if (p.isHuman && opps.length > 1) {
+        askOpt10(state, player, source, { why: 'tributeOpp12', options: opps.map((o) => o.name), min: 1, max: 1, ai: [0], ids: opps.map((o) => o.id) }, 'quale avversario decide il tributo?');
+        return true;
+      }
+      const ais = opps.filter((o) => !o.isHuman);
+      tributeAsk12(state, (ais.length ? ais : opps)[0].id, source, player);
+      return true;
+    }
+    case 'storageAdd12': {
+      const sp = srcPerm();
+      if (sp?.tapped) {
+        (sp.named ??= {}).storage = (sp.named.storage ?? 0) + 1;
+        log(state, `${nm(state, sp.obj)}: ${sp.named.storage} segnalini deposito.`, player);
+      }
+      return true;
+    }
+    case 'storage12': {
+      const sp = srcPerm();
+      const n = sp?.named?.storage ?? 0;
+      if (!sp || !n) return true;
+      sp.named!.storage = 0;
+      for (let i = 0; i < n; i++) p.manaPool.push((e.s ?? 'C') as ManaSymbol);
+      log(state, `${p.name} toglie ${n} segnalini deposito da ${nm(state, sp.obj)} e aggiunge ${n} mana.`, player);
+      return true;
+    }
+    case 'cipherCast12': {
+      const o = state.players.flatMap((q) => q.exile).find((c) => c.id === e.n);
+      if (!o) return true;
+      askOpt10(state, player, source, { why: 'cipher12', options: [`Lancia una copia di ${o.card.name}`, 'No'], min: 1, max: 1, ai: [0], ids: [o.id] }, `lanci una copia di ${o.card.name} senza pagarne il costo?`);
+      return true;
+    }
+    default:
+      void p;
+      return false;
+  }
+}
+
+function resolveOpt12(state: GameState, player: PlayerId, item: StackItem, c: Choice & { kind: 'opt' }, picks: number[], src: CardObject) {
+  void item;
+  const p = state.players[player];
+  const ids = (c.ids ?? []) as number[];
+  const pickedIds = picks.map((i) => ids[i]).filter((v) => v !== undefined);
+  switch (c.why) {
+    case 'annihilator12':
+      for (const id of pickedIds) {
+        const x = findPerm(state, id);
+        if (x) {
+          log(state, `${p.name} sacrifica ${nm(state, x.obj)} (annientatore).`, player);
+          sacrifice(state, x);
+        }
+      }
+      return;
+    case 'support12':
+      for (const id of pickedIds) {
+        const x = findPerm(state, id);
+        if (x) addPlusCounters(state, x, 1);
+      }
+      return;
+    case 'tapUpTo12':
+      for (const id of pickedIds) {
+        const x = findPerm(state, id);
+        if (x) {
+          x.tapped = true;
+          log(state, `${nm(state, x.obj)} viene TAPpata.`, player);
+        }
+      }
+      return;
+    case 'enlist12': {
+      const x = findPerm(state, pickedIds[0] ?? -1);
+      const sp = findPerm(state, src.id);
+      if (x && sp) {
+        x.tapped = true;
+        addTemp(sp, Math.max(0, power(x)), 0);
+        log(state, `${nm(state, x.obj)} si arruola: ${nm(state, sp.obj)} prende +${power(x)}/+0.`, player);
+      }
+      return;
+    }
+    case 'room12':
+      enterRoom12(state, player, src, ids[picks[0] ?? 0] ?? 0);
+      return;
+    case 'forge12': {
+      const x = findPerm(state, pickedIds[0] ?? -1);
+      if (x) addPlusCounters(state, x, 2);
+      return;
+    }
+    case 'trap12': {
+      const q = ids[picks[0] ?? 0];
+      if (q !== undefined) {
+        loseLife11(state, q, 5);
+        log(state, `${state.players[q].name} perde 5 punti vita (Trappola!).`, player);
+      }
+      return;
+    }
+    case 'arena12': {
+      const x = findPerm(state, pickedIds[0] ?? -1);
+      if (x) {
+        bag(x).goad = { by: player, turn: state.turn };
+        log(state, `${nm(state, x.obj)} viene provocata.`, player);
+      }
+      return;
+    }
+    case 'throne12': {
+      const o = p.library.find((x) => x.id === pickedIds[0]);
+      if (o) {
+        p.library.splice(p.library.indexOf(o), 1);
+        const perm = enterBattlefield(state, o, player);
+        addPlusCounters(state, perm, 3);
+        perm.ntBonus = { power: 0, toughness: 0, keywords: ['hexproof'], until: player };
+      }
+      rng(state).shuffle(p.library);
+      return;
+    }
+    case 'dredge12': {
+      const o = p.graveyard.find((x) => x.id === ids[picks[0] ?? 0]);
+      const n = o ? Number(X11OF(o)?.dredge ?? 0) : 0;
+      if (!o || p.library.length < n) {
+        NO_DREDGE12 = true;
+        try {
+          drawCards(state, player, 1);
+        } finally {
+          NO_DREDGE12 = false;
+        }
+        return;
+      }
+      dredge12(state, player, o, n);
+      return;
+    }
+    case 'kinship12': {
+      if (picks[0] !== 0) return;
+      const top = p.library[0];
+      if (top) log(state, `${p.name} rivela ${top.card.name} (affinità).`, player);
+      const inner = (item.effects.find((x): x is Effect & { kind: 'c9' } => x.kind === 'c9' && x.id === 'kinship12')?.inner) ?? scriptFor(src.card).triggers.flatMap((t) => t.effects).find((x): x is Effect & { kind: 'c9' } => x.kind === 'c9' && x.id === 'kinship12')?.inner ?? [];
+      resolveEffects(state, player, src, inner, []);
+      return;
+    }
+    case 'tributeOpp12': {
+      const q = ids[picks[0] ?? 0];
+      if (q !== undefined) tributeAsk12(state, q, src, player);
+      return;
+    }
+    case 'tributePay12': {
+      const x = findPerm(state, src.id);
+      const n = Number(X11OF(src)?.tribute ?? 1);
+      if (picks[0] === 0 && x) {
+        addPlusCounters(state, x, n);
+        log(state, `${p.name} paga il tributo: ${nm(state, x.obj)} prende ${n} segnalini +1/+1.`, player);
+        return;
+      }
+      log(state, `${p.name} non paga il tributo.`, player);
+      const inner = scriptFor(src.card).triggers.flatMap((t) => t.effects).find((x): x is Effect & { kind: 'c9' } => x.kind === 'c9' && x.id === 'tribute12')?.inner ?? [];
+      const ctl = x?.controller ?? src.owner;
+      pushStack(state, { id: state.nextId++, kind: 'trigger', source: src, controller: ctl, effects: inner, text: `${src.card.name}: il tributo non è stato pagato.` });
+      return;
+    }
+    case 'pair12': {
+      const a = findPerm(state, src.id);
+      const b = findPerm(state, pickedIds[0] ?? -1);
+      if (a && b) pair12(state, a, b);
+      return;
+    }
+    case 'cipherEncode12': {
+      const o = state.players.flatMap((q) => [...q.graveyard, ...q.exile]).find((x) => x.id === src.id);
+      const host = findPerm(state, pickedIds[0] ?? -1);
+      if (!o || !host) return;
+      fromZones(state, o);
+      state.players[o.owner].exile.push(o);
+      ((bag(host).ciphers ??= []) as number[]).push(o.id);
+      log(state, `${o.card.name} viene cifrata su ${nm(state, host.obj)}.`, player);
+      return;
+    }
+    case 'cipher12': {
+      const o = state.players.flatMap((q) => q.exile).find((x) => x.id === ids[0]);
+      if (picks[0] === 0 && o) castCopy12(state, player, o);
+      return;
+    }
+  }
+}
+
+let NO_DREDGE12 = false;
+
+function dredge12(state: GameState, player: PlayerId, o: CardObject, n: number) {
+  const p = state.players[player];
+  const milled = p.library.splice(0, n);
+  p.graveyard.push(...milled);
+  p.graveyard.splice(p.graveyard.indexOf(o), 1);
+  p.hand.push(o);
+  log(state, `${p.name} usa Dragare: macina ${n} carte e riprende ${o.card.name}.`, player);
+  if (milled.some(isLand)) gitrog11(state, player);
+}
+
+/** Dragare: prima di una pescata. True = la pescata è stata sostituita (o rimandata a una scelta). */
+function dredgeDraw12(state: GameState, player: PlayerId): boolean {
+  if (NO_DREDGE12) return false;
+  const p = state.players[player];
+  const cards = p.graveyard.filter((o) => (X11OF(o)?.dredge as number | undefined) !== undefined && p.library.length >= Number(X11OF(o)!.dredge));
+  if (!cards.length) return false;
+  if (p.isHuman) {
+    const src = cards[0];
+    askOpt10(state, player, src, { why: 'dredge12', options: ['Pesca normalmente', ...cards.map((o) => `Draga ${o.card.name} (macina ${X11OF(o)!.dredge})`)], min: 1, max: 1, ai: [0], ids: [-1, ...cards.map((o) => o.id)] }, 'peschi o usi Dragare?');
+    return true;
+  }
+  const best = bestFirst(cards)[0];
+  if (p.library.length > Number(X11OF(best)!.dredge) + 15) {
+    dredge12(state, player, best, Number(X11OF(best)!.dredge));
+    return true;
+  }
+  return false;
+}
+
+/** Lancia una copia di una carta senza pagarne il costo (Cifrare). */
+function castCopy12(state: GameState, player: PlayerId, o: CardObject) {
+  const copy: CardObject = { id: state.nextId++, card: o.card, owner: player, isCommander: false, isToken: true };
+  bag(copy).copy = true;
+  castFreeAsAbility(state, player, copy, 'Cifrare');
+}
+
+/** Accoppiare: due creature legate finché restano entrambe sotto il tuo controllo. */
+function pair12(state: GameState, a: Permanent, b: Permanent) {
+  bag(a).pair = b.obj.id;
+  bag(b).pair = a.obj.id;
+  log(state, `${nm(state, a.obj)} si accoppia con ${nm(state, b.obj)}.`, a.controller);
+}
+
+function soulbondEnter12(state: GameState, perm: Permanent) {
+  if (!isCreature(perm.obj)) return;
+  const ctl = perm.controller;
+  const unpaired = (x: Permanent) => isCreature(x.obj) && x.controller === ctl && !x.x11?.pair && x !== perm;
+  if (X11OF(perm.obj)?.soulbond) {
+    const cs = state.battlefield.filter(unpaired);
+    if (cs.length) pickPerms11(state, ctl, perm.obj, 'pair12', [...cs].sort((a, b) => permValue0(b) - permValue0(a)), 'con quale creatura la accoppi? (Nessuna = non accoppiare)', 0, 1, [0]);
+    return;
+  }
+  const sb = state.battlefield.find((x) => unpaired(x) && X11OF(x.obj)?.soulbond);
+  if (sb) askOpt10(state, ctl, sb.obj, { why: 'pair12', options: [`Accoppia con ${perm.obj.card.name}`, 'No'], min: 1, max: 1, ai: [0], ids: [perm.obj.id] }, `accoppi ${sb.obj.card.name} con ${perm.obj.card.name}?`);
+}
+
+/** Effetti statici dell'ondata 12 (accoppiamenti, Veicoli incantati). */
+function statics12(state: GameState, add: (id: number, b: EquipBonus) => void) {
+  for (const x of state.battlefield) {
+    const aura = state.battlefield.find((a) => a.attachedTo === x.obj.id && X11OF(a.obj)?.vehicleCreature);
+    if (aura && hasSubtype(x.obj, 'Vehicle') && !/\bCreature\b/.test(frontTypeLine(x.obj.card).split(' — ')[0])) {
+      bag(x.obj).tl = frontTypeLine(x.obj.card).replace(/^((?:Legendary )?Artifact)/, '$1 Creature');
+      bag(x.obj).vehTl = true;
+    } else if (x.obj.x11?.vehTl) {
+      delete x.obj.x11.tl;
+      delete x.obj.x11.vehTl;
+    }
+  }
+  for (const x of state.battlefield) {
+    const pid = x.x11?.pair as number | undefined;
+    if (pid === undefined) continue;
+    const o = findPerm(state, pid);
+    if (!o || o.controller !== x.controller || !isCreature(x.obj) || !isCreature(o.obj)) {
+      delete x.x11!.pair;
+      continue;
+    }
+    for (const src of [x, o]) {
+      const pb = X11OF(src.obj)?.pairBonus;
+      if (!pb) continue;
+      const b = JSON.parse(String(pb)) as { p: number; t: number; kws: Keyword[] };
+      // Il bonus di src vale per entrambe: lo applichiamo a x (o lo riceverà nel suo giro).
+      add(x.obj.id, { power: b.p, toughness: b.t, keywords: b.kws });
+    }
+  }
+}
+
+/** Dopo i bloccanti: Affliggere. */
+function blocked12(state: GameState, player: PlayerId, blocks: Block[]) {
+  for (const id of new Set(blocks.map((b) => b.attacker))) {
+    const a = findPerm(state, id);
+    const n = a ? Number(X11OF(a.obj)?.afflict ?? 0) : 0;
+    if (a && n) pushStack(state, { id: state.nextId++, kind: 'trigger', source: a.obj, controller: a.controller, effects: [{ kind: 'thatPlayer', what: 'loses', n }], text: `Affliggere ${n}: ${state.players[player].name} perde ${n} punti vita.`, subjectPlayer: player });
+  }
+}
+
+/** Regole di blocco dell'ondata 12. */
+function canBlock12(blocker: Permanent, attacker: Permanent): boolean {
+  const f = X11OF(attacker.obj);
+  if (!f) return true;
+  if (f.evadePowerMin !== undefined && power(blocker) >= Number(f.evadePowerMin)) return false;
+  if (f.evadeLessPower && power(blocker) < power(attacker)) return false;
+  return true;
+}
+
+/** "You have hexproof": i giocatori che non si possono bersagliare dagli avversari. */
+function playerHexproof12(state: GameState, pid: PlayerId, by: PlayerId): boolean {
+  return pid !== by && x11Perms(state, 'playerHexproof', pid).length > 0;
+}
+
+/** Quando un permanente entra (ondata 12). */
+function enter12(state: GameState, perm: Permanent) {
+  const o = perm.obj;
+  const f = X11OF(o);
+  if (f?.charge) o.charge = (o.charge ?? 0) + Number(f.charge);
+  const kicks = o.x11?.kicks as number | undefined;
+  if (f?.kickCharge && kicks) o.charge = (o.charge ?? 0) + Number(f.kickCharge) * kicks;
+  if (f?.kickPlus && kicks) addPlusCounters(state, perm, Number(f.kickPlus) * kicks);
+  if (f?.flashSac && o.x11?.flashCast) (st11(state).sacAtEnd ??= []).push(o.id);
+  soulbondEnter12(state, perm);
+}
+
+/** Fasatura: all'inizio del tuo turno i permanenti con fasatura escono di fase. */
+function phasing12(state: GameState, player: PlayerId) {
+  for (const x of state.battlefield.filter((y) => y.controller === player && !y.obj.token && X11OF(y.obj)?.phasing)) {
+    state.battlefield.splice(state.battlefield.indexOf(x), 1);
+    bag(x).phasedTurn = state.turn;
+    (state.phased ??= []).push(x);
+    log(state, `${nm(state, x.obj)} esce di fase.`, player);
+  }
+}
+
+/** Danno da combattimento a un giocatore: l'iniziativa passa, Cifrare. */
+function combatHit12(state: GameState, source: CardObject, pid: PlayerId) {
+  const x = findPerm(state, source.id);
+  if (!x) return;
+  const s = st12(state);
+  if (s.initiative === pid && x.controller !== pid) {
+    const hits = (s.hitTurn ??= {});
+    if (hits[x.controller] !== `${state.turn}:${state.step}`) {
+      hits[x.controller] = `${state.turn}:${state.step}`;
+      takeInitiative12(state, x.controller);
+    }
+  }
+  for (const id of (x.x11?.ciphers ?? []) as number[]) pushStack(state, { id: state.nextId++, kind: 'trigger', source: x.obj, controller: x.controller, effects: [C11('cipherCast12', id)], text: `Cifrare: puoi lanciare una copia della carta cifrata.` });
+}
+
+/** Una magia con Cifrare si è risolta: si può cifrare su una tua creatura. */
+export function cipherAfter12(state: GameState, player: PlayerId, o: CardObject): boolean {
+  if (!X11OF(o)?.cipher || o.isToken || o.x11?.copy) return false;
+  const cs = creaturesOf(state, player);
+  if (!cs.length) return false;
+  pickPerms11(state, player, o, 'cipherEncode12', [...cs].sort((a, b) => Number(hasKw(b.obj, 'flying') || statics(b).unblockable) - Number(hasKw(a.obj, 'flying') || statics(a).unblockable) || power(b) - power(a)), `cifri ${o.card.name} su una tua creatura?`, 0, 1, [0]);
+  return true;
+}
+
+/** Tributo: l'avversario sceglie se mettere i segnalini (l'IA li mette se la creatura resta piccola). */
+function tributeAsk12(state: GameState, opp: PlayerId, src: CardObject, ctl: PlayerId) {
+  void ctl;
+  const x = findPerm(state, src.id);
+  const n = Number(X11OF(src)?.tribute ?? 1);
+  const pay = !!x && power(x) + n <= 4;
+  askOpt10(state, opp, src, { why: 'tributePay12', options: [`Paga il tributo (${n} segnalini +1/+1 su ${src.card.name})`, 'Non pagare'], min: 1, max: 1, ai: [pay ? 0 : 1], ids: [] }, `paghi il tributo ${n}?`);
 }

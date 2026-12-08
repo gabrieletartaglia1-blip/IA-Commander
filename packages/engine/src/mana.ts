@@ -63,6 +63,7 @@ function x11Of(perm: Permanent) {
 
 /** Ondata 11: Chrome Mox, Springleaf Drum, Incubation Druid, Goldspan, High Tide. */
 function produces11(state: GameState, player: PlayerId, a: ManaAbility, perm?: Permanent): ManaSymbol[][] | undefined {
+  if (a.orChosen12) return perm?.chosenColor ? [[...a.produces[0], perm.chosenColor as ManaSymbol]] : a.produces;
   if (a.imprint11) {
     const cols = (perm?.x11?.imprintColors ?? []) as ManaSymbol[];
     return cols.length ? [[...cols]] : [];

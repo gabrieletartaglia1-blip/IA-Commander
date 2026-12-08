@@ -68,6 +68,8 @@ export interface ManaAbility {
   spendOnly?: string;
   /** Ondata 10: la magia pagata con questo mana non può essere neutralizzata. */
   spendUncounter?: boolean;
+  /** Ondata 12: un colore fisso oppure il colore scelto (Thriving, Gate). */
+  orChosen12?: boolean;
   /** Ondata 11: i colori della carta impressa (Chrome Mox). */
   imprint11?: boolean;
   /** Ondata 11: per usarla si TAPpa anche una tua creatura non TAPpata (Springleaf Drum). */
@@ -585,6 +587,8 @@ export type EntersTappedUnless =
   /** Ondata 11: controlli N o più altre terre di quel tipo; controlli una creatura leggendaria. */
   | { kind: 'landTypeCount'; type: string; n: number }
   | { kind: 'legendaryCreature' }
+  /** Ondata 12: un giocatore ha N o meno punti vita. */
+  | { kind: 'lowLife'; n: number }
   | { kind: 'never' };
 
 export function effectNeedsTarget(e: Effect): boolean {
@@ -728,7 +732,7 @@ export interface CardScript {
   /** Costo aggiuntivo: scarta N carte. */
   discardCost?: number;
   /** "{…}: Return ~ from your graveyard to your hand." */
-  graveReturn?: { cost: string; sorcery: boolean; battlefield?: boolean; eternalize11?: boolean };
+  graveReturn?: { cost: string; sorcery: boolean; battlefield?: boolean; eternalize11?: boolean; encore12?: boolean };
   /** Ondata 9: costo ridotto della carta stessa ("costs {1} less for each creature on the battlefield"). */
   selfCost?: string;
   /** "If you control a commander, you may cast ~ without paying its mana cost". */
@@ -784,6 +788,8 @@ export function normalizeText(card: Card, text: string, faceName?: string): stri
   t = t.replace(/\bthis (creature|artifact|enchantment|land|permanent|spell|planeswalker|card|aura|equipment|vehicle|class|spacecraft|saga|battle|siege|room|case|background|role|token|food|clue|treasure|attraction|contraption|fortification|curse|shrine|mount|ship|plan|sphere|shard|rune|cartouche|trap|lesson|adventure|omen|emblem)\b/gi, '~');
   // Spazi prima della punteggiatura lasciati dal testo di richiamo tolto ("you get {E}{E} (…).").
   t = t.replace(/ +([.,])/g, '$1');
+  // Vecchia formulazione di Soglia.
+  t = t.replace(/([Aa]s long as) there are seven or more cards in your graveyard/g, '$1 seven or more cards are in your graveyard');
   return t
     .split('\n')
     .map((l) => l.trim())
@@ -2722,6 +2728,7 @@ function parseEffects9b(s: string): Effect[] | undefined {
 
 /** Righe intere dell'ondata 11 (carte precise e meccaniche nuove). */
 function handleLine11(script: CardScript, l0: string, isSpell: boolean): boolean {
+  if (handleLine12(script, l0, isSpell)) return true;
   let m: RegExpExecArray | null;
   const x = (): X11 => (script.x11 ??= {});
   const st = script.statics;
@@ -3297,5 +3304,89 @@ function handleLine11(script: CardScript, l0: string, isSpell: boolean): boolean
   }
   if (/^Tiered$/.test(l0) && isSpell) return F('tiered');
   if ((m = /^Tiered • (\w+) — (\{[^}]*\}(?:\{[^}]*\})*) — (.+?) • (\w+) — (\{[^}]*\}(?:\{[^}]*\})*) — (.+?) • (\w+) — (\{[^}]*\}(?:\{[^}]*\})*) — (.+)$/.exec(l0))) return false;
+  return false;
+}
+
+// ───────────────────────── Ondata 12 ─────────────────────────
+
+const N12 = (w: string) => num(w);
+
+/** Righe dell'ondata 12: parole chiave e formule comuni in tutto il pool. */
+function handleLine12(script: CardScript, l0: string, isSpell: boolean): boolean {
+  let m: RegExpExecArray | null;
+  const x = (): X11 => (script.x11 ??= {});
+  const T = (t: Trigger) => { script.triggers.push(t); return true; };
+  const A = (a: ActivatedAbility) => { script.activated.push(a); return true; };
+  const S = (...e: Effect[]) => { script.spellEffects.push(...e); return true; };
+  const F = (k: string, v: string | number | boolean = true) => { x()[k] = v; return true; };
+  const NUM = NUM_RE;
+  if ((m = /^Enchant (.+)$/.exec(l0)) && !script.enchant && filterFrom(m[1]) && !/^(creature|creature you control|land|artifact|permanent|artifact or creature)$/.test(m[1])) { script.enchant = filterFrom(m[1]); return true; }
+  if (/^As long as enchanted permanent is a Vehicle, it's a creature in addition to its other types$/.test(l0)) return F('vehicleCreature');
+  if (/^As ~ enters(?: the battlefield)?, choose a color other than (white|blue|black|red|green)$/.test(l0)) { script.chooseColor = true; return true; }
+  if ((m = /^\{T\}: Add \{([WUBRG])\} or one mana of the chosen color$/.exec(l0))) { script.manaAbilities.push({ genericCost: 0, produces: [[m[1] as ManaSymbol]], orChosen12: true }); return true; }
+  if ((m = /^Kinship — At the beginning of your upkeep, you may look at the top card of your library\. If it shares a creature type with ~, you may reveal it\. If you do, (.+)$/.exec(l0))) {
+    const inner = parseEffects(m[1]);
+    if (!inner || inner.some(effectNeedsTarget)) return false;
+    return T(trig11('upkeep', [C9('kinship12', { inner })], l0));
+  }
+  if ((m = /^Tribute (\d+)$/.exec(l0))) return F('tribute', Number(m[1]));
+  if ((m = /^When ~ enters(?: the battlefield)?, if tribute wasn't paid, (.+)$/.exec(l0))) {
+    const inner = parseEffects(m[1].replace(/^it (gets|gains)/, '~ $1'));
+    if (!inner || inner.some(effectNeedsTarget)) return false;
+    return T(trig11('etb', [C9('tribute12', { n: Number(script.x11?.tribute ?? 1), inner })], l0));
+  }
+  if (/^At the beginning of your upkeep, if ~ is tapped, put a storage counter on it$/.test(l0)) return T(trig11('upkeep', [C9('storageAdd12')], l0));
+  if ((m = /^\{T\}, Remove any number of storage counters from ~: Add \{([WUBRGC])\} for each storage counter removed this way$/.exec(l0))) return A(act11(l0, '', [C9('storage12', { s: m[1] })], { tap: true }));
+  if ((m = /^Afterlife (\d+)$/.exec(l0))) return T(trig11('dies', [{ kind: 'token', n: Number(m[1]), power: 1, toughness: 1, name: 'Spirit', colors: ['W', 'B'], keywords: ['flying'] }], l0));
+  if ((m = /^Annihilator (\d+)$/.exec(l0))) return T(trig11('attacks', [C9('annihilator12', { n: Number(m[1]) })], l0));
+  if ((m = /^Dredge (\d+)$/.exec(l0))) return F('dredge', Number(m[1]));
+  if ((m = /^Encore ((?:\{[^}]+\})+)$/.exec(l0))) { script.graveReturn = { cost: m[1], sorcery: true, encore12: true }; return true; }
+  if (/^Jump-start$/.test(l0) && isSpell) return F('jumpstart');
+  if (/^Phasing$/.test(l0)) return F('phasing');
+  if (/^Soulbond$/.test(l0)) return F('soulbond');
+  if (/^Cipher$/.test(l0) && isSpell) return F('cipher');
+  if (/^Enlist$/.test(l0)) return T(trig11('attacks', [C9('enlist12')], l0));
+  if ((m = /^Multikicker ((?:\{[^}]+\})+)$/.exec(l0))) { script.kicker = m[1]; return F('multikicker'); }
+  if ((m = new RegExp(`^~ enters(?: the battlefield)? with ${NUM} (\\+1/\\+1|charge) counters? on it for each time it was kicked$`).exec(l0))) return F(m[2] === 'charge' ? 'kickCharge' : 'kickPlus', N12(m[1]));
+  if ((m = new RegExp(`^~ enters(?: the battlefield)? with ${NUM} charge counters? on it$`).exec(l0))) return F('charge', N12(m[1]));
+  if ((m = /^~ can't be blocked by creatures with power (\d+) or greater$/.exec(l0))) return F('evadePowerMin', Number(m[1]));
+  if (/^Creatures with power less than ~'s power can't block it$/.test(l0)) return F('evadeLessPower');
+  if ((m = /^~ enters(?: the battlefield)? tapped unless a player has (\d+) or less life$/.exec(l0))) { script.entersTappedUnless = { kind: 'lowLife', n: Number(m[1]) }; return true; }
+  if (/^Enchant creature or Vehicle$/.test(l0)) { script.enchant = filterFrom('artifact or creature'); return true; }
+  if (/^You have hexproof$/.test(l0)) return F('playerHexproof');
+  if ((m = /^Afflict (\d+)$/.exec(l0))) return F('afflict', Number(m[1]));
+  if ((m = new RegExp(`^(?:When ~ enters(?: the battlefield)?, )?[Ss]upport ${NUM}$`).exec(l0))) {
+    const e = C9('support12', { n: N12(m[1]), s: isSpell ? 'any' : 'other' });
+    return isSpell ? S(e) : T(trig11('etb', [e], l0));
+  }
+  if ((m = new RegExp(`^When ~ enters(?: the battlefield)?, tap target creature an opponent controls and put ${NUM} stun counters? on it$`).exec(l0))) return T(trig11('etb', [{ kind: 'tap', target: "creature you don't control" } as Effect, { kind: 'stun', target: 'permanent', n: N12(m[1]), same: true }], l0));
+  if ((m = new RegExp(`^Tap up to ${NUM} target creatures$`).exec(l0))) {
+    const e = C9('tapUpTo12', { n: N12(m[1]) });
+    return isSpell ? S(e) : false;
+  }
+  if ((m = /^((?:\{[^}]+\})+): Enchanted creature gets \+(\d+)\/\+(\d+) until end of turn$/.exec(l0))) return A(act11(l0, m[1], [C9('pumpEnchanted12', { n: Number(m[2]), m: Number(m[3]) })]));
+  if ((m = /^~ deals (\d+) damage to each creature and each player$/.exec(l0))) {
+    const e: Effect[] = [{ kind: 'damageEachCreature', n: Number(m[1]) }, C9('damageEachPlayer12', { n: Number(m[1]) })];
+    return isSpell ? S(...e) : false;
+  }
+  if ((m = /^Whenever you draw your second card each turn, (.+)$/.exec(l0))) {
+    const eff = parseEffects(m[1]);
+    return eff ? T(trig11('draw', eff, l0, { filter: { whose: 'you', nth11: 2 } })) : false;
+  }
+  if (/^Gain control of target creature until end of turn\. Untap that creature\. It gains haste until end of turn$/.test(l0) && isSpell) return S({ kind: 'threaten', target: 'creature' });
+  if (/^When ~ enters(?: the battlefield)?, you take the initiative$/.test(l0)) return T(trig11('etb', [C9('initiative12')], l0));
+  if (/^You take the initiative$/.test(l0) && isSpell) return S(C9('initiative12'));
+  if (/^You may cast ~ as though it had flash\. If you cast it any time a sorcery couldn't have been cast, the controller of the permanent it becomes sacrifices it at the beginning of the next cleanup step$/.test(l0)) return F('flashSac');
+  if ((m = /^As long as ~ is paired with another creature, (?:each of those creatures|both creatures) (?:has|have|gets?) (.+)$/.exec(l0))) {
+    const r = m[1];
+    let pm: RegExpExecArray | null;
+    let p = 0, t = 0;
+    let kwText = r;
+    if ((pm = /^([+-]\d+)\/([+-]\d+)(?: and (?:has|have) (.+))?$/.exec(r))) { p = Number(pm[1]); t = Number(pm[2]); kwText = pm[3] ?? ''; }
+    const kws = kwText ? parseKeywordList(kwText) : [];
+    if (!kws) return false;
+    x().pairBonus = JSON.stringify({ p, t, kws });
+    return true;
+  }
   return false;
 }

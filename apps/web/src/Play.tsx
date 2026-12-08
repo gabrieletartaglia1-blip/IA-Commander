@@ -68,6 +68,7 @@ import {
   addCostUsable11,
   maxActX11,
   extraCombats11,
+  initiative12,
 } from '@iac/engine';
 import type { ActivatedAbility, Attack, Block, CardObject, Choice, Effect, GameState, ManaSymbol, Permanent, PlayerId, PlayerSetup, StackItem, TargetRef } from '@iac/engine';
 import { CardPreview, ManaCost } from './Mana.tsx';
@@ -186,7 +187,7 @@ type Mode =
       resolveMode?: number;
     }
   /** Carta in mano con più scelte: lanciarla (in un modo, con X o kicker) o ciclarla. */
-  | { kind: 'handMenu'; obj: CardObject; castable: boolean; cyclable: boolean; x: number; kicked: boolean; buyback?: boolean; morph?: boolean; offspring?: boolean; casualty?: boolean; bargain?: boolean }
+  | { kind: 'handMenu'; obj: CardObject; castable: boolean; cyclable: boolean; x: number; kicked: boolean; kicks?: number; buyback?: boolean; morph?: boolean; offspring?: boolean; casualty?: boolean; bargain?: boolean }
   /** Abilità modale in cima alla pila: scegli il modo. */
   | { kind: 'resolveMode' }
   | { kind: 'payLife'; obj: CardObject; n: number }
@@ -221,11 +222,14 @@ interface CastOpts {
   alt10?: boolean;
   /** Ondata 11: quale costo aggiuntivo. */
   addCost11?: number;
+  /** Ondata 12: quante volte il multikicker. */
+  kicks11?: number;
   /** Vittima/Patteggiare: chiedere cosa sacrificare. */
   askCasualty?: boolean;
   askBargain?: boolean;
 }
 
+const UNDERCITY = ['Entrata segreta', 'Forgia', 'Pozzo perduto', 'Trappola!', 'Arena', 'Nascondiglio', 'Archivi', 'Catacombe', 'Trono dei Tre Morti'];
 const ADD_COST11: Record<string, string> = { sacArtifact: 'sacrificando un artefatto', discard: 'scartando una carta', life5: 'pagando 5 punti vita', life3: 'pagando 3 punti vita', mana2: 'pagando {2} in più' };
 
 /** Le scelte del lancio come campi dell'azione 'cast'. */
@@ -239,6 +243,7 @@ function castFields(castMode: number | undefined, o: CastOpts) {
     ...(o.evoke && { evoke: true }),
     ...(o.alt10 && { alt10: true }),
     ...(o.addCost11 !== undefined && { addCost11: o.addCost11 }),
+    ...(o.kicks11 && { kicks11: o.kicks11 }),
     ...(o.dash && { dash: true }),
     ...(o.entwine && { entwine: true }),
     ...(o.exile && { exile: o.exile }),
@@ -615,7 +620,7 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
                   {inCZ && <span className="tile-badge">Zona di comando{commanderTax(me, o) ? ` · tassa +${commanderTax(me, o)}` : ''}</span>}
                   {inGY && castable.has(o.id) && <span className="tile-badge">{graveBadge(s, o)}</span>}
                   {inGY && !castable.has(o.id) && unearthIds.has(o.id) && <span className="tile-badge">Dissotterra {scriptFor(o.card).unearth}</span>}
-                  {inGY && !castable.has(o.id) && !unearthIds.has(o.id) && graveIds.has(o.id) && <span className="tile-badge">{scriptFor(o.card).graveReturn?.eternalize11 ? "Eternare" : "Riprendi in mano"} {scriptFor(o.card).graveReturn?.cost}</span>}
+                  {inGY && !castable.has(o.id) && !unearthIds.has(o.id) && graveIds.has(o.id) && <span className="tile-badge">{scriptFor(o.card).graveReturn?.eternalize11 ? "Eternare" : scriptFor(o.card).graveReturn?.encore12 ? "Bis" : "Riprendi in mano"} {scriptFor(o.card).graveReturn?.cost}</span>}
                   {me.library[0] === o && <span className="tile-badge">Cima del grimorio</span>}
                   {!me.exile.includes(o) && impulseCards10(s, ME).includes(o) && <span className="tile-badge">Esiliata: giocala in questo turno</span>}
                   {me.exile.includes(o) && <span className="tile-badge">{impulseCards10(s, ME).includes(o) ? 'Esiliata: giocala in questo turno' : o.prepCopyOf !== undefined ? 'Preparata: copia della magia' : (s.warped ?? []).some((w) => w.obj === o.id) ? 'Curvatura: lanciala dall\'esilio' : altCast(s, o) === 'foretold' ? `Predetta: ${scriptFor(o.card).foretell}` : 'Complottata: gratis'}</span>}
@@ -669,7 +674,7 @@ function graveBadge(s: GameState, o: CardObject): string {
     case 'escape':
       return `Fuga ${escapeOf11(s, o)?.cost} (esili ${escapeOf11(s, o)?.n} carte)`;
     case 'grave11':
-      return 'Lanciabile dal cimitero';
+      return sc.x11?.jumpstart ? 'Jump-start: lancia dal cimitero scartando una carta' : 'Lanciabile dal cimitero';
     case 'disturb':
       return `Disturbare ${sc.disturb}`;
     default:
@@ -887,7 +892,7 @@ function Controls({
     const n = modeCount(mode.obj);
     const cyc = sc.cycling;
     const top = maxX(s, ME, mode.obj, mode.kicked);
-    const opts: CastOpts = { ...((sc.xCount || sc.xLife) && { x: Math.min(mode.x, top) }), ...(mode.kicked && { kicked: true }), ...(mode.buyback && { buyback: true }), ...(mode.offspring && { offspring: true }), ...(mode.casualty && { askCasualty: true }), ...(mode.bargain && { askBargain: true }) };
+    const opts: CastOpts = { ...((sc.xCount || sc.xLife) && { x: Math.min(mode.x, top) }), ...(mode.kicked && { kicked: true }), ...(mode.kicks && { kicks11: mode.kicks }), ...(mode.buyback && { buyback: true }), ...(mode.offspring && { offspring: true }), ...(mode.casualty && { askCasualty: true }), ...(mode.bargain && { askBargain: true }) };
     const inHand = s.players[ME].hand.includes(mode.obj);
     return (
       <>
@@ -898,7 +903,12 @@ function Controls({
             <span className="muted small">(max {top})</span>
           </label>
         )}
-        {mode.castable && sc.kicker && (
+        {mode.castable && sc.kicker && sc.x11?.multikicker && (
+          <label className="x-pick">
+            Multikicker {sc.kicker} × <input type="number" min={0} max={10} value={mode.kicks ?? 0} onChange={(e) => setMode({ ...mode, kicks: Math.max(0, Math.min(10, Number(e.target.value) || 0)) })} />
+          </label>
+        )}
+        {mode.castable && sc.kicker && !sc.x11?.multikicker && (
           <label className="x-pick">
             <input type="checkbox" checked={mode.kicked} onChange={(e) => setMode({ ...mode, kicked: e.target.checked, x: maxX(s, ME, mode.obj, e.target.checked) })} /> Kicker {sc.kicker}
           </label>
@@ -1271,6 +1281,8 @@ function PlayerArea({
       <div className="player-head" onClick={onPlayer}>
         <span className="player-name">{p.name}</span>
         <span className="life" title="Punti vita">♥ {p.life}</span>
+        {initiative12(s) === id && <span className="tile-badge" title="Ha l'iniziativa: nel suo mantenimento avanza nella Sottocittà">👑 Iniziativa</span>}
+        {p.x11?.undercity !== undefined && <span className="muted small" title="Stanza della Sottocittà">🗝 {UNDERCITY[p.x11.undercity as number]}</span>}
         <span className="muted small" title="Carte in mano · nel grimorio · nel cimitero">
           ✋{p.hand.length} · 📚{p.library.length}
         </span>

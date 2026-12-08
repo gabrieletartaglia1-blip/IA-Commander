@@ -261,7 +261,11 @@ function castOptions(state: GameState, me: PlayerId): Option[] {
     const hand = state.players[me].hand.includes(obj);
     if (s.blitz && hand && planCast(state, me, obj, { blitz: true })) variants.push({ kicked: false, x: 0, extra: { blitz: true } });
     if (s.warp && hand && !planCast(state, me, obj) && planCast(state, me, obj, { warp: true })) variants.push({ kicked: false, x: 0, extra: { warp: true } });
-    if (s.kicker && planCast(state, me, obj, { kicked: true })) variants.push({ kicked: true, x: maxX(state, me, obj, true) });
+    if (s.kicker && s.x11?.multikicker) {
+      let k = 0;
+      while (k < 10 && planCast(state, me, obj, { kicks11: k + 1 })) k++;
+      if (k > 0) variants.push({ kicked: false, x: 0, extra: { ...base, kicks11: k } });
+    } else if (s.kicker && planCast(state, me, obj, { kicked: true })) variants.push({ kicked: true, x: maxX(state, me, obj, true) });
     if (s.evoke && state.players[me].hand.includes(obj) && planCast(state, me, obj, { evoke: true })) variants.push({ kicked: false, x: 0, evoke: true });
     let best: Option | undefined;
     for (const v of variants) {
@@ -274,7 +278,7 @@ function castOptions(state: GameState, me: PlayerId): Option[] {
 }
 
 /** Valuta una carta lanciata con queste scelte (kicker, X): il miglior modo e i bersagli. */
-type Extra = { alt10?: boolean; blitz?: boolean; warp?: boolean; offspring?: boolean; casualty?: number; bargain?: number };
+type Extra = { kicks11?: number; alt10?: boolean; blitz?: boolean; warp?: boolean; offspring?: boolean; casualty?: number; bargain?: number };
 
 function castOption(state: GameState, me: PlayerId, obj: CardObject, kicked: boolean, x: number, evoke = false, extra: Extra = {}): Option | undefined {
   {
