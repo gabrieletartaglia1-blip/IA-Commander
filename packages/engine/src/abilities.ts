@@ -342,6 +342,9 @@ export interface Anthem extends EquipBonus {
   chosenType?: boolean;
   /** Solo le creature di questo tipo ("Other Elves you control…"). */
   subtype?: string;
+  /** Ondata 17: filtro a parole e parola chiave richiesta. */
+  spec17?: string;
+  kw17?: string;
   /** Solo da questa soglia in su (Classi). */
   gate?: Gate;
 }
@@ -869,7 +872,9 @@ export interface FilterSpec {
   notSubtype?: string;
   notColor?: string;
   colored?: boolean;
-  who?: 'you' | 'opponent' | 'notYou';
+  who?: 'you' | 'opponent' | 'notYou' | 'defending17';
+  /** Ondata 17: ha subito danno in questo turno. */
+  damaged17?: boolean;
   mvMin?: number;
   mvMax?: number;
   powerMin?: number;
@@ -915,6 +920,8 @@ export function filterSpec(f: string): FilterSpec | undefined {
   take(/ with power (\d+) or (greater|less)$/, (x) => (x[2] === 'greater' ? (spec.powerMin = Number(x[1])) : (spec.powerMax = Number(x[1]))));
   take(/ that's one or more colors$/, () => (spec.colored = true));
   take(/ other than ~$/, () => (spec.other = true));
+  take(/ that was dealt damage this turn$/, () => (spec.damaged17 = true));
+  take(/ defending player controls$/, () => (spec.who = 'defending17'));
   take(/ (an opponent controls|you control|you don't control)$/, (x) => (spec.who = x[1] === 'you control' ? 'you' : x[1] === 'an opponent controls' ? 'opponent' : 'notYou'));
   take(/,? or creature with flying$/, () => (spec.flyingCreature = true));
   take(/^tapped /, () => (spec.tapped = true));
@@ -968,6 +975,7 @@ export function filterSpec(f: string): FilterSpec | undefined {
 
 /** Un numero che dipende dal gioco ("for each creature you control", "equal to the number of lands you control"). */
 export function countSpecOk(c: string): boolean {
+  if (c.startsWith('c17:')) return true;
   return /^(?:the number of )?(?:(?:green|white|blue|black|red) )?(creatures?|lands?|artifacts?|planeswalkers?|[A-Z][a-z]+s?) you control$/.test(c) || /^(?:the number of )?(creature|instant and sorcery|land|artifact)? ?cards in your (graveyard|hand)$/.test(c) || c === 'your life total' || c === 'the greatest power among creatures you control';
 }
 
@@ -999,6 +1007,7 @@ function filterMap(t: string): PermanentFilter | undefined {
 export function parseEffectSentence(sentence: string): Effect[] | undefined {
   const s = sentence.trim().replace(/\.$/, '').replace(/\b[Uu]p to one target\b/g, (x) => (x[0] === 'U' ? 'Target' : 'target'));
   let m: RegExpExecArray | null;
+  if (/protection from the color of your choice until end of turn$/.test(s)) return parseEffect17(s);
   { const w10 = /^[A-Z]/.test(s) ? parseEffect10(s) : undefined; if (w10) return w10; }
   if ((m = new RegExp(`^Each player draws ${NUM_RE} cards?$`).exec(s))) return [{ kind: 'playerDraw', n: num(m[1]), who: 'each' }];
   if ((m = new RegExp(`^Target player draws ${NUM_RE} cards?$`).exec(s))) return [{ kind: 'playerDraw', n: num(m[1]), who: 'target' }];
@@ -1256,7 +1265,7 @@ function parseEffectMore(s: string): Effect[] | undefined {
       return [{ kind: 'token', n: num(qt[1]), power: Number(qt[2] || 0), toughness: Number(qt[3] || 0), colors, name: qt[5].trim(), keywords: kws as Keyword[], text: inner }];
     }
   }
-  return CUSTOM_LINES[s] ?? parseEffect9(s) ?? parseEffect16(s);
+  return CUSTOM_LINES[s] ?? parseEffect9(s) ?? parseEffect16(s) ?? parseEffect17(s);
 }
 
 /** Effetti scritti apposta per una frase precisa (soprattutto abilità finali dei planeswalker). */
@@ -3946,6 +3955,7 @@ export function fallback16(script: CardScript, line: string, isSpell: boolean, c
 function fallback16b(script: CardScript, line: string, isSpell: boolean): boolean {
   const l0 = line.replace(/\.$/, '');
   if (tail16(script, l0, isSpell)) return true;
+  if (fallback17(script, l0, isSpell)) return true;
   if (isSpell) return false;
   const m = /^((?:When|Whenever|At) [^,]+), (.+)$/.exec(l0);
   if (!m) return false;
@@ -4046,6 +4056,121 @@ export function parseEffect16(s0: string): Effect[] | undefined {
   if ((m = new RegExp(`^Create ${NUM_RE} tapped (\\d+)/(\\d+) (.+)$`).exec(s))) {
     const inner = parseEffectSentence(`Create ${m[1]} ${m[2]}/${m[3]} ${m[4]}`);
     if (inner && inner.length === 1 && inner[0].kind === 'token') return [C9('tappedTok16', { inner })];
+  }
+  return undefined;
+}
+
+// ————— Ondata 17: conteggi, "quella creatura", ritorni dal cimitero, signori, scambi —————
+
+/** Parola al singolare (creatures → creature, Elves → Elf). */
+function sing17(w: string): string {
+  if (/^(Elves|Dwarves|Wolves)$/.test(w)) return w.replace(/ves$/, 'f');
+  if (/ies$/.test(w) && w.length > 4) return w.replace(/ies$/, 'y');
+  if (/(ss|us)$/.test(w)) return w;
+  return w.replace(/s$/, '');
+}
+
+/** Un conteggio a parole ("creature you control", "cards in your hand", "+1/+1 counter on ~"): la forma normalizzata, o undefined. */
+export function count17(c0: string): string | undefined {
+  const c = c0.trim().replace(/^the number of /, '');
+  let m: RegExpExecArray | null;
+  if ((m = /^(other )?(.+?) (you control|on the battlefield|your opponents control|an opponent controls)$/.exec(c))) {
+    const spec = m[2].split(' ').map(sing17).join(' ').replace(/ and\/or /g, ' or ').replace(/ and /g, ' or ');
+    const kw = / with (flying|trample|deathtouch|defender|reach|first strike|haste|lifelink|menace|vigilance)$/.exec(spec);
+    const body = kw ? spec.slice(0, kw.index) : spec;
+    if (!spec16Ok(body)) return undefined;
+    return `perm|${m[1] ? 'other' : ''}|${m[3]}|${body}|${kw?.[1] ?? ''}`;
+  }
+  if ((m = /^(?:(.+?) )?cards? in (your hand|your graveyard|all graveyards|target opponent's graveyard)$/.exec(c))) {
+    const spec = (m[1] ?? '').split(' ').map(sing17).join(' ').replace(/ and\/or /g, ' or ').replace(/ and /g, ' or ');
+    if (spec && !spec16Ok(spec)) return undefined;
+    return `zone|${m[2]}|${spec}`;
+  }
+  if ((m = /^(\+1\/\+1|charge|[a-z]+) counters? on (~|it|that creature)$/.exec(c))) return `ctr|${m[1]}`;
+  if ((m = /^(Aura|Equipment|Aura and Equipment|Aura or Equipment) attached to (~|it)$/.exec(c))) return `att|${m[1]}`;
+  if (/^opponents? you have$/.test(c)) return 'opps';
+  return undefined;
+}
+
+/** Signori con un filtro a parole ("Other green creatures you control get +1/+1", "Other creatures you control with flying…"). */
+function anthem17(l: string): Anthem | undefined {
+  const m = /^(Other )?(.*?)creatures you control( with [a-z ]+)? get ([+-]\d+)\/([+-]\d+)(?: and have (.+))?$/.exec(l);
+  if (!m) return undefined;
+  const spec = m[2].trim();
+  if (spec && !spec16Ok(spec)) return undefined;
+  const kw = m[3] ? /^ with (flying|trample|deathtouch|defender|reach|first strike|haste|lifelink|menace|vigilance)$/.exec(m[3]) : null;
+  if (m[3] && !kw) return undefined;
+  const kws = m[6] ? parseKeywordList(m[6]) : [];
+  if (!kws) return undefined;
+  return { others: !!m[1], power: Number(m[4]), toughness: Number(m[5]), keywords: kws, spec17: `${spec}${spec ? ' ' : ''}creature`, ...(kw && { kw17: kw[1] }) } as Anthem;
+}
+
+/** Righe intere dell'ondata 17 (ultima possibilità). */
+function fallback17(script: CardScript, l0: string, isSpell: boolean): boolean {
+  let m: RegExpExecArray | null;
+  const x = (): X11 => (script.x11 ??= {});
+  if (!isSpell) {
+    const a = anthem17(l0);
+    if (a) { script.anthems.push(a); return true; }
+    // Forza dinamica: "~ gets +1/+1 for each …", "Equipped creature gets +1/+1 for each …".
+    if ((m = /^(~|Equipped creature|Enchanted creature) gets \+(\d+)\/\+(\d+) for each (.+?)(?: and has (.+))?$/.exec(l0))) {
+      const cnt = count17(m[4]);
+      const kws = m[5] ? parseKeywordList(m[5]) : [];
+      if (cnt && kws) {
+        x().dyn17 = JSON.stringify({ who: m[1] === '~' ? 'self' : 'att', p: Number(m[2]), t: Number(m[3]), cnt, kws });
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/** Frasi d'effetto dell'ondata 17 (dopo quelle dell'ondata 16). */
+export function parseEffect17(s: string): Effect[] | undefined {
+  let m: RegExpExecArray | null;
+  let f: PermanentFilter | undefined;
+  // "Quella creatura" / "it": il bersaglio precedente o l'oggetto dell'innesco.
+  if ((m = /^(Destroy|Exile|Tap|Untap) (that creature|that permanent|it)( at end of combat)?$/.exec(s))) return [C9('subj17', { s: `${m[1].toLowerCase()}${m[3] ? 'Eoc' : ''}`, m: m[2] === 'it' ? 1 : 0 })];
+  if ((m = /^~ deals (\d+) damage to (that creature|it)$/.exec(s))) return [C9('subj17', { s: 'damage', n: Number(m[1]), m: m[2] === 'it' ? 1 : 0 })];
+  if ((m = /^That creature gets ([+-]\d+)\/([+-]\d+) until end of turn$/.exec(s))) return [C9('subj17', { s: 'pump', n: Number(m[1]), m: Number(m[2]) })];
+  if ((m = /^Return (that creature|it) to its owner's hand$/.exec(s))) return [C9('subj17', { s: 'bounce', m: m[1] === 'it' ? 1 : 0 })];
+  if ((m = /^Sacrifice (?:it|~)( at end of combat| at the beginning of the next end step)$/.exec(s))) return [C9('sacLater17', { s: m[1].includes('combat') ? 'eoc' : 'end' })];
+  if ((m = /^Exile (?:it|~) at the beginning of the next end step$/.exec(s))) return [C9('sacLater17', { s: 'exileEnd' })];
+  // "… for each …": lo stesso effetto moltiplicato.
+  if ((m = /^(.+) for each (.+)$/.exec(s))) {
+    const cnt = count17(m[2]);
+    const base = cnt ? parseEffectSentence(m[1]) : undefined;
+    if (cnt && base && base.length === 1 && 'n' in base[0] && typeof base[0].n === 'number' && base[0].n !== X_N && !('count' in base[0] && base[0].count)) return [{ ...base[0], count: `c17:${cnt}` } as Effect];
+  }
+  if ((m = /^(.+?) equal to (?:the number of )?(.+)$/.exec(s)) && !/\b(power|toughness|mana value|life)\b/.test(m[2])) {
+    const cnt = count17(m[2]);
+    const base = cnt ? parseEffectSentence(m[1].replace(/^You gain life$/, 'You gain 1 life').replace(/^~ deals damage to/, '~ deals 1 damage to').replace(/^Draw cards$/, 'Draw a card').replace(/^Each opponent loses life$/, 'Each opponent loses 1 life').replace(/^Mill cards$/, 'Mill a card')) : undefined;
+    if (cnt && base && base.length === 1 && 'n' in base[0] && base[0].n === 1) return [{ ...base[0], count: `c17:${cnt}` } as Effect];
+  }
+  // Scambia forza e costituzione.
+  if ((m = /^Switch target (.+?)'s power and toughness until end of turn$/.exec(s)) && (f = filterFrom(m[1]))) return [C9('switch17', { target: f })];
+  if (/^Switch ~'s power and toughness until end of turn$/.test(s)) return [C9('switch17')];
+  // "… and can't be blocked this turn".
+  if ((m = /^(.+) and can't be blocked this turn$/.exec(s))) {
+    const base = parseEffectSentence(`${m[1]} until end of turn`) ?? parseEffectSentence(m[1].replace(/ until end of turn$/, '') + ' until end of turn');
+    if (base && base.length === 1 && base[0].kind === 'pump') return [base[0], C9('unblock17', { m: base[0].target ? 0 : 1 })];
+  }
+  if ((m = /^(~|Target creature(?: you control)?|Enchanted creature|Equipped creature) gains protection from the color of your choice until end of turn$/.exec(s))) {
+    return [C9('protChoice17', { s: m[1] === '~' ? 'self' : /^Target/.test(m[1]) ? 'target' : 'att', ...(/^Target/.test(m[1]) && { target: m[1].includes('you control') ? 'creature you control' : 'creature' }) })];
+  }
+  if (/^~ can attack this turn as though it didn't have defender$/.test(s)) return [C9('noDefender17')];
+  if ((m = /^Target (.+?) deals damage to itself equal to its power$/.exec(s)) && (f = filterFrom(m[1]))) return [C9('selfHit17', { target: f })];
+  if (/^If (?:a|that|one) creature(?: or planeswalker)?(?: dealt damage(?: this way| by ~ this turn))? would die this turn, exile it instead$/.test(s) || /^If (?:that creature|that permanent|it) would die this turn, exile it instead$/.test(s)) return [C9('exileDie17')];
+  if (/^If that spell is countered this way, exile it instead of putting it into its owner's graveyard$/.test(s)) return [C9('ctrMove17', { s: 'exile' })];
+  if (/^If that spell is countered this way, put it on top of its owner's library instead of into that player's graveyard$/.test(s)) return [C9('ctrMove17', { s: 'top' })];
+  // Copie di sé e popolare.
+  if ((m = new RegExp(`^Create ${NUM_RE} tokens? that(?:'s| are) (?:a )?cop(?:y|ies) of ~$`).exec(s))) return [C9('copySelf17', { n: num(m[1]) })];
+  if (/^Populate$/.test(s)) return [C9('populate17')];
+  // Ritorno di sé stessa dal cimitero (l'innesco funziona dal cimitero).
+  if ((m = /^(?:You may )?[Rr]eturn ~ from your graveyard to (your hand|the battlefield)( tapped)?$/.exec(s))) return [C9('graveSelf17', { m: m[1] === 'your hand' ? 0 : m[2] ? 2 : 1 })];
+  if ((m = /^Other creatures you control get ([+-]\d+)\/([+-]\d+)(?: and gain (.+?))? until end of turn$/.exec(s))) {
+    const kws = m[3] ? parseKeywordList(m[3]) : [];
+    if (kws) return [C9('pumpOthers17', { n: Number(m[1]), m: Number(m[2]), s: kws.join(',') })];
   }
   return undefined;
 }
