@@ -1045,6 +1045,13 @@ export function parseEffectSentence(sentence: string): Effect[] | undefined {
   const n = sentence.replace(/ of their choice\b/g, '').replace(/\b([Aa])nother target (?!player|opponent|spell)/g, (_x, a: string) => (a === 'A' ? 'Target another ' : 'target another '));
   const r3 = n !== sentence ? parseEffectSentence0(n) : undefined;
   if (r3) return r3;
+  // Ondata 19: "If <condizione>, <effetto>" (senza "instead").
+  const cf = /^If (.+?), (.+?)\.?$/s.exec(sentence.trim());
+  if (cf && !/\binstead\b/.test(cf[2]) && !/^(?:you do|you don't|they do|they don't|that player does|that player doesn't|it was kicked|~ was kicked)$/.test(cf[1])) {
+    const c = cond18(cf[1]);
+    const inner = c ? parseEffectSentence(`${cf[2][0].toUpperCase()}${cf[2].slice(1)}`) : undefined;
+    if (c && inner?.length) return [C9('if19', { s: JSON.stringify({ s: c, k: inner.length }) }), ...inner];
+  }
   // Ondata 19: "Until end of turn, X" = "X until end of turn"; "This turn, X" = "X this turn".
   const ue = /^(Until end of turn|This turn), (.+?)\.?$/s.exec(sentence.trim());
   if (ue && !/\b(?:whenever|when|at the beginning|you may)\b/i.test(ue[2])) {
@@ -1370,7 +1377,7 @@ export const CUSTOM_TARGETS: Record<string, PermanentFilter | 'player' | 'oppone
 };
 
 function parseEquipBonus(line: string): EquipBonus | undefined {
-  const l = line.replace(/\.$/, '').replace(/^Enchanted creature/, 'Equipped creature');
+  const l = line.replace(/\.$/, '').replace(/^Enchanted (?:creature|land|permanent|artifact)\b/, 'Equipped creature');
   if (/^Equipped creature can't attack or block(?:, and its activated abilities can't be activated)?$/.test(l)) return { power: 0, toughness: 0, keywords: [], cantAttackOrBlock: true };
   if (/^Equipped creature can't block$/.test(l)) return { power: 0, toughness: 0, keywords: [], cantBlock: true };
   if (/^Equipped creature can't attack$/.test(l)) return { power: 0, toughness: 0, keywords: [], cantAttack15: true };
@@ -1400,7 +1407,7 @@ function parseEquipBonus(line: string): EquipBonus | undefined {
 
 /** Ondata 19: "Equipped creature gets +N/+N, has X and "…", and is a Y in addition to its other types". */
 function equipBonus19(l: string): EquipBonus | undefined {
-  const m = /^Equipped creature (?:gets ([+-]\d+)\/([+-]\d+))?(?:(?:,| and)? (?:has|have) (.+?))?(?:,? and is (?:an? )?(.+?) in addition to its other (?:creature )?types)?$/.exec(l);
+  const m = /^Equipped creature ?(?:gets ([+-]\d+)\/([+-]\d+))?(?:(?:,| and)? ?(?:has|have) (.+?))?(?:,? and is (?:an? )?(.+?) in addition to its other (?:creature )?types)?$/.exec(l);
   if (!m || (!m[1] && !m[3] && !m[4])) return undefined;
   const kq = m[3] ? kwq19(m[3]) : { kws: [], grants: [] };
   if (!kq) return undefined;
@@ -3901,8 +3908,14 @@ function handleLine15(script: CardScript, l0: string, isSpell: boolean): boolean
   if ((m = /^Storied$/.exec(l0))) return F('storied15');
   if ((m = /^All ([A-Z][a-z]+?)s?(?: creatures)? (?:get ([+-]\d+)\/([+-]\d+)|have (.+))$/.exec(l0)) && !/^(Creature|Other|Nonland|Permanent)/.test(m[1])) {
     const kws = m[4] ? parseKeywordList(m[4]) : [];
-    if (!kws) return false;
     const sub = SINGULAR[`${m[1]}s`] ?? m[1];
+    const kq = !kws && m[4] ? kwq19(m[4]) : undefined;
+    if (kq) {
+      const list = JSON.parse(String(script.x11?.anthG19 ?? '[]')) as unknown[];
+      list.push({ sp: sub, p: 0, t: 0, kws: kq.kws, g: kq.grants, c: '' });
+      return F('anthG19', JSON.stringify(list));
+    }
+    if (!kws) return false;
     return F('allType15', `${String(script.x11?.allType15 ?? '')};${sub}|${m[2] ?? 0}|${m[3] ?? 0}|${kws.join(',')}`);
   }
   {
@@ -4877,6 +4890,16 @@ export function cond18(c: string): string | undefined {
   if ((m = /^~ is an? (artifact|enchantment|creature|land)$/.exec(c))) return `selfType18:${m[1][0].toUpperCase()}${m[1].slice(1)}`;
   if ((m = /^you have (\d+) or less life$/.exec(c))) return `lifeLe18:${m[1]}`;
   if ((m = /^your opponents control (\w+) or more creatures$/.exec(c))) return `oppCr19:${n18(m[1])}`;
+  if ((m = /^you control (another|no|no other) (.+?)$/.exec(c))) {
+    const k = cond18(`you control a ${m[2].replace(/^(\w+)s\b/, '$1').replace(/^([A-Z][a-z]+)s$/, '$1')}`);
+    if (!k?.startsWith('ctrl18:1:')) return undefined;
+    return `${m[1] === 'another' ? 'ctrlO19' : m[1] === 'no' ? 'none19' : 'noneO19'}:${k.slice(9)}`;
+  }
+  if ((m = /^an opponent controls (a|an|two|three|four|five|six|seven) (?:or more )?(.+?)$/.exec(c))) {
+    const k = cond18(`you control a ${m[2].replace(/s$/, '')}`);
+    if (!k?.startsWith('ctrl18:1:')) return undefined;
+    return `oppCtl19:${n18(m[1])}:${k.slice(9)}`;
+  }
   if ((m = /^an opponent has drawn (\w+) or more cards this turn$/.exec(c))) return `oppDrew19:${n18(m[1])}`;
   if ((m = /^~ has (a|an|one|two|three|four|five|six|seven|eight|nine|ten)(?: or more)? (\+1\/\+1 |oil |fire |shield |\w+ )?counters? on (?:it|him|her)$/.exec(c))) return `ctr19:${n18(m[1] === 'a' || m[1] === 'an' ? 'one' : m[1])}:${(m[2] ?? '').trim()}`;
   if ((m = /^you've drawn (\w+) or more cards this turn$/.exec(c))) return `drawn19:${n18(m[1])}`;

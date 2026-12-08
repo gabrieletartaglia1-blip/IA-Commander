@@ -3224,4 +3224,37 @@ describe('ondata 19', () => {
     expect(g.players[1].life).toBe(life - 1);
     expect(g.players[0].graveyard.find((o) => o.id === k.id)?.card.oracleText).toBe('');
   });
+
+  it('una terra incantata riceve un\'abilità di mana', () => {
+    const g = emptyGame();
+    const f = onField(g, card({ name: 'Forest', typeLine: 'Basic Land — Forest', oracleText: '({T}: Add {G}.)' }));
+    expect(planPayment(g, 0, parseCost('{U}'))).toBeUndefined();
+    const a = onField(g, card({ name: 'Crescita', typeLine: 'Enchantment — Aura', oracleText: 'Enchant land\nEnchanted land has "{T}: Add one mana of any color."' }));
+    permOf(g, a).attachedTo = f.id;
+    refreshAttachments(g);
+    expect(planPayment(g, 0, parseCost('{U}'))).toBeDefined();
+  });
+
+  it('All Slivers have: la concessione vale per tutti gli Slivers', () => {
+    const g = emptyGame();
+    onField(g, card({ name: 'Sliver Capo', typeLine: 'Creature — Sliver', oracleText: 'All Slivers have "{T}: Add {G}{G}."', power: '1', toughness: '1' }));
+    const o = onField(g, card({ name: 'Sliver Altro', typeLine: 'Creature — Sliver', oracleText: '', power: '1', toughness: '1' }), 1);
+    refreshAttachments(g);
+    expect(scriptFor(permOf(g, o).obj.card).manaAbilities.length).toBeGreaterThan(0);
+  });
+
+  it('"If you control a Faerie, draw a card" pesca solo con la condizione vera', () => {
+    for (const fae of [false, true]) {
+      const g = emptyGame();
+      for (let i = 0; i < 2; i++) onField(g, card({ name: 'Swamp', typeLine: 'Basic Land — Swamp', oracleText: '({T}: Add {B}.)' }));
+      if (fae) onField(g, card({ name: 'Fata', typeLine: 'Creature — Faerie', oracleText: '', power: '1', toughness: '1' }));
+      const t = onField(g, card({ name: 'Bersaglio', typeLine: 'Creature — Bear', oracleText: '', power: '2', toughness: '2' }), 1);
+      const c = obj(g, card({ name: 'Fumo', manaCost: '{B}', cmc: 1, typeLine: 'Instant', oracleText: 'Target creature gets -1/-1 until end of turn. If you control a Faerie, draw a card.' }));
+      g.players[0].hand.push(c);
+      perform(g, 0, { type: 'cast', card: c.id, targets: [{ kind: 'perm', id: t.id }] });
+      resolveAll(g);
+      expect(power(permOf(g, t))).toBe(1);
+      expect(g.players[0].hand.length).toBe(fae ? 1 : 0);
+    }
+  });
 });

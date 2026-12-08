@@ -3190,6 +3190,11 @@ function resolveEffects(state: GameState, player: PlayerId, source: CardObject, 
       return;
     }
     // Se l'effetto precedente ha chiesto una scelta al giocatore, il resto aspetta la sua risposta.
+    if (SKIP19 > 0) {
+      SKIP19--;
+      if (effectNeedsTarget(effects[ei])) ti++;
+      continue;
+    }
     if (ei > 0 && deferRest13(state, player, source, effects0.slice(ei), targets.slice(ti), last, item, mark)) return;
     mark = state.nextId;
     const e = effects[ei];
@@ -12571,7 +12576,7 @@ function subj17(state: GameState, source: CardObject, item: StackItem | undefine
 function resolveC17(state: GameState, player: PlayerId, source: CardObject, e: Effect & { kind: 'c9' }, target: TargetRef | undefined, item: StackItem | undefined): boolean {
   const p = state.players[player];
   const tp = () => (target?.kind === 'perm' ? findPerm(state, target.id) : undefined);
-  if (e.id.endsWith('18')) return resolveC18(state, player, source, e, target, item);
+  if (e.id.endsWith('18') || e.id.endsWith('19')) return resolveC18(state, player, source, e, target, item);
   switch (e.id) {
     case 'mayPay17':
       mayPay17(state, player, source, JSON.parse(String(e.s)) as MayCost17);
@@ -12824,7 +12829,7 @@ function populate17(state: GameState, player: PlayerId, x: Permanent) {
 
 function resolveOpt17(state: GameState, player: PlayerId, c: Choice & { kind: 'opt' }, picks: number[], src?: CardObject) {
   const ids = (c.ids ?? []) as number[];
-  if (c.why.endsWith('18')) return resolveOpt18(state, player, c, picks, ids, src);
+  if (c.why.endsWith('18') || c.why.endsWith('19')) return resolveOpt18(state, player, c, picks, ids, src);
   if (c.why === 'mayPay17' && src) {
     const mc = src.x11?.mayPay17 as MayCost17 | undefined;
     const k = picks[0] ?? 0;
@@ -13179,6 +13184,7 @@ function crime18(state: GameState, player: PlayerId, targets: TargetRef[]) {
 
 // ————— Ondata 18: effetti generali —————
 function resolveC18(state: GameState, player: PlayerId, source: CardObject, e: Effect & { kind: 'c9' }, target: TargetRef | undefined, item: StackItem | undefined): boolean {
+  if (e.id.endsWith('19')) return resolveC19(state, player, source, e, target, item);
   const p = state.players[player];
   const tp = () => (target?.kind === 'perm' ? findPerm(state, target.id) : undefined);
   void tp;
@@ -13720,6 +13726,10 @@ function gate19(state: GameState, player: PlayerId, g: string, perm?: { obj: Car
     case 'lostLife19': return st11(state)[`ll18:${player}`] === state.turn;
     case 'mostHand19': return opponents(state, player).every((q) => q.hand.length < p.hand.length);
     case 'onBf19': return !!me;
+    case 'ctrlO19': return state.battlefield.some((x) => x.controller === player && x.obj.id !== perm?.obj.id && permSpec18(x, a));
+    case 'none19': return !state.battlefield.some((x) => x.controller === player && permSpec18(x, a));
+    case 'noneO19': return !state.battlefield.some((x) => x.controller === player && x.obj.id !== perm?.obj.id && permSpec18(x, a));
+    case 'oppCtl19': return opponents(state, player).some((q) => state.battlefield.filter((x) => x.controller === q.id && permSpec18(x, b)).length >= Number(a));
     case 'crime19': return st11(state)[`crime19:${player}`] === state.turn;
     case 'night19': return state.dayNight === 'night';
     case 'cast19': return (state.castsThisTurn?.[player] ?? 0) > 0;
@@ -14064,4 +14074,21 @@ function blockSpec18(b: Permanent, a: Permanent, spec: string): boolean {
     if (t === '' || t === 'creature') return true;
     return castSpec16(b.obj, t);
   });
+}
+
+// ————— Ondata 19: effetti generali —————
+/** Quanti effetti saltare dopo un "If <condizione>, …" falso. */
+let SKIP19 = 0;
+function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: Effect & { kind: 'c9' }, target: TargetRef | undefined, item: StackItem | undefined): boolean {
+  void target;
+  void item;
+  const d = e.s ? (JSON.parse(e.s) as Record<string, any>) : {};
+  switch (e.id) {
+    case 'if19': {
+      const perm = findPerm(state, source.id) ?? { obj: source, controller: player };
+      if (!gate9Open(state, player, String(d.s), perm)) SKIP19 = Number(d.k);
+      return true;
+    }
+  }
+  return false;
 }
