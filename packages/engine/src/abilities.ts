@@ -515,7 +515,10 @@ export type TriggerEvent =
   /** Ondata 10: una o più tue creature infliggono danno da combattimento a un giocatore. */
   | 'oneOrMoreCombat'
   /** Ondata 15: blocca, viene bloccata, Valoroso, una creatura che ha ferito muore, Mutare. */
-  | 'blocks15' | 'blocked15' | 'valiant15' | 'dmgDies15' | 'mutates15' | 'selfCast15' | 'heroic15';
+  | 'blocks15' | 'blocked15' | 'valiant15' | 'dmgDies15' | 'mutates15' | 'selfCast15' | 'heroic15'
+  /** Ondata 16. */
+  | 'leaves16' | 'dealt16' | 'dmgOpp16' | 'dmgPlayer16' | 'dmgAny16' | 'dmgCombat16' | 'cycled16' | 'counters16' | 'faceUp16' | 'enchDies16' | 'enchUpkeep16'
+  | 'youAttack16' | 'alone16' | 'discard16' | 'cycleAny16';
 
 /** Per gli eventi su altri oggetti: di chi devono essere e se contano anche questo permanente. */
 export interface TriggerFilter {
@@ -550,6 +553,8 @@ export interface TriggerFilter {
   color?: string;
   once?: boolean;
   second?: boolean;
+  /** Ondata 16. */
+  w16?: Watch16;
 }
 
 export interface Trigger {
@@ -572,6 +577,8 @@ export interface Trigger {
   ifSaddled?: boolean;
   /** Ondata 9: condizione "if …" controllata quando si innesca. */
   gate9?: string;
+  /** Ondata 16: si innesca una sola volta per turno. */
+  once16?: boolean;
 }
 
 /** Magia o abilità modale: i modi e le combinazioni che si possono scegliere. */
@@ -1249,7 +1256,7 @@ function parseEffectMore(s: string): Effect[] | undefined {
       return [{ kind: 'token', n: num(qt[1]), power: Number(qt[2] || 0), toughness: Number(qt[3] || 0), colors, name: qt[5].trim(), keywords: kws as Keyword[], text: inner }];
     }
   }
-  return CUSTOM_LINES[s] ?? parseEffect9(s);
+  return CUSTOM_LINES[s] ?? parseEffect9(s) ?? parseEffect16(s);
 }
 
 /** Effetti scritti apposta per una frase precisa (soprattutto abilità finali dei planeswalker). */
@@ -2006,6 +2013,10 @@ export function scriptFor(card: Card): CardScript {
           return;
         }
       }
+    }
+    if (fallback16(script, line, isSpell, card)) {
+      script.triggers = script.triggers.filter((x) => x.supported || x.text !== line);
+      return;
     }
     script.unsupported.push(raw);
   };
@@ -3787,4 +3798,254 @@ export function allFacesUnsupported15(card: Card): string[] {
   const out = [...scriptFor(card).unsupported];
   for (const f of faceCards15(card)) if (f.kind !== 'fuse') for (const u of scriptFor(f.card).unsupported) if (!out.includes(u)) out.push(u);
   return out;
+}
+
+// ————— Ondata 16: forme generali (inneschi, filtri, effetti con bersaglio a parole) —————
+
+/** La carta di cui si sta leggendo il testo (per rileggere una riga senza la sua coda). */
+let CUR16: Card | undefined;
+
+/** Filtri dell'ondata 16 per le abilità che guardano altri oggetti. */
+export interface Watch16 {
+  /** Descrizione a parole della magia o del permanente ("red", "historic", "Spirit or Arcane", "creature with mana value 4 or greater"). */
+  spec?: string;
+  /** "Whenever you attack with N or more creatures". */
+  attackN?: number;
+  /** Magia che bersaglia questo permanente. */
+  targetsMe?: boolean;
+  /** Prima magia durante il turno di un avversario. */
+  firstOppTurn?: boolean;
+}
+
+const SPEC16_WORDS = new Set(['white', 'blue', 'black', 'red', 'green', 'multicolored', 'monocolored', 'colorless', 'historic', 'creature', 'noncreature', 'instant', 'sorcery', 'artifact', 'nonartifact', 'enchantment', 'nonenchantment', 'planeswalker', 'land', 'nonland', 'legendary', 'nonlegendary', 'token', 'nontoken', 'permanent', 'kindred', 'battle', 'snow']);
+
+/** La descrizione a parole è di quelle che il motore sa confrontare? */
+export function spec16Ok(s: string): boolean {
+  const body = s.replace(/ with (?:mana value|power|toughness) \d+ or (?:greater|less)$/, '').trim();
+  if (!body) return true;
+  return body.split(/,? or |, |,? and\/or /).every((alt) => alt.trim().split(' ').every((w) => SPEC16_WORDS.has(w) || /^[A-Z][a-z]+$/.test(w)));
+}
+
+const cap16 = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+const eff16 = (s: string) => parseEffects(cap16(s));
+
+/** Rilegge un testo come se fosse la carta in esame (stesso tipo): per togliere una coda e riusare il resto. */
+function sub16(text: string, isSpell: boolean): CardScript | undefined {
+  const c = CUR16;
+  const typeLine = isSpell ? 'Instant' : c ? frontTypeLine(c) : 'Creature';
+  const card = { id: `sub16:${typeLine}:${text}`, name: c?.name ?? 'X', manaCost: c?.manaCost ?? '', cmc: c?.cmc ?? 0, colors: [], colorIdentity: [], keywords: [], layout: 'normal', legality: 'legal', firstReleased: '', typeLine, oracleText: text, power: c?.power, toughness: c?.toughness } as Card;
+  const s = scriptFor(card);
+  return s.unsupported.length ? undefined : s;
+}
+
+/** Inneschi scritti in forme generali. */
+const HEADS16: [RegExp, (m: RegExpExecArray) => { events: TriggerEvent[]; filter?: TriggerFilter } | undefined][] = [
+  [/^When ~ leaves the battlefield$/, () => ({ events: ['leaves16'] })],
+  [/^When ~ enters or leaves the battlefield$/, () => ({ events: ['etb', 'leaves16'] })],
+  [/^Whenever ~ attacks or blocks$/, () => ({ events: ['attacks', 'blocks15'] })],
+  [/^Whenever ~ blocks or becomes blocked$/, () => ({ events: ['blocks15', 'blocked15'] })],
+  [/^Whenever ~ becomes blocked$/, () => ({ events: ['blocked15'] })],
+  [/^Whenever ~ blocks$/, () => ({ events: ['blocks15'] })],
+  [/^Whenever ~ is dealt damage$/, () => ({ events: ['dealt16'] })],
+  [/^Whenever ~ deals damage to an opponent$/, () => ({ events: ['dmgOpp16'] })],
+  [/^Whenever ~ deals damage to a player$/, () => ({ events: ['dmgPlayer16'] })],
+  [/^Whenever ~ deals damage$/, () => ({ events: ['dmgAny16'] })],
+  [/^Whenever ~ deals combat damage$/, () => ({ events: ['dmgCombat16'] })],
+  [/^Whenever ~ becomes tapped$/, () => ({ events: ['becomesTapped'] })],
+  [/^When you cycle ~$/, () => ({ events: ['cycled16'] })],
+  [/^When you cycle or discard ~$/, () => ({ events: ['cycled16'] })],
+  [/^Whenever one or more \+1\/\+1 counters are put on ~$/, () => ({ events: ['counters16'] })],
+  [/^Whenever a \+1\/\+1 counter is put on ~$/, () => ({ events: ['counters16'] })],
+  [/^When ~ is turned face up$/, () => ({ events: ['faceUp16'] })],
+  [/^When enchanted creature dies$/, () => ({ events: ['enchDies16'] })],
+  [/^When enchanted creature is put into a graveyard$/, () => ({ events: ['enchDies16'] })],
+  [/^When equipped creature dies$/, () => ({ events: ['equippedDies'] })],
+  [/^At the beginning of the upkeep of enchanted creature's controller$/, () => ({ events: ['enchUpkeep16'] })],
+  [/^At the beginning of each player's upkeep$/, () => ({ events: ['eachUpkeep'] })],
+  [/^At the beginning of each upkeep$/, () => ({ events: ['eachUpkeep'] })],
+  [/^At the beginning of combat on your turn$/, () => ({ events: ['beginCombat'] })],
+  [/^Whenever you attack$/, () => ({ events: ['youAttack16'], filter: { whose: 'you', w16: {} } })],
+  [new RegExp(`^Whenever you attack with ${NUM_RE} or more creatures$`), (m) => ({ events: ['youAttack16'], filter: { whose: 'you', w16: { attackN: num(m[1]) } } })],
+  [/^Whenever a creature you control attacks alone$/, () => ({ events: ['alone16'], filter: { whose: 'you', w16: {} } })],
+  [/^Whenever you draw your second card each turn$/, () => ({ events: ['draw'], filter: { whose: 'you', nth11: 2 } })],
+  [/^Whenever you cycle or discard (?:a|another) card$/, () => ({ events: ['discard16'], filter: { whose: 'you', w16: {} } })],
+  [/^Whenever you discard (?:a|one or more) cards?$/, () => ({ events: ['discard16'], filter: { whose: 'you', w16: {} } })],
+  [/^Whenever an opponent discards a card$/, () => ({ events: ['discard16'], filter: { whose: 'opponent', w16: {} } })],
+  [/^Whenever a player discards a card$/, () => ({ events: ['discard16'], filter: { whose: 'any', w16: {} } })],
+  [/^Whenever you cycle a card$/, () => ({ events: ['cycleAny16'], filter: { whose: 'you', w16: {} } })],
+  [/^Whenever a player cycles a card$/, () => ({ events: ['cycleAny16'], filter: { whose: 'any', w16: {} } })],
+  [/^Whenever you cast your second spell each turn$/, () => ({ events: ['cast'], filter: { whose: 'you', second: true } })],
+  [/^Whenever you cast your first spell during each opponent's turn$/, () => ({ events: ['cast'], filter: { whose: 'you', w16: { firstOppTurn: true } } })],
+  [/^Whenever you cast a spell that targets ~$/, () => ({ events: ['cast'], filter: { whose: 'you', w16: { targetsMe: true } } })],
+  [/^Whenever (you cast|a player casts|an opponent casts) (?:a|an) (.+?) spell$/, (m) => (spec16Ok(m[2]) ? { events: ['cast'], filter: { whose: m[1] === 'you cast' ? 'you' : m[1] === 'a player casts' ? 'any' : 'opponent', w16: { spec: m[2] } } } : undefined)],
+  [/^Whenever (you cast|a player casts|an opponent casts) a spell with mana value (\d+) or (greater|less)$/, (m) => ({ events: ['cast'], filter: { whose: m[1] === 'you cast' ? 'you' : m[1] === 'a player casts' ? 'any' : 'opponent', w16: { spec: `with mana value ${m[2]} or ${m[3]}` } } })],
+  [/^Whenever (a|an|another) (.+?) (?:(you control|an opponent controls) )?(enters|dies|is put into a graveyard from the battlefield)$/, (m) => {
+    if (!spec16Ok(m[2]) || /\b(you|opponent|player)\b/.test(m[2])) return undefined;
+    return { events: [m[4] === 'enters' ? 'permEtb' : 'permDies'], filter: { whose: m[3] === 'you control' ? 'you' : m[3] ? 'opponent' : 'any', ...(m[1] === 'another' && { other: true }), w16: { spec: m[2] } } };
+  }],
+  [/^Whenever (a|an|another) (.+?) you control is put into a graveyard from the battlefield$/, (m) => (spec16Ok(m[2]) ? { events: ['permDies'], filter: { whose: 'you', ...(m[1] === 'another' && { other: true }), w16: { spec: m[2] } } } : undefined)],
+];
+
+/** Code che si possono togliere a una riga: il resto si legge come al solito. */
+function tail16(script: CardScript, line: string, isSpell: boolean): boolean {
+  let m: RegExpExecArray | null;
+  // "Activate only …": restrizioni di un'abilità attivata.
+  const REQ: [RegExp, string][] = [
+    [/^(.+)\. Activate only during your turn$/, 'yourTurn'],
+    [/^(.+)\. Activate only during your upkeep$/, 'upkeep16'],
+    [/^(.+)\. Activate only during your turn, before attackers are declared$/, 'beforeAttack16'],
+    [/^(.+)\. Activate only before attackers are declared$/, 'beforeAttack16'],
+    [/^(.+)\. Activate only during combat$/, 'combat16'],
+    [/^(.+)\. Activate only during your turn and only once each turn$/, 'yourTurnOnce16'],
+    [/^(.+)\. Activate no more than twice each turn$/, 'twice16'],
+    [/^(.+)\. Activate no more than three times each turn$/, 'thrice16'],
+    [/^(.+)\. Activate only once each turn$/, 'once16'],
+    [/^(.+)\. Activate only as a sorcery and only once each turn$/, 'sorceryOnce16'],
+    [/^(.+)\. Activate only if you control an? (.+)$/, 'ctrl16'],
+    [/^(.+)\. Activate only if there are seven or more cards in your graveyard$/, 'threshold16'],
+    [/^(.+)\. Activate only if a creature died this turn$/, 'died16'],
+    [/^(.+)\. Activate only if ~ is attacking$/, 'attacking16'],
+  ];
+  for (const [re, req] of REQ) {
+    if (!(m = re.exec(line)) || isSpell) continue;
+    const s = sub16(m[1], false);
+    if (!s || s.activated.length !== 1 || s.triggers.length || s.manaAbilities.length) continue;
+    const a = { ...s.activated[0], text: line };
+    if (req === 'once16') a.oncePerTurn = true;
+    else if (req === 'sorceryOnce16') { a.oncePerTurn = true; a.sorcery = true; }
+    else if (req === 'yourTurnOnce16') { a.oncePerTurn = true; a.requires10 = 'yourTurn'; }
+    else if (req === 'ctrl16') { if (!filterSpec(m[2])) continue; a.requires10 = `ctrl16:${m[2]}`; }
+    else a.requires10 = req;
+    script.activated.push(a);
+    return true;
+  }
+  // "This ability triggers only once each turn."
+  if ((m = /^(.+)\. This ability triggers only once each turn$/.exec(line)) && !isSpell) {
+    const s = sub16(m[1], false);
+    if (s && s.triggers.length === 1 && !s.activated.length) {
+      const t = s.triggers[0];
+      script.triggers.push({ ...t, text: line, filter: t.filter ? { ...t.filter, once: true } : undefined, once16: true });
+      if (t.event === 'etb') script.etbEffects.push(...t.effects);
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Ultima possibilità per una riga che il motore non ha riconosciuto. */
+export function fallback16(script: CardScript, line: string, isSpell: boolean, card: Card): boolean {
+  const prev = CUR16;
+  CUR16 = card;
+  try {
+    return fallback16b(script, line, isSpell);
+  } finally {
+    CUR16 = prev;
+  }
+}
+
+function fallback16b(script: CardScript, line: string, isSpell: boolean): boolean {
+  const l0 = line.replace(/\.$/, '');
+  if (tail16(script, l0, isSpell)) return true;
+  if (isSpell) return false;
+  const m = /^((?:When|Whenever|At) [^,]+), (.+)$/.exec(l0);
+  if (!m) return false;
+  for (const [re, mk] of HEADS16) {
+    const hm = re.exec(m[1]);
+    if (!hm) continue;
+    const h = mk(hm);
+    if (!h) continue;
+    const effects = eff16(m[2]);
+    if (!effects) return false;
+    for (const event of h.events) script.triggers.push({ event, ...(h.filter && { filter: h.filter }), effects, text: line, supported: true });
+    if (h.events.includes('etb')) script.etbEffects.push(...effects);
+    return true;
+  }
+  return false;
+}
+
+/** Plurali comuni ("artifacts and enchantments") al singolare per filterSpec. */
+function single16(s: string): string | undefined {
+  const t = s
+    .replace(/\bcreatures\b/g, 'creature').replace(/\bartifacts\b/g, 'artifact').replace(/\benchantments\b/g, 'enchantment').replace(/\blands\b/g, 'land')
+    .replace(/\bplaneswalkers\b/g, 'planeswalker').replace(/\bpermanents\b/g, 'permanent').replace(/\btokens\b/g, 'token').replace(/ and /g, ' or ');
+  return filterSpec(t) ? t : undefined;
+}
+
+/** Filtro di un bersaglio a parole, con le forme nuove dell'ondata 16. */
+function tf16(s: string): PermanentFilter | undefined {
+  return filterFrom(s);
+}
+
+/** Pedine artefatto con un nome noto. */
+export const NAMED_TOKENS16: Record<string, string> = {
+  Powerstone: '{T}: Add {C}.',
+  Map: '{1}, {T}, Sacrifice this artifact: Target creature you control explores. Activate only as a sorcery.',
+  Lander: '{2}, {T}, Sacrifice this artifact: Search your library for a basic land card, put it onto the battlefield tapped, then shuffle.',
+  Mutagen: '{1}, {T}, Sacrifice this artifact: Put a +1/+1 counter on target creature. Activate only as a sorcery.',
+  Gold: 'Sacrifice this artifact: Add one mana of any color.',
+  Shard: '{2}, Sacrifice this artifact: Scry 1, then draw a card.',
+  Junk: '{T}, Sacrifice this artifact: Exile the top card of your library. You may play that card this turn. Activate only as a sorcery.',
+};
+
+/** Frasi d'effetto dell'ondata 16 (chiamate per ultime). */
+export function parseEffect16(s0: string): Effect[] | undefined {
+  const s = s0.replace(/ of (?:their|his or her) choice\b/g, '');
+  if (s !== s0) return parseEffectSentence(s);
+  let m: RegExpExecArray | null;
+  let f: PermanentFilter | undefined;
+  // TAPpa / STAPpa un bersaglio descritto a parole.
+  if ((m = /^(Tap|Untap) target (.+)$/.exec(s)) && (f = tf16(m[2]))) return [m[1] === 'Tap' ? { kind: 'tap', target: f } : { kind: 'untap', target: f }];
+  if ((m = /^(?:You may )?[Tt]ap or untap target (.+)$/.exec(s)) && (f = tf16(m[1]))) return [C9('tapUntap16', { target: f })];
+  if ((m = /^Regenerate target (.+)$/.exec(s)) && (f = tf16(m[1]))) return [C9('regen16', { target: f })];
+  if (/^Regenerate (?:enchanted|equipped) creature$/.test(s)) return [C9('regenAtt16')];
+  if (/^Regenerate (?:it|that creature)$/.test(s)) return [C9('regenSame16')];
+  if ((m = /^Put target (.+) on (top|the bottom) of its owner's library$/.exec(s)) && (f = tf16(m[1]))) return [C9('tuck16', { target: f, s: m[2] === 'top' ? 'top' : 'bottom' })];
+  if ((m = /^Target (.+?) can't (block|attack|attack or block) this turn$/.exec(s)) && (f = tf16(m[1]))) return [C9('restrict16', { target: f, s: m[2] })];
+  if ((m = /^Target (.+?) attacks this turn if able$/.exec(s)) && (f = tf16(m[1]))) return [C9('restrict16', { target: f, s: 'mustAttack' })];
+  if ((m = /^Target (.+?) can't block ~ this turn$/.exec(s)) && (f = tf16(m[1]))) return [C9('restrict16', { target: f, s: 'block' })];
+  if ((m = /^Target (.+?) loses (flying|trample|deathtouch|lifelink|reach|first strike|vigilance|menace|haste|indestructible) until end of turn$/.exec(s)) && (f = tf16(m[1]))) return [C9('loseKw16', { target: f, s: m[2] })];
+  if ((m = /^Target (.+?) doesn't untap during its controller's next untap step$/.exec(s)) && (f = tf16(m[1]))) return [C9('freeze16', { target: f })];
+  if (/^(?:That creature|It) doesn't untap during its controller's next untap step$/.test(s)) return [C9('freezeSame16')];
+  if ((m = /^(Destroy|Exile) all (.+)$/.exec(s)) && !/ (?:with|that|you|an opponent|target)\b/.test(m[2])) {
+    const t = single16(m[2]);
+    if (t) return [{ kind: 'destroyAllFilter', filter: t, exile: m[1] === 'Exile' }];
+  }
+  if ((m = /^(Destroy|Exile) (enchanted|equipped) creature$/.exec(s))) return [C9('killAtt16', { s: m[1] })];
+  if (/^Untap enchanted creature$/.test(s)) return [C9('untapAtt16')];
+  if ((m = /^Enchanted creature gains (flying|trample|deathtouch|lifelink|reach|first strike|vigilance|menace|haste|indestructible|hexproof|double strike) until end of turn$/.exec(s))) return [C9('attKw16', { s: m[1] })];
+  if ((m = /^Enchanted creature gets ([+-]\d+)\/([+-]\d+) until end of turn$/.exec(s))) return [C9('attPump16', { n: Number(m[1]), m: Number(m[2]) })];
+  // Contatori.
+  if ((m = new RegExp(`^Put ${NUM_RE} -1/-1 counters? on target (.+)$`).exec(s)) && (f = tf16(m[2]))) return [C9('minus16', { target: f, n: num(m[1]) })];
+  if ((m = new RegExp(`^Put ${NUM_RE} -1/-1 counters? on (?:that creature|it)$`).exec(s))) return [C9('minusSame16', { n: num(m[1]) })];
+  if ((m = new RegExp(`^Put ${NUM_RE} \\+1/\\+1 counters? on (?:that creature|it)$`).exec(s))) return [C9('plusSame16', { n: num(m[1]) })];
+  if ((m = new RegExp(`^Put ${NUM_RE} \\+1/\\+1 counters? on (?:another )?target (.+)$`).exec(s)) && (f = tf16(/^another /.test(s.split(' on ')[1]) ? `another ${m[2]}` : m[2]))) return [C9('plus16', { target: f, n: num(m[1]) })];
+  if ((m = new RegExp(`^Put ${NUM_RE} \\+1/\\+1 counters? on each (other )?(.+?) you control$`).exec(s)) && filterSpec(`${m[3]} you control`)) return [C9('plusEach16', { n: num(m[1]), s: `${m[2] ? 'other ' : ''}${m[3]} you control` })];
+  if ((m = new RegExp(`^Put ${NUM_RE} \\+1/\\+1 counters? on (?:enchanted|equipped) creature$`).exec(s))) return [C9('plusAtt16', { n: num(m[1]) })];
+  if ((m = new RegExp(`^Bolster ${NUM_RE}$`).exec(s))) return [C9('bolster16', { n: num(m[1]) })];
+  // Cimitero.
+  if ((m = /^(?:You may )?[Rr]eturn (?:(up to (?:one|two|three)) )?(?:another )?target (.+?) cards? (?:with mana value (\d+|X) or less )?from your graveyard to (your hand|the battlefield)( tapped)?$/.exec(s)) && spec16Ok(m[2]) && !/\bor less\b/.test(m[2])) {
+    const n = m[1] ? num(m[1].replace('up to ', '')) : 1;
+    return [C9('grave16', { n, s: `${m[2]}${m[3] ? ` with mana value ${m[3]} or less` : ''}`, m: m[4] === 'your hand' ? 0 : m[5] ? 2 : 1 })];
+  }
+  if ((m = /^Put target (.+?) card from your graveyard on top of your library$/.exec(s)) && spec16Ok(m[1])) return [C9('grave16', { n: 1, s: m[1], m: 3 })];
+  if ((m = /^Put target card from (a|your|an opponent's) graveyard on the bottom of (?:its owner's|your) library$/.exec(s))) return [C9('graveHate16', { n: 1, s: `bottom:${m[1]}` })];
+  if ((m = new RegExp(`^Exile (?:(up to ${NUM_RE}) )?target cards? from (a|an opponent's|a single|target player's) graveyard$`).exec(s))) return [C9('graveHate16', { n: m[1] ? num(m[2]) : 1, s: `exile:${m[3]}` })];
+  if (/^Target player shuffles their graveyard into their library$/.test(s)) return [C9('graveShuffle16', { target: 'player' })];
+  if (/^Each player shuffles their graveyard into their library$/.test(s)) return [C9('graveShuffleAll16')];
+  // Sacrifici e ritorni propri.
+  if ((m = new RegExp(`^Sacrifice ${NUM_RE} (.+?)s?$`).exec(s)) && filterSpec(`${m[2].replace(/s$/, '')} you control`)) return [C9('sacYou16', { n: num(m[1]), s: m[2].replace(/s$/, '') })];
+  if ((m = new RegExp(`^Return ${NUM_RE} (.+?)s? you control to (?:its|their) owner's hand$`).exec(s)) && filterSpec(`${m[2]} you control`)) return [C9('bounceYou16', { n: num(m[1]), s: m[2] })];
+  // Giocatori.
+  if ((m = new RegExp(`^Each player mills ${NUM_RE} cards?$`).exec(s))) return [C9('eachMill16', { n: num(m[1]) })];
+  if ((m = new RegExp(`^(?:Its|That creature's|That permanent's) controller (loses|gains|mills|draws|discards) ${NUM_RE} (?:life|cards?)$`).exec(s))) return [C9('ctrlSame16', { s: m[1], n: num(m[2]) })];
+  if ((m = new RegExp(`^Defending player (loses|discards|mills|sacrifices) ${NUM_RE} (life|cards?|creatures?|permanents?)$`).exec(s))) return [C9('defending16', { s: m[1], n: num(m[2]) })];
+  if (/^(?:Look at target (?:opponent's|player's) hand|Target (?:opponent|player) reveals their hand)$/.test(s)) return [C9('lookHand16', { target: /opponent/.test(s) ? 'opponent' : 'player' })];
+  if ((m = new RegExp(`^~ deals ${NUM_RE} damage to any target and ${NUM_RE} damage to you$`).exec(s))) return [{ kind: 'damage', n: num(m[1]), target: 'any' }, C9('selfDmg16', { n: num(m[2]) })];
+  // Pedine con un nome.
+  if ((m = new RegExp(`^Create ${NUM_RE} (tapped )?(Powerstone|Map|Lander|Mutagen|Gold|Shard|Junk) tokens?$`).exec(s))) return [C9('named16', { n: num(m[1]), s: m[3], m: m[2] ? 1 : 0 })];
+  if ((m = new RegExp(`^Create ${NUM_RE} tapped (\\d+)/(\\d+) (.+)$`).exec(s))) {
+    const inner = parseEffectSentence(`Create ${m[1]} ${m[2]}/${m[3]} ${m[4]}`);
+    if (inner && inner.length === 1 && inner[0].kind === 'token') return [C9('tappedTok16', { inner })];
+  }
+  return undefined;
 }
