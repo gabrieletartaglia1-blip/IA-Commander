@@ -5,3 +5,4 @@ export * from './game.ts';
 export * from './ai.ts';
 export * from './decks.ts';
 export { Rng } from './rng.ts';
+export * from './coverage.ts';
