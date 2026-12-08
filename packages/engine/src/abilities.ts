@@ -515,7 +515,7 @@ export type TriggerEvent =
   /** Ondata 10: una o più tue creature infliggono danno da combattimento a un giocatore. */
   | 'oneOrMoreCombat'
   /** Ondata 15: blocca, viene bloccata, Valoroso, una creatura che ha ferito muore, Mutare. */
-  | 'blocks15' | 'blocked15' | 'valiant15' | 'dmgDies15' | 'mutates15' | 'selfCast15';
+  | 'blocks15' | 'blocked15' | 'valiant15' | 'dmgDies15' | 'mutates15' | 'selfCast15' | 'heroic15';
 
 /** Per gli eventi su altri oggetti: di chi devono essere e se contano anche questo permanente. */
 export interface TriggerFilter {
@@ -879,6 +879,11 @@ export interface FilterSpec {
   token?: boolean;
   /** "noncreature artifact or noncreature enchantment". */
   noncreature?: boolean;
+  /** Ondata 15: attaccante / bloccante; con o senza un'abilità; STAPpato. */
+  combat15?: 'attacking' | 'blocking' | 'either';
+  kw15?: string;
+  noKw15?: string;
+  untapped15?: boolean;
 }
 
 const LAND_SUBTYPES = ['Plains', 'Island', 'Swamp', 'Mountain', 'Forest', 'Desert', 'Gate', 'Cave', 'Town', 'Sphere', 'Planet', 'Locus'];
@@ -906,6 +911,10 @@ export function filterSpec(f: string): FilterSpec | undefined {
   take(/ (an opponent controls|you control|you don't control)$/, (x) => (spec.who = x[1] === 'you control' ? 'you' : x[1] === 'an opponent controls' ? 'opponent' : 'notYou'));
   take(/,? or creature with flying$/, () => (spec.flyingCreature = true));
   take(/^tapped /, () => (spec.tapped = true));
+  take(/^untapped /, () => (spec.untapped15 = true));
+  take(/^(attacking or blocking|attacking|blocking) /, (x) => (spec.combat15 = x[1] === 'attacking' ? 'attacking' : x[1] === 'blocking' ? 'blocking' : 'either'));
+  take(/ with (flying|trample|deathtouch|defender|reach|first strike|haste|lifelink|menace|vigilance)$/, (x) => (spec.kw15 = x[1]));
+  take(/ without (flying|trample|deathtouch|defender|reach|first strike|haste|lifelink|menace|vigilance)$/, (x) => (spec.noKw15 = x[1]));
   if (/\bnonbasic land\b/.test(s)) {
     spec.nonbasic10 = true;
     s = s.replace(/\bnonbasic land\b/, 'land');
@@ -3530,6 +3539,16 @@ const N15 = (w: string) => ({ a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, fi
 function parseEffect15(s: string): Effect[] | undefined {
   let m: RegExpExecArray | null;
   if ((m = /^Empower Jace (\d+)$/i.exec(s))) return [C9('empowerJace15', { n: Number(m[1]) })];
+  if ((m = /^~ deals (\d+) damage to target (.+)$/.exec(s)) && !/\b(any|player|opponent|or planeswalker|target)\b/.test(m[2]) && filterSpec(m[2]) && /creature|permanent|artifact|planeswalker/.test(m[2])) return [C9('dmgFilter15', { n: Number(m[1]), target: m[2] })];
+  if ((m = /^~ deals (\d+) damage to each (creature without flying|creature with flying|attacking creature|blocking creature|attacking or blocking creature|creature you don't control|creature your opponents control|tapped creature|untapped creature)$/.exec(s))) return [C9('dmgEach15', { n: Number(m[1]), s: m[2].replace('your opponents control', "you don't control") })];
+  if ((m = /^Target player gains (\d+) life$/.exec(s))) return [C9('playerGain15', { n: Number(m[1]), target: 'player' })];
+  if ((m = /^(Attacking|Blocking) creatures( you control)? get \+(\d+)\/\+(\d+) until end of turn$/.exec(s))) return [C9('pumpCombat15', { n: Number(m[3]), m: Number(m[4]), s: `${m[1]}${m[2] ? ':you' : ''}` })];
+  if ((m = /^Each player loses (\d+) life$/.exec(s))) return [C9('eachLose15', { n: Number(m[1]) })];
+  if ((m = /^Up to (two|three) target creatures can't block this turn$/.exec(s))) return Array.from({ length: m[1] === 'two' ? 2 : 3 }, () => C9('cantBlock14', { target: 'creature' }));
+  if ((m = /^Target creature gets \+(\d+)\/\+(\d+) until end of turn\. Another target creature gets -(\d+)\/-(\d+) until end of turn$/.exec(s)))
+    return [{ kind: 'pump', power: Number(m[1]), toughness: Number(m[2]), keywords: [], target: 'creature' }, { kind: 'pump', power: -Number(m[3]), toughness: -Number(m[4]), keywords: [], target: 'creature' }];
+  if ((m = /^Amass ([A-Z][a-z]+) (\d+)$/i.exec(s))) return [C9('amass15', { n: Number(m[2]), s: m[1] })];
+  if ((m = /^Create (a|two|three) Blood tokens?$/.exec(s))) return [C9('blood15', { n: N15(m[1]) })];
   if (/^(?:~|It) connives$/.test(s)) return [C9('connive11')];
   if (/^The Ring tempts you$/i.test(s)) return [C9('tempt11')];
   if ((m = /^Earthbend (\d+)$/i.exec(s))) return [C9('earthbend15', { n: Number(m[1]), target: 'land you control' })];
@@ -3579,6 +3598,8 @@ function handleLine15(script: CardScript, l0: string, isSpell: boolean): boolean
   // Parole chiave che non fanno nulla da sole o che sono note al motore come regole.
   if ((m = /^Teamwork (\d+)$/.exec(l0)) && isSpell && !script.kicker) { script.kicker = '{0}'; return F('teamwork15', Number(m[1])); }
   if (l0 === 'Bargain') { script.bargain = true; return true; }
+  if (l0 === 'Fuse' && isSpell) return F('fuse15');
+  if (l0 === 'Aftermath' && isSpell) return F('aftermath15');
   if ((m = /^(.+?\.) If ~ was (?:bargained|kicked), (?:that creature|it) (?:also )?(gets|gains) (.+)$/.exec(l0)) && isSpell && !script.kickedEffects) {
     const base = parseEffects(m[1]);
     const add = parseEffectSentence(`Target creature ${m[2]} ${m[3]}`);
@@ -3678,5 +3699,91 @@ function handleLine15(script: CardScript, l0: string, isSpell: boolean): boolean
   }
   if ((m = /^~ can't be blocked except by (two|three) or more creatures$/.exec(l0))) return F('minBlockers15', m[1] === 'two' ? 2 : 3);
   if ((m = /^Storied$/.exec(l0))) return F('storied15');
+  if ((m = /^All ([A-Z][a-z]+?)s?(?: creatures)? (?:get ([+-]\d+)\/([+-]\d+)|have (.+))$/.exec(l0)) && !/^(Creature|Other|Nonland|Permanent)/.test(m[1])) {
+    const kws = m[4] ? parseKeywordList(m[4]) : [];
+    if (!kws) return false;
+    const sub = SINGULAR[`${m[1]}s`] ?? m[1];
+    return F('allType15', `${String(script.x11?.allType15 ?? '')};${sub}|${m[2] ?? 0}|${m[3] ?? 0}|${kws.join(',')}`);
+  }
+  {
+    const cond: Record<string, string> = { 'you control three or more artifacts': 'metalcraft', 'seven or more cards are in your graveyard': 'threshold', 'there are four or more card types among cards in your graveyard': 'delirium', "it's attacking": 'attacking', "it's blocking": 'blocking', "you have 30 or more life": 'life30' };
+    const g = /^(?:(?:Metalcraft|Threshold|Delirium) — )?~ (?:gets ([+-]\d+)\/([+-]\d+)(?: and has (.+?))?|has (.+?)) as long as (.+)$/.exec(l0);
+    const t = /^During your turn, ~ (?:gets ([+-]\d+)\/([+-]\d+)(?: and has (.+?))?|has (.+?))$/.exec(l0);
+    const hit = g ?? t;
+    const c = g ? cond[g[5]] : t ? 'yourTurn' : undefined;
+    if (hit && c) {
+      const kw = hit[3] ?? hit[4];
+      const kws = kw ? parseKeywordList(kw) : [];
+      if (!kws) return false;
+      return F('condSelf15', `${String(script.x11?.condSelf15 ?? '')};${c}|${hit[1] ?? 0}|${hit[2] ?? 0}|${kws.join(',')}`);
+    }
+  }
+  if ((m = /^~ can't (attack or block|attack|block) alone$/.exec(l0))) return F('alone15', m[1]);
+  if (/^If damage would be dealt to ~, prevent that damage\. Remove a \+1\/\+1 counter from ~$/.test(l0)) return F('phantom15');
+  if ((m = /^Heroic — Whenever you cast a spell that targets ~, (.+)$/.exec(l0))) {
+    const e = eff(m[1]);
+    return e ? T(trig11('heroic15', e, l0)) : false;
+  }
+  if ((m = /^Revolt — When ~ enters(?: the battlefield)?, if a permanent you controlled left the battlefield this turn, (.+)$/.exec(l0))) {
+    const e = eff(m[1]);
+    return e ? T(trig11('etb', e, l0, { gate9: 'revolt15' })) : false;
+  }
+  if ((m = re(`^Whenever ~ attacks, you may pay ${COST14}\\. If you do, (.+)$`).exec(l0))) {
+    const e = eff(m[2].replace(/ on it$/, ' on ~'));
+    return e && !e.some(effectNeedsTarget) ? T(trig11('attacks', [C9('mayPay15', { s: m[1], inner: e })], l0)) : false;
+  }
+  if (/^As an additional cost to cast ~, sacrifice an artifact$/.test(l0)) { script.sacrificeCreature = true; script.sacrificeFilter = 'artifact'; return true; }
   return false;
+}
+
+// ————— Ondata 15: le altre facce (carte split, Fuse, Aftermath, avventure, retro delle carte modali) —————
+
+export interface Face15 {
+  /** Indice dell'opzione (1, 2, …). */
+  face: number;
+  card: Card;
+  kind: 'split' | 'fuse' | 'aftermath' | 'adventure' | 'back';
+}
+
+const faceCache15 = new WeakMap<Card, Face15[]>();
+function mvOf15(cost: string): number {
+  let n = 0;
+  for (const m of cost.match(/\{([^}]+)\}/g) ?? []) {
+    const k = m.slice(1, -1);
+    if (/^\d+$/.test(k)) n += Number(k);
+    else if (k !== 'X') n += /^2\//.test(k) ? 2 : 1;
+  }
+  return n;
+}
+
+/** Le facce di una carta che si possono lanciare o giocare oltre a quella frontale. */
+export function faceCards15(card: Card): Face15[] {
+  const hit = faceCache15.get(card);
+  if (hit) return hit;
+  const out: Face15[] = [];
+  const fs = card.faces ?? [];
+  const mk = (i: number, extra: Partial<Card> = {}): Card => {
+    const f = fs[i];
+    return { ...card, id: `${card.id}:f${i}`, name: f.name, manaCost: f.manaCost, cmc: mvOf15(f.manaCost), typeLine: f.typeLine, oracleText: f.oracleText, faces: undefined, layout: 'normal', power: f.power, toughness: f.toughness, loyalty: f.loyalty, ...(f.colors && { colors: f.colors as Color[] }), ...extra };
+  };
+  if (fs.length >= 2) {
+    if (card.layout === 'split' && !/\bRoom\b/.test(card.typeLine)) {
+      const aftermath = /^Aftermath$/m.test(fs[1].oracleText);
+      out.push({ face: 1, card: mk(1), kind: aftermath ? 'aftermath' : 'split' });
+      if (/^Fuse$/m.test(fs[0].oracleText) && /^Fuse$/m.test(fs[1].oracleText)) {
+        const strip = (t: string) => t.split('\n').filter((l) => l.trim() !== 'Fuse').join('\n');
+        out.push({ face: 2, kind: 'fuse', card: { ...card, id: `${card.id}:fuse`, name: card.name, manaCost: fs[0].manaCost + fs[1].manaCost, cmc: mvOf15(fs[0].manaCost) + mvOf15(fs[1].manaCost), typeLine: fs[0].typeLine, oracleText: `${strip(fs[0].oracleText)}\n${strip(fs[1].oracleText)}`, faces: undefined, layout: 'normal' } });
+      }
+    } else if (card.layout === 'adventure') out.push({ face: 1, card: mk(1), kind: 'adventure' });
+    else if (card.layout === 'modal_dfc') out.push({ face: 1, card: mk(1), kind: 'back' });
+  }
+  faceCache15.set(card, out);
+  return out;
+}
+
+/** Le righe non gestite di tutte le facce giocabili (per la copertura). */
+export function allFacesUnsupported15(card: Card): string[] {
+  const out = [...scriptFor(card).unsupported];
+  for (const f of faceCards15(card)) if (f.kind !== 'fuse') for (const u of scriptFor(f.card).unsupported) if (!out.includes(u)) out.push(u);
+  return out;
 }

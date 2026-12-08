@@ -1,7 +1,7 @@
 import type { Card, Color } from '@iac/cards';
 import { COLORS, frontTypeLine, printingImage } from '@iac/cards';
-import type { ActivatedAbility, Effect, EquipBonus, FilterSpec, Gate, Keyword, ManaSymbol, Modal, PermanentFilter, SpellFilter, Trigger, TriggerEvent } from './abilities.ts';
-import { X_N, CUSTOM_TARGETS, parseEffects, effectNeedsTarget, faceSpell, filterSpec, gateOpenFor, isPlayable, scriptFor, tierValueOf, withX } from './abilities.ts';
+import type { ActivatedAbility, Effect, EquipBonus, Face15, FilterSpec, Gate, Keyword, ManaSymbol, Modal, PermanentFilter, SpellFilter, Trigger, TriggerEvent } from './abilities.ts';
+import { X_N, CUSTOM_TARGETS, parseEffects, effectNeedsTarget, faceSpell, faceCards15, filterSpec, gateOpenFor, isPlayable, scriptFor, tierValueOf, withX } from './abilities.ts';
 import { abilityProduces, availableMana, canTapForMana, manaAbilitiesOf, parseCost, planPayment, spendOk10, type ManaCost, type PaymentPlan } from './mana.ts';
 import { Rng } from './rng.ts';
 import type { Action, Attack, Bag11, Block, CardObject, Choice, GameState, Permanent, PlayerId, PlayerState, StackItem, TargetRef } from './types.ts';
@@ -812,7 +812,7 @@ function umbraSave(state: GameState, perm: Permanent): boolean {
 /** "Quando diventa bersaglio, sacrificala" (Illusioni). */
 function targetedTriggers(state: GameState, targets: TargetRef[], caster?: PlayerId, spell?: boolean) {
   if (caster !== undefined) targeted11(state, targets, caster, !!spell);
-  if (caster !== undefined) valiant15(state, targets, caster);
+  if (caster !== undefined) valiant15(state, targets, caster, !!spell);
   for (const t of targets) {
     if (t.kind !== 'perm') continue;
     const x = findPerm(state, t.id);
@@ -1228,6 +1228,19 @@ function resolveTop(state: GameState, player: PlayerId, targets: TargetRef[] | u
         return;
       }
       if (obj.prepCopyOf !== undefined) return;
+      if (obj.x11?.faceKind15 === 'adventure' && !owner.lost && !toExile && !item.buyback) {
+        restoreFace15(obj);
+        owner.exile.push(obj);
+        bag(obj).adventure15 = true;
+        log(state, `${nm(state, obj)} va in esilio in avventura: potrai lanciare la creatura da lì.`, player);
+        return;
+      }
+      if (obj.x11?.aftermathCast15 && !owner.lost) {
+        delete obj.x11.aftermathCast15;
+        restoreFace15(obj);
+        owner.exile.push(obj);
+        return;
+      }
       if (!owner.lost) (item.buyback && !toExile ? owner.hand : toExile ? owner.exile : owner.graveyard).push(obj);
       if (!toExile && !item.buyback && !owner.lost) cipherAfter12(state, player, obj);
       if (item.buyback && !toExile) log(state, `${nm(state, obj)} torna in mano (buyback).`, player);
@@ -1291,6 +1304,7 @@ function resolveTop(state: GameState, player: PlayerId, targets: TargetRef[] | u
  * oppure il prossimo passo del turno (pescata, danno da combattimento, fine turno).
  */
 function settle(state: GameState) {
+  unface15(state);
   for (let guard = 0; guard < 200; guard++) {
     if (state.step === 'gameOver') return;
     state.stack = state.stack.filter((it) => !state.players[it.controller].lost);
@@ -1577,7 +1591,7 @@ export function castableCards(state: GameState, player: PlayerId): CardObject[] 
   const foretold = p.exile.filter((o) => altCast(state, o) === 'foretold');
   const plotted = sorcery ? p.exile.filter((o) => (state.plotted ?? []).some((x) => x.obj === o.id && x.turn < state.turn)) : [];
   const warped = p.exile.filter((o) => (state.warped ?? []).some((x) => x.obj === o.id && x.turn < state.turn));
-  const prepared = p.exile.filter((o) => o.prepCopyOf !== undefined && state.battlefield.some((x) => x.obj.id === o.prepCopyOf && x.prepared && x.controller === player));
+  const prepared = p.exile.filter((o) => (o.prepCopyOf !== undefined && state.battlefield.some((x) => x.obj.id === o.prepCopyOf && x.prepared && x.controller === player)) || (o.x11?.adventure15 && !o.x11.faceOrig15));
   if (silenced9(state, player)) return [];
   const handOnly = w9Perms(state, undefined, (f) => f.oppHandOnly).some((w) => w.controller !== player);
   const extra10 = [...impulseCards10(state, player).filter((o) => !isLand(o)), ...topCastable10(state, player)];
@@ -1728,6 +1742,14 @@ export function specMatches(perm: Permanent, spec: FilterSpec | undefined, playe
   if (spec.powerMin !== undefined && (!isCreature(o) || power(perm) < spec.powerMin)) return false;
   if (spec.powerMax !== undefined && (!isCreature(o) || power(perm) > spec.powerMax)) return false;
   if (spec.tapped && !perm.tapped) return false;
+  if (spec.untapped15 && perm.tapped) return false;
+  if (spec.kw15 && !hasKw(o, spec.kw15 as Keyword)) return false;
+  if (spec.noKw15 && hasKw(o, spec.noKw15 as Keyword)) return false;
+  if (spec.combat15 && ST11) {
+    const atk = ST11.attacks.some((a) => a.attacker === o.id);
+    const blk = ST11.blocks.some((b) => b.blocker === o.id);
+    if (spec.combat15 === 'attacking' ? !atk : spec.combat15 === 'blocking' ? !blk : !atk && !blk) return false;
+  }
   if (spec.other && source && o.id === source.id) return false;
   if (spec.legendary && !frontTypeLine(o.card).includes('Legendary')) return false;
   return true;
@@ -1892,6 +1914,10 @@ export function perform(state: GameState, player: PlayerId, action: Action): voi
   const p = state.players[player];
   switch (action.type) {
     case 'playLand': {
+      if (action.face15 !== undefined) {
+        playFace15(state, player, action.card, action.face15, action.payLife);
+        break;
+      }
       const obj = playableLands(state, player).find((o) => o.id === action.card);
       if (!obj) throw new IllegalAction('Non puoi giocare questa terra adesso.');
       const from = p.hand.includes(obj) ? p.hand : p.graveyard.includes(obj) ? p.graveyard : p.library.includes(obj) ? p.library : state.players[obj.owner].exile;
@@ -1951,13 +1977,17 @@ export function perform(state: GameState, player: PlayerId, action: Action): voi
       break;
     }
     case 'cast': {
+      if (action.face15 !== undefined && !action.faceDown) {
+        castFace15(state, player, action);
+        break;
+      }
       const obj = action.faceDown ? morphCastable(state, player).find((o) => o.id === action.card) : castableCards(state, player).find((o) => o.id === action.card);
       if (!obj) throw new IllegalAction('Non puoi lanciare questa carta adesso.');
       if (action.faceDown) {
         castFaceDown(state, player, action.card);
         break;
       }
-      castSpell(state, player, obj, action.targets ?? [], action.mode, { x: action.x, kicked: action.kicked, buyback: action.buyback, sacrifice: action.sacrifice, evoke: action.evoke, alt10: action.alt10, dash: action.dash, entwine: action.entwine, exile: action.exile, bestow: action.bestow, warp: action.warp, blitz: action.blitz, offspring: action.offspring, casualty: action.casualty, bargain: action.bargain, addCost11: action.addCost11, kicks11: action.kicks11, discard13: action.discard13, delve13: action.delve13 });
+      castSpell(state, player, obj, action.targets ?? [], action.mode, castChoices15(action));
       break;
     }
     case 'foretell': {
@@ -2406,7 +2436,11 @@ function castSpell(state: GameState, player: PlayerId, obj: CardObject, targets:
   const alt10 = !!ch.alt10 && !!s0.alt10;
   if (alt10) alt10Check(state, player, obj, ch);
   obj.overloaded = (alt10 && s0.alt10!.kind === 'overload') || undefined;
-  const kicked = (!!ch.kicked && !!s0.kicker && !s0.x11?.multikicker) || (!!s0.x11?.multikicker && (ch.kicks11 ?? 0) > 0);
+  let kicked = (!!ch.kicked && !!s0.kicker && !s0.x11?.multikicker) || (!!s0.x11?.multikicker && (ch.kicks11 ?? 0) > 0);
+  if (kicked && s0.x11?.teamwork15 && creaturesOf(state, player).filter((c) => !c.tapped).reduce((n, c) => n + Math.max(0, power(c)), 0) < Number(s0.x11.teamwork15)) {
+    if (p.isHuman) throw new IllegalAction(`Teamwork ${s0.x11.teamwork15}: non hai abbastanza creature STAPpate.`);
+    kicked = false;
+  }
   const buyback = !!ch.buyback && !!s0.buyback;
   const flashback = isFlashbackCast(state, obj);
   const evoke = !!ch.evoke && !!s0.evoke && p.hand.includes(obj);
@@ -2527,6 +2561,12 @@ function castSpell(state: GameState, player: PlayerId, obj: CardObject, targets:
       p.life -= obj.card.cmc;
       log(state, `${p.name} paga ${obj.card.cmc} punti vita (${top10Cast.card.name}).`, player);
     }
+  } else if (obj.x11?.adventure15 && p.exile.includes(obj)) {
+    p.exile.splice(p.exile.indexOf(obj), 1);
+    delete obj.x11.adventure15;
+  } else if (obj.x11?.faceOrig15 && p.graveyard.includes(obj)) {
+    p.graveyard.splice(p.graveyard.indexOf(obj), 1);
+    bag(obj).aftermathCast15 = true;
   } else if (prepCast) {
     p.exile.splice(p.exile.indexOf(obj), 1);
     const host = findPerm(state, obj.prepCopyOf!);
@@ -2884,7 +2924,7 @@ export function stationCrew(state: GameState, ship: Permanent): Permanent | unde
 }
 
 /** Ricalcola Equipaggiamenti, Aure, effetti statici e bonus fino a fine turno. */
-function refreshAttachments(state: GameState) {
+export function refreshAttachments(state: GameState) {
   // Aure che rubano una creatura ("You control enchanted creature").
   for (const perm of state.battlefield) {
     const thief = state.battlefield.find((a) => a.attachedTo === perm.obj.id && !a.obj.token && scriptFor(a.obj.card).equipBonus?.control);
@@ -3968,6 +4008,11 @@ function dealDamage(state: GameState, source: CardObject, target: TargetRef, n: 
       return;
     }
     if (isCreature(perm.obj) && shieldSave15(state, perm, 'damage')) return;
+    if (F15(perm.obj)?.phantom15) {
+      log(state, `Il danno a ${nm(state, perm.obj)} è prevenuto: perde un segnalino +1/+1.`, perm.controller);
+      if ((perm.counters ?? 0) > 0) perm.counters = (perm.counters ?? 0) - 1;
+      return;
+    }
     if (isCreature(perm.obj)) dmgTrack15(state, perm, source);
     if (isType(perm.obj, 'Battle')) {
       perm.defense = (perm.defense ?? 0) - n;
@@ -4124,6 +4169,10 @@ function declareAttackers(state: GameState, player: PlayerId, attacks: Attack[])
   const bad = attacks.filter((a) => { const x = findPerm(state, a.attacker); return !!x && !attackAllowed(state, x, a.defender); });
   if (bad.length && state.players[player].isHuman) throw new IllegalAction(`${findPerm(state, bad[0].attacker)!.obj.card.name} può attaccare solo un giocatore che controlla ${statics(findPerm(state, bad[0].attacker)!).attackOnlyIf}.`);
   attacks = attacks.filter((a) => !bad.includes(a));
+  {
+    const keep = alone15(state, player, attacks.map((a) => a.attacker), 'attack');
+    attacks = attacks.filter((a) => keep.includes(a.attacker));
+  }
   const seen = new Set<number>();
   for (const a of attacks) {
     if (!legal.has(a.attacker) || seen.has(a.attacker)) throw new IllegalAction('Attaccante non valido.');
@@ -4207,7 +4256,11 @@ function declareAttackers(state: GameState, player: PlayerId, attacks: Attack[])
 }
 
 function declareBlockers(state: GameState, player: PlayerId, blocks0: Block[]) {
-  const blocks = blockReqs15(state, player, blockReqs14(state, player, blocks0));
+  let blocks = blockReqs15(state, player, blockReqs14(state, player, blocks0));
+  {
+    const keep = alone15(state, player, [...new Set(blocks.map((b) => b.blocker))], 'block');
+    blocks = blocks.filter((b) => keep.includes(b.blocker));
+  }
   const used = new Set<number>();
   for (const b of blocks) {
     const blocker = findPerm(state, b.blocker);
@@ -4481,7 +4534,7 @@ function tokenCopy(state: GameState, player: PlayerId, of: CardObject, pt?: { po
 /** Costo aggiuntivo "sacrifica una creatura" (o "un artefatto o una creatura"). */
 export function additionalSacrifice(state: GameState, player: PlayerId, obj: CardObject): Permanent[] {
   const f = scriptFor(obj.card).sacrificeFilter;
-  return state.battlefield.filter((x) => x.controller === player && (f === 'land' ? isLand(x.obj) : f === 'artifact or creature' ? isCreature(x.obj) || isType(x.obj, 'Artifact') : isCreature(x.obj)));
+  return state.battlefield.filter((x) => x.controller === player && (f === 'artifact' ? isType(x.obj, 'Artifact') : f === 'land' ? isLand(x.obj) : f === 'artifact or creature' ? isCreature(x.obj) || isType(x.obj, 'Artifact') : isCreature(x.obj)));
 }
 
 /** Patteggiare: un tuo artefatto, incantesimo o pedina. */
@@ -10763,6 +10816,7 @@ function gate15(state: GameState, player: PlayerId, g: string, perm?: { obj: Car
     const top = Math.max(...alivePlayers(state).map((q) => q.life));
     return state.players[a.defender].life >= top;
   }
+  if (g === 'revolt15') return ((st11(state).left15 ?? {}) as Record<number, number>)[player] === state.turn;
   if (g.startsWith('pack15:')) {
     const need = Number(g.slice(7));
     const total = state.attacks.map((a) => findPerm(state, a.attacker)).filter((x): x is Permanent => !!x && x.controller === player).reduce((n, x) => n + Math.max(0, power(x)), 0);
@@ -10815,6 +10869,15 @@ function statics15(state: GameState, add: (id: number, b: EquipBonus) => void) {
   for (const w of state.battlefield) {
     const f = F15(w.obj);
     if (!f || w.obj.faceDown) continue;
+    for (const part of String(f.allType15 ?? '').split(';').filter(Boolean)) {
+      const [sub, pw, tg, kws] = part.split('|');
+      for (const c of state.battlefield) if (isCreature(c.obj) && hasSubtype(c.obj, sub)) add(c.obj.id, { power: Number(pw), toughness: Number(tg), keywords: (kws ? kws.split(',') : []) as Keyword[] });
+    }
+    for (const part of String(f.condSelf15 ?? '').split(';').filter(Boolean)) {
+      const [cond, pw, tg, kws] = part.split('|');
+      if (!condSelf15(state, w, cond)) continue;
+      add(w.obj.id, { power: Number(pw), toughness: Number(tg), keywords: (kws ? kws.split(',') : []) as Keyword[] });
+    }
     for (const k of Object.keys(f)) {
       if (!k.startsWith('ctrKw15:')) continue;
       const [, kw, other] = k.split(':');
@@ -10861,7 +10924,16 @@ function blocked15(state: GameState, blocks: Block[]) {
 }
 
 /** Valoroso: la prima volta nel turno che diventa bersaglio di una tua magia o abilità. */
-function valiant15(state: GameState, targets: TargetRef[], caster: PlayerId) {
+function valiant15(state: GameState, targets: TargetRef[], caster: PlayerId, spell = false) {
+  if (spell) {
+    const seen = new Set<number>();
+    for (const t of targets) {
+      if (t.kind !== 'perm' || seen.has(t.id)) continue;
+      seen.add(t.id);
+      const x = findPerm(state, t.id);
+      if (x && x.controller === caster) fireTriggers(state, 'heroic15', [x]);
+    }
+  }
   for (const t of targets) {
     if (t.kind !== 'perm') continue;
     const x = findPerm(state, t.id);
@@ -10874,6 +10946,10 @@ function valiant15(state: GameState, targets: TargetRef[], caster: PlayerId) {
 
 /** Entra nel campo: segnalini scudo, Mutare. */
 function enter15(state: GameState, perm: Permanent) {
+  if (perm.obj.x11?.faceOrig15) {
+    perm.obj.orig10 = perm.obj.x11.faceOrig15 as unknown as Card;
+    delete perm.obj.x11.faceOrig15;
+  }
   const f = F15(perm.obj);
   if (f?.shield15 && !perm.obj.token) bag(perm).shield15 = Number(perm.x11?.shield15 ?? 0) + Number(f.shield15);
 }
@@ -10881,6 +10957,7 @@ function enter15(state: GameState, perm: Permanent) {
 /** Lascia il campo: carte esiliate collegate, terre piegate (Earthbend), creature ferite che muoiono. */
 function leave15(state: GameState, perm: Permanent, to: 'graveyard' | 'exile' | 'hand') {
   const o = perm.obj;
+  ((st11(state).left15 ??= {}) as Record<number, number>)[perm.controller] = state.turn;
   const linked = (perm.x11?.linked15 ?? []) as number[];
   if (linked.length) {
     for (const id of linked) {
@@ -11091,6 +11168,58 @@ function resolveC15(state: GameState, player: PlayerId, source: CardObject, e: E
       }
       return true;
     }
+    case 'dmgFilter15': {
+      if (target) dealDamage(state, source, target, e.n ?? 0);
+      return true;
+    }
+    case 'dmgEach15': {
+      const spec = filterSpec(String(e.s));
+      for (const x of state.battlefield.filter((y) => specMatches(y, spec, player, source))) dealDamage(state, source, { kind: 'perm', id: x.obj.id }, e.n ?? 0);
+      return true;
+    }
+    case 'playerGain15':
+      if (target?.kind === 'player') gainLife(state, target.id, e.n ?? 0);
+      return true;
+    case 'pumpCombat15': {
+      const [which, you] = String(e.s).split(':');
+      const ids = which === 'Attacking' ? state.attacks.map((a) => a.attacker) : state.blocks.map((b) => b.blocker);
+      for (const id of new Set(ids)) {
+        const x = findPerm(state, id);
+        if (x && (!you || x.controller === player)) addTemp(x, e.n ?? 0, e.m ?? 0);
+      }
+      refreshAttachments(state);
+      return true;
+    }
+    case 'eachLose15':
+      for (const q of alivePlayers(state)) {
+        q.life -= e.n ?? 0;
+        lifeLost(state, q.id);
+      }
+      log(state, `Ogni giocatore perde ${e.n} punti vita.`, player);
+      return true;
+    case 'amass15': {
+      let army = state.battlefield.find((x) => x.controller === player && hasSubtype(x.obj, 'Army'));
+      if (!army) {
+        army = makeToken(state, player, `${e.s} Army`, 0, 0, ['B'], []);
+        bag(army.obj).tl = `Token Creature — ${e.s} Army`;
+      }
+      addPlusCounters(state, army, e.n ?? 1);
+      log(state, `${p.name} ammassa ${e.n} (${e.s}).`, player);
+      return true;
+    }
+    case 'blood15':
+      for (let i = 0; i < (e.n ?? 1) * tokenMultiplier(state, player); i++) {
+        const t = makeToken(state, player, 'Blood', 0, 0, [], [], '{1}, {T}, Discard a card, Sacrifice this artifact: Draw a card.');
+        bag(t.obj).tl = 'Token Artifact — Blood';
+      }
+      return true;
+    case 'mayPay15': {
+      const cost = String(e.s);
+      if (!planPayment(state, player, parseCost(cost))) return true;
+      askOpt10(state, player, source, { why: 'mayPay15', options: [`Paga ${cost}`, 'Non pagare'], min: 1, max: 1, ai: [0], ids: [source.id] }, `paghi ${cost}?`);
+      bag(source).mayPay15 = { cost, inner: e.inner ?? [] } as never;
+      return true;
+    }
     case 'pumpPerBlocker15': {
       const me = findPerm(state, source.id);
       if (!me) return true;
@@ -11186,6 +11315,15 @@ function resolveOpt15(state: GameState, player: PlayerId, c: Choice & { kind: 'o
       resolveEffects(state, player, src, inner, []);
       return;
     }
+    case 'mayPay15': {
+      const mp = src.x11?.mayPay15 as unknown as { cost: string; inner: Effect[] } | undefined;
+      if (!mp || picks[0] !== 0) return;
+      const plan = planPayment(state, player, parseCost(mp.cost));
+      if (!plan) return;
+      pay(state, player, plan);
+      resolveEffects(state, player, src, mp.inner, []);
+      return;
+    }
     case 'scavenge15': {
       const x = findPerm(state, pickedIds[0] ?? -1);
       if (x && c.n) {
@@ -11276,4 +11414,159 @@ function mergeMutate15(state: GameState, host: Permanent, obj: CardObject, onTop
   log(state, `${obj.card.name} muta ${onTop ? 'sopra' : 'sotto'} ${m.own.name}: ora è ${top.name} con le abilità di ${m.order.length} carte.`, host.controller);
   refreshAttachments(state);
   fireTriggers(state, 'mutates15', [host]);
+}
+
+// ————— Le altre facce: metà destra, Fuse, Aftermath, avventure, retro delle carte modali —————
+
+type CastAction15 = Action & { type: 'cast' };
+function castChoices15(action: CastAction15): CastChoices {
+  return { x: action.x, kicked: action.kicked, buyback: action.buyback, sacrifice: action.sacrifice, evoke: action.evoke, alt10: action.alt10, dash: action.dash, entwine: action.entwine, exile: action.exile, bestow: action.bestow, warp: action.warp, blitz: action.blitz, offspring: action.offspring, casualty: action.casualty, bargain: action.bargain, addCost11: action.addCost11, kicks11: action.kicks11, discard13: action.discard13, delve13: action.delve13 };
+}
+
+/** Rimette la carta intera dopo che una sua faccia ha lasciato la pila. */
+function restoreFace15(o: CardObject) {
+  const orig = o.x11?.faceOrig15 as unknown as Card | undefined;
+  if (!orig) return;
+  o.card = orig;
+  delete o.x11!.faceOrig15;
+  delete o.x11!.faceKind15;
+}
+
+/** Nelle zone fuori dalla pila e dal campo, le carte tornano intere. */
+function unface15(state: GameState) {
+  for (const q of state.players) for (const z of [q.hand, q.graveyard, q.exile, q.library, q.commandZone]) for (const o of z) if (o.x11?.faceOrig15) restoreFace15(o);
+}
+
+/** Gira la carta sulla faccia scelta (con la carta intera da parte). */
+function swapFace15(o: CardObject, f: Face15) {
+  bag(o).faceOrig15 = o.card as never;
+  bag(o).faceKind15 = f.kind;
+  o.card = f.card;
+}
+
+/** Le facce alternative di una carta, se si può lanciare o giocare da dove si trova adesso. */
+function faceZoneOk15(state: GameState, player: PlayerId, o: CardObject, f: Face15): boolean {
+  const p = state.players[player];
+  if (f.kind === 'aftermath') return p.graveyard.includes(o);
+  return p.hand.includes(o);
+}
+
+export interface FaceOption15 {
+  obj: CardObject;
+  face: number;
+  card: Card;
+  kind: Face15['kind'];
+  /** È una terra da giocare (retro modale). */
+  land: boolean;
+}
+
+/** Le facce alternative che puoi lanciare o giocare adesso (per l'interfaccia e l'IA). */
+export function faceOptions15(state: GameState, player: PlayerId): FaceOption15[] {
+  const p = state.players[player];
+  if (state.waitingFor !== player) return [];
+  const out: FaceOption15[] = [];
+  for (const o of [...p.hand, ...p.graveyard]) {
+    if (o.x11?.faceOrig15) continue;
+    for (const f of faceCards15(o.card)) {
+      if (!faceZoneOk15(state, player, o, f)) continue;
+      const land = /\bLand\b/.test(f.card.typeLine);
+      swapFace15(o, f);
+      let ok = false;
+      try {
+        ok = land ? playableLands(state, player).includes(o) : castableCards(state, player).includes(o) || (f.kind === 'aftermath' && faceCastableFromGrave15(state, player, o));
+      } finally {
+        restoreFace15(o);
+      }
+      if (ok) out.push({ obj: o, face: f.face, card: f.card, kind: f.kind, land });
+    }
+  }
+  return out;
+}
+
+/** Aftermath: la metà destra si lancia dal cimitero come una magia normale. */
+function faceCastableFromGrave15(state: GameState, player: PlayerId, o: CardObject): boolean {
+  const p = state.players[player];
+  if (!p.graveyard.includes(o)) return false;
+  const sorcery = isSorcerySpeed(state, player);
+  if (!sorcery && !(canRespond(state, player) && isInstantSpeed(o))) return false;
+  return isPlayable(o.card) && !!planCast(state, player, o) && hasAllTargets(state, player, o);
+}
+
+function castFace15(state: GameState, player: PlayerId, action: CastAction15) {
+  const p = state.players[player];
+  const o = [...p.hand, ...p.graveyard].find((c) => c.id === action.card);
+  const f = o && faceCards15(o.card).find((x) => x.face === action.face15);
+  if (!o || !f || !faceZoneOk15(state, player, o, f)) throw new IllegalAction('Non puoi lanciare questa faccia adesso.');
+  swapFace15(o, f);
+  try {
+    const ok = castableCards(state, player).includes(o) || (f.kind === 'aftermath' && faceCastableFromGrave15(state, player, o));
+    if (!ok) throw new IllegalAction(`Non puoi lanciare ${f.card.name} adesso.`);
+    castSpell(state, player, o, action.targets ?? [], action.mode, castChoices15(action));
+  } catch (e) {
+    if (p.hand.includes(o) || p.graveyard.includes(o)) restoreFace15(o);
+    throw e;
+  }
+}
+
+function playFace15(state: GameState, player: PlayerId, id: number, face: number, payLife?: boolean) {
+  const p = state.players[player];
+  const o = p.hand.find((c) => c.id === id);
+  const f = o && faceCards15(o.card).find((x) => x.face === face);
+  if (!o || !f || !/\bLand\b/.test(f.card.typeLine)) throw new IllegalAction('Non puoi giocare questa faccia.');
+  swapFace15(o, f);
+  if (!playableLands(state, player).includes(o)) {
+    restoreFace15(o);
+    throw new IllegalAction('Non puoi giocare questa terra adesso.');
+  }
+  p.hand.splice(p.hand.indexOf(o), 1);
+  p.landsPlayed++;
+  log(state, `${p.name} gioca ${f.card.name}.`, player);
+  enterBattlefield(state, o, player, payLife);
+}
+
+/** Valuta qualcosa con la carta girata su una sua faccia (per l'IA e l'interfaccia). */
+export function withFace15<T>(o: CardObject, face: number, fn: () => T): T {
+  const f = faceCards15(o.card).find((x) => x.face === face);
+  if (!f || o.x11?.faceOrig15) return fn();
+  swapFace15(o, f);
+  try {
+    return fn();
+  } finally {
+    restoreFace15(o);
+  }
+}
+
+/** Condizioni delle statiche su sé stessa (Metalcraft, Soglia, Delirio, nel tuo turno, mentre attacca). */
+function condSelf15(state: GameState, w: Permanent, cond: string): boolean {
+  const p = state.players[w.controller];
+  switch (cond) {
+    case 'metalcraft':
+      return state.battlefield.filter((x) => x.controller === w.controller && isType(x.obj, 'Artifact')).length >= 3;
+    case 'threshold':
+      return p.graveyard.length >= 7;
+    case 'delirium': {
+      const types = new Set<string>();
+      for (const o of p.graveyard) for (const t of ['Artifact', 'Battle', 'Creature', 'Enchantment', 'Instant', 'Kindred', 'Land', 'Planeswalker', 'Sorcery']) if (isType(o, t)) types.add(t);
+      return types.size >= 4;
+    }
+    case 'yourTurn':
+      return state.active === w.controller;
+    case 'attacking':
+      return state.attacks.some((a) => a.attacker === w.obj.id);
+    case 'blocking':
+      return state.blocks.some((b) => b.blocker === w.obj.id);
+    case 'life30':
+      return p.life >= 30;
+  }
+  return false;
+}
+
+/** "Non può attaccare (o bloccare) da sola": l'umano riceve un errore, l'IA toglie la creatura. */
+export function alone15(state: GameState, player: PlayerId, ids: number[], what: 'attack' | 'block'): number[] {
+  if (ids.length !== 1) return ids;
+  const x = findPerm(state, ids[0]);
+  const f = x && F15(x.obj)?.alone15;
+  if (!x || !f || (f !== 'attack or block' && f !== what)) return ids;
+  if (state.players[player].isHuman) throw new IllegalAction(`${nm(state, x.obj)} non può ${what === 'attack' ? 'attaccare' : 'bloccare'} da sola.`);
+  return [];
 }

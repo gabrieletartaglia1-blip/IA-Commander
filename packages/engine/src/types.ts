@@ -272,7 +272,7 @@ export interface Block {
 export type TargetRef = { kind: 'player'; id: PlayerId } | { kind: 'perm'; id: number } | { kind: 'stack'; id: number };
 
 export type Action =
-  | { type: 'playLand'; card: number; /** Per le terre "puoi pagare N punti vita": undefined = decide il motore. */ payLife?: boolean }
+  | { type: 'playLand'; card: number; /** Per le terre "puoi pagare N punti vita": undefined = decide il motore. */ payLife?: boolean; /** Ondata 15: gioca l'altra faccia (carte modali). */ face15?: number }
   /** TAPpa una fonte di mana: il mana va nella riserva. `choice`: il colore, se l'abilità ne offre più d'uno. */
   | { type: 'activateMana'; perm: number; choice?: ManaSymbol }
   /** Attiva un'abilità non di mana (indice in CardScript.activated). */
@@ -294,6 +294,8 @@ export type Action =
   | {
       type: 'cast';
       card: number;
+      /** Ondata 15: lancia un'altra faccia (metà destra, Fuse, avventura, retro modale): indice di faceCards15. */
+      face15?: number;
       targets?: TargetRef[];
       /** Magie modali: indice della scelta (CardScript.modeChoices). */
       mode?: number;

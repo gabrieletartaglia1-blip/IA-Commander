@@ -52,6 +52,7 @@ import {
   suspendable,
   plottable,
   graveReturnable,
+  faceOptions15,
   parseCost,
   planPayment,
   altCast,
@@ -190,7 +191,7 @@ type Mode =
       resolveMode?: number;
     }
   /** Carta in mano con più scelte: lanciarla (in un modo, con X o kicker) o ciclarla. */
-  | { kind: 'handMenu'; obj: CardObject; castable: boolean; cyclable: boolean; x: number; kicked: boolean; kicks?: number; buyback?: boolean; morph?: boolean; offspring?: boolean; casualty?: boolean; bargain?: boolean }
+  | { kind: 'handMenu'; obj: CardObject; castable: boolean; cyclable: boolean; x: number; kicked: boolean; kicks?: number; buyback?: boolean; morph?: boolean; playLand?: boolean; offspring?: boolean; casualty?: boolean; bargain?: boolean }
   /** Abilità modale in cima alla pila: scegli il modo. */
   | { kind: 'resolveMode' }
   | { kind: 'payLife'; obj: CardObject; n: number }
@@ -207,6 +208,8 @@ type Mode =
   | { kind: 'loyaltyX'; perm: Permanent; index: number; ability: ActivatedAbility; x: number };
 
 interface CastOpts {
+  /** Ondata 15: l'altra faccia da lanciare. */
+  face15?: number;
   x?: number;
   kicked?: boolean;
   buyback?: boolean;
@@ -235,7 +238,7 @@ interface CastOpts {
   askBargain?: boolean;
 }
 
-const ALT14: Record<string, string> = { freerun: 'Corsa libera', prowl: 'Aggirarsi', proto: 'Prototipo', awaken: 'Risveglio' };
+const ALT14: Record<string, string> = { freerun: 'Corsa libera', prowl: 'Aggirarsi', proto: 'Prototipo', awaken: 'Risveglio', surge15: 'Impeto', mutate15: 'Mutare' };
 const UNDERCITY = ['Entrata segreta', 'Forgia', 'Pozzo perduto', 'Trappola!', 'Arena', 'Nascondiglio', 'Archivi', 'Catacombe', 'Trono dei Tre Morti'];
 const ADD_COST11: Record<string, string> = { sacArtifact: 'sacrificando un artefatto', discard: 'scartando una carta', life5: 'pagando 5 punti vita', life3: 'pagando 3 punti vita', mana2: 'pagando {2} in più' };
 
@@ -243,6 +246,7 @@ const ADD_COST11: Record<string, string> = { sacArtifact: 'sacrificando un artef
 function castFields(castMode: number | undefined, o: CastOpts) {
   return {
     ...(castMode !== undefined && { mode: castMode }),
+    ...(o.face15 !== undefined && { face15: o.face15 }),
     ...(o.x && { x: o.x }),
     ...(o.kicked && { kicked: true }),
     ...(o.buyback && { buyback: true }),
@@ -351,6 +355,8 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
   const foretellIds = new Set(foretellable(s, ME).map((o) => o.id));
   const transmuteIds = new Set(transmutableCards(s, ME).map((o) => o.id));
   const channelIds = new Set(channelableCards(s, ME).map((o) => o.id));
+  const faceOpts = faceOptions15(s, ME);
+  const faceIds = new Set(faceOpts.map((f) => f.obj.id));
   const me = s.players[ME];
 
   const clickHand = (o: CardObject) => {
@@ -358,6 +364,7 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
       setMode({ ...mode, cards: mode.cards.includes(o.id) ? mode.cards.filter((x) => x !== o.id) : [...mode.cards, o.id] });
       return;
     }
+    if (faceIds.has(o.id)) return setMode({ kind: 'handMenu', obj: o, castable: castable.has(o.id), cyclable: cyclable.has(o.id), x: maxX(s, ME, o), kicked: false, morph: morphable.has(o.id), playLand: lands.has(o.id) });
     if (lands.has(o.id) && channelIds.has(o.id)) return setMode({ kind: 'handMenu', obj: o, castable: false, cyclable: false, x: 0, kicked: false });
     if (lands.has(o.id)) {
       const n = payLifeToEnterUntapped(o);
@@ -942,12 +949,12 @@ function Controls({
         )}
         {mode.castable && sc.kicker && sc.x11?.multikicker && (
           <label className="x-pick">
-            {sc.x11?.squad14 ? 'Squadra' : 'Multikicker'} {sc.kicker} × <input type="number" min={0} max={10} value={mode.kicks ?? 0} onChange={(e) => setMode({ ...mode, kicks: Math.max(0, Math.min(10, Number(e.target.value) || 0)) })} />
+            {sc.x11?.squad14 ? 'Squadra' : sc.x11?.replicate15 ? 'Replicare' : 'Multikicker'} {sc.kicker} × <input type="number" min={0} max={10} value={mode.kicks ?? 0} onChange={(e) => setMode({ ...mode, kicks: Math.max(0, Math.min(10, Number(e.target.value) || 0)) })} />
           </label>
         )}
         {mode.castable && sc.kicker && !sc.x11?.multikicker && (
           <label className="x-pick">
-            <input type="checkbox" checked={mode.kicked} onChange={(e) => setMode({ ...mode, kicked: e.target.checked, x: maxX(s, ME, mode.obj, e.target.checked) })} /> Kicker {sc.kicker}
+            <input type="checkbox" checked={mode.kicked} onChange={(e) => setMode({ ...mode, kicked: e.target.checked, x: maxX(s, ME, mode.obj, e.target.checked) })} /> {sc.x11?.teamwork15 ? `Teamwork ${sc.x11.teamwork15} (TAPpa creature con forza totale ${sc.x11.teamwork15} o più)` : `Kicker ${sc.kicker}`}
           </label>
         )}
         {mode.castable && sc.offspring && (
@@ -1014,6 +1021,12 @@ function Controls({
           </label>
         )}
         {mode.morph && <button onClick={() => act({ type: 'cast', card: mode.obj.id, faceDown: true })}>A faccia in giù {'{3}'}</button>}
+        {mode.playLand && <button onClick={() => act({ type: 'playLand', card: mode.obj.id })}>Gioca {mode.obj.card.faces?.[0]?.name ?? mode.obj.card.name}</button>}
+        {faceOptions15(s, ME).filter((f) => f.obj.id === mode.obj.id).map((f) => (
+          <button key={f.face} onClick={() => (f.land ? act({ type: 'playLand', card: f.obj.id, face15: f.face }) : castWith({ ...f.obj, card: f.card }, undefined, { face15: f.face }))}>
+            {f.land ? `Gioca ${f.card.name}` : f.kind === 'fuse' ? `Lancia fuse (entrambe) ${f.card.manaCost}` : f.kind === 'adventure' ? `Avventura: ${f.card.name} ${f.card.manaCost}` : `Lancia ${f.card.name} ${f.card.manaCost}`}
+          </button>
+        ))}
         {mode.cyclable && cyc && <button onClick={() => act({ type: 'cycle', card: mode.obj.id })}>{cyc.landcycling ? 'Ciclo terre' : 'Ciclo'} {cyc.mana}</button>}
         <button onClick={() => setMode({ kind: 'idle' })}>Annulla</button>
       </>

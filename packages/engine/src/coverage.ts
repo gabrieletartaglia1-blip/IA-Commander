@@ -1,6 +1,6 @@
 import type { Card } from '@iac/cards';
 import { frontTypeLine } from '@iac/cards';
-import { isPlayable, scriptFor } from './abilities.ts';
+import { allFacesUnsupported15, isPlayable } from './abilities.ts';
 
 export interface CoveragePattern {
   text: string;
@@ -39,7 +39,7 @@ export function coveragePattern(line: string): string {
 
 /** Le righe non gestite di una carta. */
 export function cardUnsupported(c: Card): string[] {
-  return scriptFor(c).unsupported;
+  return allFacesUnsupported15(c);
 }
 
 export function coverageReport(cards: Card[], patternsMax = 60): CoverageReport {

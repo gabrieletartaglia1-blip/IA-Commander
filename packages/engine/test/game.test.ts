@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Card } from '@iac/cards';
 import {
-  transmutableCards, preparedSpells, initiative12,
+  transmutableCards, preparedSpells, initiative12, destroy, hasKw, isLand, isType, refreshAttachments, faceOptions15,
   activatableAbilities, canBlock, landsAllowed, checkStateBased, keywords, legalTargets, castableCards, createGame, creaturesOf, decide, findPerm, isCreature, manaChoices, maxX, modeCount, perform, planPayment, parseCost, power, randomDeck, runAI, scriptFor,
   type CardObject, type GameState, type PlayerSetup,
 } from '../src/index.ts';
@@ -2642,5 +2642,174 @@ describe('ondata 14', () => {
     perform(g, 0, { type: 'cast', card: sp.id, targets: [{ kind: 'player', id: 1 }] });
     resolveAll(g);
     expect(g.players[1].life).toBe(37);
+  });
+});
+
+describe('ondata 15', () => {
+  const obj = (g: GameState, cd: Card, owner = 0): CardObject => ({ id: g.nextId++, card: cd, owner, isCommander: false });
+  const onField = (g: GameState, cd: Card, owner = 0) => {
+    const o = obj(g, cd, owner);
+    g.battlefield.push({ obj: o, controller: owner, tapped: false, enteredTurn: 0, damage: 0, deathtouched: false });
+    return o;
+  };
+  const lands = (g: GameState, name: string, n: number, owner = 0) => {
+    for (let i = 0; i < n; i++) put(g, owner, name);
+  };
+  const resolveAll = (g: GameState) => {
+    for (let i = 0; i < 50 && g.stack.length && !g.stack.at(-1)!.choice; i++) perform(g, g.waitingFor, g.stack.at(-1)!.controller === g.waitingFor ? { type: 'resolve' } : { type: 'pass' });
+  };
+  const bear = (name = 'Orso', extra: Partial<Card> = {}) => card({ name, manaCost: '{1}{G}', cmc: 2, typeLine: 'Creature — Bear', oracleText: '', power: '2', toughness: '2', ...extra });
+
+  it('riconosce le nuove righe', () => {
+    const lines: [string, string][] = [
+      ['Creature — Human Soldier', 'Prova enters with a shield counter on it.'],
+      ['Creature — Beast', 'Trample\nProvoke'],
+      ['Creature — Human Warrior', 'Dethrone'],
+      ['Creature — Kithkin Soldier', 'Flying\nReinforce 2—{2}{W}'],
+      ['Creature — Insect', 'Scavenge {4}{G}{G}'],
+      ['Sorcery', 'Surge {1}{R}\nProva deals 4 damage to target creature.'],
+      ['Instant', 'Replicate {U}\nTap target permanent.'],
+      ['Instant', 'Teamwork 1\nTarget creature gets +2/+2 and gains trample until end of turn. Also put a +1/+1 counter on that creature if this spell was cast using teamwork.'],
+      ['Creature — Snake', 'Deathtouch\nWhen Prova enters, empower Jace 2.'],
+      ['Creature — Badger Mole', 'When Prova enters, earthbend 2.'],
+      ['Creature — Leviathan', 'Mutate {2}{U}\nWhenever this creature mutates, draw a card.'],
+      ['Instant', 'Destroy target attacking creature.'],
+      ['Creature — Sliver', 'All Sliver creatures get +1/+0.'],
+      ['Creature — Human Soldier', 'Metalcraft — Prova gets +2/+2 as long as you control three or more artifacts.'],
+      ['Sorcery', 'Create a 3/3 colorless Illusion artifact creature token.\nBeam me up {3}{G}'],
+    ];
+    const bad = lines.flatMap(([typeLine, oracleText]) => scriptFor(card({ name: 'Prova', typeLine, oracleText, power: '2', toughness: '2' })).unsupported);
+    expect(bad).toEqual([]);
+  });
+
+  it('segnalino scudo: previene la distruzione una volta', () => {
+    const g = emptyGame();
+    lands(g, 'Forest', 2);
+    const c = obj(g, bear('Scudato', { oracleText: 'This creature enters with a shield counter on it.' }));
+    g.players[0].hand.push(c);
+    perform(g, 0, { type: 'cast', card: c.id, targets: [] });
+    resolveAll(g);
+    const x = findPerm(g, c.id)!;
+    destroy(g, x);
+    expect(findPerm(g, c.id)).toBeDefined();
+    destroy(g, x);
+    expect(findPerm(g, c.id)).toBeUndefined();
+  });
+
+  it('carte split: si lancia la metà destra e la carta torna intera nel cimitero', () => {
+    const g = emptyGame();
+    g.players[0].isHuman = true;
+    lands(g, 'Mountain', 2);
+    const split = card({ name: 'Fuoco // Ghiaccio', manaCost: '{1}{R} // {1}{U}', cmc: 4, typeLine: 'Instant // Instant', oracleText: '', layout: 'split', faces: [
+      { name: 'Fuoco', manaCost: '{1}{R}', typeLine: 'Instant', oracleText: 'Fuoco deals 2 damage to any target.' },
+      { name: 'Ghiaccio', manaCost: '{1}{R}', typeLine: 'Instant', oracleText: 'Draw a card.' },
+    ] });
+    const o = obj(g, split);
+    g.players[0].hand.push(o);
+    g.players[0].library.unshift(obj(g, bear()));
+    expect(faceOptions15(g, 0).map((f) => f.card.name)).toEqual(['Ghiaccio']);
+    perform(g, 0, { type: 'cast', card: o.id, targets: [], face15: 1 });
+    resolveAll(g);
+    expect(g.players[0].hand.map((x) => x.card.name)).toEqual(['Orso']);
+    expect(g.players[0].graveyard[0].card.name).toBe('Fuoco // Ghiaccio');
+  });
+
+  it('Fuse: si lanciano entrambe le metà', () => {
+    const g = emptyGame();
+    lands(g, 'Forest', 4);
+    const split = card({ name: 'Vivo // Bene', manaCost: '{3}{G} // {W}', cmc: 5, typeLine: 'Sorcery // Sorcery', oracleText: '', layout: 'split', faces: [
+      { name: 'Vivo', manaCost: '{1}{G}', typeLine: 'Sorcery', oracleText: 'Create a 3/3 green Centaur creature token.\nFuse' },
+      { name: 'Bene', manaCost: '{2}', typeLine: 'Sorcery', oracleText: 'You gain 2 life.\nFuse' },
+    ] });
+    const o = obj(g, split);
+    g.players[0].hand.push(o);
+    perform(g, 0, { type: 'cast', card: o.id, targets: [], face15: 2 });
+    resolveAll(g);
+    expect([creaturesOf(g, 0).length, g.players[0].life]).toEqual([1, 42]);
+  });
+
+  it('carta modale: si gioca il retro come terra', () => {
+    const g = emptyGame();
+    const mdfc = card({ name: 'Frantumare // Passo', manaCost: '{1}{R}{R}', cmc: 3, typeLine: 'Instant // Land', oracleText: '', layout: 'modal_dfc', faces: [
+      { name: 'Frantumare', manaCost: '{1}{R}{R}', typeLine: 'Instant', oracleText: 'Frantumare deals 3 damage to target creature.' },
+      { name: 'Passo', manaCost: '', typeLine: 'Land', oracleText: '{T}: Add {R}.' },
+    ] });
+    const o = obj(g, mdfc);
+    g.players[0].hand.push(o);
+    perform(g, 0, { type: 'playLand', card: o.id, face15: 1 });
+    const x = findPerm(g, o.id)!;
+    expect([x.obj.card.name, isLand(x.obj)]).toEqual(['Passo', true]);
+  });
+
+  it('avventura: la magia va in esilio e poi si lancia la creatura', () => {
+    const g = emptyGame();
+    lands(g, 'Mountain', 5);
+    const adv = card({ name: 'Gigante // Pestone', manaCost: '{2}{R}', cmc: 3, typeLine: 'Creature — Giant // Instant — Adventure', oracleText: '', layout: 'adventure', power: '4', toughness: '3', faces: [
+      { name: 'Gigante', manaCost: '{2}{R}', typeLine: 'Creature — Giant', oracleText: '', power: '4', toughness: '3' },
+      { name: 'Pestone', manaCost: '{1}{R}', typeLine: 'Instant — Adventure', oracleText: 'Pestone deals 2 damage to any target.' },
+    ] });
+    const o = obj(g, adv);
+    g.players[0].hand.push(o);
+    perform(g, 0, { type: 'cast', card: o.id, targets: [{ kind: 'player', id: 1 }], face15: 1 });
+    resolveAll(g);
+    expect(g.players[1].life).toBe(38);
+    expect(g.players[0].exile).toContain(o);
+    perform(g, 0, { type: 'cast', card: o.id, targets: [] });
+    resolveAll(g);
+    expect(findPerm(g, o.id)?.obj.card.name).toBe('Gigante // Pestone');
+  });
+
+  it('Mutare: la carta sopra dà le caratteristiche, le abilità si sommano', () => {
+    const g = emptyGame();
+    g.players[0].isHuman = true;
+    lands(g, 'Island', 3);
+    const host = onField(g, bear('Ospite', { oracleText: 'Vigilance' }));
+    const mut = obj(g, card({ name: 'Mutante', manaCost: '{5}{U}', cmc: 6, typeLine: 'Creature — Beast', oracleText: 'Mutate {2}{U}\nFlying', power: '6', toughness: '6' }));
+    g.players[0].hand.push(mut);
+    perform(g, 0, { type: 'cast', card: mut.id, targets: [], alt10: true });
+    expect((g.stack.at(-1)!.choice as any)?.why).toBe('mutateOn15');
+    perform(g, 0, { type: 'resolve', pick: [0] });
+    perform(g, 0, { type: 'resolve' });
+    expect((g.stack.at(-1)!.choice as any)?.why).toBe('mutateOver15');
+    perform(g, 0, { type: 'resolve', pick: [0] });
+    const x = findPerm(g, host.id)!;
+    expect([x.obj.card.name, power(x), hasKw(x.obj, 'flying'), hasKw(x.obj, 'vigilance')]).toEqual(['Mutante', 6, true, true]);
+    destroy(g, x);
+    expect(g.players[0].graveyard.map((c) => c.card.name).sort()).toEqual(['Mutante', 'Ospite']);
+  });
+
+  it('Teamwork: TAPpi le creature e la magia è potenziata', () => {
+    const g = emptyGame();
+    g.players[0].isHuman = true;
+    lands(g, 'Forest', 1);
+    const a = onField(g, bear('A'));
+    const sp = obj(g, card({ name: 'Bestia', manaCost: '{G}', cmc: 1, typeLine: 'Instant', oracleText: 'Teamwork 1\nTarget creature gets +2/+2 and gains trample until end of turn. Also put a +1/+1 counter on that creature if this spell was cast using teamwork.' }));
+    g.players[0].hand.push(sp);
+    perform(g, 0, { type: 'cast', card: sp.id, targets: [{ kind: 'perm', id: a.id }], kicked: true });
+    perform(g, 0, { type: 'resolve', pick: [0] });
+    resolveAll(g);
+    const x = findPerm(g, a.id)!;
+    expect([x.tapped, x.counters]).toEqual([true, 1]);
+  });
+
+  it('Empower Jace: crea la pedina Jace e le dà fedeltà', () => {
+    const g = emptyGame();
+    lands(g, 'Island', 1);
+    const sp = obj(g, card({ name: 'Ascesa', manaCost: '{U}', cmc: 1, typeLine: 'Instant', oracleText: 'Empower Jace 2.' }));
+    g.players[0].hand.push(sp);
+    perform(g, 0, { type: 'cast', card: sp.id, targets: [] });
+    resolveAll(g);
+    const j = g.battlefield.find((x) => x.obj.x11?.jace15)!;
+    expect([j.loyalty, isType(j.obj, 'Planeswalker')]).toEqual([2, true]);
+  });
+
+  it('Metalcraft e Slivers: le statiche si accendono', () => {
+    const g = emptyGame();
+    const rec = onField(g, bear('Recluta', { oracleText: 'Metalcraft — Recluta gets +2/+2 as long as you control three or more artifacts.' }));
+    const sl = onField(g, card({ name: 'Lama', manaCost: '{1}{R}', cmc: 2, typeLine: 'Creature — Sliver', oracleText: 'All Sliver creatures get +1/+0.', power: '1', toughness: '1' }));
+    onField(g, card({ name: 'Altra', manaCost: '{1}', cmc: 1, typeLine: 'Creature — Sliver', oracleText: '', power: '1', toughness: '1' }), 1);
+    for (let i = 0; i < 3; i++) onField(g, card({ name: `Arte${i}`, manaCost: '{1}', cmc: 1, typeLine: 'Artifact', oracleText: '' }));
+    refreshAttachments(g);
+    expect([power(findPerm(g, rec.id)!), power(findPerm(g, sl.id)!), power(g.battlefield.find((x) => x.obj.card.name === 'Altra')!)]).toEqual([4, 2, 2]);
   });
 });

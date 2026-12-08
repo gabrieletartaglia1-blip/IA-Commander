@@ -6,7 +6,7 @@ import type { Effect } from './abilities.ts';
 import { X_N, effectNeedsTarget, scriptFor, withX } from './abilities.ts';
 import {
   extraCombats11, alt10Usable, additionalSacrifice, pitchCards10, canBlock, castView, casualtyCandidates, bargainCandidates, creatureTypesFor, ninjutsuOptions, canPayUpkeep, canTurnFaceUp, sacrificeCandidates, unearthable, suspendable, graveReturnable, castableCards, colorsOf, costOf, creaturesOf, crewPick, morphCastable, stationCrew, findPerm, hasKw, isCreature, isLand, isType, legalTargets,
-  MAX_HAND, activatableAbilities, maxX, modalEffects, modeCount, mulliganBottom, mustAttack, opponents, perform, planCast, playableLands,
+  MAX_HAND, faceOptions15, withFace15, activatableAbilities, maxX, modalEffects, modeCount, mulliganBottom, mustAttack, opponents, perform, planCast, playableLands,
   possibleAttackers, power, spellEffectsOf, stackTargetsNeeded, toughness,
 } from './game.ts';
 import { parseCost, planPayment } from './mana.ts';
@@ -273,6 +273,12 @@ function castOptions(state: GameState, me: PlayerId): Option[] {
       if (o && (!best || o.score > best.score)) best = o;
     }
     if (best) out.push(best);
+  }
+  // Ondata 15: metà destra, Fuse, avventure, retro modali.
+  for (const f of faceOptions15(state, me)) {
+    if (f.land) continue;
+    const o = withFace15(f.obj, f.face, () => (planCast(state, me, f.obj) ? castOption(state, me, f.obj, false, maxX(state, me, f.obj)) : undefined));
+    if (o && o.action.type === 'cast') out.push({ ...o, action: { ...o.action, face15: f.face }, score: o.score + (f.kind === 'fuse' ? 0.5 : 0) });
   }
   return out.sort((a, b) => b.score - a.score);
 }
@@ -655,6 +661,8 @@ export function decide(state: GameState, me: PlayerId): Action {
     case 'main2': {
       const land = chooseLand(state, me);
       if (land) return { type: 'playLand', card: land.id };
+      const backLand = faceOptions15(state, me).find((f) => f.land);
+      if (backLand) return { type: 'playLand', card: backLand.obj.id, face15: backLand.face };
       const opt = castOptions(state, me)[0];
       if (opt) return opt.action;
       const act = activationOptions(state, me)[0];
