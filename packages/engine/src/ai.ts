@@ -433,7 +433,8 @@ function chooseAttacks(state: GameState, me: PlayerId): Attack[] {
       }
     }
   }
-  return attacks;
+  const seen13 = new Set<number>();
+  return attacks.filter((a) => !seen13.has(a.attacker) && !!seen13.add(a.attacker));
 }
 
 /** Blocchi: scambi favorevoli, e blocchi d'emergenza se il danno sarebbe letale. */
@@ -531,7 +532,8 @@ function activationOptions(state: GameState, me: PlayerId): Option[] {
         }
         if (e.kind === 'attach') {
           // Equipaggia la creatura migliore che non ha già questo equipaggiamento.
-          const best = creaturesOf(state, me).filter((c) => perm.attachedTo !== c.obj.id).sort((a, b) => permValue(b) - permValue(a))[0];
+          const only = (ability as { equipOnly11?: string }).equipOnly11;
+          const best = creaturesOf(state, me).filter((c) => perm.attachedTo !== c.obj.id && (!only || (only === 'commander' ? c.obj.isCommander : /\bLegendary\b/.test(c.obj.card.typeLine)))).sort((a, b) => permValue(b) - permValue(a))[0];
           if (!best) ok = false;
           else {
             targets.push({ kind: 'perm', id: best.obj.id });

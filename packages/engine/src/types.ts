@@ -189,6 +189,8 @@ export interface StackItem {
   upkeep?: { perm: number; cost: string; what: string };
   /** L'oggetto che ha innescato l'abilità (la creatura che è entrata…). */
   subject?: number;
+  /** Continuazione di una risoluzione interrotta da una scelta: l'ultimo bersaglio. */
+  contLast?: TargetRef;
   /** Ondata 9: quantità dell'evento ("that much life"). */
   amount?: number;
 }
@@ -283,6 +285,8 @@ export type Action =
       choose?: number[];
       /** Abilità "−X" dei planeswalker: il valore di X. */
       x?: number;
+      /** Carte della mano scartate per il costo (scelte dal giocatore). */
+      discard13?: number[];
     }
   | { type: 'mulligan' }
   /** Tiene la mano mettendo in fondo le carte indicate (una per ogni mulligan dopo il primo). */
@@ -310,6 +314,10 @@ export type Action =
       /** Ondata 11: quale costo aggiuntivo (0 o 1) e quante volte il multikicker. */
       addCost11?: number;
       kicks11?: number;
+      /** Carte della mano da scartare per i costi (Jump-start, Ripercorrere, costi aggiuntivi). */
+      discard13?: number[];
+      /** Carte del cimitero da esiliare con Scavare. */
+      delve13?: number[];
       /** Paga il costo di Scatto. */
       dash?: boolean;
       /** Paga anche il costo di Intrecciare (tutti i modi). */

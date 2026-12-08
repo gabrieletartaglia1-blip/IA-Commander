@@ -65,6 +65,9 @@ import {
   bargainCandidates,
   escapeOf11,
   addCostOptions11,
+  castDiscardNeed13,
+  delveNeed13,
+  addCostSacArtifact13,
   addCostUsable11,
   maxActX11,
   extraCombats11,
@@ -179,7 +182,7 @@ type Mode =
       effects: Effect[];
       chosen: TargetRef[];
       resolving?: boolean;
-      activation?: { perm: number; index: number; choose?: number[]; x?: number };
+      activation?: { perm: number; index: number; choose?: number[]; x?: number; discard13?: number[] };
       castMode?: number;
       /** Scelte del lancio: X e kicker. */
       cast?: CastOpts;
@@ -224,6 +227,9 @@ interface CastOpts {
   addCost11?: number;
   /** Ondata 12: quante volte il multikicker. */
   kicks11?: number;
+  /** Ondata 13: carte scartate per i costi e carte esiliate con Scavare. */
+  discard13?: number[];
+  delve13?: number[];
   /** Vittima/Patteggiare: chiedere cosa sacrificare. */
   askCasualty?: boolean;
   askBargain?: boolean;
@@ -244,6 +250,8 @@ function castFields(castMode: number | undefined, o: CastOpts) {
     ...(o.alt10 && { alt10: true }),
     ...(o.addCost11 !== undefined && { addCost11: o.addCost11 }),
     ...(o.kicks11 && { kicks11: o.kicks11 }),
+    ...(o.discard13?.length && { discard13: o.discard13 }),
+    ...(o.delve13?.length && { delve13: o.delve13 }),
     ...(o.dash && { dash: true }),
     ...(o.entwine && { entwine: true }),
     ...(o.exile && { exile: o.exile }),
@@ -382,6 +390,24 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
       const what = scriptFor(o.card).sacrificeFilter === 'land' ? 'la terra' : scriptFor(o.card).sacrificeFilter === 'artifact or creature' ? "l'artefatto o la creatura" : 'la creatura';
       return setMode({ kind: 'pick', title: `${o.card.name}: scegli ${what} da sacrificare`, cands, chosen: [], done: ([id]) => castWith(o, castMode, { ...opts, sacrifice: id }) });
     }
+    if (addCostSacArtifact13(o, opts) && opts.sacrifice === undefined) {
+      const cands = s.battlefield.filter((p) => p.controller === ME && isType(p.obj, 'Artifact')).map((p) => p.obj.id);
+      return setMode({ kind: 'pick', title: `${o.card.name}: scegli l'artefatto da sacrificare`, cands, chosen: [], done: ([id]) => castWith(o, castMode, { ...opts, sacrifice: id }) });
+    }
+    if (!opts.discard13) {
+      const need = castDiscardNeed13(s, ME, o, opts);
+      if (need.length) {
+        const landOnly = need.every((k) => k === 'land');
+        const cards = me.hand.filter((x) => x !== o && (!landOnly || isLand(x)));
+        const n = Math.min(need.length, cards.length);
+        if (n > 0) return setMode({ kind: 'cardPick', title: `${o.card.name}: scegli ${n === 1 ? (landOnly ? 'la terra' : 'la carta') : `${n} carte`} da scartare per il costo`, cards, n, chosen: [], done: (ids) => castWith(o, castMode, { ...opts, discard13: ids }) });
+      }
+    }
+    if (!opts.delve13) {
+      const n = delveNeed13(s, o, opts);
+      const others = me.graveyard.filter((x) => x !== o);
+      if (n > 0 && others.length > n) return setMode({ kind: 'cardPick', title: `${o.card.name}: Scavare, scegli ${n} carte del cimitero da esiliare`, cards: others, n, chosen: [], done: (ids) => castWith(o, castMode, { ...opts, delve13: ids }) });
+    }
     const esc = escapeOf11(s, o);
     if (altCast(s, o) === 'escape' && esc && !opts.exile) {
       const others = me.graveyard.filter((x) => x !== o);
@@ -397,7 +423,7 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
     if (mode.kind !== 'target') return;
     const chosen = [...mode.chosen, t];
     if (chosen.length === mode.effects.length) {
-      if (mode.activation) act({ type: 'activate', perm: mode.activation.perm, ability: mode.activation.index, targets: chosen, ...(mode.activation.choose && { choose: mode.activation.choose }), ...(mode.activation.x !== undefined && { x: mode.activation.x }) });
+      if (mode.activation) act({ type: 'activate', perm: mode.activation.perm, ability: mode.activation.index, targets: chosen, ...(mode.activation.choose && { choose: mode.activation.choose }), ...(mode.activation.x !== undefined && { x: mode.activation.x }), ...(mode.activation.discard13 && { discard13: mode.activation.discard13 }) });
       else if (mode.resolving) act({ type: 'resolve', targets: chosen, ...(mode.resolveMode !== undefined && { mode: mode.resolveMode }) });
       else act({ type: 'cast', card: mode.obj.id, targets: chosen, ...castFields(mode.castMode, mode.cast ?? {}) });
     }
@@ -424,20 +450,25 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
     else act({ type: 'resolve', mode: m });
   };
 
-  const activate = (perm: Permanent, index: number, ability: ActivatedAbility, choose?: number[], x?: number) => {
+  const activate = (perm: Permanent, index: number, ability: ActivatedAbility, choose?: number[], x?: number, discard13?: number[]) => {
     const name = perm.obj.card.name;
+    if (ability.discard > 0 && !discard13 && me.hand.length > ability.discard) {
+      const n = ability.discard;
+      return setMode({ kind: 'cardPick', title: `${name}: scegli ${n === 1 ? 'la carta' : `${n} carte`} da scartare per il costo`, cards: me.hand, n, chosen: [], done: (ids) => activate(perm, index, ability, choose, x, ids) });
+    }
+    const d13 = discard13?.length ? { discard13 } : {};
     if (ability.loyaltyX && x === undefined) return setMode({ kind: 'loyaltyX', perm, index, ability, x: perm.loyalty ?? 0 });
     if (ability.x11 && x === undefined) return setMode({ kind: 'loyaltyX', perm, index, ability, x: maxActX11(s, ME, perm, ability) });
     if (!choose) {
-      const next = (ids: number[]) => activate(perm, index, ability, ids);
+      const next = (ids: number[]) => activate(perm, index, ability, ids, x, discard13);
       if (ability.crew !== undefined)
         return setMode({ kind: 'pick', title: `${name}: scegli chi equipaggia (forza totale ${ability.crew} o più)`, cands: stationCandidates(s, perm).map((p) => p.obj.id), chosen: [], power: ability.crew, done: next });
       if (ability.station) return setMode({ kind: 'pick', title: `${name}: scegli la creatura da mettere in stazione`, cands: stationCandidates(s, perm).map((p) => p.obj.id), chosen: [], done: next });
       if (ability.sacCost) return setMode({ kind: 'pick', title: `${name}: scegli cosa sacrificare`, cands: sacrificeCandidates(s, ME, ability.sacCost, perm).map((p) => p.obj.id), chosen: [], done: next });
     }
     const needs = ability.effects.filter(effectNeedsTarget);
-    if (needs.length) setMode({ kind: 'target', obj: perm.obj, effects: needs, chosen: [], activation: { perm: perm.obj.id, index, ...(choose && { choose }), ...(x !== undefined && { x }) } });
-    else act({ type: 'activate', perm: perm.obj.id, ability: index, ...(choose && { choose }), ...(x !== undefined && { x }) });
+    if (needs.length) setMode({ kind: 'target', obj: perm.obj, effects: needs, chosen: [], activation: { perm: perm.obj.id, index, ...(choose && { choose }), ...(x !== undefined && { x }), ...d13 } });
+    else act({ type: 'activate', perm: perm.obj.id, ability: index, ...(choose && { choose }), ...(x !== undefined && { x }), ...d13 });
   };
 
   const currentEffect = mode.kind === 'target' ? mode.effects[mode.chosen.length] : undefined;
@@ -805,10 +836,11 @@ function ChoicePanel({ s, text, c, act }: { s: GameState; text: string; c: Choic
           </>
         );
       }
+      const ordered = c.why === 'scry13' || c.why === 'surveil13';
       return (
         <>
-          <span><b>{text}</b> ({chosen.length} scelte)</span>
-          {c.options.map((o, i) => <button key={i} className={chosen.includes(i) ? 'primary' : ''} onClick={() => toggle(i, c.max)}>{o}</button>)}
+          <span><b>{text}</b> ({chosen.length} scelte){ordered && chosen.length > 0 && ` · in cima: ${chosen.map((i) => c.options[i]).join(' → ')}`}</span>
+          {c.options.map((o, i) => <button key={i} className={chosen.includes(i) ? 'primary' : ''} onClick={() => toggle(i, c.max)}>{ordered && chosen.includes(i) ? `${chosen.indexOf(i) + 1}. ` : ''}{o}</button>)}
           <button className="primary" disabled={chosen.length < Math.min(c.min, c.options.length)} onClick={() => pick(chosen)}>Conferma</button>
         </>
       );
