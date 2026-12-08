@@ -2813,3 +2813,121 @@ describe('ondata 15', () => {
     expect([power(findPerm(g, rec.id)!), power(findPerm(g, sl.id)!), power(g.battlefield.find((x) => x.obj.card.name === 'Altra')!)]).toEqual([4, 2, 2]);
   });
 });
+
+describe('ondata 16', () => {
+  const obj = (g: GameState, cd: Card, owner = 0): CardObject => ({ id: g.nextId++, card: cd, owner, isCommander: false });
+  const onField = (g: GameState, cd: Card, owner = 0) => {
+    const o = obj(g, cd, owner);
+    g.battlefield.push({ obj: o, controller: owner, tapped: false, enteredTurn: 0, damage: 0, deathtouched: false });
+    return o;
+  };
+  const lands = (g: GameState, name: string, n: number, owner = 0) => {
+    for (let i = 0; i < n; i++) put(g, owner, name);
+  };
+  const resolveAll = (g: GameState) => {
+    for (let i = 0; i < 50 && g.stack.length && !g.stack.at(-1)!.choice; i++) perform(g, g.waitingFor, g.stack.at(-1)!.controller === g.waitingFor ? { type: 'resolve' } : { type: 'pass' });
+  };
+  const bear = (name = 'Orso', extra: Partial<Card> = {}) => card({ name, manaCost: '{1}{G}', cmc: 2, typeLine: 'Creature — Bear', oracleText: '', power: '2', toughness: '2', ...extra });
+
+  it('riconosce le nuove forme', () => {
+    const lines: [string, string][] = [
+      ['Creature — Spirit', 'Whenever you cast a Spirit or Arcane spell, Prova gets +1/+1 until end of turn.'],
+      ['Creature — Human', 'When Prova leaves the battlefield, sacrifice a Mountain.'],
+      ['Creature — Human', 'Morph {3}{W}\nWhen Prova is turned face up, destroy target artifact or enchantment an opponent controls.'],
+      ['Creature — Bird', '{2}{U}: Tap target creature with flying.'],
+      ['Instant', 'Destroy all artifacts, creatures, and enchantments.'],
+      ['Instant', 'Put target attacking or blocking creature on top of its owner\'s library.'],
+      ['Creature — Human', '{T}: Target creature gets +2/+2 until end of turn. Activate only during your turn, before attackers are declared.'],
+      ['Creature — Human', 'When Prova enters, return target sorcery card from your graveyard to your hand.'],
+      ['Creature — Human', 'Whenever a creature you control attacks alone, investigate.'],
+      ['Creature — Human', 'When Prova dies, bolster 2.'],
+      ['Artifact', 'Whenever a player casts a white spell, you may gain 1 life.'],
+      ['Creature — Human', 'Whenever Prova attacks, defending player loses 1 life and you gain 1 life.'],
+      ['Creature — Human', 'Whenever you draw your second card each turn, put a +1/+1 counter on Prova.'],
+      ['Creature — Human', 'Whenever one or more +1/+1 counters are put on Prova, draw a card. This ability triggers only once each turn.'],
+    ];
+    const bad = lines.flatMap(([typeLine, oracleText]) => scriptFor(card({ name: 'Prova', typeLine, oracleText, power: '2', toughness: '2' })).unsupported);
+    expect(bad).toEqual([]);
+  });
+
+  it('magia di un colore: si innesca solo per quel colore', () => {
+    const g = emptyGame();
+    onField(g, card({ name: 'Piuma', typeLine: 'Artifact', oracleText: 'Whenever a player casts a green spell, you gain 1 life.' }));
+    lands(g, 'Forest', 4);
+    const b = obj(g, bear('Verde', { colors: ['G'] }));
+    g.players[0].hand.push(b);
+    perform(g, 0, { type: 'cast', card: b.id, targets: [] });
+    resolveAll(g);
+    expect(g.players[0].life).toBe(41);
+  });
+
+  it('distruggi tutti gli artefatti e gli incantesimi', () => {
+    const g = emptyGame();
+    onField(g, card({ name: 'Arte', typeLine: 'Artifact', oracleText: '' }), 1);
+    onField(g, card({ name: 'Incanto', typeLine: 'Enchantment', oracleText: '' }), 1);
+    onField(g, bear(), 1);
+    lands(g, 'Plains', 3);
+    const s = obj(g, card({ name: 'Pulizia', manaCost: '{2}{W}', cmc: 3, typeLine: 'Sorcery', oracleText: 'Destroy all artifacts and enchantments.' }));
+    g.players[0].hand.push(s);
+    perform(g, 0, { type: 'cast', card: s.id, targets: [] });
+    resolveAll(g);
+    expect(g.battlefield.filter((x) => !isLand(x.obj)).map((x) => x.obj.card.name)).toEqual(['Orso']);
+  });
+
+  it('TAPpa una creatura con volare; può non bloccare questo turno', () => {
+    const g = emptyGame();
+    const fly = onField(g, bear('Uccello', { oracleText: 'Flying' }), 1);
+    lands(g, 'Island', 2);
+    const s = obj(g, card({ name: 'Rete', manaCost: '{U}', cmc: 1, typeLine: 'Instant', oracleText: 'Tap target creature with flying.' }));
+    g.players[0].hand.push(s);
+    perform(g, 0, { type: 'cast', card: s.id, targets: [{ kind: 'perm', id: fly.id }] });
+    resolveAll(g);
+    expect(findPerm(g, fly.id)!.tapped).toBe(true);
+    const t = obj(g, card({ name: 'Paura', manaCost: '{U}', cmc: 1, typeLine: 'Instant', oracleText: "Target creature can't block this turn." }));
+    g.players[0].hand.push(t);
+    perform(g, 0, { type: 'cast', card: t.id, targets: [{ kind: 'perm', id: fly.id }] });
+    resolveAll(g);
+    expect(findPerm(g, fly.id)!.bonus?.cantBlock).toBe(true);
+  });
+
+  it('riporta una carta dal cimitero scelta da te', () => {
+    const g = emptyGame();
+    g.players[0].isHuman = true;
+    g.players[0].graveyard.push(obj(g, card({ name: 'Magia', typeLine: 'Sorcery', oracleText: 'Draw a card.' })), obj(g, bear()));
+    lands(g, 'Swamp', 3);
+    const c = obj(g, bear('Anarchico', { manaCost: '{2}{B}', cmc: 3, oracleText: 'When Anarchico enters, return target sorcery card from your graveyard to your hand.' }));
+    g.players[0].hand.push(c);
+    perform(g, 0, { type: 'cast', card: c.id, targets: [] });
+    resolveAll(g);
+    expect((g.stack.at(-1)?.choice as { why?: string } | undefined)?.why).toBe('grave16:0');
+    perform(g, 0, { type: 'resolve', pick: [0] });
+    expect(g.players[0].hand.map((x) => x.card.name)).toEqual(['Magia']);
+  });
+
+  it('quando lascia il campo; abilità solo prima degli attacchi', () => {
+    const g = emptyGame();
+    const c = onField(g, bear('Guida', { oracleText: 'When Guida leaves the battlefield, you gain 3 life.\n{T}: You gain 1 life. Activate only during your turn, before attackers are declared.' }));
+    const x = findPerm(g, c.id)!;
+    expect(activatableAbilities(g, 0, x).length).toBe(1);
+    g.step = 'block';
+    expect(activatableAbilities(g, 0, x).length).toBe(0);
+    g.step = 'main1';
+    destroy(g, x);
+    resolveAll(g);
+    expect(g.players[0].life).toBe(43);
+  });
+});
+
+describe('ondata 16 (controllore)', () => {
+  it('"its controller loses" dopo una distruzione colpisce chi la controllava', () => {
+    const g = emptyGame();
+    const o = { id: g.nextId++, card: card({ name: 'Orso', typeLine: 'Creature — Bear', oracleText: '', power: '2', toughness: '2' }), owner: 1, isCommander: false };
+    g.battlefield.push({ obj: o, controller: 1, tapped: false, enteredTurn: 0, damage: 0, deathtouched: false });
+    for (let i = 0; i < 3; i++) put(g, 0, 'Swamp');
+    const s = { id: g.nextId++, card: card({ name: 'Morte', manaCost: '{2}{B}', cmc: 3, typeLine: 'Instant', oracleText: 'Destroy target creature. Its controller loses 2 life.' }), owner: 0, isCommander: false };
+    g.players[0].hand.push(s);
+    perform(g, 0, { type: 'cast', card: s.id, targets: [{ kind: 'perm', id: o.id }] });
+    for (let i = 0; i < 20 && g.stack.length; i++) perform(g, g.waitingFor, g.stack.at(-1)!.controller === g.waitingFor ? { type: 'resolve' } : { type: 'pass' });
+    expect([g.players[0].life, g.players[1].life]).toEqual([40, 38]);
+  });
+});

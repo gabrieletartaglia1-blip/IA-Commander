@@ -4033,8 +4033,8 @@ export function parseEffect16(s0: string): Effect[] | undefined {
   if (/^Target player shuffles their graveyard into their library$/.test(s)) return [C9('graveShuffle16', { target: 'player' })];
   if (/^Each player shuffles their graveyard into their library$/.test(s)) return [C9('graveShuffleAll16')];
   // Sacrifici e ritorni propri.
-  if ((m = new RegExp(`^Sacrifice ${NUM_RE} (.+?)s?$`).exec(s)) && filterSpec(`${m[2].replace(/s$/, '')} you control`)) return [C9('sacYou16', { n: num(m[1]), s: m[2].replace(/s$/, '') })];
-  if ((m = new RegExp(`^Return ${NUM_RE} (.+?)s? you control to (?:its|their) owner's hand$`).exec(s)) && filterSpec(`${m[2]} you control`)) return [C9('bounceYou16', { n: num(m[1]), s: m[2] })];
+  if ((m = new RegExp(`^Sacrifice ${NUM_RE} (.+?)s?$`).exec(s)) && spec16Ok(m[2].replace(/s$/, '')) && !/\b(you|target|with|that)\b/.test(m[2])) return [C9('sacYou16', { n: num(m[1]), s: m[2].replace(/s$/, '') })];
+  if ((m = new RegExp(`^Return ${NUM_RE} (.+?)s? you control to (?:its|their) owner's hand$`).exec(s)) && spec16Ok(m[2])) return [C9('bounceYou16', { n: num(m[1]), s: m[2] })];
   // Giocatori.
   if ((m = new RegExp(`^Each player mills ${NUM_RE} cards?$`).exec(s))) return [C9('eachMill16', { n: num(m[1]) })];
   if ((m = new RegExp(`^(?:Its|That creature's|That permanent's) controller (loses|gains|mills|draws|discards) ${NUM_RE} (?:life|cards?)$`).exec(s))) return [C9('ctrlSame16', { s: m[1], n: num(m[2]) })];

@@ -3067,6 +3067,7 @@ function resolveEffects(state: GameState, player: PlayerId, source: CardObject, 
     }
     if (effectNeedsTarget(e)) noteTarget(state, targets[ti]);
     LAST16 = last;
+    if (effectNeedsTarget(e)) note16(state, targets[ti]);
     if (resolveMore(state, player, source, e, effectNeedsTarget(e) ? targets[ti] : undefined, item, last)) {
       if (effectNeedsTarget(e)) last = targets[ti++];
       continue;
@@ -11600,6 +11601,20 @@ export function alone15(state: GameState, player: PlayerId, ids: number[], what:
 /** L'ultimo bersaglio dell'effetto precedente (per "it" / "that creature"). */
 let LAST16: TargetRef | undefined;
 
+/** Chi controllava i bersagli quando l'effetto è iniziato ("its controller" dopo una distruzione o una contromagia). */
+const CTL16 = new Map<string, PlayerId>();
+function note16(state: GameState, t: TargetRef | undefined) {
+  if (!t) return;
+  if (t.kind === 'perm') {
+    const x = findPerm(state, t.id);
+    if (x) CTL16.set(`perm:${t.id}`, x.controller);
+  } else if (t.kind === 'stack') {
+    const it = state.stack.find((s) => s.id === t.id);
+    if (it) CTL16.set(`stack:${t.id}`, it.controller);
+  }
+  if (CTL16.size > 500) CTL16.clear();
+}
+
 const COLOR16: Record<string, Color> = { white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' };
 
 /** Confronta una carta con una descrizione a parole ("red", "historic", "Spirit or Arcane", "creature with mana value 4 or greater"). */
@@ -11965,8 +11980,7 @@ function resolveC16(state: GameState, player: PlayerId, source: CardObject, e: E
       return true;
     }
     case 'sacYou16': {
-      const spec = filterSpec(`${e.s} you control`);
-      const cands = state.battlefield.filter((x) => specMatches(x, spec, player));
+      const cands = state.battlefield.filter((x) => x.controller === player && castSpec16(x.obj, String(e.s)));
       const n = Math.min(e.n ?? 1, cands.length);
       if (!n) return true;
       if (p.isHuman && cands.length > n) pickPerms11(state, player, source, 'sacYou16', cands, `quale ${e.s} sacrifichi?`, n, n);
@@ -11974,8 +11988,7 @@ function resolveC16(state: GameState, player: PlayerId, source: CardObject, e: E
       return true;
     }
     case 'bounceYou16': {
-      const spec = filterSpec(`${e.s} you control`);
-      const cands = state.battlefield.filter((x) => specMatches(x, spec, player));
+      const cands = state.battlefield.filter((x) => x.controller === player && castSpec16(x.obj, String(e.s)));
       const n = Math.min(e.n ?? 1, cands.length);
       if (!n) return true;
       if (p.isHuman && cands.length > n) pickPerms11(state, player, source, 'bounceYou16', cands, `quale ${e.s} riprendi in mano?`, n, n);
@@ -11990,9 +12003,9 @@ function resolveC16(state: GameState, player: PlayerId, source: CardObject, e: E
       log(state, `Ogni giocatore macina ${e.n} carte.`, player);
       return true;
     case 'ctrlSame16': {
-      const x = itPerm16(state, source, item);
-      if (!x) return true;
-      const ctl = x.controller;
+      const l = LAST16;
+      const ctl = l && l.kind !== 'player' ? CTL16.get(`${l.kind}:${l.id}`) ?? itPerm16(state, source, item)?.controller : itPerm16(state, source, item)?.controller;
+      if (ctl === undefined) return true;
       doPlayer16(state, player, source, ctl, String(e.s), e.n ?? 1);
       return true;
     }
