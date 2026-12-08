@@ -130,6 +130,20 @@ export interface ActivatedAbility {
   x2?: boolean;
   /** Ondata 11: Equipaggiare solo un comandante / una creatura leggendaria. */
   equipOnly11?: string;
+  /** Ondata 17: altri costi (sacrifica/TAPpa/fai tornare/esilia/scarta N cose, togli segnalini…). */
+  cost17?: Cost17[];
+}
+
+/** Ondata 17: una parte di costo di un'abilità attivata. */
+export interface Cost17 {
+  k: 'sacSelf' | 'sac' | 'tap' | 'bounce' | 'exileGrave' | 'exileYou' | 'discard' | 'discardRandom' | 'discardHand' | 'mill' | 'rmAny' | 'rmAmong' | 'selfBounce' | 'exert' | 'ctrSelf';
+  n: number;
+  /** Descrizione a parole (castSpec16), vuota = qualsiasi. */
+  spec?: string;
+  /** "another"/"other": non questo permanente. */
+  other?: boolean;
+  /** Tipo di segnalino ('+1/+1', '-1/-1' o il nome). */
+  ctr?: string;
 }
 
 /** Bonus che un Equipaggiamento dà alla creatura equipaggiata. */
@@ -763,7 +777,7 @@ export interface CardScript {
   /** "If you control a commander, you may cast ~ without paying its mana cost". */
   freeCommander?: boolean;
   /** Canalizzare (e simili): si attiva dalla mano scartando/mettendo la carta. */
-  channel?: { cost: string; effects: Effect[]; legendDiscount?: boolean; exile11?: boolean };
+  channel?: { cost: string; effects: Effect[]; legendDiscount?: boolean; exile11?: boolean; sorcery17?: boolean };
   dash?: string;
   retrace?: boolean;
   /** "Start your engines!" (velocità). */
@@ -1005,7 +1019,7 @@ function filterMap(t: string): PermanentFilter | undefined {
 
 /** Una frase di effetto ("Draw two cards.", "Destroy target creature." …). */
 export function parseEffectSentence(sentence: string): Effect[] | undefined {
-  const s = sentence.trim().replace(/\.$/, '').replace(/\b[Uu]p to one target\b/g, (x) => (x[0] === 'U' ? 'Target' : 'target'));
+  const s = sentence.trim().replace(/\.$/, '').replace(/\b[Uu]p to one target\b/g, (x) => (x[0] === 'U' ? 'Target' : 'target')).replace(/ of their choice\b/g, '').replace(/\b([Aa])nother target (?!player|opponent|spell)/g, (_x, a: string) => (a === 'A' ? 'Target another ' : 'target another '));
   let m: RegExpExecArray | null;
   if (/protection from the color of your choice until end of turn$/.test(s)) return parseEffect17(s);
   { const w10 = /^[A-Z]/.test(s) ? parseEffect10(s) : undefined; if (w10) return w10; }
@@ -1427,9 +1441,10 @@ function parseActivated(line: string): ActivatedAbility | undefined {
     else if (/^Pay (\d+) life$/.test(pt)) ab.payLife = Number(/\d+/.exec(pt)![0]);
     else if (/^Pay (?:\{E\})+$/.test(pt)) ab.energy = (pt.length - 4) / 3;
     else if (/^Discard a card$/.test(pt)) ab.discard = 1;
-    else return undefined;
+    else if (!cost17p(ab, pt)) return undefined;
   }
   let body = m[2];
+  if (ab.cost17 && /~ from your graveyard/.test(body)) return undefined;
   if (/ Activate only if seven or more cards are in your graveyard\.?$/.test(body)) {
     ab.threshold = true;
     body = body.replace(/ Activate only if seven or more cards are in your graveyard\.?$/, '');
@@ -3669,10 +3684,10 @@ function handleLine15(script: CardScript, l0: string, isSpell: boolean): boolean
   if ((m = /^If you would gain life, you gain that much life plus (\d+) instead$/.exec(l0))) return F('lifePlus15', Number(m[1]));
   if ((m = re(`^Reinforce (\\d+)—${COST14}$`).exec(l0)) && !script.channel) { script.channel = { cost: m[2], effects: [{ kind: 'counters', n: Number(m[1]), on: 'target', filter: 'creature' }] }; return F('reinforce15'); }
   if ((m = re(`^Scavenge ${COST14}$`).exec(l0)) && !script.graveReturn) { script.graveReturn = { cost: m[1], sorcery: true, scavenge15: true }; return true; }
-  if ((m = re(`^${COST14}, Exile ~ from your graveyard: (.+)$`).exec(l0)) && !script.graveReturn) {
+  if ((m = re(`^(?:[A-Z][\\w' ]+ — )?${COST14}, Exile ~ from your graveyard: (.+?)(?:\\. Activate only as a sorcery)?$`).exec(l0)) && !script.graveReturn) {
     const e = eff(m[2]);
-    if (!e || e.some(effectNeedsTarget)) return false;
-    script.graveReturn = { cost: m[1], sorcery: false, effects15: e };
+    if (!e) return false;
+    script.graveReturn = { cost: m[1], sorcery: /Activate only as a sorcery$/.test(l0), effects15: e };
     return true;
   }
   if ((m = /^Pack tactics — Whenever ~ attacks, if you attacked with creatures with total power (\d+) or greater this combat, (.+)$/.exec(l0))) {
@@ -4109,6 +4124,13 @@ function anthem17(l: string): Anthem | undefined {
 function fallback17(script: CardScript, l0: string, isSpell: boolean): boolean {
   let m: RegExpExecArray | null;
   const x = (): X11 => (script.x11 ??= {});
+  // Canalizzare e simili: "{cost}, Discard ~: effetto" (dalla mano).
+  if ((m = /^(?:[A-Z][\w' ]+ — )?(?:((?:\{[^}X]+\})+), )?Discard ~: (.+?)(?:\. Activate only as a sorcery)?$/.exec(l0)) && !script.channel) {
+    const e = eff16(m[2]);
+    if (!e) return false;
+    script.channel = { cost: m[1] ?? '', effects: e, ...(/Activate only as a sorcery$/.test(l0) && { sorcery17: true }) };
+    return true;
+  }
   if (!isSpell) {
     const a = anthem17(l0);
     if (a) { script.anthems.push(a); return true; }
@@ -4129,6 +4151,36 @@ function fallback17(script: CardScript, l0: string, isSpell: boolean): boolean {
 export function parseEffect17(s: string): Effect[] | undefined {
   let m: RegExpExecArray | null;
   let f: PermanentFilter | undefined;
+  // Forme brevi con bersagli a parole.
+  if ((m = /^Target (.+?) (?:gets ([+-]\d+)\/([+-]\d+)(?: and gains (.+?))?|gains (.+?)) until end of turn$/.exec(s))) {
+    const f = filterFrom(m[1]);
+    const kws = m[4] ? kwList(m[4]) : m[5] ? kwList(m[5]) : [];
+    if (f && kws && /creature|permanent/.test(m[1])) return [{ kind: 'pump', power: m[2] ? Number(m[2]) : 0, toughness: m[3] ? Number(m[3]) : 0, keywords: kws, target: f }];
+  }
+  if ((m = new RegExp(`^(Target opponent|Target player|Each player|Each opponent) sacrifices ${NUM_RE} (.+)$`).exec(s)) && !/ (?:and|then|for) /.test(m[3])) {
+    const sp = m[3].replace(/\b(creature|artifact|enchantment|land|permanent|planeswalker|token)s\b/g, '$1').replace(/ and\/or /g, ' or ');
+    if (spec16Ok(sp)) return [{ kind: 'edict', who: m[1] === 'Each player' ? 'each' : m[1] === 'Each opponent' ? 'eachOpponent' : 'target', n: num(m[2]), filter: sp }];
+  }
+  if (/^(Tap|Untap) ~$/.test(s)) return [C9(s.startsWith('Tap') ? 'tapSelf17' : 'untapSelf17')];
+  if ((m = new RegExp(`^Discard ${NUM_RE} cards?$`).exec(s))) return [{ kind: 'discard', n: num(m[1]) }];
+  if (/^Put ~ on top of its owner's library$/.test(s)) return [C9('selfTop17')];
+  if ((m = /^Discover (\d+)$/.exec(s))) return [C9('discover11', { n: Number(m[1]) })];
+  if ((m = /^Creatures your opponents control get ([+-]\d+)\/([+-]\d+) until end of turn$/.exec(s))) return [C9('oppPump17', { n: Number(m[1]), m: Number(m[2]) })];
+  if ((m = /^(?:Target (.+?)|~) has base power and toughness (\d+)\/(\d+) until end of turn$/.exec(s))) {
+    const f = m[1] ? filterFrom(m[1]) : undefined;
+    if (m[1] && !f) return undefined;
+    return [C9('base17', { n: Number(m[2]), m: Number(m[3]), ...(f && { target: f }) })];
+  }
+  if ((m = /^You may put (?:a|an) (.+?) card from your hand onto the battlefield( tapped)?$/.exec(s)) && spec16Ok(m[1])) return [C9('handToBf17', { s: m[1], m: m[2] ? 1 : 0 })];
+  if (/^Discard all the cards in your hand, then draw that many cards$/.test(s) || /^Discard your hand, then draw that many cards$/.test(s)) return [C9('wheelSelf17')];
+  // Guarda le prime N carte e prendine alcune (scelta del giocatore).
+  { const d = dig17(s); if (d) return d; }
+  // "You may pay/sacrifice/discard … . If you do, …": un costo facoltativo, poi il resto.
+  if ((m = /^You may (pay [^.]+|sacrifice [^.]+|discard [^.]+|exile [^.]+ from your graveyard|tap [^.]+|return [^.]+ to (?:its|their) owner's hand|remove [^.]+|mill [^.]+)\. If you do, (.+)$/.exec(s))) {
+    const c = mayCost17(m[1]);
+    const inner = c && parseEffects(cap16(m[2]));
+    return c && inner ? [C9('mayPay17', { s: JSON.stringify(c) }), ...inner] : undefined;
+  }
   // "Quella creatura" / "it": il bersaglio precedente o l'oggetto dell'innesco.
   if ((m = /^(Destroy|Exile|Tap|Untap) (that creature|that permanent|it)( at end of combat)?$/.exec(s))) return [C9('subj17', { s: `${m[1].toLowerCase()}${m[3] ? 'Eoc' : ''}`, m: m[2] === 'it' ? 1 : 0 })];
   if ((m = /^~ deals (\d+) damage to (that creature|it)$/.exec(s))) return [C9('subj17', { s: 'damage', n: Number(m[1]), m: m[2] === 'it' ? 1 : 0 })];
@@ -4173,4 +4225,126 @@ export function parseEffect17(s: string): Effect[] | undefined {
     if (kws) return [C9('pumpOthers17', { n: Number(m[1]), m: Number(m[2]), s: kws.join(',') })];
   }
   return undefined;
+}
+
+// ————— Ondata 17: costi generali delle abilità attivate —————
+
+const W17 = '(a|an|one|two|three|four|five|six|seven|eight|nine|ten|X|\\d+)';
+
+/** Una descrizione a parole al singolare ("untapped Elves" → "Elf"). */
+function specSing17(s: string): string | undefined {
+  const t = s.trim().split(' ').map((w) => (/^[A-Z]/.test(w) || /^(creatures|artifacts|enchantments|lands|permanents|tokens|planeswalkers|cards)$/.test(w) ? sing17(w) : w)).join(' ').replace(/ cards?$/, '').replace(/^cards?$/, '').replace(/,? and\/or /g, ' or ');
+  return spec16Ok(t) ? t : undefined;
+}
+
+/** Legge una parte di costo nuova; true se l'ha aggiunta all'abilità. */
+function cost17p(ab: ActivatedAbility, pt: string): boolean {
+  const add = (c: Cost17) => ((ab.cost17 ??= []).push(c), true);
+  let m: RegExpExecArray | null;
+  const n = (s: string) => (s === 'X' ? 1 : num(s));
+  if (/^(?:\{(?:\d+|[WUBRGC]|[WUBRG]\/P|2\/[WUBRG]|[WUBRG]\/[WUBRG]|S)\})+$/.test(pt) && pt.includes('{S}')) { ab.mana += pt.replace(/\{S\}/g, '{1}'); return true; }
+  if ((m = new RegExp(`^Pay ${W17} \\{E\\}$`).exec(pt))) { ab.energy = (ab.energy ?? 0) + n(m[1]); return true; }
+  if ((m = new RegExp(`^Sacrifice (another|${W17})( other)? (.+)$`).exec(pt)) && m[1] !== 'X') {
+    const sp = specSing17(m[4]);
+    if (sp === undefined || !sp) return false;
+    return add({ k: 'sac', n: m[1] === 'another' ? 1 : n(m[1]), spec: sp, other: m[1] === 'another' || !!m[3] });
+  }
+  if ((m = new RegExp(`^Tap (another|${W17})( other)? untapped (.+?) you control$`).exec(pt)) && m[1] !== 'X') {
+    const sp = specSing17(m[4]);
+    if (sp === undefined) return false;
+    return add({ k: 'tap', n: m[1] === 'another' ? 1 : n(m[1]), spec: sp, other: m[1] === 'another' || !!m[3] });
+  }
+  if ((m = new RegExp(`^Return (another|${W17})( other)? (.+?) you control to (?:its|their) owner's hand$`).exec(pt)) && m[1] !== 'X') {
+    const sp = specSing17(m[4]);
+    if (sp === undefined) return false;
+    return add({ k: 'bounce', n: m[1] === 'another' ? 1 : n(m[1]), spec: sp, other: m[1] === 'another' || !!m[3] });
+  }
+  if ((m = new RegExp(`^Exile ${W17} (.*?)cards? from your graveyard$`).exec(pt)) && m[1] !== 'X') {
+    const sp = specSing17(m[2]);
+    if (sp === undefined) return false;
+    return add({ k: 'exileGrave', n: n(m[1]), spec: sp });
+  }
+  if ((m = new RegExp(`^Exile (another|${W17})( other)? (.+?) you control$`).exec(pt)) && m[1] !== 'X') {
+    const sp = specSing17(m[4]);
+    if (sp === undefined) return false;
+    return add({ k: 'exileYou', n: m[1] === 'another' ? 1 : n(m[1]), spec: sp, other: m[1] === 'another' || !!m[3] });
+  }
+  if ((m = new RegExp(`^Discard ${W17} (.*?)cards? at random$`).exec(pt)) && m[1] !== 'X') return add({ k: 'discardRandom', n: n(m[1]) });
+  if (pt === 'Discard your hand') return add({ k: 'discardHand', n: 0 });
+  if ((m = new RegExp(`^Discard ${W17} (.*?)cards?$`).exec(pt)) && m[1] !== 'X') {
+    const sp = specSing17(m[2]);
+    if (sp === undefined) return false;
+    return add({ k: 'discard', n: n(m[1]), spec: sp });
+  }
+  if ((m = new RegExp(`^Mill ${W17} cards?$`).exec(pt)) && m[1] !== 'X') return add({ k: 'mill', n: n(m[1]) });
+  if ((m = new RegExp(`^Remove ${W17} counters? from ~$`).exec(pt)) && m[1] !== 'X') return add({ k: 'rmAny', n: n(m[1]) });
+  if ((m = new RegExp(`^Remove ${W17} (\\+1/\\+1|-1/-1|[a-z]+) counters? from ~$`).exec(pt)) && m[1] !== 'X' && m[2] !== 'loyalty') return add({ k: 'ctrSelf', n: n(m[1]), ctr: m[2] });
+  if ((m = new RegExp(`^Remove ${W17} (\\+1/\\+1|-1/-1|[a-z]+) counters? from (?:among )?(?:${W17} )?(.+?) you control$`).exec(pt)) && m[1] !== 'X') {
+    const sp = specSing17(m[4]);
+    if (sp === undefined) return false;
+    return add({ k: 'rmAmong', n: n(m[1]), ctr: m[2], spec: sp });
+  }
+  if (/^Return ~ to its owner's hand$/.test(pt)) return add({ k: 'selfBounce', n: 1 });
+  if (pt === 'Exert ~') return add({ k: 'exert', n: 1 });
+  return false;
+}
+
+/** Ondata 17: un costo facoltativo ("you may pay {2}", "sacrifice a creature", "discard a card"…). */
+export interface MayCost17 {
+  mana?: string;
+  life?: number;
+  energy?: number;
+  cost17?: Cost17[];
+}
+
+function mayCost17(x: string): MayCost17 | undefined {
+  let m: RegExpExecArray | null;
+  if ((m = /^pay ((?:\{(?:\d+|[WUBRGC]|[WUBRG]\/P|2\/[WUBRG]|[WUBRG]\/[WUBRG])\})+)$/.exec(x))) return { mana: m[1] };
+  if ((m = /^pay (\d+) life$/.exec(x))) return { life: Number(m[1]) };
+  if ((m = /^pay ((?:\{(?:\d+|[WUBRGC])\})+) and (\d+) life$/.exec(x))) return { mana: m[1], life: Number(m[2]) };
+  if ((m = /^pay ((?:\{E\})+)$/.exec(x))) return { energy: m[1].length / 3 };
+  if (/^sacrifice ~$/.test(x)) return { cost17: [{ k: 'sacSelf', n: 1 }] };
+  const ab = { mana: '', energy: 0 } as ActivatedAbility;
+  const parts = x.split(/ and (?=(?:sacrifice|discard|exile|tap|pay|remove|mill) )/);
+  for (const pt of parts) {
+    const t = cap16(pt);
+    if (t === 'Discard a card') (ab.cost17 ??= []).push({ k: 'discard', n: 1, spec: '' });
+    else if (/^Sacrifice (?:a|an) (land|creature|artifact|enchantment|permanent)$/.test(t)) (ab.cost17 ??= []).push({ k: 'sac', n: 1, spec: t.replace(/^Sacrifice an? /, '') });
+    else if ((m = /^Pay (\d+) life$/.exec(t))) ab.payLife = Number(m[1]);
+    else if (!cost17p(ab, t)) return undefined;
+  }
+  if (ab.mana || ab.cost17?.some((c) => c.k === 'selfBounce' || c.k === 'exert' || c.k === 'rmAny' || c.k === 'ctrSelf')) {
+    if (ab.mana || ab.cost17!.some((c) => c.k === 'exert')) return undefined;
+  }
+  return { ...(ab.cost17 && { cost17: ab.cost17 }), ...(ab.energy && { energy: ab.energy }), ...(ab.payLife && { life: ab.payLife }) };
+}
+
+/** "Look at the top N cards of your library. You may reveal a creature card from among them and put it into your hand. Put the rest on the bottom…" */
+function dig17(s: string): Effect[] | undefined {
+  const N = '(a|an|one|two|three|four|five|six|seven|eight|nine|ten|X|\\d+)';
+  let m = new RegExp(`^Look at the top (?:${N} )?cards? of your library\\. (You may reveal|You may put|Reveal|Put) (a|an|one|two|three|up to (?:one|two|three|four|five|X|\\d+)|any number of) (.+?) from among them(?: and put (?:it|that card|them|those cards|the revealed cards?) (into your hand)| (onto the battlefield(?: tapped)?|into your hand|into your graveyard))\\. Put the rest (on the bottom of your library in (?:a random|any) order|into your graveyard)$`).exec(s);
+  let n: number, min: number, max: number, spec: string, dest: string, rest: string;
+  if (m) {
+    n = m[1] ? (m[1] === 'X' ? -1 : num(m[1])) : 1;
+    const may = m[2].startsWith('You may');
+    const q = m[3];
+    max = /^any number/.test(q) ? 99 : /^up to/.test(q) ? (q.endsWith('X') ? -1 : num(q.replace(/^up to /, ''))) : /^(a|an|one)$/.test(q) ? 1 : num(q);
+    min = may || /^(up to|any number)/.test(q) ? 0 : max;
+    const sp = m[4].replace(/ cards?(?= with|$)/, '').replace(/^cards?$/, '');
+    if (!spec16Ok(sp)) return undefined;
+    spec = sp;
+    dest = m[5] ?? m[6];
+    rest = m[7];
+  } else {
+    m = new RegExp(`^Look at the top ${N} cards of your library\\. Put ${N} of (?:them|those cards|those) into your hand and the (?:rest|other|others) (on the bottom of your library in (?:a random|any) order|into your graveyard)$`).exec(s);
+    if (!m) return undefined;
+    n = num(m[1]);
+    min = max = num(m[2]);
+    spec = '';
+    dest = 'into your hand';
+    rest = m[3];
+  }
+  if (max === -1) return undefined;
+  const d = dest === 'into your hand' ? 'hand' : dest === 'into your graveyard' ? 'grave' : dest.endsWith('tapped') ? 'bfT' : 'bf';
+  return [C9('dig17', { n: n === -1 ? X_N : n, s: JSON.stringify({ spec, min, max, d, rest: rest.startsWith('into') ? 'grave' : 'bottom' }) })];
 }
