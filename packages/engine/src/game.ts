@@ -1772,6 +1772,8 @@ export function specMatches(perm: Permanent, spec: FilterSpec | undefined, playe
   if (mvMax !== undefined && mv > mvMax) return false;
   if (spec.powerMin !== undefined && (!isCreature(o) || power(perm) < spec.powerMin)) return false;
   if (spec.powerMax !== undefined && (!isCreature(o) || power(perm) > spec.powerMax)) return false;
+  if (spec.toughMin17 !== undefined && (!isCreature(o) || toughness(perm) < spec.toughMin17)) return false;
+  if (spec.toughMax17 !== undefined && (!isCreature(o) || toughness(perm) > spec.toughMax17)) return false;
   if (spec.tapped && !perm.tapped) return false;
   if (spec.untapped15 && perm.tapped) return false;
   if (spec.kw15 && !hasKw(o, spec.kw15 as Keyword)) return false;
@@ -3221,6 +3223,7 @@ function resolveEffects(state: GameState, player: PlayerId, source: CardObject, 
         break;
       }
       case 'scry': {
+        fireTriggers(state, e.surveil ? 'surveil17' : 'scry17', state.battlefield.filter((x) => x.controller === player));
         if (p.isHuman) {
           scryAsk13(state, player, source, e.n, !!e.surveil);
           break;
@@ -10993,6 +10996,14 @@ function blocked15(state: GameState, blocks: Block[]) {
   const attackers = [...new Set(blocks.map((b) => b.attacker))].map((id) => findPerm(state, id)).filter((x): x is Permanent => !!x);
   fireTriggers(state, 'blocks15', blockers);
   fireTriggers(state, 'blocked15', attackers);
+  for (const b of blocks) {
+    const atk = findPerm(state, b.attacker);
+    const blk = findPerm(state, b.blocker);
+    if (atk && blk) {
+      pairTrig17(state, atk, 'blockedBy17', blk);
+      pairTrig17(state, blk, 'blocksCr17', atk);
+    }
+  }
   for (const a of attackers) {
     if (!F15(a.obj)?.unblockedDmg15) continue;
     askOpt10(state, a.controller, a.obj, { why: 'unblockedDmg15', options: ['Danno ai bloccanti', 'Danno come se non fosse bloccata'], min: 1, max: 1, ai: [power(a) >= 4 ? 1 : 0], ids: [a.obj.id] }, `${a.obj.card.name}: come assegni il danno da combattimento?`);
@@ -11760,6 +11771,7 @@ function dmg16(state: GameState, source: CardObject, target: TargetRef, n: numbe
   if (target.kind === 'perm') {
     const tp = findPerm(state, target.id);
     if (tp) fireTriggers(state, 'dealt16', [tp]);
+    if (sp && tp && COMBAT_DMG && isCreature(tp.obj)) pairTrig17(state, sp, 'dmgCreature17', tp);
   }
 }
 
@@ -12384,6 +12396,20 @@ function resolveC17(state: GameState, player: PlayerId, source: CardObject, e: E
       } else for (const q of opponents(state, player)) dealDamage(state, source, { kind: 'player', id: q.id }, v);
       return true;
     }
+    case 'groupPump17': {
+      const spec = filterSpec(String(e.s));
+      const who = e.target && target?.kind === 'player' ? target.id : undefined;
+      const xs = state.battlefield.filter((x) => (who === undefined || x.controller === who) && specMatches(x, spec, player, source));
+      for (const x of xs) addTemp(x, e.n ?? 0, e.m ?? 0, (e.inner as unknown as Keyword[] | undefined) ?? []);
+      refreshAttachments(state);
+      return true;
+    }
+    case 'gainTarget17':
+      if (target?.kind === 'player') {
+        state.players[target.id].life += e.n ?? 0;
+        log(state, `${state.players[target.id].name} guadagna ${e.n} punti vita.`, player);
+      }
+      return true;
     case 'tapSelf17':
     case 'untapSelf17': {
       const x = findPerm(state, source.id);
@@ -12853,3 +12879,28 @@ const C9X17 = (id: string): Effect => ({ kind: 'c9', id }) as Effect;
 /** Ondata 17: forza e costituzione dei bersagli e dell'ultima creatura sacrificata (ultima informazione nota). */
 const LKI17 = new Map<number, { p: number; t: number }>();
 let LAST_SAC17 = { p: 0, t: 0 };
+
+/** Ondata 17: inneschi con un'altra creatura come soggetto (blocchi, danno a una creatura). */
+function pairTrig17(state: GameState, perm: Permanent, event: TriggerEvent, other: Permanent) {
+  for (const t of scriptFor(perm.obj.card).triggers) {
+    if (t.event !== event) continue;
+    const sp = t.filter?.w16?.spec ?? '';
+    if (sp && !spec17Pair(other, sp)) continue;
+    if (!once16(state, perm.obj, t)) continue;
+    pushStack(state, { id: state.nextId++, kind: 'trigger', source: perm.obj, controller: perm.controller, effects: t.effects, text: t.text, subject: other.obj.id, subjectPlayer: other.controller, ...(!t.supported && { unsupported: true }) });
+  }
+}
+function spec17Pair(x: Permanent, sp: string): boolean {
+  let s = sp;
+  const nonT = /^non-([A-Z]\w+) /.exec(s);
+  if (nonT) {
+    if (hasSubtype(x.obj, nonT[1])) return false;
+    s = s.slice(nonT[0].length);
+  }
+  const kw = / with (flying|trample|first strike|reach)$/.exec(s);
+  if (kw) {
+    if (!hasKw(x.obj, kw[1] as Keyword)) return false;
+    s = s.slice(0, kw.index);
+  }
+  return castSpec16(x.obj, s);
+}

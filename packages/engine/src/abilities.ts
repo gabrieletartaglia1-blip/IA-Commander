@@ -539,7 +539,9 @@ export type TriggerEvent =
   | 'blocks15' | 'blocked15' | 'valiant15' | 'dmgDies15' | 'mutates15' | 'selfCast15' | 'heroic15'
   /** Ondata 16. */
   | 'leaves16' | 'dealt16' | 'dmgOpp16' | 'dmgPlayer16' | 'dmgAny16' | 'dmgCombat16' | 'cycled16' | 'counters16' | 'faceUp16' | 'enchDies16' | 'enchUpkeep16'
-  | 'youAttack16' | 'alone16' | 'discard16' | 'cycleAny16';
+  | 'youAttack16' | 'alone16' | 'discard16' | 'cycleAny16'
+  /** Ondata 17: per ogni creatura che blocca o da cui è bloccata (soggetto = l'altra creatura). */
+  | 'blockedBy17' | 'blocksCr17' | 'dmgCreature17' | 'scry17' | 'surveil17';
 
 /** Per gli eventi su altri oggetti: di chi devono essere e se contano anche questo permanente. */
 export interface TriggerFilter {
@@ -893,6 +895,8 @@ export interface FilterSpec {
   who?: 'you' | 'opponent' | 'notYou' | 'defending17';
   /** Ondata 17: ha subito danno in questo turno. */
   damaged17?: boolean;
+  toughMin17?: number;
+  toughMax17?: number;
   mvMin?: number;
   mvMax?: number;
   powerMin?: number;
@@ -936,6 +940,7 @@ export function filterSpec(f: string): FilterSpec | undefined {
   };
   take(/ with mana value (\d+|X) or (greater|less)/, (x) => (x[2] === 'greater' ? (spec.mvMin = Number(x[1])) : (spec.mvMax = x[1] === 'X' ? X_N : Number(x[1]))));
   take(/ with power (\d+) or (greater|less)$/, (x) => (x[2] === 'greater' ? (spec.powerMin = Number(x[1])) : (spec.powerMax = Number(x[1]))));
+  take(/ with toughness (\d+) or (greater|less)$/, (x) => (x[2] === 'greater' ? (spec.toughMin17 = Number(x[1])) : (spec.toughMax17 = Number(x[1]))));
   take(/ that's one or more colors$/, () => (spec.colored = true));
   take(/ other than ~$/, () => (spec.other = true));
   take(/ that was dealt damage this turn$/, () => (spec.damaged17 = true));
@@ -1026,6 +1031,8 @@ export function parseEffectSentence(sentence: string): Effect[] | undefined {
   const r = parseEffectSentence0(sentence);
   if (r) return r;
   // Ondata 17: forme equivalenti ("of their choice", "another target X" = "target another X").
+  const tk = /^(.*\bCreate .+? tokens?)\. (?:It has|They have|They each have) ("[^"]+")\.?$/s.exec(sentence.trim());
+  if (tk && !/ with "/.test(tk[1])) { const r2 = parseEffectSentence0(`${tk[1]} with ${tk[2]}`); if (r2) return r2; }
   const n = sentence.replace(/ of their choice\b/g, '').replace(/\b([Aa])nother target (?!player|opponent|spell)/g, (_x, a: string) => (a === 'A' ? 'Target another ' : 'target another '));
   return n !== sentence ? parseEffectSentence0(n) : undefined;
 }
@@ -3897,6 +3904,17 @@ const HEADS16: [RegExp, (m: RegExpExecArray) => { events: TriggerEvent[]; filter
   [/^Whenever one or more \+1\/\+1 counters are put on ~$/, () => ({ events: ['counters16'] })],
   [/^Whenever a \+1\/\+1 counter is put on ~$/, () => ({ events: ['counters16'] })],
   [/^When ~ is turned face up$/, () => ({ events: ['faceUp16'] })],
+  [/^When(?:ever)? ~ enters or is turned face up$/, () => ({ events: ['etb', 'faceUp16'] })],
+  [/^When ~ attacks or blocks$/, () => ({ events: ['attacks', 'blocks15'] })],
+  [/^Whenever you scry$/, () => ({ events: ['scry17'] })],
+  [/^Whenever you surveil$/, () => ({ events: ['surveil17'] })],
+  [/^Whenever you scry or surveil$/, () => ({ events: ['scry17', 'surveil17'] })],
+  [/^Whenever ~ becomes blocked by (?:a|an) (.+)$/, (m) => { const sp = m[1].replace(/^creature$/, '').replace(/ creature$/, ' creature'); return spec16Ok(sp.replace(/^non-([A-Z]\w+) /, '')) ? { events: ['blockedBy17'], filter: { whose: 'any', w16: { spec: sp } } } : undefined; }],
+  [/^Whenever ~ blocks (?:a|an) (.+)$/, (m) => (spec16Ok(m[1].replace(/ with (flying|trample|first strike|reach)$/, '')) ? { events: ['blocksCr17'], filter: { whose: 'any', w16: { spec: m[1] } } } : undefined)],
+  [/^Whenever ~ blocks or becomes blocked by (?:a|an) (.+)$/, (m) => { const sp = m[1]; return spec16Ok(sp.replace(/^non-([A-Z]\w+) /, '')) ? { events: ['blockedBy17', 'blocksCr17'], filter: { whose: 'any', w16: { spec: sp } } } : undefined; }],
+  [/^Whenever ~ deals combat damage to a creature$/, () => ({ events: ['dmgCreature17'], filter: { whose: 'any', w16: {} } })],
+  [/^Whenever ~ or another (.+?) you control enters$/, (m) => (spec16Ok(m[1]) ? { events: ['permEtb'], filter: { whose: 'you', w16: { spec: m[1] } } } : undefined)],
+  [/^Whenever (a|an|another) (.+?) you control attacks$/, (m) => (spec16Ok(m[2]) ? { events: ['creatureAttacks'], filter: { whose: 'you', ...(m[1] === 'another' && { other: true }), w16: { spec: m[2] } } } : undefined)],
   [/^When enchanted creature dies$/, () => ({ events: ['enchDies16'] })],
   [/^When enchanted creature is put into a graveyard$/, () => ({ events: ['enchDies16'] })],
   [/^When equipped creature dies$/, () => ({ events: ['equippedDies'] })],
@@ -4203,6 +4221,13 @@ export function parseEffect17(s: string): Effect[] | undefined {
   }
   if ((m = /^You may put (?:a|an) (.+?) card from your hand onto the battlefield( tapped)?$/.exec(s)) && spec16Ok(m[1])) return [C9('handToBf17', { s: m[1], m: m[2] ? 1 : 0 })];
   if (/^Discard all the cards in your hand, then draw that many cards$/.test(s) || /^Discard your hand, then draw that many cards$/.test(s)) return [C9('wheelSelf17')];
+  if ((m = /^(.+?) get ([+-]\d+|[+-]X)\/([+-]\d+|[+-]X)(?: and gain (.+?))? until end of turn$/.exec(s)) && !/target|~|^Creatures you control$|^All creatures$/.test(m[1]) || (m = /^Creatures (target player) controls get ([+-]\d+)\/([+-]\d+)(?: and gain (.+?))? until end of turn$/.exec(s))) {
+    const tp17 = m[1] === 'target player';
+    const g = tp17 ? 'creature' : single16(m[1].charAt(0).toLowerCase() + m[1].slice(1));
+    const kws = m[4] ? kwList(m[4]) : [];
+    if (g && kws && !/X/.test(m[2] + m[3])) return [C9('groupPump17', { s: g, n: Number(m[2]), m: Number(m[3]), ...(kws.length && { inner: kws as never }), ...(tp17 && { target: 'player' }) })];
+  }
+  if ((m = new RegExp(`^Target player gains ${NUM_RE} life$`).exec(s)) && m[1] !== 'X') return [C9('gainTarget17', { n: num(m[1]), target: 'player' })];
   if ((m = /^Goad target (.+)$/.exec(s))) { const f = filterFrom(m[1]); if (f) return [C9('goad17', { target: f })]; }
   if ((m = /^(Exile (?:target|another target) .+?)\. Return (?:that card|it|that creature|the exiled card) to the battlefield under (its owner's|your) control at the beginning of the next end step$/.exec(s))) {
     const ex = parseEffects(m[1]);
