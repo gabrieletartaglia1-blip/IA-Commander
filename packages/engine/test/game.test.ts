@@ -3146,3 +3146,65 @@ describe('ondata 18', () => {
     expect(power(permOf(g, z))).toBe(3);
   });
 });
+
+describe('ondata 19', () => {
+  const obj = (g: GameState, cd: Card, owner = 0): CardObject => ({ id: g.nextId++, card: cd, owner, isCommander: false });
+  const onField = (g: GameState, cd: Card, owner = 0) => {
+    const o = obj(g, cd, owner);
+    g.battlefield.push({ obj: o, controller: owner, tapped: false, enteredTurn: 0, damage: 0, deathtouched: false });
+    return o;
+  };
+  const resolveAll = (g: GameState) => {
+    for (let i = 0; i < 50 && g.stack.length && !g.stack.at(-1)!.choice; i++) perform(g, g.waitingFor, g.stack.at(-1)!.controller === g.waitingFor ? { type: 'resolve' } : { type: 'pass' });
+  };
+  const permOf = (g: GameState, o: CardObject) => g.battlefield.find((x) => x.obj === o)!;
+
+  it('riconosce le forme nuove', () => {
+    const lines: [string, string][] = [
+      ['Creature — Human', 'As long as Prova is equipped, it gets +2/+2 and has first strike.'],
+      ['Creature — Human', 'As long as you control another multicolored permanent, Prova gets +1/+1 and has haste.'],
+      ['Creature — Human', 'Prova costs {2} less to cast if you control a Zombie.'],
+      ['Creature — Human', 'Prova costs {1} less to cast for each artifact your opponents control.'],
+      ['Creature — Shapeshifter', 'You may have Prova enter as a copy of any creature on the battlefield, except it\'s a Spirit in addition to its other types.'],
+      ['Sorcery', 'Until end of turn, creatures you control get +1/+1 and gain haste.'],
+    ];
+    const bad = lines.flatMap(([typeLine, oracleText]) => scriptFor(card({ name: 'Prova', typeLine, oracleText, power: '2', toughness: '2' })).unsupported.map((u) => `${oracleText}: ${u}`));
+    expect(bad).toEqual([]);
+  });
+
+  it('"As long as ~ is equipped" vale solo con un Equipaggiamento attaccato', () => {
+    const g = emptyGame();
+    const k = onField(g, card({ name: 'Duellante', typeLine: 'Creature — Human', oracleText: 'As long as Duellante is equipped, it gets +2/+0.', power: '1', toughness: '1' }));
+    refreshAttachments(g);
+    expect(power(permOf(g, k))).toBe(1);
+    const e = onField(g, card({ name: 'Bastone', typeLine: 'Artifact — Equipment', oracleText: 'Equip {1}' }));
+    permOf(g, e).attachedTo = k.id;
+    refreshAttachments(g);
+    expect(power(permOf(g, k))).toBe(3);
+  });
+
+  it('un clone entra come copia della creatura scelta dalla IA', () => {
+    const g = emptyGame();
+    g.players[0].isHuman = false;
+    onField(g, card({ name: 'Gigante', typeLine: 'Creature — Giant', oracleText: '', power: '6', toughness: '6' }), 1);
+    for (let i = 0; i < 4; i++) onField(g, card({ name: 'Island', typeLine: 'Basic Land — Island', oracleText: '({T}: Add {U}.)' }));
+    const c = obj(g, card({ name: 'Copia', manaCost: '{3}{U}', cmc: 4, typeLine: 'Creature — Shapeshifter', oracleText: 'You may have Copia enter as a copy of any creature on the battlefield, except it\'s a Spirit in addition to its other types.', power: '0', toughness: '0' }));
+    g.players[0].hand.push(c);
+    perform(g, 0, { type: 'cast', card: c.id });
+    resolveAll(g);
+    const x = permOf(g, c);
+    expect(x.obj.card.name).toBe('Gigante');
+    expect(power(x)).toBe(6);
+    expect(x.obj.card.typeLine).toMatch(/Spirit/);
+  });
+
+  it('riduzione di costo con condizione', () => {
+    const g = emptyGame();
+    const c = obj(g, card({ name: 'Ghoul', manaCost: '{3}{B}', cmc: 4, typeLine: 'Creature — Zombie', oracleText: 'Ghoul costs {2} less to cast if you control a Zombie.', power: '3', toughness: '3' }));
+    g.players[0].hand.push(c);
+    for (let i = 0; i < 2; i++) onField(g, card({ name: 'Swamp', typeLine: 'Basic Land — Swamp', oracleText: '({T}: Add {B}.)' }));
+    expect(castableCards(g, 0).some((o) => o.id === c.id)).toBe(false);
+    onField(g, card({ name: 'Zombi', typeLine: 'Creature — Zombie', oracleText: '', power: '2', toughness: '2' }));
+    expect(castableCards(g, 0).some((o) => o.id === c.id)).toBe(true);
+  });
+});

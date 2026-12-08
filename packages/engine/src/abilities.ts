@@ -741,7 +741,7 @@ export interface CardScript {
   /** Ondata 10: X si paga in punti vita (Toxic Deluge). */
   xLife?: boolean;
   /** Ondata 10: entra come copia (Phyrexian Metamorph, Spark Double, Sculpting Steel, Mockingbird). */
-  clone10?: { from: 'artifactOrCreature' | 'creatureOrPwYou' | 'artifact' | 'creatureMv' | 'creatureAny' | 'land'; extra?: 'artifact' | 'counter' | 'bird' | 'hasteEot' | 'tapped' };
+  clone10?: { from: 'artifactOrCreature' | 'creatureOrPwYou' | 'artifact' | 'creatureMv' | 'creatureAny' | 'land' | 'spec19'; extra?: 'artifact' | 'counter' | 'bird' | 'hasteEot' | 'tapped'; spec?: string; ctl?: 'you' | 'opp'; add?: string; notLegend?: boolean; kws?: string[]; ctr?: number; pt?: [number, number]; keepName?: boolean };
   /** Ondata 11: regole varie (vedi X11). */
   x11?: X11;
   /** "Esilia ~": la magia va in esilio invece che nel cimitero. */
@@ -1041,6 +1041,13 @@ export function parseEffectSentence(sentence: string): Effect[] | undefined {
   const n = sentence.replace(/ of their choice\b/g, '').replace(/\b([Aa])nother target (?!player|opponent|spell)/g, (_x, a: string) => (a === 'A' ? 'Target another ' : 'target another '));
   const r3 = n !== sentence ? parseEffectSentence0(n) : undefined;
   if (r3) return r3;
+  // Ondata 19: "Until end of turn, X" = "X until end of turn"; "This turn, X" = "X this turn".
+  const ue = /^(Until end of turn|This turn), (.+?)\.?$/s.exec(sentence.trim());
+  if (ue && !/\b(?:whenever|when|at the beginning|you may)\b/i.test(ue[2])) {
+    const body = ue[2][0].toUpperCase() + ue[2].slice(1);
+    const r4 = parseEffectSentence0(`${body} ${ue[1] === 'This turn' ? 'this turn' : 'until end of turn'}`);
+    if (r4) return r4;
+  }
   // Ondata 18: le forme generali anche quando un parser precedente si è fermato prima.
   const s0 = sentence.trim().replace(/\.$/, '');
   if (DEPTH18 > 2) return undefined;
@@ -2757,6 +2764,25 @@ function handleLine10(script: CardScript, l0: string, isSpell: boolean): boolean
     return true;
   }
   if (/^You may have ~ enter as a copy of any artifact or creature on the battlefield, except it's an artifact in addition to its other types$/.test(l0)) { script.clone10 = { from: 'artifactOrCreature', extra: 'artifact' }; return true; }
+  if ((m = /^(?:[A-Z][\w' ]+ — )?You may have ~ enter(?: the battlefield)?( tapped)? as a copy of (?:any|an?) (.+?)( on the battlefield| you control| an opponent controls)(?:, except (.+))?$/.exec(l0)) && !script.clone10) {
+    const c = cond18(`you control a ${m[2]}`);
+    const cl: NonNullable<CardScript['clone10']> = { from: 'spec19', spec: c?.startsWith('ctrl18:1:') ? c.slice(9) : undefined };
+    if (m[3] === ' you control') cl.ctl = 'you';
+    if (m[3] === ' an opponent controls') cl.ctl = 'opp';
+    if (m[1]) cl.extra = 'tapped';
+    let ok = !!cl.spec;
+    for (const part of (m[4] ?? '').split(/, and |, | and (?=it|its|his|her)/).filter(Boolean)) {
+      let q: RegExpExecArray | null;
+      if ((q = /^it's (?:an? )?([A-Za-z ]+?) in addition to its other types$/.exec(part))) cl.add = `${cl.add ? `${cl.add} ` : ''}${q[1]}`;
+      else if (/^it (?:isn't|is not) legendary$/.test(part)) cl.notLegend = true;
+      else if (/^(?:its|his|her) name is ~$/.test(part)) cl.keepName = true;
+      else if ((q = /^it has (.+)$/.exec(part)) && parseKeywordList(q[1])) cl.kws = [...(cl.kws ?? []), ...parseKeywordList(q[1])!];
+      else if ((q = /^it enters with (an|one|two|three) additional \+1\/\+1 counters? on it$/.exec(part))) cl.ctr = n18(q[1]);
+      else if ((q = /^it's (\d+)\/(\d+)$/.exec(part))) cl.pt = [Number(q[1]), Number(q[2])];
+      else ok = false;
+    }
+    if (ok) { script.clone10 = cl; return true; }
+  }
   if (/^You may have ~ enter as a copy of any artifact on the battlefield$/.test(l0)) { script.clone10 = { from: 'artifact' }; return true; }
   if (/^You may have ~ enter as a copy of a creature or planeswalker you control, except it enters with an additional \+1\/\+1 counter on it if it's a creature, it enters with an additional loyalty counter on it if it's a planeswalker, and it isn't legendary$/.test(l0)) { script.clone10 = { from: 'creatureOrPwYou', extra: 'counter' }; return true; }
   if (/^You may have ~ enter as a copy of any creature on the battlefield with mana value less than or equal to the amount of mana spent to cast ~, except it's a Bird in addition to its other types and it has flying$/.test(l0)) { script.clone10 = { from: 'creatureMv', extra: 'bird' }; return true; }
@@ -3782,6 +3808,25 @@ function handleLine15(script: CardScript, l0: string, isSpell: boolean): boolean
     script.selfCost = l0.includes('graveyard') ? `${m[1]} cards in your graveyard` : `${m[1]}s you control`;
     return true;
   }
+  if ((m = /^(?:[A-Z][a-z]+(?: [a-z]+)? — )?~ costs \{(\d+)\} less to cast (?:if|as long as) (.+)$/.exec(l0)) && !/targets|bargained|this way/.test(m[2])) {
+    const c = cond18(m[2]);
+    if (c) { script.selfCost = `g19|${m[1]}|${c}`; return true; }
+  }
+  if ((m = /^~ costs \{(\d+)\} less to cast during your turn$/.exec(l0))) { script.selfCost = `g19|${m[1]}|myTurn18`; return true; }
+  if ((m = /^(?:[A-Z][a-z]+(?: [a-z]+)? — )?~ costs \{1\} less to cast for each (.+)$/.exec(l0))) {
+    const w = m[1];
+    let k: string | undefined;
+    let mm: RegExpExecArray | null;
+    if (w === 'attacking creature you control') k = 'atkMine';
+    else if (w === 'attacking creature') k = 'atk';
+    else if (w === "card you've drawn this turn") k = 'drawn';
+    else if (w === 'spell your opponents have cast this turn') k = 'oppCast';
+    else if ((mm = /^(.+) you control$/.exec(w))) { const c = cond18(`you control a ${mm[1]}`); if (c?.startsWith('ctrl18:1:')) k = `mine~${c.slice(9)}`; }
+    else if ((mm = /^(.+) your opponents control$/.exec(w))) { const c = cond18(`you control a ${mm[1]}`); if (c?.startsWith('ctrl18:1:')) k = `opp~${c.slice(9)}`; }
+    else if ((mm = /^(.+) card in your graveyard$/.exec(w))) { if (spec16Ok(mm[1])) k = `grave~${mm[1]}`; }
+    if (k) { script.selfCost = `each19|${k}`; return true; }
+  }
+  if ((m = /^~ costs \{X\} less to cast, where X is your devotion to (white|blue|black|red|green)$/.exec(l0))) { script.selfCost = `each19|devotion~${({ white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' } as Record<string, string>)[m[1]]}`; return true; }
   if ((m = /^~ costs \{(\d+)\} less to cast if it targets an? (tapped creature|creature that was dealt damage this turn|attacking creature|blocking creature|legendary creature you control|black permanent|white permanent|red permanent|green permanent|blue permanent)$/.exec(l0)) && isSpell) return F('targetDiscount15', `${m[1]}|${m[2]}`);
   if ((m = /^Protection from (artifacts|creatures|enchantments|instants|sorceries|planeswalkers|lands|Dragons|Goblins|Zombies|Vampires|Demons|Elves|Wizards|Walls|Spirits|Slivers|multicolored|monocolored|colorless)$/.exec(l0))) return F('protFrom15', `${String(script.x11?.protFrom15 ?? '')}|${PROT15[m[1]]}`);
   if ((m = /^((?:[a-z ]+, )*[a-z ]+), protection from (artifacts|creatures|enchantments|Dragons|Demons|Zombies|multicolored)$/i.exec(l0))) {
@@ -3833,6 +3878,13 @@ function handleLine15(script: CardScript, l0: string, isSpell: boolean): boolean
     const cond: Record<string, string> = { 'you control three or more artifacts': 'metalcraft', 'seven or more cards are in your graveyard': 'threshold', 'there are four or more card types among cards in your graveyard': 'delirium', "it's attacking": 'attacking', "it's blocking": 'blocking', "you have 30 or more life": 'life30' };
     const g = /^(?:(?:Metalcraft|Threshold|Delirium|[A-Z][a-z]+(?: [a-z]+)?) — )?~ (?:gets ([+-]\d+)\/([+-]\d+)(?: and has (.+?))?|has (.+?)) as long as (.+)$/.exec(l0);
     const t = /^During your turn, ~ (?:gets ([+-]\d+)\/([+-]\d+)(?: and has (.+?))?|has (.+?))$/.exec(l0);
+    const fr = !g && !t ? /^(?:[A-Z][a-z]+(?: [a-z]+)? — )?As long as (.+?), (?:~|it) (?:gets ([+-]\d+)\/([+-]\d+)(?: and has (.+?))?|has (.+?))$/.exec(l0) : null;
+    if (fr) {
+      const cc = cond[fr[1]] ?? (cond18(fr[1]) && `g18:${cond18(fr[1])}`);
+      const kw = fr[4] ?? fr[5];
+      const kws = kw ? parseKeywordList(kw) : [];
+      if (cc && kws) return F('condSelf15', `${String(script.x11?.condSelf15 ?? '')};${cc}|${fr[2] ?? 0}|${fr[3] ?? 0}|${kws.join(',')}`);
+    }
     const hit = g ?? t;
     const c18 = g && !cond[g[5]] ? cond18(g[5]) : undefined;
     const c = g ? cond[g[5]] ?? (c18 && `g18:${c18}`) : t ? 'yourTurn' : undefined;
@@ -4736,11 +4788,45 @@ export function cond18(c: string): string | undefined {
     'you cast it from your hand': 'fromHand18',
     'it was cast from your hand': 'fromHand18',
     'a creature died under your control this turn': 'diedMine18',
+    '~ is equipped': 'equipped19',
+    '~ is enchanted': 'enchanted19',
+    '~ is enchanted or equipped': 'encEq19',
+    '~ is monstrous': 'monstrous19',
+    '~ is renowned': 'renowned19',
+    '~ is attacking': 'atk19',
+    "~ is attacking or blocking": 'atkBlk19',
+    '~ is blocking': 'blk19',
+    "it's attacking": 'atk19',
+    '~ is paired with another creature': 'paired19',
+    'you control another multicolored permanent': 'multiOther19',
+    '~ entered this turn': 'entered19',
+    '~ attacked this turn': 'attacked19',
+    "you have the city's blessing": 'blessing19',
+    "you've lost life this turn": 'lostLife19',
+    'you have more cards in hand than each opponent': 'mostHand19',
+    "~ is modified": 'modified19',
+    "~ is your Ring-bearer": 'ringBearer19',
+    "~ is on the battlefield": 'onBf19',
+    "you've committed a crime this turn": 'crime19',
+    "it's night": 'night19',
+    "you've cast another spell this turn": 'cast19',
   };
   if (T[c]) return T[c];
   if ((m = /^you gained (\d+|two|three|four|five) or more life this turn$/.exec(c))) return `gl18:${n18(m[1])}`;
   if ((m = /^~ is an? (artifact|enchantment|creature|land)$/.exec(c))) return `selfType18:${m[1][0].toUpperCase()}${m[1].slice(1)}`;
   if ((m = /^you have (\d+) or less life$/.exec(c))) return `lifeLe18:${m[1]}`;
+  if ((m = /^your opponents control (\w+) or more creatures$/.exec(c))) return `oppCr19:${n18(m[1])}`;
+  if ((m = /^an opponent has drawn (\w+) or more cards this turn$/.exec(c))) return `oppDrew19:${n18(m[1])}`;
+  if ((m = /^~ has (a|an|one|two|three|four|five|six|seven|eight|nine|ten)(?: or more)? (\+1\/\+1 |oil |fire |shield |\w+ )?counters? on (?:it|him|her)$/.exec(c))) return `ctr19:${n18(m[1] === 'a' || m[1] === 'an' ? 'one' : m[1])}:${(m[2] ?? '').trim()}`;
+  if ((m = /^you've drawn (\w+) or more cards this turn$/.exec(c))) return `drawn19:${n18(m[1])}`;
+  if ((m = /^you have (\w+) or more cards in hand$/.exec(c))) return `handGe19:${n18(m[1])}`;
+  if ((m = /^you have (\w+) or fewer cards in hand$/.exec(c))) return `handLe19:${n18(m[1])}`;
+  if ((m = /^there are (\w+) or more creature cards in your graveyard$/.exec(c))) return `graveCr19:${n18(m[1])}`;
+  if ((m = /^there are (\w+) or more cards in your graveyard$/.exec(c))) return `graveN19:${n18(m[1])}`;
+  if ((m = /^~'s power is (\d+) or greater$/.exec(c))) return `selfPow19:${m[1]}`;
+  if ((m = /^you control exactly (\w+) (creatures?|lands?)$/.exec(c))) return `exact19:${n18(m[1] === 'one' ? 'one' : m[1])}:${m[2].replace(/s$/, '')}`;
+  if ((m = /^an opponent has (\w+) or more cards in their graveyard$/.exec(c))) return `oppGrave19:${n18(m[1])}`;
+  if ((m = /^your devotion to (white|blue|black|red|green)(?: and (white|blue|black|red|green))? is less than (\w+)$/.exec(c))) return `devLt19:${n18(m[3])}:${m[1]}${m[2] ? `,${m[2]}` : ''}`;
   if ((m = /^you have (\d+) or more life$/.exec(c))) return `lifeGe18:${m[1]}`;
   if ((m = /^creatures you control have total power (\d+) or greater$/.exec(c))) return `pow18:${m[1]}`;
   if ((m = /^you control (a|an|two|three|four|five|six|seven|eight|nine|ten)(?: or more)? (.+?)$/.exec(c))) {

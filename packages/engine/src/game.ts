@@ -6048,6 +6048,11 @@ function selfCost9(state: GameState, obj: CardObject): number {
   if (s === 'total power') return mine.reduce((n, x) => n + Math.max(0, power(x)), 0);
   if (s === 'greatest power') return Math.max(0, ...mine.map(power));
   if (s.startsWith('ferocious:')) return mine.some((x) => power(x) >= 4) ? Number(s.slice(10)) : 0;
+  if (s.startsWith('g19|')) {
+    const [, n, g] = s.split('|');
+    return gate9Open(state, obj.owner, g, { obj, controller: obj.owner }) ? Number(n) : 0;
+  }
+  if (s.startsWith('each19|')) return selfEach19(state, obj, s.split('|')[1]);
   return selfCost15(state, obj, s);
 }
 
@@ -6927,6 +6932,7 @@ function cloneCandidates10(state: GameState, player: PlayerId, obj: CardObject):
       case 'creatureMv': return isCreature(x.obj) && cmcOf(x.obj) <= (obj.xPaid ?? 0) + 1;
       case 'creatureAny': return isCreature(x.obj);
       case 'land': return isLand(x.obj);
+      case 'spec19': return (!c.ctl || (c.ctl === 'you' ? x.controller === player : x.controller !== player)) && x.obj.id !== obj.id && permSpec18(x, c.spec ?? 'creature');
     }
     return false;
   });
@@ -6953,7 +6959,15 @@ function clone10Apply(state: GameState, player: PlayerId, obj: CardObject, of: P
     if (c.extra === 'artifact' && !/\bArtifact\b/.test(tl)) tl = `Artifact ${tl}`;
     if (c.extra === 'counter') tl = tl.replace(/^Legendary /, '');
     if (c.extra === 'bird') tl = tl.replace(/ — /, ' — Bird ');
-    const copy: Card = { ...of.obj.card, typeLine: tl, ...(c.extra === 'bird' && { oracleText: `Flying\n${of.obj.card.oracleText}` }) };
+    if (c.notLegend) tl = tl.replace(/^Legendary /, '');
+    if (c.add) {
+      const sup = c.add.split(' ').filter((w) => /^[a-z]/.test(w)).map((w) => w[0].toUpperCase() + w.slice(1));
+      const sub = c.add.split(' ').filter((w) => /^[A-Z]/.test(w));
+      const [l, r] = tl.split(' — ');
+      tl = `${sup.filter((w) => !new RegExp(`\\b${w}\\b`).test(l)).map((w) => `${w} `).join('')}${l}${sub.length || r ? ` — ${[r, ...sub].filter(Boolean).join(' ')}` : ''}`;
+    }
+    const kwTxt = c.kws?.length ? `${c.kws.map((k) => k[0].toUpperCase() + k.slice(1)).join(', ')}\n` : '';
+    const copy: Card = { ...of.obj.card, typeLine: tl, ...(c.extra === 'bird' && { oracleText: `Flying\n${of.obj.card.oracleText}` }), ...(kwTxt && { oracleText: `${kwTxt}${of.obj.card.oracleText}`, keywords: [...(of.obj.card.keywords ?? []), ...c.kws!.map((k) => k[0].toUpperCase() + k.slice(1))] }), ...(c.keepName && { name: obj.card.name }), ...(c.pt && { power: String(c.pt[0]), toughness: String(c.pt[1]) }) };
     void base;
     obj.orig10 = obj.card;
     obj.card = copy;
@@ -6965,6 +6979,7 @@ function clone10Apply(state: GameState, player: PlayerId, obj: CardObject, of: P
     addTemp(perm, 0, 0, ['haste']);
     (st11(state).revertAtEnd ??= []).push(obj.id);
   }
+  if (of && c?.ctr) perm.counters = (perm.counters ?? 0) + c.ctr;
   if (of && c?.extra === 'counter') {
     if (isType(obj, 'Planeswalker')) perm.loyalty = (perm.loyalty ?? 0) + 1;
     else perm.counters = (perm.counters ?? 0) + 1;
@@ -10946,6 +10961,23 @@ function costAdjust15(state: GameState, obj: CardObject, cost: ManaCost) {
 }
 
 /** Costo ridotto della carta stessa (ondata 15). */
+/** Ondata 19: "costs {1} less to cast for each …". */
+function selfEach19(state: GameState, obj: CardObject, k: string): number {
+  const pl = obj.owner;
+  const p = state.players[pl];
+  const [kind, spec] = k.split('~');
+  switch (kind) {
+    case 'mine': return state.battlefield.filter((x) => x.controller === pl && permSpec18(x, spec)).length;
+    case 'opp': return state.battlefield.filter((x) => x.controller !== pl && permSpec18(x, spec)).length;
+    case 'grave': return p.graveyard.filter((o) => o !== obj && castSpec16(o, spec)).length;
+    case 'atkMine': return state.attacks.filter((a) => findPerm(state, a.attacker)?.controller === pl).length;
+    case 'atk': return state.attacks.length;
+    case 'drawn': return bag(p).drawnTurn === state.turn ? (bag(p).drawn as number[]).length : 0;
+    case 'devotion': return devotionTo(state, pl, spec);
+    case 'oppCast': return opponents(state, pl).reduce((n, q) => n + (state.castsThisTurn?.[q.id] ?? 0), 0);
+  }
+  return 0;
+}
 function selfCost15(state: GameState, obj: CardObject, s: string): number {
   const p = state.players[obj.owner];
   const m = /^(creature|artifact|enchantment|land|instant and sorcery) cards in your graveyard$/.exec(s);
@@ -13077,6 +13109,7 @@ function anim17(state: GameState, player: PlayerId, x: Permanent, e: Effect & { 
 function crime18(state: GameState, player: PlayerId, targets: TargetRef[]) {
   const opp = (q: PlayerId | undefined) => q !== undefined && q !== player;
   const hit = targets.some((t) => (t.kind === 'player' ? opp(t.id) : t.kind === 'perm' ? opp(findPerm(state, t.id)?.controller) : opp(state.stack.find((x) => x.id === t.id)?.controller)));
+  if (hit) st11(state)[`crime19:${player}`] = state.turn;
   if (hit) fireTriggers(state, 'crime18', state.battlefield.filter((x) => x.controller === player));
 }
 
@@ -13596,7 +13629,64 @@ function gate18(state: GameState, player: PlayerId, g: string, perm?: { obj: Car
     case 'oppLost18': return opponents(state, player).some((q) => s[`ll18:${q.id}`] === state.turn);
     case 'fromHand18': return !!perm?.obj.x11?.cast && !!perm.obj.x11.fromHand;
   }
+  return gate19(state, player, g, perm);
+}
+
+/** Ondata 19: altre condizioni a parole ("As long as ~ is equipped, …"). */
+function gate19(state: GameState, player: PlayerId, g: string, perm?: { obj: CardObject; controller: PlayerId }): boolean | undefined {
+  const [k, a, b] = g.split(':');
+  const me = perm ? findPerm(state, perm.obj.id) : undefined;
+  const p = state.players[player];
+  const att = (t: string) => !!me && state.battlefield.some((x) => x.attachedTo === me.obj.id && hasSubtype(x.obj, t));
+  switch (k) {
+    case 'equipped19': return att('Equipment');
+    case 'enchanted19': return att('Aura');
+    case 'encEq19': return att('Equipment') || att('Aura');
+    case 'modified19': return att('Equipment') || state.battlefield.some((x) => x.attachedTo === me?.obj.id && hasSubtype(x.obj, 'Aura') && x.controller === player) || (me?.counters ?? 0) > 0 || Object.values(me?.named ?? {}).some((v) => v > 0);
+    case 'monstrous19': return !!me?.monstrous;
+    case 'renowned19': return !!me?.renowned;
+    case 'atk19': return !!me && state.attacks.some((x) => x.attacker === me.obj.id);
+    case 'blk19': return !!me && state.blocks.some((x) => x.blocker === me.obj.id);
+    case 'atkBlk19': return !!me && (state.attacks.some((x) => x.attacker === me.obj.id) || state.blocks.some((x) => x.blocker === me.obj.id));
+    case 'paired19': return !!me?.x11?.pair;
+    case 'multiOther19': return state.battlefield.some((x) => x.controller === player && x.obj.id !== perm?.obj.id && colorsOf19(x.obj).length >= 2);
+    case 'entered19': return !!me && me.enteredTurn === state.turn;
+    case 'attacked19': return !!me && me.x11?.att17 === state.turn;
+    case 'blessing19': return !!p.blessing;
+    case 'lostLife19': return st11(state)[`ll18:${player}`] === state.turn;
+    case 'mostHand19': return opponents(state, player).every((q) => q.hand.length < p.hand.length);
+    case 'onBf19': return !!me;
+    case 'crime19': return st11(state)[`crime19:${player}`] === state.turn;
+    case 'night19': return state.dayNight === 'night';
+    case 'cast19': return (state.castsThisTurn?.[player] ?? 0) > 0;
+    case 'oppCr19': return opponents(state, player).reduce((n, q) => n + state.battlefield.filter((x) => x.controller === q.id && isCreature(x.obj)).length, 0) >= Number(a);
+    case 'oppDrew19': return opponents(state, player).some((q) => bag(q).drawnTurn === state.turn && (bag(q).drawn as number[]).length >= Number(a));
+    case 'ringBearer19': return !!me && st11(state).ring?.[player]?.bearer === me.obj.id;
+    case 'ctr19': {
+      if (!me) return false;
+      const n = !b || b === '+1/+1' ? (me.counters ?? 0) : b === 'oil' ? (me.oil ?? 0) : Number(me.named?.[b] ?? 0);
+      return n >= Number(a);
+    }
+    case 'drawn19': return bag(p).drawnTurn === state.turn && (bag(p).drawn as number[]).length >= Number(a);
+    case 'handGe19': return p.hand.length >= Number(a);
+    case 'handLe19': return p.hand.length <= Number(a);
+    case 'graveCr19': return p.graveyard.filter((o) => isType(o, 'Creature')).length >= Number(a);
+    case 'graveN19': return p.graveyard.length >= Number(a);
+    case 'selfPow19': return !!me && power(me) >= Number(a);
+    case 'exact19': return state.battlefield.filter((x) => x.controller === player && isType(x.obj, b[0].toUpperCase() + b.slice(1))).length === Number(a);
+    case 'oppGrave19': return opponents(state, player).some((q) => q.graveyard.length >= Number(a));
+    case 'devLt19': {
+      const cs = b.split(',').map((c) => ({ white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' })[c]!);
+      let n = 0;
+      for (const x of state.battlefield) if (x.controller === player) for (const sym of x.obj.card.manaCost?.match(/\{[^}]+\}/g) ?? []) if (cs.some((c) => sym.includes(c))) n++;
+      return n < Number(a);
+    }
+  }
   return undefined;
+}
+
+function colorsOf19(o: CardObject): string[] {
+  return colorsOf(o);
 }
 
 /** Una descrizione a parole confrontata con un permanente, con forza/costituzione attuali. */
