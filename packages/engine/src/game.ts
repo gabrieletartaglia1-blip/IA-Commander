@@ -9180,6 +9180,13 @@ function equipCost11(state: GameState, perm: Permanent, ab: ActivatedAbility): s
     return (c.generic ? `{${c.generic}}` : '') + c.pips.map((q) => `{${q.join('/')}}`).join('');
   }
   if (/^Equip\b/.test(ab.text) && x11Perms(state, 'puresteel', perm.controller).length && mineN11(state, perm.controller, (x) => isType(x.obj, 'Artifact')) >= 3) return '';
+  if (ab.less19) {
+    const c = parseCost(ab.mana);
+    const [k, a, b] = ab.less19.split('|');
+    const n = k === 'g19' ? (gate9Open(state, perm.controller, b, perm) ? Number(a) : 0) : Number(b) * selfEach19(state, perm.obj, a, perm.controller);
+    c.generic = Math.max(0, c.generic - n);
+    return (c.generic ? `{${c.generic}}` : '') + c.pips.map((q) => `{${q.join('/')}}`).join('');
+  }
   return ab.mana;
 }
 
@@ -11063,8 +11070,8 @@ function costAdjust15(state: GameState, obj: CardObject, cost: ManaCost) {
 
 /** Costo ridotto della carta stessa (ondata 15). */
 /** Ondata 19: "costs {1} less to cast for each …". */
-function selfEach19(state: GameState, obj: CardObject, k: string): number {
-  const pl = obj.owner;
+function selfEach19(state: GameState, obj: CardObject, k: string, ctl?: PlayerId): number {
+  const pl = ctl ?? obj.owner;
   const p = state.players[pl];
   const [kind, spec] = k.split('~');
   switch (kind) {
@@ -11075,6 +11082,10 @@ function selfEach19(state: GameState, obj: CardObject, k: string): number {
     case 'atk': return state.attacks.length;
     case 'drawn': return bag(p).drawnTurn === state.turn ? (bag(p).drawn as number[]).length : 0;
     case 'devotion': return devotionTo(state, pl, spec);
+    case 'ctr': {
+      const me = findPerm(state, obj.id);
+      return !me ? 0 : spec === '+1/+1' ? Math.max(0, me.counters ?? 0) : spec === 'charge' ? me.obj.charge ?? 0 : spec === 'oil' ? me.oil ?? 0 : me.named?.[spec] ?? 0;
+    }
     case 'oppCast': return opponents(state, pl).reduce((n, q) => n + (state.castsThisTurn?.[q.id] ?? 0), 0);
   }
   return 0;

@@ -138,6 +138,8 @@ export interface ActivatedAbility {
   boast17?: boolean;
   /** Ondata 18: qualsiasi giocatore può attivarla. */
   anyPlayer18?: boolean;
+  /** Ondata 19: riduzione del costo ("This ability costs {1} less to activate …"). */
+  less19?: string;
 }
 
 /** Ondata 17: una parte di costo di un'abilità attivata. */
@@ -4301,6 +4303,23 @@ function tail16(script: CardScript, line: string, isSpell: boolean): boolean {
     script.activated.push(a);
     return true;
   }
+  // Ondata 19: "This ability costs {N} less to activate if …/for each …".
+  if ((m = /^(.+)\. This ability costs \{(\d+)\} less to activate (?:if (.+)|for each (.+))$/.exec(line)) && !isSpell) {
+    const sb = sub16(m[1], false);
+    let code: string | undefined;
+    if (m[3]) { const c = cond18(m[3]); if (c) code = `g19|${m[2]}|${c}`; }
+    else {
+      const w = m[4];
+      let mm: RegExpExecArray | null;
+      if ((mm = /^(\w+) counter on ~$/.exec(w))) code = `each19|ctr~${mm[1]}|${m[2]}`;
+      else if ((mm = /^(.+) you control$/.exec(w))) { const c = cond18(`you control a ${mm[1].replace(/^other /, '')}`); if (c?.startsWith('ctrl18:1:')) code = `each19|mine~${c.slice(9)}|${m[2]}`; }
+      else if ((mm = /^(.+) card in your graveyard$/.exec(w))) { if (spec16Ok(mm[1])) code = `each19|grave~${mm[1]}|${m[2]}`; }
+    }
+    if (sb && code && sb.activated.length === 1 && !sb.triggers.length && !sb.manaAbilities.length) {
+      script.activated.push({ ...sb.activated[0], text: line, less19: code });
+      return true;
+    }
+  }
   // Ondata 18: "Any player may activate this ability."
   if ((m = /^(.+)\. Any player may activate this ability( but only during any upkeep step| but only as a sorcery)?$/.exec(line)) && !isSpell) {
     const sb = sub16(m[1], false);
@@ -4514,6 +4533,15 @@ function fallback17(script: CardScript, l0: string, isSpell: boolean): boolean {
     const sub = sub16(m[1] + '.', false);
     if (sub && sub.manaAbilities.length === 1 && !sub.activated.length && !sub.triggers.length) {
       const sp = (m[2] ?? 'any').replace(' and ', ' or ').replace(/^instant or sorcery$/, 'instant or sorcery');
+      script.manaAbilities.push({ ...sub.manaAbilities[0], spendOnly: `spec17:${sp}` });
+      return true;
+    }
+  }
+  // Ondata 19: "Spend this mana only to cast <descrizione> spells (or activate abilities of …)".
+  if ((m = /^(.+?)\. Spend this mana only to cast (?:an? )?(.+?) spells?(?: or activate abilities(?: of (?:an? )?.+?)?)?$/.exec(l0)) && !isSpell) {
+    const sp = m[2].replace(/ and\/or /g, ' or ').replace(/ and /g, ' or ');
+    const sub = spec16Ok(sp) ? sub16(m[1] + '.', false) : undefined;
+    if (sub && sub.manaAbilities.length === 1 && !sub.activated.length && !sub.triggers.length) {
       script.manaAbilities.push({ ...sub.manaAbilities[0], spendOnly: `spec17:${sp}` });
       return true;
     }
@@ -4859,7 +4887,7 @@ function mayCost17(x: string): MayCost17 | undefined {
   if ((m = /^pay (\d+) life$/.exec(x))) return { life: Number(m[1]) };
   if ((m = /^pay ((?:\{(?:\d+|[WUBRGC])\})+) and (\d+) life$/.exec(x))) return { mana: m[1], life: Number(m[2]) };
   if ((m = /^pay ((?:\{E\})+)$/.exec(x))) return { energy: m[1].length / 3 };
-  if (/^sacrifice ~$/.test(x)) return { cost17: [{ k: 'sacSelf', n: 1 }] };
+  if (/^sacrifice (?:~|it|him|her)$/.test(x)) return { cost17: [{ k: 'sacSelf', n: 1 }] };
   const ab = { mana: '', energy: 0 } as ActivatedAbility;
   const parts = x.split(/ and (?=(?:sacrifice|discard|exile|tap|pay|remove|mill) )/);
   for (const pt of parts) {
