@@ -3349,4 +3349,21 @@ describe('ondata 19', () => {
     expect(g.players[0].hand.length).toBe(1);
     expect(g.players[0].graveyard.find((o) => o.id === t.id)?.card.oracleText).toBe('');
   });
+
+  it('effetto su un gruppo: "Put a +1/+1 counter on each other Elf you control"', () => {
+    const g = emptyGame();
+    const a = onField(g, card({ name: 'Elfo A', typeLine: 'Creature — Elf', oracleText: '', power: '1', toughness: '1' }));
+    const b = onField(g, card({ name: 'Orso', typeLine: 'Creature — Bear', oracleText: '', power: '2', toughness: '2' }));
+    const o = onField(g, card({ name: 'Elfo B', typeLine: 'Creature — Elf', oracleText: '', power: '1', toughness: '1' }), 1);
+    const c = obj(g, card({ name: 'Canto', manaCost: '', cmc: 0, typeLine: 'Sorcery', oracleText: 'Put a +1/+1 counter on each Elf you control. Elves you control gain trample until end of turn.' }));
+    expect(scriptFor(c.card).unsupported).toEqual([]);
+    g.players[0].hand.push(c);
+    perform(g, 0, { type: 'cast', card: c.id });
+    resolveAll(g);
+    expect(permOf(g, a).counters).toBe(1);
+    expect(permOf(g, b).counters ?? 0).toBe(0);
+    expect(permOf(g, o).counters ?? 0).toBe(0);
+    expect(hasKw(permOf(g, a).obj, 'trample')).toBe(true);
+    expect(hasKw(permOf(g, b).obj, 'trample')).toBe(false);
+  });
 });

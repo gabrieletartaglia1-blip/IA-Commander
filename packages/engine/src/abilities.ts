@@ -1054,6 +1054,8 @@ export function parseEffectSentence(sentence: string): Effect[] | undefined {
   const n = sentence.replace(/ of their choice\b/g, '').replace(/\b([Aa])nother target (?!player|opponent|spell)/g, (_x, a: string) => (a === 'A' ? 'Target another ' : 'target another '));
   const r3 = n !== sentence ? parseEffectSentence0(n) : undefined;
   if (r3) return r3;
+  // Ondata 19: un effetto su ogni permanente di un gruppo ("Each creature you control with … gains …", "Put a +1/+1 counter on each …").
+  { const r8 = each19(sentence.trim().replace(/\.$/, '')); if (r8) return r8; }
   // Ondata 19: "gains "<abilità>"" fino a fine turno: un segnaposto al posto delle virgolette.
   { const r7 = quoteGain19(sentence.trim().replace(/\.$/, '')); if (r7) return r7; }
   // Ondata 19: "deals damage equal to <numero> to <bersaglio>" = "deals X damage to <bersaglio>, where X is <numero>".
@@ -5242,4 +5244,49 @@ function quoteGain19(s: string): Effect[] | undefined {
     QG19--;
   }
   return undefined;
+}
+
+let EACH19 = 0;
+function groupSpec19(g0: string): string | undefined {
+  let g = g0.trim();
+  let m: RegExpExecArray | null;
+  const o: Record<string, string> = {};
+  for (let k = 0; k < 3; k++) {
+    if ((m = / with (?:a|one or more) ([+\-]1\/[+\-]1|\w+) counters? on (?:it|them)$/.exec(g))) { o.ctr = m[1]; g = g.slice(0, m.index); }
+    if ((m = / (with|without) (flying|trample|deathtouch|defender|reach|first strike|haste|lifelink|menace|vigilance)$/.exec(g))) { o[m[1] === 'with' ? 'kw' : 'nokw'] = m[2]; g = g.slice(0, m.index); }
+    if ((m = / (you control|your opponents control|an opponent controls|you don't control)$/.exec(g))) { o.who = m[1] === 'you control' ? 'you' : 'opp'; g = g.slice(0, m.index); }
+  }
+  if ((m = /^(other|another) /.exec(g))) { o.other = '1'; g = g.slice(m[0].length); }
+  if ((m = /^(tapped|untapped|attacking|blocking) /.exec(g))) { o.st = m[1]; g = g.slice(m[0].length); }
+  const words = g.split(' ');
+  words[words.length - 1] = sing17(words[words.length - 1]);
+  const body = words.join(' ').replace(/ and\/or /g, ' or ');
+  if (!spec16Ok(body)) return undefined;
+  o.body = body;
+  return JSON.stringify(o);
+}
+function each19(s: string): Effect[] | undefined {
+  if (EACH19 > 0) return undefined;
+  let m: RegExpExecArray | null;
+  let spec: string | undefined;
+  let inner: string | undefined;
+  if ((m = /^Put (.+?) counters? on each (.+?)$/.exec(s)) && !/\bof\b|\band\b/.test(m[2])) {
+    spec = groupSpec19(m[2]);
+    inner = `Put ${m[1]} counter${/^(a|an|one) /.test(m[1]) ? '' : 's'} on ~`;
+  } else if ((m = /^Each (.+?) (gets|gains|has|loses|deals|can't|untaps|phases) (.+)$/.exec(s)) && !/\b(player|opponent)\b/.test(m[1])) {
+    spec = groupSpec19(m[1]);
+    inner = `~ ${m[2]} ${m[3]}`;
+  } else if ((m = /^((?:[A-Z][a-z]+|[a-z]+)(?: [a-z]+)*?s(?: you control| your opponents control)(?: with [^,]+?| without \w+)?) (get|gain|have|lose) (.+)$/.exec(s)) && !/^Creatures you control$/.test(m[1])) {
+    spec = groupSpec19(m[1]);
+    inner = `~ ${m[2]}s ${m[3]}`;
+  }
+  if (!spec || !inner) return undefined;
+  EACH19++;
+  try {
+    const e = parseEffectSentence(inner);
+    if (!e?.length || e.some(effectNeedsTarget)) return undefined;
+    return [C9('each19', { s: spec, inner: e })];
+  } finally {
+    EACH19--;
+  }
 }

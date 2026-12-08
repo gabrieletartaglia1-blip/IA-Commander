@@ -14176,6 +14176,14 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       log(state, `${nm(state, source)}: il danno verrà prevenuto.`, player);
       return true;
     }
+    case 'each19': {
+      const xs = state.battlefield.filter((x) => group19(state, x, d as Record<string, string>, player, source));
+      const prev = SRC17;
+      for (const x of xs) if (findPerm(state, x.obj.id)) resolveEffects(state, player, x.obj, e.inner ?? [], []);
+      SRC17 = prev;
+      refreshAttachments(state);
+      return true;
+    }
     case 'if19': {
       const perm = findPerm(state, source.id) ?? { obj: source, controller: player };
       if (!gate9Open(state, player, String(d.s), perm)) SKIP19 = Number(d.k);
@@ -14235,4 +14243,23 @@ function prevent19(state: GameState, source: CardObject, target: TargetRef, n: n
     return 0;
   }
   return n;
+}
+
+/** Ondata 19: un permanente fa parte del gruppo descritto ("other artifact creatures you control with a +1/+1 counter on them")? */
+function group19(state: GameState, x: Permanent, g: Record<string, string>, player: PlayerId, source: CardObject): boolean {
+  if (g.who === 'you' && x.controller !== player) return false;
+  if (g.who === 'opp' && x.controller === player) return false;
+  if (g.other && x.obj.id === source.id) return false;
+  if (g.kw && !hasKw(x.obj, g.kw as Keyword)) return false;
+  if (g.nokw && hasKw(x.obj, g.nokw as Keyword)) return false;
+  if (g.st === 'tapped' && !x.tapped) return false;
+  if (g.st === 'untapped' && x.tapped) return false;
+  if (g.st === 'attacking' && !state.attacks.some((a) => a.attacker === x.obj.id)) return false;
+  if (g.st === 'blocking' && !state.blocks.some((b) => b.blocker === x.obj.id)) return false;
+  if (g.ctr) {
+    const n = g.ctr === '+1/+1' ? (x.counters ?? 0) : g.ctr === '-1/-1' ? -(x.counters ?? 0) : x.named?.[g.ctr] ?? 0;
+    if (n <= 0) return false;
+  }
+  if (!/\b(creature|land|artifact|enchantment|planeswalker|permanent|battle)\b/.test(g.body) && /^[A-Z]/.test(g.body) && !isCreature(x.obj) && !hasSubtype(x.obj, g.body)) return false;
+  return castSpec16(x.obj, g.body);
 }
