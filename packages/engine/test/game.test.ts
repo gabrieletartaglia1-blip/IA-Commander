@@ -2108,3 +2108,155 @@ describe('ondata 9', () => {
   });
 
 });
+
+describe('ondata 10', () => {
+  const obj = (g: GameState, cd: Card, owner = 0): CardObject => ({ id: g.nextId++, card: cd, owner, isCommander: false });
+  const onField = (g: GameState, cd: Card, owner = 0) => {
+    const o = obj(g, cd, owner);
+    g.battlefield.push({ obj: o, controller: owner, tapped: false, enteredTurn: 0, damage: 0, deathtouched: false });
+    return o;
+  };
+  const inHand = (g: GameState, cd: Card, owner = 0) => {
+    const o = obj(g, cd, owner);
+    g.players[owner].hand.push(o);
+    return o;
+  };
+  const lands = (g: GameState, name: string, n: number, owner = 0) => {
+    for (let i = 0; i < n; i++) put(g, owner, name);
+  };
+  const resolveAll = (g: GameState) => {
+    for (let i = 0; i < 50 && g.stack.length && !g.stack.at(-1)!.choice; i++) perform(g, g.waitingFor, g.stack.at(-1)!.controller === g.waitingFor ? { type: 'resolve' } : { type: 'pass' });
+  };
+  const bear = (name = 'Orso', pw = '2') => card({ name, typeLine: 'Creature — Bear', oracleText: '', power: pw, toughness: pw });
+
+  it('riconosce le nuove righe', () => {
+    const lines: [string, string][] = [
+      ['Instant', 'Return target nonland permanent you don\'t control to its owner\'s hand.\nOverload {6}{U}'],
+      ['Instant', 'You may pay 1 life and exile a blue card from your hand rather than pay this spell\'s mana cost.\nCounter target spell.'],
+      ['Sorcery', 'As an additional cost to cast this spell, pay X life.\nAll creatures get -X/-X until end of turn.'],
+      ['Sorcery', 'As an additional cost to cast this spell, sacrifice a land.\nSearch your library for a land card, put that card onto the battlefield, then shuffle.'],
+      ['Land', 'As Prova enters, choose a creature type.\n{T}: Add {C}.\n{T}: Add one mana of any color. Spend this mana only to cast a creature spell of the chosen type, and that spell can\'t be countered.'],
+      ['Sorcery', 'Choose one. If you control a commander as you cast this spell, you may choose both instead.\n• Add {R} for each card in target opponent\'s hand.\n• Exile the top three cards of your library. You may play them this turn.'],
+      ['Creature — Human', 'You may play lands from the top of your library.'],
+      ['Artifact', 'You may cast artifact spells and colorless spells from the top of your library.\n{T}, Pay 1 life: Exile the top card of your library.'],
+      ['Artifact', 'If an artifact or creature entering causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time.'],
+      ['Artifact Creature — Phyrexian Shapeshifter', 'You may have this creature enter as a copy of any artifact or creature on the battlefield, except it\'s an artifact in addition to its other types.'],
+      ['Instant', 'Change the target of target spell or ability with a single target.'],
+      ['Creature — Human', 'Landfall — Whenever a land you control enters, create a Food token or a Treasure token.'],
+      ['Instant', 'Counter target spell. At the beginning of your next main phase, add an amount of {C} equal to that spell\'s mana value.'],
+      ['Land', 'As Prova enters, you may reveal an Island or Swamp card from your hand. If you don\'t, Prova enters tapped.'],
+      ['Creature — Human', 'Whenever one or more creatures you control deal combat damage to a player, create a Treasure token.'],
+      ['Artifact', 'If Prova would enter, you may discard a land card instead. If you do, put Prova onto the battlefield. If you don\'t, put it into its owner\'s graveyard.'],
+    ];
+    const bad = lines.flatMap(([typeLine, oracleText]) => scriptFor(card({ name: 'Prova', typeLine, oracleText, power: '1', toughness: '1' })).unsupported);
+    expect(bad).toEqual([]);
+  });
+
+  it('Sovraccarico: rimanda in mano tutti i permanenti avversari, anche con anti-malocchio', () => {
+    const g = emptyGame();
+    g.players[0].isHuman = true;
+    lands(g, 'Island', 7);
+    const a = onField(g, bear('A'), 1);
+    const b = onField(g, card({ name: 'Velato', typeLine: 'Creature — Bear', oracleText: 'Hexproof', power: '2', toughness: '2' }), 2);
+    const mine = onField(g, bear('Mio'), 0);
+    const rift = inHand(g, card({ name: 'Rift', manaCost: '{1}{U}', cmc: 2, typeLine: 'Instant', oracleText: 'Return target nonland permanent you don\'t control to its owner\'s hand.\nOverload {6}{U}' }));
+    perform(g, 0, { type: 'cast', card: rift.id, targets: [], alt10: true });
+    resolveAll(g);
+    expect(findPerm(g, a.id)).toBeUndefined();
+    expect(findPerm(g, b.id)).toBeUndefined();
+    expect(findPerm(g, mine.id)).toBeDefined();
+    expect(g.players[1].hand.some((o) => o.id === a.id)).toBe(true);
+  });
+
+  it('Force of Will: esilia una carta blu scelta e paga 1 vita invece del mana', () => {
+    const g = emptyGame();
+    g.players[0].isHuman = true;
+    const blue = inHand(g, card({ name: 'Blu', manaCost: '{U}', cmc: 1, colors: ['U'], typeLine: 'Instant', oracleText: 'Draw a card.' }));
+    const fow = inHand(g, card({ name: 'Forza', manaCost: '{3}{U}{U}', cmc: 5, colors: ['U'], typeLine: 'Instant', oracleText: 'You may pay 1 life and exile a blue card from your hand rather than pay this spell\'s mana cost.\nCounter target spell.' }));
+    const s1 = inHand(g, card({ name: 'Magia', manaCost: '{0}', cmc: 0, typeLine: 'Sorcery', oracleText: 'Draw a card.' }), 0);
+    perform(g, 0, { type: 'cast', card: s1.id });
+    const life = g.players[0].life;
+    perform(g, 0, { type: 'cast', card: fow.id, targets: [{ kind: 'stack', id: g.stack.at(-1)!.id }], alt10: true, exile: [blue.id] });
+    expect(g.players[0].life).toBe(life - 1);
+    expect(g.players[0].exile.some((o) => o.id === blue.id)).toBe(true);
+  });
+
+  it('Toxic Deluge: X in punti vita, -X/-X a tutte le creature', () => {
+    const g = emptyGame();
+    g.players[0].isHuman = true;
+    lands(g, 'Swamp', 3);
+    const a = onField(g, bear('A', '3'), 1);
+    const td = inHand(g, card({ name: 'Diluvio', manaCost: '{2}{B}', cmc: 3, typeLine: 'Sorcery', oracleText: 'As an additional cost to cast this spell, pay X life.\nAll creatures get -X/-X until end of turn.' }));
+    expect(maxX(g, 0, td)).toBe(39);
+    perform(g, 0, { type: 'cast', card: td.id, x: 3 });
+    expect(g.players[0].life).toBe(37);
+    resolveAll(g);
+    checkStateBased(g);
+    expect(findPerm(g, a.id)).toBeUndefined();
+  });
+
+  it('Jeska\'s Will: esilia tre carte e le puoi giocare in questo turno', () => {
+    const g = emptyGame();
+    g.players[0].isHuman = true;
+    lands(g, 'Mountain', 3);
+    const top = obj(g, card({ name: 'Scintilla', manaCost: '{R}', cmc: 1, typeLine: 'Instant', oracleText: 'Draw a card.' }));
+    g.players[0].library.unshift(top);
+    const jw = inHand(g, card({ name: 'Volere', manaCost: '{2}{R}', cmc: 3, typeLine: 'Sorcery', oracleText: 'Exile the top three cards of your library. You may play them this turn.' }));
+    perform(g, 0, { type: 'cast', card: jw.id });
+    resolveAll(g);
+    expect(g.players[0].exile.some((o) => o.id === top.id)).toBe(true);
+    expect(castableCards(g, 0).some((o) => o.id === top.id)).toBe(false); // niente mana rimasto
+    put(g, 0, 'Mountain');
+    expect(castableCards(g, 0).some((o) => o.id === top.id)).toBe(true);
+  });
+
+  it('Mana vincolato: solo per magie creatura del tipo scelto', () => {
+    const g = emptyGame();
+    const cav = onField(g, card({ name: 'Caverna', typeLine: 'Land', oracleText: '{T}: Add one mana of any color. Spend this mana only to cast a creature spell of the chosen type, and that spell can\'t be countered.' }));
+    findPerm(g, cav.id)!.chosenType = 'Bear';
+    const b = inHand(g, card({ name: 'Orsetto', manaCost: '{G}', cmc: 1, typeLine: 'Creature — Bear', oracleText: '', power: '1', toughness: '1' }));
+    const s1 = inHand(g, card({ name: 'Magia', manaCost: '{G}', cmc: 1, typeLine: 'Sorcery', oracleText: 'Draw a card.' }));
+    const ids = castableCards(g, 0).map((o) => o.id);
+    expect(ids).toContain(b.id);
+    expect(ids).not.toContain(s1.id);
+  });
+
+  it('Cibo o Tesoro: scegli tu', () => {
+    const g = emptyGame();
+    g.players[0].isHuman = true;
+    onField(g, card({ name: 'Provvista', typeLine: 'Creature — Elf', oracleText: 'Landfall — Whenever a land you control enters, create a Food token or a Treasure token.', power: '2', toughness: '1' }));
+    const land = inHand(g, card({ name: 'Forest', typeLine: 'Basic Land — Forest', oracleText: '' }));
+    perform(g, 0, { type: 'playLand', card: land.id });
+    resolveAll(g);
+    const ch = g.stack.at(-1)?.choice;
+    expect(ch?.kind).toBe('opt');
+    perform(g, 0, { type: 'resolve', pick: [1] });
+    expect(g.battlefield.some((x) => /Treasure/.test(x.obj.card.typeLine))).toBe(true);
+  });
+
+  it('Phyrexian Metamorph: scegli cosa copiare', () => {
+    const g = emptyGame();
+    g.players[0].isHuman = true;
+    lands(g, 'Island', 4);
+    const target = onField(g, bear('Grande', '5'), 1);
+    const mm = inHand(g, card({ name: 'Metamorfo', manaCost: '{3}{U}', cmc: 4, typeLine: 'Artifact Creature — Phyrexian Shapeshifter', oracleText: 'You may have this creature enter as a copy of any artifact or creature on the battlefield, except it\'s an artifact in addition to its other types.', power: '0', toughness: '0' }));
+    perform(g, 0, { type: 'cast', card: mm.id });
+    resolveAll(g);
+    const ch = g.stack.at(-1)!.choice as { kind: string; ids: number[] };
+    expect(ch.kind).toBe('opt');
+    perform(g, 0, { type: 'resolve', pick: [ch.ids.indexOf(target.id)] });
+    const p = findPerm(g, mm.id)!;
+    expect(power(p)).toBe(5);
+    expect(p.obj.card.typeLine).toMatch(/^Artifact /);
+  });
+
+  it('Panharmonicon: le abilità "quando entra" si innescano due volte', () => {
+    const g = emptyGame();
+    onField(g, card({ name: 'Armonia', typeLine: 'Artifact', oracleText: 'If an artifact or creature entering causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time.' }));
+    lands(g, 'Plains', 2);
+    const c = inHand(g, card({ name: 'Chierico', manaCost: '{1}{W}', cmc: 2, typeLine: 'Creature — Human', oracleText: 'When this creature enters, you gain 3 life.', power: '1', toughness: '1' }));
+    perform(g, 0, { type: 'cast', card: c.id });
+    resolveAll(g);
+    expect(g.players[0].life).toBe(46);
+  });
+});

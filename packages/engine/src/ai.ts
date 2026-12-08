@@ -5,7 +5,7 @@
 import type { Effect } from './abilities.ts';
 import { X_N, effectNeedsTarget, scriptFor, withX } from './abilities.ts';
 import {
-  canBlock, castView, casualtyCandidates, bargainCandidates, creatureTypesFor, ninjutsuOptions, canPayUpkeep, canTurnFaceUp, sacrificeCandidates, unearthable, suspendable, graveReturnable, castableCards, colorsOf, costOf, creaturesOf, crewPick, morphCastable, stationCrew, findPerm, hasKw, isCreature, isLand, isType, legalTargets,
+  alt10Usable, additionalSacrifice, pitchCards10, canBlock, castView, casualtyCandidates, bargainCandidates, creatureTypesFor, ninjutsuOptions, canPayUpkeep, canTurnFaceUp, sacrificeCandidates, unearthable, suspendable, graveReturnable, castableCards, colorsOf, costOf, creaturesOf, crewPick, morphCastable, stationCrew, findPerm, hasKw, isCreature, isLand, isType, legalTargets,
   MAX_HAND, activatableAbilities, maxX, modalEffects, modeCount, mulliganBottom, mustAttack, opponents, perform, planCast, playableLands,
   possibleAttackers, power, spellEffectsOf, stackTargetsNeeded, toughness,
 } from './game.ts';
@@ -249,7 +249,15 @@ function castOptions(state: GameState, me: PlayerId): Option[] {
       const v = tokenVictim(bargainCandidates(state, me));
       if (v) base.bargain = v.obj.id;
     }
-    if (planCast(state, me, obj)) variants.push({ kicked: false, x: maxX(state, me, obj), extra: base });
+    if (planCast(state, me, obj)) {
+      let x = maxX(state, me, obj);
+      if (s.xLife) {
+        const tough = Math.max(0, ...state.battlefield.filter((c) => c.controller !== me && isCreature(c.obj)).map((c) => toughness(c)));
+        x = Math.min(tough, state.players[me].life - 8);
+      }
+      variants.push({ kicked: false, x, extra: base });
+    }
+    if (s.alt10 && alt10Usable(state, me, obj) && planCast(state, me, obj, { alt10: true }) && (s.alt10.kind === 'overload' || !planCast(state, me, obj))) variants.push({ kicked: false, x: 0, extra: { ...base, alt10: true } });
     const hand = state.players[me].hand.includes(obj);
     if (s.blitz && hand && planCast(state, me, obj, { blitz: true })) variants.push({ kicked: false, x: 0, extra: { blitz: true } });
     if (s.warp && hand && !planCast(state, me, obj) && planCast(state, me, obj, { warp: true })) variants.push({ kicked: false, x: 0, extra: { warp: true } });
@@ -266,13 +274,22 @@ function castOptions(state: GameState, me: PlayerId): Option[] {
 }
 
 /** Valuta una carta lanciata con queste scelte (kicker, X): il miglior modo e i bersagli. */
-type Extra = { blitz?: boolean; warp?: boolean; offspring?: boolean; casualty?: number; bargain?: number };
+type Extra = { alt10?: boolean; blitz?: boolean; warp?: boolean; offspring?: boolean; casualty?: number; bargain?: number };
 
 function castOption(state: GameState, me: PlayerId, obj: CardObject, kicked: boolean, x: number, evoke = false, extra: Extra = {}): Option | undefined {
   {
     const view = castView(state, obj);
     const s = scriptFor(view.card);
-    if (s.xCount && x < 1) return undefined; // una magia con X = 0 non vale la carta
+    if ((s.xCount || s.xLife) && x < 1) return undefined; // una magia con X = 0 non vale la carta
+    if (extra.alt10 && s.alt10?.kind === 'overload') {
+      // Sovraccarico: vale per quanti permanenti degli avversari colpisce, meno i propri.
+      const inner = s.spellEffects.find(effectNeedsTarget);
+      if (!inner) return undefined;
+      const ts = legalTargets(state, me, inner, obj).map((t) => (t.kind === 'perm' ? findPerm(state, t.id) : undefined)).filter((p): p is Permanent => !!p);
+      const sc = ts.reduce((a, p) => a + (p.controller === me ? -permValue(p) : permValue(p) * 0.6), 0);
+      if (sc < 4) return undefined;
+      return { action: { type: 'cast', card: obj.id, targets: [], alt10: true }, score: 3 + sc };
+    }
     let score = 1 + costOf(state, obj, { x, kicked, evoke }).generic * 0.1 + obj.card.cmc * (evoke ? 0.2 : 0.6); // usare il mana è buono
     const targets: TargetRef[] = [];
     let ok = true;
@@ -326,7 +343,7 @@ function castOption(state: GameState, me: PlayerId, obj: CardObject, kicked: boo
       if (s.statics.cantBlock) score -= 1;
     }
     if (s.sacrificeCreature) {
-      const victim = [...creaturesOf(state, me)].sort((a, b) => permValue(a) - permValue(b))[0];
+      const victim = [...additionalSacrifice(state, me, obj)].sort((a, b) => permValue(a) - permValue(b))[0];
       score -= victim ? permValue(victim) : 100;
     }
     if (s.manaAbilities.length && !isLand(obj)) score += state.turn < 10 ? 5 : 1.5; // accelerare all'inizio
@@ -571,6 +588,8 @@ function aiPick(state: GameState, me: PlayerId, c: Choice): (number | string)[] 
       if (c.why === 'edict') return c.ids.map((id) => findPerm(state, id)).filter((x): x is Permanent => !!x).sort((a, b) => permValue(a) - permValue(b)).slice(0, c.n ?? 1).map((x) => x.obj.id);
       if (c.why === 'devour') return c.ids.map((id) => findPerm(state, id)).filter((x): x is Permanent => !!x && (!!x.obj.token || !!x.obj.isToken) && power(x) <= 1).map((x) => x.obj.id);
       return [];
+    case 'opt':
+      return c.ai ?? [...Array(Math.min(c.min, c.options.length)).keys()];
     case 'yesno':
       if (c.why === 'tax') return planPayment(state, me, { generic: c.cost ?? 1, pips: [] }) ? ['yes'] : ['no'];
       return c.why === 'explore' || c.why === 'graft' ? [] : ['yes'];
@@ -671,7 +690,15 @@ export function runAI(state: GameState, maxActions = 2000): number {
     } catch {
       // Se una scelta risulta illegale, ripiega su un'azione sempre valida.
       action = state.step === 'mulligan' ? { type: 'keep', bottom: state.players[me].hand.slice(0, mulliganBottom(state.players[me])).map((o) => o.id) } : state.stack.length ? (state.stack[state.stack.length - 1].controller === me ? { type: 'resolve' } : { type: 'pass' }) : state.combatWindow ? { type: 'pass' } : state.step === 'attack' ? { type: 'declareAttackers', attacks: [] } : state.step === 'block' ? { type: 'declareBlockers', blocks: [] } : state.step === 'discard' ? { type: 'discard', cards: chooseDiscard(state, me) } : { type: 'endTurn' };
-      perform(state, me, action);
+      try {
+        perform(state, me, action);
+      } catch (err) {
+        // Ultimo tentativo: un'azione semplice che sblocca la situazione.
+        const opp = opponents(state, me)[0];
+        const tries: Action[] = state.step === 'attack' && opp ? [{ type: 'declareAttackers', attacks: possibleAttackers(state, me).filter((a) => mustAttack(a)).map((a) => ({ attacker: a.obj.id, defender: opp.id })) }] : [];
+        tries.push({ type: 'resolve' }, { type: 'pass' }, { type: 'endTurn' });
+        if (!tries.some((t) => { try { perform(state, me, t); return true; } catch { return false; } })) throw err;
+      }
     }
     n++;
   }

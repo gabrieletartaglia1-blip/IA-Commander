@@ -31,6 +31,10 @@ export interface CardObject {
   faceDown?: boolean;
   /** Lanciata con Evocare: si sacrifica quando entra. */
   evoked?: boolean;
+  /** Lanciata con Sovraccarico. */
+  overloaded?: boolean;
+  /** Ondata 10: è entrata come copia; questa è la carta vera. */
+  orig10?: Card;
   /** Lanciata con Scatto: rapidità e torna in mano a fine turno. */
   dashed?: boolean;
   /** Lanciata da Sospendere: entra con rapidità. */
@@ -141,6 +145,8 @@ export interface Permanent {
 /** Un oggetto in pila: una magia o un'abilità innescata. */
 export interface StackItem {
   id: number;
+  /** Ondata 10: pagata con mana che la rende non neutralizzabile. */
+  uncounterable10?: boolean;
   kind: 'spell' | 'trigger' | 'ability';
   source: CardObject;
   controller: PlayerId;
@@ -192,8 +198,10 @@ export type Choice =
   | { kind: 'discard'; n: number }
   /** Un permanente da sacrificare (facoltativo): Sfruttare. */
   | { kind: 'sacrifice'; perm: number; ids: number[]; why: 'exploit' | 'edict' | 'vraska' | 'devour' | 'flickerEnd' | 'phaseOut' | 'proliferate'; n?: number }
+  /** Ondata 10: una o più opzioni a parole (`options`), tra `min` e `max`; `ai` = la scelta dell'IA. */
+  | { kind: 'opt'; perm: number; why: string; options: string[]; min: number; max: number; ai?: number[]; n?: number; ids?: number[] }
   /** Sì o no. */
-  | { kind: 'yesno'; perm: number; why: 'unleash' | 'explore' | 'extort' | 'riot' | 'graft' | 'tax' | 'shuffle' | 'mayDraw' | 'search'; other?: number; cost?: number; then?: string; owner?: PlayerId };
+  | { kind: 'yesno'; perm: number; why: 'unleash' | 'explore' | 'extort' | 'riot' | 'graft' | 'tax' | 'shuffle' | 'mayDraw' | 'search' | 'may'; other?: number; cost?: number; then?: string; owner?: PlayerId; effects?: Effect[] };
 
 export interface PlayerState {
   id: PlayerId;
@@ -290,6 +298,8 @@ export type Action =
       sacrifice?: number;
       /** Paga il costo di Evocare (la creatura si sacrifica quando entra). */
       evoke?: boolean;
+      /** Ondata 10: costo alternativo (Sovraccarico, Force of Will…). */
+      alt10?: boolean;
       /** Paga il costo di Scatto. */
       dash?: boolean;
       /** Paga anche il costo di Intrecciare (tutti i modi). */
@@ -415,6 +425,12 @@ export interface GameState {
   foretold?: { player: PlayerId; obj: number; turn: number }[];
   /** Curvatura: carte esiliate a fine turno, da rilanciare in un turno successivo. */
   warped?: { player: PlayerId; obj: number; turn: number }[];
+  /** Ondata 10: carte esiliate che un giocatore può giocare fino alla fine del turno `turn` (free = senza pagare). */
+  impulse10?: { player: PlayerId; obj: number; turn: number; free?: boolean }[];
+  /** Ondata 10: mana incolore da aggiungere alla prossima fase principale (Mana Drain). */
+  manaDrain10?: { player: PlayerId; n: number }[];
+  /** Ondata 10: la prossima magia del giocatore in questo turno non può essere neutralizzata. */
+  uncounterNext10?: { player: PlayerId; turn: number }[];
   /** Turno in cui tutto il danno da combattimento è prevenuto. */
   preventCombatTurn?: number;
   /** Magie con Ripresa in esilio, da rilanciare al prossimo mantenimento di chi le ha lanciate. */
