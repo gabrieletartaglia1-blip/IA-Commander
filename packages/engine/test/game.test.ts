@@ -2260,3 +2260,94 @@ describe('ondata 10', () => {
     expect(g.players[0].life).toBe(46);
   });
 });
+
+describe('ondata 11', () => {
+  const obj = (g: GameState, cd: Card, owner = 0): CardObject => ({ id: g.nextId++, card: cd, owner, isCommander: false });
+  const onField = (g: GameState, cd: Card, owner = 0) => {
+    const o = obj(g, cd, owner);
+    g.battlefield.push({ obj: o, controller: owner, tapped: false, enteredTurn: 0, damage: 0, deathtouched: false });
+    return o;
+  };
+  const lands = (g: GameState, name: string, n: number, owner = 0) => {
+    for (let i = 0; i < n; i++) put(g, owner, name);
+  };
+  const resolveAll = (g: GameState) => {
+    for (let i = 0; i < 50 && g.stack.length && !g.stack.at(-1)!.choice; i++) perform(g, g.waitingFor, g.stack.at(-1)!.controller === g.waitingFor ? { type: 'resolve' } : { type: 'pass' });
+  };
+  const bear = (name = 'Orso', pw = '2') => card({ name, typeLine: 'Creature — Bear', oracleText: '', power: pw, toughness: pw });
+
+  it('riconosce le nuove righe', () => {
+    const lines: [string, string][] = [
+      ['Instant', 'Until your next turn, your life total can\'t change and you gain protection from everything. All permanents you control phase out.\nExile Prova.'],
+      ['Enchantment', 'Each nonland card in your graveyard has escape. The escape cost is equal to the card\'s mana cost plus exile three other cards from your graveyard.\nAt the beginning of the end step, sacrifice this enchantment.'],
+      ['Creature — Dauthi Rogue', 'Shadow\nIf a card would be put into an opponent\'s graveyard from anywhere, instead exile it with a void counter on it.\n{T}, Sacrifice Prova: Choose an exiled card an opponent owns with a void counter on it. You may play it this turn without paying its mana cost.'],
+      ['Instant — Lesson', 'As an additional cost to cast this spell, pay 5 life or pay {2}.\nChange the target of target spell or ability with a single target.'],
+      ['Artifact', 'Imprint — When Prova enters, you may exile a nonartifact, nonland card from your hand.\n{T}: Add one mana of any of the exiled card\'s colors.'],
+      ['Creature — Human', 'Mobilize 2'],
+      ['Creature — Zombie', 'Eternalize {4}{W}{W}'],
+    ];
+    const bad = lines.flatMap(([typeLine, oracleText]) => scriptFor(card({ name: 'Prova', typeLine, oracleText, power: '1', toughness: '1' })).unsupported);
+    expect(bad).toEqual([]);
+  });
+
+  it('Teferi\'s Protection: punti vita bloccati e permanenti fuori fase fino al tuo prossimo turno', () => {
+    const g = emptyGame();
+    lands(g, 'Plains', 3);
+    const b = onField(g, bear('Mio'));
+    const tp = obj(g, card({ name: 'Protezione', manaCost: '{2}{W}', cmc: 3, typeLine: 'Instant', oracleText: 'Until your next turn, your life total can\'t change and you gain protection from everything. All permanents you control phase out.\nExile Protezione.' }));
+    g.players[0].hand.push(tp);
+    perform(g, 0, { type: 'cast', card: tp.id, targets: [] });
+    resolveAll(g);
+    expect(findPerm(g, b.id)).toBeUndefined();
+    const life = g.players[0].life;
+    g.players[0].life -= 7;
+    checkStateBased(g);
+    expect(g.players[0].life).toBe(life);
+    expect(g.players[0].exile.some((o) => o.id === tp.id)).toBe(true);
+  });
+
+  it('Underworld Breach: una carta del cimitero si lancia con Fuga esiliando tre altre carte', () => {
+    const g = emptyGame();
+    lands(g, 'Mountain', 2);
+    onField(g, card({ name: 'Breccia', manaCost: '{1}{R}', cmc: 2, typeLine: 'Enchantment', oracleText: 'Each nonland card in your graveyard has escape. The escape cost is equal to the card\'s mana cost plus exile three other cards from your graveyard.\nAt the beginning of the end step, sacrifice this enchantment.' }));
+    const bolt = obj(g, card({ name: 'Fulmine', manaCost: '{R}', cmc: 1, typeLine: 'Instant', oracleText: 'Fulmine deals 3 damage to any target.' }));
+    const p = g.players[0];
+    p.graveyard.push(bolt, obj(g, bear('A')), obj(g, bear('B')), obj(g, bear('C')));
+    expect(castableCards(g, 0).some((o) => o.id === bolt.id)).toBe(true);
+    perform(g, 0, { type: 'cast', card: bolt.id, targets: [{ kind: 'player', id: 1 }] });
+    resolveAll(g);
+    expect(g.players[1].life).toBe(37);
+    expect(p.exile.length).toBe(3);
+  });
+
+  it('Dauthi Voidwalker: le carte degli avversari vanno in esilio invece che nel cimitero', () => {
+    const g = emptyGame();
+    onField(g, card({ name: 'Dauthi', manaCost: '{B}{B}', cmc: 2, typeLine: 'Creature — Dauthi Rogue', oracleText: 'Shadow\nIf a card would be put into an opponent\'s graveyard from anywhere, instead exile it with a void counter on it.', power: '3', toughness: '2' }));
+    const foe = onField(g, bear('Nemico'), 1);
+    lands(g, 'Swamp', 2);
+    const kill = obj(g, card({ name: 'Uccidi', manaCost: '{B}', cmc: 1, typeLine: 'Instant', oracleText: 'Destroy target creature.' }));
+    g.players[0].hand.push(kill);
+    perform(g, 0, { type: 'cast', card: kill.id, targets: [{ kind: 'perm', id: foe.id }] });
+    resolveAll(g);
+    expect(g.players[1].exile.some((o) => o.id === foe.id)).toBe(true);
+    expect(g.players[1].graveyard.length).toBe(0);
+  });
+
+  it('Costo aggiuntivo a scelta: 5 punti vita o {2}', () => {
+    const g = emptyGame();
+    lands(g, 'Mountain', 3);
+    const spell = card({ name: 'Fulmine', manaCost: '{R}', cmc: 1, typeLine: 'Instant', oracleText: 'As an additional cost to cast this spell, pay 5 life or pay {2}.\nFulmine deals 1 damage to any target.' });
+    const a = obj(g, spell);
+    g.players[0].hand.push(a);
+    perform(g, 0, { type: 'cast', card: a.id, targets: [{ kind: 'player', id: 1 }], addCost11: 1 });
+    expect(g.players[0].life).toBe(40);
+    expect(g.battlefield.filter((x) => x.tapped).length).toBe(3);
+    resolveAll(g);
+    const b = obj(g, spell);
+    g.players[0].hand.push(b);
+    for (const x of g.battlefield) x.tapped = false;
+    perform(g, 0, { type: 'cast', card: b.id, targets: [{ kind: 'player', id: 1 }], addCost11: 0 });
+    expect(g.players[0].life).toBe(35);
+    expect(g.battlefield.filter((x) => x.tapped).length).toBe(1);
+  });
+});

@@ -5,7 +5,7 @@
 import type { Effect } from './abilities.ts';
 import { X_N, effectNeedsTarget, scriptFor, withX } from './abilities.ts';
 import {
-  alt10Usable, additionalSacrifice, pitchCards10, canBlock, castView, casualtyCandidates, bargainCandidates, creatureTypesFor, ninjutsuOptions, canPayUpkeep, canTurnFaceUp, sacrificeCandidates, unearthable, suspendable, graveReturnable, castableCards, colorsOf, costOf, creaturesOf, crewPick, morphCastable, stationCrew, findPerm, hasKw, isCreature, isLand, isType, legalTargets,
+  extraCombats11, alt10Usable, additionalSacrifice, pitchCards10, canBlock, castView, casualtyCandidates, bargainCandidates, creatureTypesFor, ninjutsuOptions, canPayUpkeep, canTurnFaceUp, sacrificeCandidates, unearthable, suspendable, graveReturnable, castableCards, colorsOf, costOf, creaturesOf, crewPick, morphCastable, stationCrew, findPerm, hasKw, isCreature, isLand, isType, legalTargets,
   MAX_HAND, activatableAbilities, maxX, modalEffects, modeCount, mulliganBottom, mustAttack, opponents, perform, planCast, playableLands,
   possibleAttackers, power, spellEffectsOf, stackTargetsNeeded, toughness,
 } from './game.ts';
@@ -666,6 +666,7 @@ export function decide(state: GameState, me: PlayerId): Action {
       const morph = state.turn >= 3 ? morphCastable(state, me)[0] : undefined;
       if (morph) return { type: 'cast', card: morph.id, faceDown: true };
       if (state.step === 'main1') return { type: 'goToCombat' };
+      if (state.step === 'main2' && extraCombats11(state) > 0 && state.battlefield.some((p) => p.controller === me && isCreature(p.obj) && !p.tapped)) return { type: 'goToCombat' };
       return { type: 'endTurn' };
     }
     case 'attack':
