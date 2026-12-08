@@ -11190,6 +11190,13 @@ function resolveC15(state: GameState, player: PlayerId, source: CardObject, e: E
       refreshAttachments(state);
       return true;
     }
+    case 'smallPowGraveHand15': {
+      const all = p.graveyard.filter((o) => isType(o, 'Creature') && Number(o.card.power ?? 0) <= (e.n ?? 2));
+      for (const o of all) p.graveyard.splice(p.graveyard.indexOf(o), 1);
+      p.hand.push(...all);
+      log(state, `${p.name} riprende in mano ${all.length} creature.`, player);
+      return true;
+    }
     case 'eachLose15':
       for (const q of alivePlayers(state)) {
         q.life -= e.n ?? 0;
