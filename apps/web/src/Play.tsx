@@ -533,7 +533,7 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
       setMode({ ...mode, defender: p.protector, pw: mode.pw === p.obj.id ? undefined : p.obj.id });
       return;
     }
-    if ((mode.kind === 'idle' || mode.kind === 'menu') && myTurnToAct && p.controller === ME) {
+    if ((mode.kind === 'idle' || mode.kind === 'menu') && myTurnToAct && (p.controller === ME || activatableAbilities(s, ME, p).length > 0)) {
       const mana = manaChoices(s, ME, p);
       const abilities = activatableAbilities(s, ME, p);
       const faceUp = canTurnFaceUp(s, ME, p);

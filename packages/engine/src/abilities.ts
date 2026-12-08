@@ -136,6 +136,8 @@ export interface ActivatedAbility {
   exhaust17?: boolean;
   powerUp17?: boolean;
   boast17?: boolean;
+  /** Ondata 18: qualsiasi giocatore può attivarla. */
+  anyPlayer18?: boolean;
 }
 
 /** Ondata 17: una parte di costo di un'abilità attivata. */
@@ -543,7 +545,7 @@ export type TriggerEvent =
   /** Ondata 17: per ogni creatura che blocca o da cui è bloccata (soggetto = l'altra creatura). */
   | 'blockedBy17' | 'blocksCr17' | 'dmgCreature17' | 'scry17' | 'surveil17'
   /** Ondata 18. */
-  | 'crime18' | 'graveLeave18' | 'eachEnd18' | 'oppEnd18' | 'targeted18' | 'attacksYou18' | 'yourBlocked18';
+  | 'crime18' | 'graveLeave18' | 'eachEnd18' | 'oppEnd18' | 'targeted18' | 'attacksYou18' | 'yourBlocked18' | 'unblocked18' | 'dungeonDone18';
 
 /** Per gli eventi su altri oggetti: di chi devono essere e se contano anche questo permanente. */
 export interface TriggerFilter {
@@ -1589,9 +1591,29 @@ export function parseEffects(text: string): Effect[] | undefined {
   if (whole) return whole;
   const sentences = text.split(/(?<=\.)\s+/).filter(Boolean);
   const out: Effect[] = [];
+  let prevS = '';
   for (const s of sentences) {
     const hasTarget = out.some(effectNeedsTarget);
     let e: Effect[] | undefined;
+    const it18 = /^It (gains (.+?)|can't be blocked this turn|fights (?:up to one )?target (.+?))( until end of turn)?\.?$/.exec(s);
+    if (it18) {
+      const selfRef = !hasTarget && /~/.test(prevS) && !/\b(token|card)\b/.test(prevS);
+      if (selfRef) e = parseEffectSentence(s.replace(/^It /, '~ '));
+      else if (hasTarget && it18[1] === "can't be blocked this turn") e = [C9('unblIt18')];
+      else if (hasTarget && it18[3] && !it18[4]) {
+        const f = filterFrom(it18[3]);
+        if (f) e = [{ kind: 'fight', target: f }];
+      } else if (hasTarget && it18[2] && !it18[4]) {
+        const k = kwList(it18[2]);
+        if (k) e = [C9('kwIt18', { s: k.join(',') })];
+      }
+      if (e) {
+        out.push(...e);
+        prevS = s;
+        continue;
+      }
+    }
+    prevS = s;
     const it = /^(?:It|That creature) (gets|gains) (.+)$/.exec(s.replace(/\.$/, ''));
     if (it && hasTarget) {
       const inner = parseEffectSentence(`Target creature ${it[1]} ${it[2]}`);
@@ -3940,6 +3962,11 @@ function sub16(text: string, isSpell: boolean): CardScript | undefined {
 const HEADS16: [RegExp, (m: RegExpExecArray) => { events: TriggerEvent[]; filter?: TriggerFilter } | undefined][] = [
   [/^When ~ leaves the battlefield$/, () => ({ events: ['leaves16'] })],
   [/^Whenever you commit a crime$/, () => ({ events: ['crime18'] })],
+  [/^Whenever you complete a dungeon$/, () => ({ events: ['dungeonDone18'] })],
+  [/^Whenever ~ attacks and isn't blocked$/, () => ({ events: ['unblocked18'] })],
+  [/^When ~ blocks$/, () => ({ events: ['blocks15'] })],
+  [/^When you cycle ~ and when ~ dies$/, () => ({ events: ['cycled16', 'dies'] })],
+  [/^Whenever enchanted creature deals combat damage to a player$/, () => ({ events: ['equippedCombatDamage'] })],
   [/^When (a|an|another) (.+?) you control enters$/, (m) => (spec16Ok(m[2]) ? { events: ['permEtb'], filter: { whose: 'you', ...(m[1] === 'another' && { other: true }), w16: { spec: m[2] } } } : undefined)],
   [/^When (you cast|a player casts|an opponent casts) (?:a|an) (.+?) spell$/, (m) => (spec16Ok(m[2]) ? { events: ['cast'], filter: { whose: m[1] === 'you cast' ? 'you' : m[1] === 'a player casts' ? 'any' : 'opponent', w16: { spec: m[2] } } } : undefined)],
   [/^Whenever you attack while (.+)$/, (m) => { const g = cond18(m[1]); return g ? { events: ['youAttack16'], filter: { whose: 'you', w16: { gate18: g } } } : undefined; }],
@@ -4050,6 +4077,14 @@ function tail16(script: CardScript, line: string, isSpell: boolean): boolean {
     else a.requires10 = req;
     script.activated.push(a);
     return true;
+  }
+  // Ondata 18: "Any player may activate this ability."
+  if ((m = /^(.+)\. Any player may activate this ability( but only during any upkeep step| but only as a sorcery)?$/.exec(line)) && !isSpell) {
+    const sb = sub16(m[1], false);
+    if (sb && sb.activated.length === 1 && !sb.triggers.length && !sb.manaAbilities.length) {
+      script.activated.push({ ...sb.activated[0], text: line, anyPlayer18: true, ...(m[2] === ' but only as a sorcery' && { sorcery: true }), ...(m[2] === ' but only during any upkeep step' && { requires10: 'g18:upkeep18' }) });
+      return true;
+    }
   }
   // Ondata 18: "Activate only if <condizione>" con le condizioni degli inneschi.
   if ((m = /^(.+)\. Activate only if (.+?)( and only once each turn| and only as a sorcery)?$/.exec(line)) && !isSpell) {
@@ -4309,6 +4344,7 @@ export function parseEffect17(s: string): Effect[] | undefined {
   if ((m = /^Creatures your opponents control get ([+-]\d+)\/([+-]\d+) until end of turn$/.exec(s))) return [C9('oppPump17', { n: Number(m[1]), m: Number(m[2]) })];
   if (/^(?:It's|It is|They're) still an? lands?$/.test(s)) return [];
   if (/^Manifest the top card of your library$/.test(s)) return [C9('manifest18')];
+  if (/^(?:You )?[Vv]enture into the dungeon$/.test(s)) return [C9('venture18')];
   if (/^You gain life equal to the life lost this way$/.test(s)) return [C9('gainLost18')];
   if ((m = new RegExp(`^That player draws (an|${NUM_RE}) additional cards?$`).exec(s))) return [C9('thatDraw18', { n: m[1] === 'an' ? 1 : num(m[2]) })];
   if ((m = /^Sacrifice (?:it|~) unless you pay \{(\d+)\}$/.exec(s))) return [C9('sacUnless18', { n: Number(m[1]) })];
@@ -4649,6 +4685,8 @@ export function cond18(c: string): string | undefined {
     'you have more life than each opponent': 'mostLife18',
     'an opponent has more life than you': 'lessLife18',
     "it's a creature": 'selfCr18',
+    "you've completed a dungeon": 'dungeon18',
+    'you completed a dungeon': 'dungeon18',
     'you control three or more creatures with different powers': 'coven18',
     'a nonland permanent left the battlefield this turn or a spell was warped this turn': 'void18',
     'a nonland permanent left the battlefield this turn': 'void18',

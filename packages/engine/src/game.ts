@@ -2820,13 +2820,15 @@ function tapForMana(state: GameState, player: PlayerId, perm: Permanent, choice?
 
 /** Le abilità attivate che il giocatore può usare adesso su un permanente, con il loro indice. */
 export function activatableAbilities(state: GameState, player: PlayerId, perm: Permanent): { index: number; ability: ActivatedAbility }[] {
-  if (perm.controller !== player || perm.obj.token) return [];
+  const other18 = perm.controller !== player;
+  if ((other18 && !scriptFor(perm.obj.card).activated.some((a) => a.anyPlayer18)) || perm.obj.token) return [];
   if (state.waitingFor !== player || state.step === 'mulligan' || state.step === 'gameOver') return [];
   if (detained18(state, perm)) return [];
   const sorceryOk = state.active === player && (state.step === 'main1' || state.step === 'main2') && state.stack.length === 0;
   return scriptFor(perm.obj.card).activated
     .map((ability, index) => ({ ability, index }))
     .filter(({ ability, index }) => {
+      if (other18 && !ability.anyPlayer18) return false;
       // Nelle proprie fasi principali; quelle non "come una stregoneria" anche in risposta.
       const il = ability.loyalty !== undefined ? scriptFor(perm.obj.card).statics.instantLoyalty : undefined;
       const instantPw = il === 'always' || (il === 'enteredTurn' && perm.enteredTurn === state.turn);
@@ -4410,6 +4412,7 @@ function declareBlockers(state: GameState, player: PlayerId, blocks0: Block[]) {
   blocked12(state, player, blocks);
   blocked14(state, blocks);
   blocked15(state, blocks);
+  fireTriggers(state, 'unblocked18', state.attacks.filter((a) => a.defender === player && !blocks.some((b) => b.attacker === a.attacker)).map((a) => findPerm(state, a.attacker)).filter((x): x is Permanent => !!x));
   state.pendingBlockers.shift();
   // settle() passa al prossimo difensore o risolve il combattimento.
 }
@@ -13232,6 +13235,22 @@ function resolveC18(state: GameState, player: PlayerId, source: CardObject, e: E
       divAsk18(state, player, source);
       return true;
     }
+    case 'unblIt18': {
+      const x = itPerm16(state, source, item);
+      if (x) restrict16(state, x, 'unblockable');
+      return true;
+    }
+    case 'kwIt18': {
+      const x = itPerm16(state, source, item);
+      if (x) {
+        x.permKw = [...(x.permKw ?? []), ...(String(e.s).split(',') as Keyword[])];
+        refreshAttachments(state);
+      }
+      return true;
+    }
+    case 'venture18':
+      venture18(state, player, source);
+      return true;
     case 'tutorName18': {
       const cs = p.library.filter((o) => o.card.name === source.card.name);
       bag(source).tn18 = d.dest;
@@ -13334,6 +13353,58 @@ function resolveOpt18(state: GameState, player: PlayerId, c: Choice & { kind: 'o
     else delete src.x11!.dd18;
     return;
   }
+  if (c.why === 'dungeon18' && src) {
+    enterRoom18(state, player, src, picks[0] ?? 0, 0);
+    return;
+  }
+  if (c.why === 'droom18' && src) {
+    const d = Number(bag(p).dg18 ?? 0);
+    enterRoom18(state, player, src, d, ids[picks[0] ?? 0] ?? 0);
+    return;
+  }
+  if (c.why === 'storeroom18') {
+    const x = findPerm(state, chosen[0] ?? -1);
+    if (x) addPlusCounters(state, x, 1);
+    return;
+  }
+  if (c.why === 'fungi18' || c.why === 'twisted18') {
+    const x = findPerm(state, chosen[0] ?? -1);
+    if (x) {
+      bag(x.obj)[c.why] = { by: player, turn: state.turn };
+      refreshAttachments(state);
+      log(state, `${nm(state, x.obj)}: ${c.why === 'fungi18' ? 'prende -4/-0' : 'non può attaccare'} fino al prossimo turno di ${p.name}.`, player);
+    }
+    return;
+  }
+  if (c.why === 'lair18' && src) {
+    const o = p.hand.find((x) => x.id === chosen[0]);
+    if (o) {
+      p.hand.splice(p.hand.indexOf(o), 1);
+      if (!castFreeAsAbility(state, player, o, 'Covo del Mago Folle')) p.hand.push(o);
+    }
+    return;
+  }
+  if (c.why === 'veils18' || c.why === 'sandfall18') {
+    if (picks[0] === 1) {
+      if (c.why === 'veils18') {
+        if (p.hand.length) pickCards11(state, player, src ?? p.hand[0], 'discard18', p.hand, 'quale carta scarti?', 1, 1, [p.hand.indexOf([...p.hand].sort((a, b) => cmcOf(a) - cmcOf(b))[0])]);
+      } else {
+        const xs = state.battlefield.filter((x) => x.controller === player && (isCreature(x.obj) || isLand(x.obj) || isType(x.obj, 'Artifact')));
+        if (xs.length) pickPerms11(state, player, src ?? xs[0].obj, 'sac18', worstFirst(xs), 'cosa sacrifichi (un artefatto, una creatura o una terra)?', 1, 1);
+      }
+    } else loseLife11(state, player, 2);
+    return;
+  }
+  if (c.why === 'discard18') {
+    const o = p.hand.find((x) => x.id === chosen[0]);
+    if (o) discardObj(state, player, o);
+    return;
+  }
+  if (c.why === 'sac18') {
+    const x = findPerm(state, chosen[0] ?? -1);
+    if (x) sacrifice(state, x);
+    return;
+  }
   if (c.why === 'tutorName18' && src) {
     const dest = src.x11?.tn18 as string | undefined;
     for (const id of chosen) {
@@ -13415,6 +13486,8 @@ function gate18(state: GameState, player: PlayerId, g: string, perm?: { obj: Car
     case 'pow18': return mine().filter((x) => isCreature(x.obj)).reduce((n, x) => n + Math.max(0, power(x)), 0) >= Number(a);
     case 'ctrl18': return mine().filter((x) => permSpec18(x, b)).length >= Number(a);
     case 'kicked': return !!perm?.obj.kicked;
+    case 'dungeon18': return Number(bag(state.players[player]).dgDone18 ?? 0) > 0 || bag(state.players[player]).undercity === 8;
+    case 'upkeep18': return state.step === 'upkeep';
     case 'coven18': return new Set(mine().filter((x) => isCreature(x.obj)).map((x) => power(x))).size >= 3;
     case 'void18': return s.nl18 === state.turn || s.warp18 === state.turn;
     case 'diedMine18': return s[`dm18:${player}`] === state.turn;
@@ -13561,6 +13634,17 @@ function detained18(state: GameState, x: Permanent): boolean {
 }
 function statics18(state: GameState, add: (id: number, b: EquipBonus) => void) {
   for (const x of state.battlefield) if (detained18(state, x)) add(x.obj.id, { power: 0, toughness: 0, keywords: [], cantAttackOrBlock: true });
+  for (const x of state.battlefield) {
+    for (const k of ['fungi18', 'twisted18']) {
+      const d = x.obj.x11?.[k] as { by: PlayerId; turn: number } | undefined;
+      if (!d) continue;
+      if (state.active === d.by && state.turn > d.turn) {
+        delete x.obj.x11![k];
+        continue;
+      }
+      add(x.obj.id, k === 'fungi18' ? { power: -4, toughness: 0, keywords: [] } : { power: 0, toughness: 0, keywords: [], cantAttack15: true });
+    }
+  }
 }
 
 let LIFE18: number[] | undefined;
@@ -13589,4 +13673,125 @@ function divAsk18(state: GameState, player: PlayerId, src: CardObject) {
   if (!ok.length) return;
   const ai = Math.max(0, ok.findIndex((o) => o.foe && o.id >= 0 && dd.hit.includes(o.id)) >= 0 ? ok.findIndex((o) => o.foe && dd.hit.includes(o.id)) : ok.findIndex((o) => o.foe));
   askOpt10(state, player, src, { why: 'divDmg18', options: ok.map((o) => o.label), min: 1, max: 1, ai: [ai], ids: ok.map((o) => o.id) }, `${src.card.name}: a chi assegni il prossimo danno? (ne restano ${dd.left})`);
+}
+
+// ————— Ondata 18: "venture into the dungeon" (i tre dungeon base; la Sottocittà resta quella dell'iniziativa) —————
+const DUNGEONS18: { name: string; rooms: { n: string; next: number[] }[] }[] = [
+  { name: 'Miniera perduta di Phandelver', rooms: [
+    { n: "Ingresso della caverna (profetizza 1)", next: [1, 2] },
+    { n: 'Tana dei goblin (pedina Goblin 1/1)', next: [3, 4] },
+    { n: 'Gallerie della miniera (pedina Tesoro)', next: [4, 5] },
+    { n: 'Magazzino (segnalino +1/+1 su una creatura)', next: [6] },
+    { n: 'Pozza oscura (ogni avversario perde 1, tu guadagni 1)', next: [6] },
+    { n: 'Caverna dei funghi (una creatura prende -4/-0)', next: [6] },
+    { n: 'Tempio di Dumathoin (peschi una carta)', next: [] },
+  ] },
+  { name: 'Dungeon del Mago Folle', rooms: [
+    { n: 'Portale spalancato (guadagni 1 punto vita)', next: [1] },
+    { n: 'Livello del dungeon (profetizza 1)', next: [2, 3] },
+    { n: 'Bazar dei goblin (pedina Tesoro)', next: [4] },
+    { n: 'Caverne contorte (una creatura non può attaccare)', next: [4] },
+    { n: 'Livello perduto (profetizza 2)', next: [5, 6] },
+    { n: 'Caverne delle rune (esili le prime due carte, puoi giocarle)', next: [7] },
+    { n: 'Cimitero di Muiral (due pedine Scheletro 1/1)', next: [7] },
+    { n: 'Miniere profonde (profetizza 3)', next: [8] },
+    { n: 'Covo del Mago Folle (peschi tre carte, ne lanci una gratis)', next: [] },
+  ] },
+  { name: "Tomba dell'Annientamento", rooms: [
+    { n: 'Ingresso con trappola (ogni giocatore perde 1)', next: [1, 3] },
+    { n: 'Veli della paura (ogni giocatore perde 2 o scarta)', next: [2] },
+    { n: 'Cella di sabbia (ogni giocatore perde 2 o sacrifica)', next: [4] },
+    { n: 'Segreta (scarti e sacrifichi artefatto, creatura e terra)', next: [4] },
+    { n: 'Culla del Dio della Morte (pedina Dio Orrore 4/4 con tocco letale)', next: [] },
+  ] },
+];
+
+function venture18(state: GameState, pid: PlayerId, src: CardObject) {
+  const p = state.players[pid];
+  const b = bag(p);
+  const uc = b.undercity as number | undefined;
+  if (uc !== undefined && uc !== 8) {
+    venture12(state, pid, src);
+    return;
+  }
+  const d = b.dg18 as number | undefined;
+  const r = b.dr18 as number | undefined;
+  if (d === undefined || r === undefined) {
+    askOpt10(state, pid, src, { why: 'dungeon18', options: DUNGEONS18.map((x) => x.name), min: 1, max: 1, ai: [0], ids: [] }, 'in quale dungeon entri?');
+    return;
+  }
+  const next = DUNGEONS18[d].rooms[r].next;
+  if (next.length === 1) {
+    enterRoom18(state, pid, src, d, next[0]);
+    return;
+  }
+  askOpt10(state, pid, src, { why: 'droom18', options: next.map((i) => DUNGEONS18[d].rooms[i].n), min: 1, max: 1, ai: [0], ids: next }, 'in quale stanza entri?');
+}
+
+function enterRoom18(state: GameState, pid: PlayerId, src: CardObject, d: number, room: number) {
+  const p = state.players[pid];
+  const b = bag(p);
+  b.dg18 = d;
+  b.dr18 = room;
+  log(state, `${p.name} entra in: ${DUNGEONS18[d].rooms[room].n} (${DUNGEONS18[d].name}).`, pid);
+  const fx = (effects: Effect[]) => resolveEffects(state, pid, src, effects, []);
+  const k = `${d}:${room}`;
+  const cr = state.battlefield.filter((x) => isCreature(x.obj) && !hasKw(x.obj, 'shroud') && !(hasKw(x.obj, 'hexproof') && x.controller !== pid));
+  switch (k) {
+    case '0:0': case '1:1': fx([{ kind: 'scry', n: 1 }]); break;
+    case '0:1': token11(state, pid, 'Goblin', 1, 1, ['R']); break;
+    case '0:2': case '1:2': createTreasure(state, pid); break;
+    case '0:3': if (cr.length) pickPerms11(state, pid, src, 'storeroom18', [...cr].sort((a, c) => Number(c.controller === pid) - Number(a.controller === pid) || permValue0(c) - permValue0(a)), 'su quale creatura metti un segnalino +1/+1?', 1, 1); break;
+    case '0:4':
+      for (const q of opponents(state, pid)) loseLife11(state, q.id, 1);
+      gainLife(state, pid, 1);
+      break;
+    case '0:5': if (cr.length) pickPerms11(state, pid, src, 'fungi18', [...cr].sort((a, c) => Number(a.controller === pid) - Number(c.controller === pid) || power(c) - power(a)), 'quale creatura prende -4/-0 fino al tuo prossimo turno?', 1, 1); break;
+    case '0:6': drawCards(state, pid, 1); break;
+    case '1:0': gainLife(state, pid, 1); break;
+    case '1:3': if (cr.length) pickPerms11(state, pid, src, 'twisted18', [...cr].sort((a, c) => Number(a.controller === pid) - Number(c.controller === pid) || power(c) - power(a)), 'quale creatura non può attaccare fino al tuo prossimo turno?', 1, 1); break;
+    case '1:4': fx([{ kind: 'scry', n: 2 }]); break;
+    case '1:5': impulse10(state, pid, p.library.slice(0, 2)); break;
+    case '1:6':
+      token11(state, pid, 'Scheletro', 1, 1, ['B']);
+      token11(state, pid, 'Scheletro', 1, 1, ['B']);
+      break;
+    case '1:7': fx([{ kind: 'scry', n: 3 }]); break;
+    case '1:8': {
+      const before = new Set(p.hand.map((o) => o.id));
+      drawCards(state, pid, 3);
+      const drawn = p.hand.filter((o) => !before.has(o.id));
+      log(state, `${p.name} rivela: ${drawn.map((o) => o.card.name).join(', ')}.`, pid);
+      const ok = drawn.filter((o) => !isLand(o));
+      if (ok.length) pickCards11(state, pid, src, 'lair18', bestFirst(ok), 'quale lanci senza pagarne il costo?', 0, 1);
+      break;
+    }
+    case '2:0': for (const q of alivePlayers(state)) loseLife11(state, q.id, 1); break;
+    case '2:1': case '2:2':
+      for (const q of alivePlayers(state)) {
+        const has = room === 1 ? q.hand.length > 0 : state.battlefield.some((x) => x.controller === q.id && (isCreature(x.obj) || isLand(x.obj) || isType(x.obj, 'Artifact')));
+        if (!has) {
+          loseLife11(state, q.id, 2);
+          continue;
+        }
+        askOpt10(state, q.id, src, { why: room === 1 ? 'veils18' : 'sandfall18', options: ['Perdi 2 punti vita', room === 1 ? 'Scarta una carta' : 'Sacrifica un artefatto, una creatura o una terra'], min: 1, max: 1, ai: [q.life > 10 ? 0 : 1], ids: [] }, room === 1 ? 'perdi 2 punti vita o scarti una carta?' : 'perdi 2 punti vita o sacrifichi un permanente?');
+      }
+      break;
+    case '2:3': {
+      if (p.hand.length) pickCards11(state, pid, src, 'discard18', p.hand, 'quale carta scarti?', 1, 1, [p.hand.indexOf([...p.hand].sort((a, c) => cmcOf(a) - cmcOf(c))[0])]);
+      for (const kind of ['Artifact', 'Creature', 'Land']) {
+        const xs = state.battlefield.filter((x) => x.controller === pid && (kind === 'Creature' ? isCreature(x.obj) : kind === 'Land' ? isLand(x.obj) : isType(x.obj, 'Artifact')));
+        if (xs.length) pickPerms11(state, pid, src, 'sac18', worstFirst(xs), `quale ${kind === 'Artifact' ? 'artefatto' : kind === 'Creature' ? 'creatura' : 'terra'} sacrifichi?`, 1, 1);
+      }
+      break;
+    }
+    case '2:4': token11(state, pid, 'Dio Orrore', 4, 4, ['B'], ['deathtouch']); break;
+  }
+  if (!DUNGEONS18[d].rooms[room].next.length) {
+    delete b.dg18;
+    delete b.dr18;
+    b.dgDone18 = Number(b.dgDone18 ?? 0) + 1;
+    log(state, `${p.name} completa ${DUNGEONS18[d].name}.`, pid);
+    fireTriggers(state, 'dungeonDone18', state.battlefield.filter((x) => x.controller === pid));
+  }
 }
