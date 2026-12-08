@@ -872,6 +872,13 @@ function evalCount(state: GameState, player: PlayerId, c: string): number {
     return zone.filter((o) => !m![1] || (m![1] === 'instant and sorcery' ? isType(o, 'Instant') || isType(o, 'Sorcery') : isType(o, m![1].charAt(0).toUpperCase() + m![1].slice(1)))).length;
   }
   if (c.startsWith('c17:')) return evalCount17(state, player, c.slice(4));
+  if (c.startsWith('c19:')) {
+    const d = JSON.parse(c.slice(4)) as { c: string; mul: number; plus: number };
+    const me = SRC17 ? findPerm(state, SRC17.id) : undefined;
+    const lki = SRC17 ? LKI18.get(SRC17.id) : undefined;
+    const n = d.c === 'selfPow19' ? (me ? power(me) : lki?.p ?? 0) : d.c === 'selfTgh19' ? (me ? toughness(me) : lki?.t ?? 0) : d.c === 'life19' ? Math.max(0, p.life) : d.c === 'hands19' ? state.players.reduce((t, q) => t + q.hand.length, 0) : evalCount17(state, player, d.c);
+    return Math.max(0, d.plus + d.mul * n);
+  }
   m = /^(?:the number of )?(?:(green|white|blue|black|red) )?(\w+?)s? you control$/.exec(c);
   if (!m) return 0;
   const col = m[1] ? ({ green: 'G', white: 'W', blue: 'U', black: 'B', red: 'R' } as Record<string, Color>)[m[1]] : undefined;

@@ -1052,6 +1052,18 @@ export function parseEffectSentence(sentence: string): Effect[] | undefined {
   const n = sentence.replace(/ of their choice\b/g, '').replace(/\b([Aa])nother target (?!player|opponent|spell)/g, (_x, a: string) => (a === 'A' ? 'Target another ' : 'target another '));
   const r3 = n !== sentence ? parseEffectSentence0(n) : undefined;
   if (r3) return r3;
+  // Ondata 19: "…X…, where X is <numero>".
+  {
+    const wx = /^(.+), where X is (.+?)\.?$/s.exec(sentence.trim());
+    if (wx && !/\bX\b/.test(wx[2])) {
+      const self = /^~'s power$/.test(wx[2]) ? { c: 'selfPow19', mul: 1, plus: 0 } : /^~'s toughness$/.test(wx[2]) ? { c: 'selfTgh19', mul: 1, plus: 0 } : /^half (.+?)(?:, rounded (up|down))?$/.test(wx[2]) ? undefined : cnt19(wx[2]);
+      const base = self ? parseEffectSentence(wx[1]) : undefined;
+      const xs = base?.filter((e) => 'n' in e && (e as { n?: number }).n === X_N) ?? [];
+      if (base && xs.length >= 1 && xs.length === base.filter((e) => JSON.stringify(e).includes(String(X_N))).length) {
+        return base.map((e) => (xs.includes(e) ? ({ ...e, n: 1, count: `c19:${JSON.stringify(self)}` } as Effect) : e));
+      }
+    }
+  }
   // Ondata 19: due frasi unite da "and" / ", then" (ognuna deve essere riconosciuta da sola).
   { const r6 = splitAnd19(sentence.trim().replace(/\.$/, '')); if (r6) return r6; }
   // Ondata 19: "You may have X <verbo>" = facoltativo "X <verbo>s".

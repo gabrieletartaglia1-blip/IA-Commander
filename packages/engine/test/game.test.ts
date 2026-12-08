@@ -3319,4 +3319,18 @@ describe('ondata 19', () => {
     const fog = card({ name: 'Nebbia', typeLine: 'Instant', manaCost: '', cmc: 0, oracleText: 'Prevent all damage that would be dealt to you this turn.' });
     expect(scriptFor(fog).unsupported).toEqual([]);
   });
+
+  it('"where X is" con un conteggio e due frasi unite da "and"', () => {
+    const g = emptyGame();
+    for (let i = 0; i < 3; i++) g.players[0].library.push(obj(g, card({ name: 'Forest', typeLine: 'Basic Land — Forest', oracleText: '' })));
+    for (let i = 0; i < 2; i++) onField(g, card({ name: 'Elfo', typeLine: 'Creature — Elf', oracleText: '', power: '1', toughness: '1' }));
+    const c = obj(g, card({ name: 'Studio', manaCost: '', cmc: 0, typeLine: 'Sorcery', oracleText: 'You draw X cards and you lose X life, where X is the number of Elves you control.' }));
+    expect(scriptFor(c.card).unsupported).toEqual([]);
+    g.players[0].hand.push(c);
+    const life = g.players[0].life;
+    perform(g, 0, { type: 'cast', card: c.id });
+    resolveAll(g);
+    expect(g.players[0].hand.length).toBe(2);
+    expect(g.players[0].life).toBe(life - 2);
+  });
 });
