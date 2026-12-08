@@ -3109,6 +3109,10 @@ export function refreshAttachments(state: GameState) {
   for (const perm of state.battlefield) if (perm.permKw?.length) add(perm.obj.id, { power: 0, toughness: 0, keywords: perm.permKw });
   for (const perm of state.battlefield) {
     const b = bonus.get(perm.obj.id);
+    if (b?.keywords.some((k) => String(k).startsWith('g19:'))) {
+      b.grant19 = [...(b.grant19 ?? []), ...b.keywords.filter((k) => String(k).startsWith('g19:')).map((k) => String(k).slice(4))];
+      b.keywords = b.keywords.filter((k) => !String(k).startsWith('g19:'));
+    }
     perm.bonus = b;
     perm.obj.extraKeywords = b?.keywords;
     if (b?.grant19 || b?.add19 || perm.obj.x11?.g19) grant19Apply(perm.obj, b?.grant19 ?? [], b?.add19);
@@ -4289,7 +4293,6 @@ function removePermanent(state: GameState, perm: Permanent, to: 'graveyard' | 'e
   if (r11 === 'done') return;
   to = leave14(state, perm, r11);
   leave15(state, perm, to);
-  ungrant19(perm.obj);
   if (perm.obj.orig10) {
     perm.obj.card = perm.obj.orig10;
     perm.obj.orig10 = undefined;
@@ -4316,6 +4319,7 @@ function removePermanent(state: GameState, perm: Permanent, to: 'graveyard' | 'e
     }
   }
   if (to === 'graveyard') fireTriggers(state, 'dies', [perm]);
+  ungrant19(perm.obj);
   leave16(state, perm, to);
   if (to === 'graveyard' && isCreature(perm.obj)) fireWatchers(state, 'creatureDies', perm, undefined, perm);
   if (to === 'graveyard') fireWatchers(state, 'permDies', perm);

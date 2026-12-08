@@ -1052,6 +1052,8 @@ export function parseEffectSentence(sentence: string): Effect[] | undefined {
   const n = sentence.replace(/ of their choice\b/g, '').replace(/\b([Aa])nother target (?!player|opponent|spell)/g, (_x, a: string) => (a === 'A' ? 'Target another ' : 'target another '));
   const r3 = n !== sentence ? parseEffectSentence0(n) : undefined;
   if (r3) return r3;
+  // Ondata 19: "gains "<abilità>"" fino a fine turno: un segnaposto al posto delle virgolette.
+  { const r7 = quoteGain19(sentence.trim().replace(/\.$/, '')); if (r7) return r7; }
   // Ondata 19: "…X…, where X is <numero>".
   {
     const wx = /^(.+), where X is (.+?)\.?$/s.exec(sentence.trim());
@@ -5160,6 +5162,28 @@ function splitAnd19(s: string): Effect[] | undefined {
     }
   } finally {
     SPLIT19--;
+  }
+  return undefined;
+}
+
+let QG19 = 0;
+function quoteGain19(s: string): Effect[] | undefined {
+  if (QG19 > 0 || !/\b(?:gains?|has|have) (?:[a-z ,]*and )?"/.test(s)) return undefined;
+  const qs: string[] = [];
+  s.replace(/"([^"]+)"/g, (_x, q: string) => (qs.push(q.replace(/\.$/, '')), ''));
+  if (qs.length !== 1 || /\b(?:Unattach|attached)\b/.test(qs[0]) || !grantOk19(qs[0])) return undefined;
+  QG19++;
+  try {
+    for (const kw of ['shroud', 'reach', 'vigilance', 'lifelink', 'haste', 'trample', 'flying', 'deathtouch']) {
+      if (new RegExp(`\\b${kw}\\b`).test(s)) continue;
+      const r = parseEffectSentence(s.replace(/"[^"]+"/, kw));
+      if (!r?.length) continue;
+      const js = JSON.stringify(r);
+      if (!js.includes(`"${kw}"`)) continue;
+      return JSON.parse(js.split(`"${kw}"`).join(JSON.stringify(`g19:${qs[0]}`))) as Effect[];
+    }
+  } finally {
+    QG19--;
   }
   return undefined;
 }

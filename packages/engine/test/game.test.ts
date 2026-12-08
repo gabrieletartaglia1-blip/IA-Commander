@@ -3333,4 +3333,20 @@ describe('ondata 19', () => {
     expect(g.players[0].hand.length).toBe(2);
     expect(g.players[0].life).toBe(life - 2);
   });
+
+  it('abilità concessa fino a fine turno ("gains "When ~ dies, …"")', () => {
+    const g = emptyGame();
+    const t = onField(g, card({ name: 'Orso', typeLine: 'Creature — Bear', oracleText: '', power: '2', toughness: '2' }));
+    const c = obj(g, card({ name: 'Rinascita', manaCost: '', cmc: 0, typeLine: 'Instant', oracleText: 'Until end of turn, target creature gains "When this creature dies, draw a card."' }));
+    expect(scriptFor(c.card).unsupported).toEqual([]);
+    g.players[0].hand.push(c);
+    g.players[0].library.push(obj(g, card({ name: 'Forest', typeLine: 'Basic Land — Forest', oracleText: '' })));
+    perform(g, 0, { type: 'cast', card: c.id, targets: [{ kind: 'perm', id: t.id }] });
+    resolveAll(g);
+    expect(scriptFor(permOf(g, t).obj.card).triggers.some((x) => x.event === 'dies')).toBe(true);
+    destroy(g, permOf(g, t));
+    resolveAll(g);
+    expect(g.players[0].hand.length).toBe(1);
+    expect(g.players[0].graveyard.find((o) => o.id === t.id)?.card.oracleText).toBe('');
+  });
 });
