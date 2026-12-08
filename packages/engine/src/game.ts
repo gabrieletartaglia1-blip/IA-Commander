@@ -1,6 +1,6 @@
 import type { Card, Color } from '@iac/cards';
 import { COLORS, frontTypeLine, printingImage } from '@iac/cards';
-import type { ActivatedAbility, Cost17, MayCost17, Effect, EquipBonus, Face15, FilterSpec, Gate, Keyword, ManaSymbol, Modal, PermanentFilter, SpellFilter, Trigger, TriggerEvent } from './abilities.ts';
+import type { ActivatedAbility, Cost17, MayCost17, Prev19, Effect, EquipBonus, Face15, FilterSpec, Gate, Keyword, ManaSymbol, Modal, PermanentFilter, SpellFilter, Trigger, TriggerEvent } from './abilities.ts';
 import { X_N, CUSTOM_TARGETS, NAMED_TOKENS16, parseEffects, effectNeedsTarget, faceSpell, faceCards15, filterSpec, gateOpenFor, isPlayable, scriptFor, tierValueOf, withX } from './abilities.ts';
 import { abilityProduces, availableMana, canTapForMana, manaAbilitiesOf, parseCost, planPayment, spendOk10, type ManaCost, type PaymentPlan } from './mana.ts';
 import { Rng } from './rng.ts';
@@ -4170,6 +4170,8 @@ function dealDamage(state: GameState, source: CardObject, target: TargetRef, n: 
     log(state, `Vengono prevenuti ${stop} danni di ${nm(state, source)}.`);
     if (n <= 0) return;
   }
+  n = prevent19(state, source, target, n);
+  if (n <= 0) return;
   const infect = hasKw(source, 'infect');
   if (target.kind === 'player' && protAll11(state, target.id)) {
     log(state, `${state.players[target.id].name} ha protezione da tutto: il danno è prevenuto.`);
@@ -14135,6 +14137,14 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
   void item;
   const d = e.s ? (JSON.parse(e.s) as Record<string, any>) : {};
   switch (e.id) {
+    case 'prev19': {
+      const pv = JSON.parse(String(e.s)) as Prev19;
+      const sh = { ...pv, turn: state.turn, ctl: player, self: source.id, tgt: target?.kind === 'perm' ? target.id : undefined };
+      if (pv.who === 'target' && !target) return true;
+      (st11(state).prev19 ??= []).push(sh);
+      log(state, `${nm(state, source)}: il danno verrà prevenuto.`, player);
+      return true;
+    }
     case 'if19': {
       const perm = findPerm(state, source.id) ?? { obj: source, controller: player };
       if (!gate9Open(state, player, String(d.s), perm)) SKIP19 = Number(d.k);
@@ -14142,4 +14152,56 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
     }
   }
   return false;
+}
+
+type Shield19 = Prev19 & { turn?: number; ctl: PlayerId; self: number; tgt?: number; host?: number };
+/** Ondata 19: scudi di prevenzione (effetti di questo turno e permanenti). */
+function prevent19(state: GameState, source: CardObject, target: TargetRef, n: number): number {
+  const s = st11(state);
+  const list = ((s.prev19 ?? []) as Shield19[]).filter((x) => x.turn === state.turn && (x.n === undefined || x.n > 0));
+  if ((s.prev19 ?? []).length !== list.length) s.prev19 = list;
+  const all: Shield19[] = [...list];
+  for (const w of state.battlefield) {
+    const f = F15(w.obj)?.prevS19;
+    if (!f || w.obj.faceDown) continue;
+    for (const pv of JSON.parse(String(f)) as Prev19[]) all.push({ ...pv, ctl: w.controller, self: w.obj.id, host: w.attachedTo });
+  }
+  if (!all.length) return n;
+  const tp = target.kind === 'perm' ? findPerm(state, target.id) : undefined;
+  const srcPerm = findPerm(state, source.id);
+  for (const sh of all) {
+    if (sh.kind === 'combat' && !COMBAT_DMG) continue;
+    if (sh.kind === 'noncombat' && COMBAT_DMG) continue;
+    // Chi riceve il danno.
+    const w = sh.who;
+    let ok = false;
+    if (w === 'any') ok = true;
+    else if (w === 'you') ok = target.kind === 'player' && target.id === sh.ctl;
+    else if (w === 'self') ok = target.kind === 'perm' && target.id === sh.self;
+    else if (w === 'host') ok = target.kind === 'perm' && target.id === sh.host;
+    else if (w === 'target') ok = target.kind === 'perm' && target.id === sh.tgt;
+    else if (w.startsWith('youAnd:')) ok = (target.kind === 'player' && target.id === sh.ctl) || (!!tp && specMatches(tp, filterSpec(w.slice(7)), sh.ctl, findPerm(state, sh.self)?.obj));
+    else if (w.startsWith('spec:')) ok = !!tp && specMatches(tp, filterSpec(w.slice(5)), sh.ctl, findPerm(state, sh.self)?.obj);
+    if (!ok) continue;
+    // Da chi viene.
+    if (sh.by) {
+      if (sh.by === '@self' && source.id !== sh.self) continue;
+      if (sh.by === '@host' && source.id !== sh.host) continue;
+      if (sh.by === '@target' && source.id !== sh.tgt) continue;
+      if (!sh.by.startsWith('@')) {
+        if (srcPerm ? !specMatches(srcPerm, filterSpec(sh.by), sh.ctl) : !castSpec16(source, sh.by)) continue;
+      }
+    }
+    if (sh.n !== undefined) {
+      const stop = Math.min(sh.n, n);
+      sh.n -= stop;
+      n -= stop;
+      log(state, `Vengono prevenuti ${stop} danni di ${nm(state, source)}.`);
+      if (n <= 0) return 0;
+      continue;
+    }
+    log(state, `Il danno di ${nm(state, source)} viene prevenuto.`);
+    return 0;
+  }
+  return n;
 }

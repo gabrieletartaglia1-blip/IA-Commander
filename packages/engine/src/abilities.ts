@@ -1052,6 +1052,8 @@ export function parseEffectSentence(sentence: string): Effect[] | undefined {
   const n = sentence.replace(/ of their choice\b/g, '').replace(/\b([Aa])nother target (?!player|opponent|spell)/g, (_x, a: string) => (a === 'A' ? 'Target another ' : 'target another '));
   const r3 = n !== sentence ? parseEffectSentence0(n) : undefined;
   if (r3) return r3;
+  // Ondata 19: prevenzione del danno in forma generale.
+  { const pv = prev19(sentence.trim().replace(/\.$/, ''), false); if (pv) return pv.target ? [C9('prev19', { s: JSON.stringify(pv), target: pv.target as PermanentFilter })] : [C9('prev19', { s: JSON.stringify(pv) })]; }
   // Ondata 19: "target <descrizione>" = "target creature" con il filtro della descrizione.
   { const r5 = specTarget19(sentence.trim().replace(/\.$/, '')); if (r5) return r5; }
   // Ondata 19: "If <condizione>, <effetto>" (senza "instead").
@@ -3876,6 +3878,10 @@ function handleLine15(script: CardScript, l0: string, isSpell: boolean): boolean
   }
   if ((m = re(`^Surge ${COST14}$`).exec(l0)) && !script.alt10) { script.alt10 = { kind: 'alt', mana: m[1], cond: 'surge15' }; return true; }
   if (/^As an additional cost to cast ~, exile a creature card from your graveyard$/.test(l0)) return F('exileGraveCreature15');
+  if (/^Prevent /.test(l0)) {
+    const pv = prev19(l0, true);
+    if (pv) return F('prevS19', JSON.stringify([...(JSON.parse(String(script.x11?.prevS19 ?? '[]')) as unknown[]), pv]));
+  }
   if ((m = /^As an additional cost to cast ~, (.+)$/.exec(l0)) && isSpell && !script.x11?.addCost19 && !/^(?:sacrifice an? (?:creature|land|artifact|artifact or creature|creature or artifact)|discard (?:a|an|one|two|three|\d+) cards?|pay X life)$/.test(m[1])) {
     const mc = mayCost17(m[1]);
     if (mc && !mc.mana && (mc.cost17?.length ?? 0) <= 1 && !mc.cost17?.some((c) => c.k === 'sacSelf' || c.k === 'selfBounce' || c.k === 'exert' || c.k === 'ctrSelf' || c.k === 'rmAny')) return F('addCost19', JSON.stringify(mc));
@@ -5042,4 +5048,54 @@ export function cnt19(c0: string): { c: string; mul: number; plus: number } | un
   if ((m = /^the number of (.+?) on the battlefield$/.exec(c)) && /^[A-Z]/.test(m[1])) { const k = count17(`${m[1]} on the battlefield`); return k ? { c: k, mul, plus } : undefined; }
   const k = count17(c);
   return k ? { c: k, mul, plus } : undefined;
+}
+
+/** Ondata 19: uno scudo di prevenzione ("Prevent all damage that would be dealt to you this turn by attacking creatures"). */
+export interface Prev19 { who: string; by?: string; kind: 'all' | 'combat' | 'noncombat'; n?: number; target?: string }
+function who19(w: string, stat: boolean): { who: string; target?: string } | undefined {
+  let m: RegExpExecArray | null;
+  if (w === 'you') return { who: 'you' };
+  if (w === '~') return { who: 'self' };
+  if (w === 'enchanted creature' || w === 'equipped creature') return stat ? { who: 'host' } : undefined;
+  if (w === 'each creature and each player' || w === 'creatures and players') return { who: 'any' };
+  if ((m = /^target (.+)$/.exec(w)) && !stat) {
+    const t = m[1] === 'creature' ? 'creature' : filterSpec(m[1]) ? m[1] : undefined;
+    return t ? { who: 'target', target: t } : undefined;
+  }
+  if ((m = /^you and (.+)$/.exec(w))) {
+    const sp = m[1].replace(/s you control$/, ' you control').replace(/^other /, 'other ');
+    return filterSpec(sp) ? { who: `youAnd:${sp}` } : undefined;
+  }
+  const sp = w.replace(/^(\w+(?: \w+)?)s( you control| your opponents control)?$/, '$1$2').replace(/^creatures$/, 'creature');
+  if (filterSpec(sp)) return { who: `spec:${sp}` };
+  return undefined;
+}
+function by19(b: string): string | undefined {
+  if (b === 'creatures') return 'creature';
+  if (b === 'artifact sources') return 'artifact';
+  const sp = b.replace(/^(\w+(?: \w+)?)s( you control| your opponents control| without flying| with flying)?$/, '$1$2');
+  return filterSpec(sp) ? sp : undefined;
+}
+export function prev19(s: string, stat: boolean): Prev19 | undefined {
+  let m: RegExpExecArray | null;
+  const tt = stat ? '' : ' this turn';
+  if ((m = new RegExp(`^Prevent all (combat |noncombat )?damage that would be dealt to (.+?)${tt}(?: by (.+?))?${stat ? '' : '(?: this turn)?'}$`).exec(s))) {
+    if (!stat && !/this turn/.test(s)) return undefined;
+    if (stat && /this turn/.test(s)) return undefined;
+    const w = who19(m[2].replace(/ this turn$/, ''), stat);
+    const b = m[3] ? by19(m[3].replace(/ this turn$/, '')) : undefined;
+    if (!w || (m[3] && !b)) return undefined;
+    return { who: w.who, ...(w.target && { target: w.target }), ...(b && { by: b }), kind: m[1] ? (m[1].trim() as 'combat' | 'noncombat') : 'all' };
+  }
+  if (!stat && (m = /^Prevent the next (\d+|X) damage that would be dealt to (you|~|target creature|target player or planeswalker|target creature or player) this turn$/.exec(s)) && m[1] !== 'X') {
+    const w = who19(m[2], stat);
+    return w ? { who: w.who, ...(w.target && { target: w.target }), kind: 'all', n: Number(m[1]) } : undefined;
+  }
+  if ((m = new RegExp(`^Prevent all (combat )?damage that (~|target creature|enchanted creature|equipped creature) would deal${tt}(?: to (.+))?$`).exec(s))) {
+    const src = m[2] === '~' ? 'self' : m[2] === 'target creature' ? (stat ? undefined : 'target') : stat ? 'host' : undefined;
+    const w = m[3] ? who19(m[3], true) : { who: 'any' };
+    if (!src || !w || w.who === 'host') return undefined;
+    return { who: w.who, by: `@${src}`, kind: m[1] ? 'combat' : 'all', ...(src === 'target' && { target: 'creature' }) };
+  }
+  return undefined;
 }

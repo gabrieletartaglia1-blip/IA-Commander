@@ -3302,4 +3302,21 @@ describe('ondata 19', () => {
     resolveAll(g);
     expect(g.players[0].hand.length).toBe(2);
   });
+
+  it('prevenzione: statica su se stessa e scudo di questo turno per te', () => {
+    const g = emptyGame();
+    const muro = onField(g, card({ name: 'Muro', typeLine: 'Creature — Wall', oracleText: 'Prevent all damage that would be dealt to Muro.', power: '0', toughness: '2' }));
+    const fonte = onField(g, card({ name: 'Fonte', typeLine: 'Creature — Elf', oracleText: '', power: '1', toughness: '1' }), 1);
+    const bolt = obj(g, card({ name: 'Scossa', manaCost: '{R}', cmc: 1, typeLine: 'Instant', oracleText: 'Scossa deals 3 damage to any target.' }), 1);
+    onField(g, card({ name: 'Mountain', typeLine: 'Basic Land — Mountain', oracleText: '({T}: Add {R}.)' }), 1);
+    void fonte;
+    g.players[1].hand.push(bolt);
+    g.active = 1; g.waitingFor = 1;
+    perform(g, 1, { type: 'cast', card: bolt.id, targets: [{ kind: 'perm', id: muro.id }] });
+    resolveAll(g);
+    checkStateBased(g);
+    expect(permOf(g, muro)).toBeDefined();
+    const fog = card({ name: 'Nebbia', typeLine: 'Instant', manaCost: '', cmc: 0, oracleText: 'Prevent all damage that would be dealt to you this turn.' });
+    expect(scriptFor(fog).unsupported).toEqual([]);
+  });
 });
