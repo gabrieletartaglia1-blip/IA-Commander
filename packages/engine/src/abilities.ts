@@ -1054,6 +1054,22 @@ export function parseEffectSentence(sentence: string): Effect[] | undefined {
   if (r3) return r3;
   // Ondata 19: "gains "<abilità>"" fino a fine turno: un segnaposto al posto delle virgolette.
   { const r7 = quoteGain19(sentence.trim().replace(/\.$/, '')); if (r7) return r7; }
+  // Ondata 19: "deals damage equal to <numero> to <bersaglio>" = "deals X damage to <bersaglio>, where X is <numero>".
+  {
+    const t = sentence.trim().replace(/\.$/, '');
+    const d1 = /^(~|It|That creature|Target creature you control) deals damage equal to (.+?) to (.+)$/.exec(t);
+    const d2 = /^(~|It|That creature|Target creature you control) deals damage to (.+?) equal to (.+)$/.exec(t);
+    const d = d1 ? [d1[1], d1[3], d1[2]] : d2 ? [d2[1], d2[2], d2[3]] : undefined;
+    if (d && !/\bX\b|, where/.test(t) && !/ and | plus /.test(d[2])) {
+      const r = parseEffectSentence(`${d[0]} deals X damage to ${d[1]}, where X is ${d[2]}`);
+      if (r) return r;
+    }
+    const l1 = /^(Target (?:player|opponent)|Each opponent|That player|You) (gains?|loses?) life equal to (.+)$/.exec(t);
+    if (l1 && !/\bX\b/.test(t)) {
+      const r = parseEffectSentence(`${l1[1]} ${l1[2]} X life, where X is ${l1[3]}`);
+      if (r) return r;
+    }
+  }
   // Ondata 19: "…X…, where X is <numero>".
   {
     const wx = /^(.+), where X is (.+?)\.?$/s.exec(sentence.trim());
@@ -2759,7 +2775,7 @@ function parseEffect10(s: string): Effect[] | undefined {
   if (/^Target opponent sacrifices a creature or planeswalker of their choice, discards a card, and loses 3 life\. You draw a card and gain 3 life$/.test(s)) return [C9('archon', { target: 'opponent' })];
   if (/^Create that many Treasure tokens$/i.test(s)) return [C9('treasureThatMuch')];
   if ((m = /^You may draw (two|three) cards\. If you do, discard (a card|two cards)$/.exec(s))) return [C9('may', { inner: [{ kind: 'draw', n: num(m[1]) }, ...(parseEffects(`Discard ${m[2]}.`) ?? [])] })];
-  if ((m = /^You may sacrifice an? (land|creature|artifact)\. If you do, (.+)$/.exec(s))) {
+  if ((m = /^You may sacrifice an? (land|creature|artifact)\. (?:If|When) you do, (.+)$/.exec(s))) {
     const inner = parseEffects(cap(m[2]));
     return inner && [C9('sacMay', { s: m[1], inner })];
   }
@@ -2786,7 +2802,7 @@ function parseEffect10(s: string): Effect[] | undefined {
   if ((m = /^Non-Human creatures you control get \+(\d+)\/\+(\d+) until end of turn$/.exec(s))) return [C9('pumpNonHuman', { n: Number(m[1]), m: Number(m[2]) })];
   if (/^Creatures you control gain lifelink, indestructible, and protection from each color until end of turn$/.test(s)) return [C9('akromaProt')];
   if (/^Each creature deals 1 damage to its controller$/.test(s)) return [C9('eachCreatureHitsCtrl')];
-  if ((m = /^You may pay \{(\d+)\}\. If you do, (.+)$/.exec(s))) {
+  if ((m = /^You may pay \{(\d+)\}\. (?:If|When) you do, (.+)$/.exec(s))) {
     const inner = parseEffects(cap(m[2]));
     return inner && [C9('payMay', { n: Number(m[1]), inner })];
   }
@@ -4333,6 +4349,14 @@ function fallback16b(script: CardScript, line: string, isSpell: boolean): boolea
   if (isSpell) return false;
   if (ifTrig18(script, line, l0)) return true;
   if (orTrig19(script, line, l0)) return true;
+  {
+    const ex = /^You may exert ~ as it attacks\. When you do, (.+)$/.exec(l0);
+    const sub = ex ? sub16(`Whenever ~ attacks, you may exert ~. If you do, ${ex[1]}.`, false) : undefined;
+    if (sub && sub.triggers.length && sub.triggers.every((t) => t.supported) && !sub.activated.length) {
+      for (const t of sub.triggers) script.triggers.push({ ...t, text: line });
+      return true;
+    }
+  }
   const m = /^((?:When|Whenever|At) [^,]+), (.+)$/.exec(l0);
   if (!m) return false;
   for (const [re, mk] of HEADS16) {
@@ -4700,7 +4724,7 @@ export function parseEffect17(s: string): Effect[] | undefined {
     if (t === 'player') return undefined;
     return [C9('dmgSac17', { s: m[1], ...(t && { target: t }) })];
   }
-  if ((m = /^You may ([^.]+)\. If you do, ([^]+)$/.exec(s)) && !/^(pay|sacrifice|discard|exile|tap|return|remove|mill) /.test(m[1])) {
+  if ((m = /^You may ([^.]+)\. (?:If|When) you do, ([^]+)$/.exec(s)) && !/^(pay|sacrifice|discard|exile|tap|return|remove|mill) /.test(m[1])) {
     const a = parseEffects(cap16(m[1]));
     const b = parseEffects(cap16(m[2]));
     if (a && b && !a.some(effectNeedsTarget) && !b.some(effectNeedsTarget)) return [C9('may', { inner: [...a, ...b] })];
@@ -4708,7 +4732,7 @@ export function parseEffect17(s: string): Effect[] | undefined {
   // Guarda le prime N carte e prendine alcune (scelta del giocatore).
   { const d = dig17(s); if (d) return d; }
   // "You may pay/sacrifice/discard … . If you do, …": un costo facoltativo, poi il resto.
-  if ((m = /^You may (pay [^.]+|sacrifice [^.]+|discard [^.]+|exile [^.]+ from your graveyard|tap [^.]+|return [^.]+ to (?:its|their) owner's hand|remove [^.]+|mill [^.]+)\. If you do, (.+)$/.exec(s))) {
+  if ((m = /^You may (pay [^.]+|sacrifice [^.]+|discard [^.]+|exile [^.]+ from your graveyard|tap [^.]+|return [^.]+ to (?:its|their) owner's hand|remove [^.]+|mill [^.]+|exert [^.]+)\. (?:If|When) you do, (.+)$/.exec(s))) {
     const c = mayCost17(m[1]);
     const inner = c && parseEffects(cap16(m[2]));
     return c && inner ? [C9('mayPay17', { s: JSON.stringify(c) }), ...inner] : undefined;
@@ -4846,7 +4870,7 @@ function mayCost17(x: string): MayCost17 | undefined {
     else if (!cost17p(ab, t)) return undefined;
   }
   if (ab.mana || ab.cost17?.some((c) => c.k === 'selfBounce' || c.k === 'exert' || c.k === 'rmAny' || c.k === 'ctrSelf')) {
-    if (ab.mana || ab.cost17!.some((c) => c.k === 'exert')) return undefined;
+    if (ab.mana) return undefined;
   }
   return { ...(ab.cost17 && { cost17: ab.cost17 }), ...(ab.energy && { energy: ab.energy }), ...(ab.payLife && { life: ab.payLife }) };
 }
