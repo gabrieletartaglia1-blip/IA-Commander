@@ -3288,7 +3288,7 @@ describe('ondata 19', () => {
     onField(g, card({ name: 'Swamp', typeLine: 'Basic Land — Swamp', oracleText: '({T}: Add {B}.)' }));
     const a = onField(g, card({ name: 'Uno', typeLine: 'Creature — Elf', oracleText: '', power: '1', toughness: '1' }));
     const b = onField(g, card({ name: 'Due', typeLine: 'Creature — Elf', oracleText: '', power: '2', toughness: '2' }));
-    const c = obj(g, card({ name: 'Patto', manaCost: '{B}', cmc: 1, typeLine: 'Sorcery', oracleText: 'As an additional cost to cast this spell, sacrifice a creature.\nDraw two cards.' }));
+    const c = obj(g, card({ name: 'Patto', manaCost: '{B}', cmc: 1, typeLine: 'Sorcery', oracleText: 'As an additional cost to cast this spell, sacrifice a creature or enchantment.\nDraw two cards.' }));
     expect(scriptFor(c.card).unsupported).toEqual([]);
     g.players[0].hand.push(c);
     expect(castableCards(g, 0).some((o) => o.id === c.id)).toBe(true);
