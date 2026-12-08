@@ -4149,7 +4149,7 @@ export interface Watch16 {
   myTurn18?: boolean;
 }
 
-const SPEC16_WORDS = new Set(['nonwhite', 'nonblue', 'nonblack', 'nonred', 'nongreen', 'white', 'blue', 'black', 'red', 'green', 'multicolored', 'monocolored', 'colorless', 'historic', 'creature', 'noncreature', 'instant', 'sorcery', 'artifact', 'nonartifact', 'enchantment', 'nonenchantment', 'planeswalker', 'land', 'nonland', 'legendary', 'nonlegendary', 'token', 'nontoken', 'permanent', 'kindred', 'battle', 'snow']);
+const SPEC16_WORDS = new Set(['nonwhite', 'nonblue', 'nonblack', 'nonred', 'nongreen', 'white', 'blue', 'black', 'red', 'green', 'multicolored', 'monocolored', 'colorless', 'historic', 'creature', 'noncreature', 'instant', 'sorcery', 'artifact', 'nonartifact', 'enchantment', 'nonenchantment', 'planeswalker', 'land', 'nonland', 'legendary', 'nonlegendary', 'token', 'nontoken', 'permanent', 'kindred', 'battle', 'snow', 'outlaw']);
 
 /** La descrizione a parole è di quelle che il motore sa confrontare? */
 export function spec16Ok(s: string): boolean {
@@ -5027,6 +5027,10 @@ export function cond18(c: string): string | undefined {
   if ((m = /^your devotion to (white|blue|black|red|green)(?: and (white|blue|black|red|green))? is less than (\w+)$/.exec(c))) return `devLt19:${n18(m[3])}:${m[1]}${m[2] ? `,${m[2]}` : ''}`;
   if ((m = /^you have (\d+) or more life$/.exec(c))) return `lifeGe18:${m[1]}`;
   if ((m = /^creatures you control have total power (\d+) or greater$/.exec(c))) return `pow18:${m[1]}`;
+  if ((m = /^you control (a|an|one|two|three|four|five|six|seven|eight|nine|ten|\d+)(?: or more)? (other |tapped |untapped |other tapped |other untapped )?(.+?)$/.exec(c)) && m[2]) {
+    const k = cond18(`you control ${m[1]}${/or more/.test(c) ? ' or more' : ''} ${m[3]}`);
+    return k?.startsWith('ctrl18:') ? `${k.split(':').slice(0, 2).join(':')}:${m[2]}${k.split(':').slice(2).join(':')}` : undefined;
+  }
   if ((m = /^you control (a|an|two|three|four|five|six|seven|eight|nine|ten)(?: or more)? (.+?)$/.exec(c))) {
     const sp = m[2].replace(/\b(creatures|artifacts|enchantments|lands|planeswalkers|permanents|tokens)\b/, (x) => x.slice(0, -1)).replace(/\b([A-Z][a-z]+)s\b/, '$1').replace(/\bwith (power|toughness|mana value) (\d+) or (greater|less)$/, 'with $1 $2 or $3');
     if ((m[1] === 'a' || m[1] === 'an') && /or more/.test(c)) return undefined;

@@ -11960,6 +11960,7 @@ export function castSpec16(o: CardObject, spec: string): boolean {
       case 'token': return !!(o.token || o.isToken);
       case 'nontoken': return !(o.token || o.isToken);
       case 'kindred': return isType(o, 'Kindred') || isType(o, 'Tribal');
+      case 'outlaw': return ['Assassin', 'Mercenary', 'Pirate', 'Rogue', 'Warlock'].some((t) => hasSubtype(o, t));
       default:
         if (/^[A-Z]/.test(w)) return hasSubtype(o, w) || isType(o, w);
         return isType(o, w.charAt(0).toUpperCase() + w.slice(1));
@@ -13733,7 +13734,7 @@ function gate18(state: GameState, player: PlayerId, g: string, perm?: { obj: Car
     case 'lifeLe18': return state.players[player].life <= Number(a);
     case 'lifeGe18': return state.players[player].life >= Number(a);
     case 'pow18': return mine().filter((x) => isCreature(x.obj)).reduce((n, x) => n + Math.max(0, power(x)), 0) >= Number(a);
-    case 'ctrl18': return mine().filter((x) => permSpec18(x, b)).length >= Number(a);
+    case 'ctrl18': return mine().filter((x) => permSpec18(x, g.split(':').slice(2).join(':'), perm?.obj.id)).length >= Number(a);
     case 'kicked': return !!perm?.obj.kicked;
     case 'dungeon18': return Number(bag(state.players[player]).dgDone18 ?? 0) > 0 || bag(state.players[player]).undercity === 8;
     case 'upkeep18': return state.step === 'upkeep';
@@ -13808,7 +13809,15 @@ function colorsOf19(o: CardObject): string[] {
 }
 
 /** Una descrizione a parole confrontata con un permanente, con forza/costituzione attuali. */
-function permSpec18(x: Permanent, spec: string): boolean {
+function permSpec18(x: Permanent, spec0: string, self?: number): boolean {
+  let spec = spec0;
+  let mm: RegExpExecArray | null;
+  while ((mm = /^(other|tapped|untapped) /.exec(spec))) {
+    if (mm[1] === 'other' && x.obj.id === self) return false;
+    if (mm[1] === 'tapped' && !x.tapped) return false;
+    if (mm[1] === 'untapped' && x.tapped) return false;
+    spec = spec.slice(mm[0].length);
+  }
   const m = /^(.*?) ?with (power|toughness) (\d+) or (greater|less)$/.exec(spec);
   if (!m) return castSpec16(x.obj, spec);
   const v = m[2] === 'power' ? power(x) : toughness(x);
