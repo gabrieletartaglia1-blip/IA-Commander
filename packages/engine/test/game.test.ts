@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Card } from '@iac/cards';
 import {
-  transmutableCards, preparedSpells,
+  transmutableCards, preparedSpells, initiative12,
   activatableAbilities, canBlock, landsAllowed, checkStateBased, keywords, legalTargets, castableCards, createGame, creaturesOf, decide, findPerm, isCreature, manaChoices, maxX, modeCount, perform, planPayment, parseCost, power, randomDeck, runAI, scriptFor,
   type CardObject, type GameState, type PlayerSetup,
 } from '../src/index.ts';
@@ -2349,5 +2349,87 @@ describe('ondata 11', () => {
     perform(g, 0, { type: 'cast', card: b.id, targets: [{ kind: 'player', id: 1 }], addCost11: 0 });
     expect(g.players[0].life).toBe(35);
     expect(g.battlefield.filter((x) => x.tapped).length).toBe(1);
+  });
+});
+
+describe('ondata 12', () => {
+  const obj = (g: GameState, cd: Card, owner = 0): CardObject => ({ id: g.nextId++, card: cd, owner, isCommander: false });
+  const onField = (g: GameState, cd: Card, owner = 0) => {
+    const o = obj(g, cd, owner);
+    g.battlefield.push({ obj: o, controller: owner, tapped: false, enteredTurn: 0, damage: 0, deathtouched: false });
+    return o;
+  };
+  const lands = (g: GameState, name: string, n: number, owner = 0) => {
+    for (let i = 0; i < n; i++) put(g, owner, name);
+  };
+  const resolveAll = (g: GameState) => {
+    for (let i = 0; i < 50 && g.stack.length && !g.stack.at(-1)!.choice; i++) perform(g, g.waitingFor, g.stack.at(-1)!.controller === g.waitingFor ? { type: 'resolve' } : { type: 'pass' });
+  };
+
+  it('riconosce le nuove righe', () => {
+    const lines: [string, string][] = [
+      ['Creature — Human', 'Soulbond\nAs long as Prova is paired with another creature, both creatures have flying.'],
+      ['Creature — Bird', 'Flying\nWhen Prova enters the battlefield, you take the initiative.'],
+      ['Creature — Bird', 'Threshold — As long as there are seven or more cards in your graveyard, Prova gets +1/+1 and has first strike.'],
+      ['Land', 'Prova enters the battlefield tapped.\n{T}: Add {B}.\nDredge 2'],
+      ['Creature — Eldrazi', 'Annihilator 2'],
+      ['Creature — Thrull', 'Afterlife 2'],
+      ['Instant', 'Draw two cards.\nJump-start'],
+      ['Sorcery', 'Draw two cards.\nCipher'],
+      ['Creature — Salamander', 'Encore {4}{U}{U}'],
+      ['Artifact', 'Multikicker {2}\nProva enters with a charge counter on it for each time it was kicked.'],
+      ['Land — Gate', 'As Prova enters, choose a color other than black.\n{T}: Add {B} or one mana of the chosen color.'],
+      ['Creature — Centaur', 'Tribute 1\nWhen Prova enters the battlefield, if tribute wasn\'t paid, it gets +1/+1 and gains haste until end of turn.'],
+      ['Sorcery', 'Prova deals 2 damage to each creature and each player.'],
+    ];
+    const bad = lines.flatMap(([typeLine, oracleText]) => scriptFor(card({ name: 'Prova', typeLine, oracleText, power: '1', toughness: '1' })).unsupported);
+    expect(bad).toEqual([]);
+  });
+
+  it('Aldilà: quando muore crea gli Spiriti', () => {
+    const g = emptyGame();
+    const t = onField(g, card({ name: 'Trasporto', typeLine: 'Creature — Thrull', oracleText: 'Afterlife 2', power: '5', toughness: '3' }));
+    lands(g, 'Swamp', 1);
+    const kill = obj(g, card({ name: 'Uccidi', manaCost: '{B}', cmc: 1, typeLine: 'Instant', oracleText: 'Destroy target creature.' }));
+    g.players[0].hand.push(kill);
+    perform(g, 0, { type: 'cast', card: kill.id, targets: [{ kind: 'perm', id: t.id }] });
+    resolveAll(g);
+    expect(creaturesOf(g, 0).filter((x) => /Spirit/.test(x.obj.card.name)).length).toBe(2);
+  });
+
+  it('Iniziativa: chi la prende entra nella Sottocittà e cerca una terra base', () => {
+    const g = emptyGame();
+    lands(g, 'Plains', 2);
+    const sneak = obj(g, card({ name: 'Furtivo', manaCost: '{1}{W}', cmc: 2, typeLine: 'Creature — Bird', oracleText: 'When Furtivo enters the battlefield, you take the initiative.', power: '1', toughness: '1' }));
+    g.players[0].hand.push(sneak);
+    const before = g.players[0].hand.length;
+    perform(g, 0, { type: 'cast', card: sneak.id, targets: [] });
+    resolveAll(g);
+    expect(initiative12(g)).toBe(0);
+    expect(g.players[0].hand.length).toBe(before);
+    expect(g.players[0].hand.some((o) => o.card.name === 'Forest')).toBe(true);
+  });
+
+  it('Multikicker: Everflowing Chalice entra con un segnalino per ogni kicker', () => {
+    const g = emptyGame();
+    lands(g, 'Plains', 6);
+    const ch = obj(g, card({ name: 'Calice', manaCost: '{0}', cmc: 0, typeLine: 'Artifact', oracleText: 'Multikicker {2}\nCalice enters with a charge counter on it for each time it was kicked.\n{T}: Add {C} for each charge counter on Calice.' }));
+    g.players[0].hand.push(ch);
+    perform(g, 0, { type: 'cast', card: ch.id, targets: [], kicks11: 3 });
+    resolveAll(g);
+    expect(findPerm(g, ch.id)?.obj.charge).toBe(3);
+    expect(g.battlefield.filter((x) => x.tapped).length).toBe(6);
+  });
+
+  it('Accoppiare: le due creature prendono il bonus', () => {
+    const g = emptyGame();
+    const other = onField(g, card({ name: 'Orso', typeLine: 'Creature — Bear', oracleText: '', power: '2', toughness: '2' }));
+    lands(g, 'Island', 2);
+    const wc = obj(g, card({ name: 'Ali', manaCost: '{1}{U}', cmc: 2, typeLine: 'Creature — Human Wizard', oracleText: 'Soulbond\nAs long as Ali is paired with another creature, both creatures have flying.', power: '1', toughness: '1' }));
+    g.players[0].hand.push(wc);
+    perform(g, 0, { type: 'cast', card: wc.id, targets: [] });
+    resolveAll(g);
+    expect(keywords(findPerm(g, other.id)!.obj).has('flying')).toBe(true);
+    expect(keywords(findPerm(g, wc.id)!.obj).has('flying')).toBe(true);
   });
 });
