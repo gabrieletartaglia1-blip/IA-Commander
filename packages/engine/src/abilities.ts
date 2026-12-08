@@ -1019,7 +1019,15 @@ function filterMap(t: string): PermanentFilter | undefined {
 
 /** Una frase di effetto ("Draw two cards.", "Destroy target creature." …). */
 export function parseEffectSentence(sentence: string): Effect[] | undefined {
-  const s = sentence.trim().replace(/\.$/, '').replace(/\b[Uu]p to one target\b/g, (x) => (x[0] === 'U' ? 'Target' : 'target')).replace(/ of their choice\b/g, '').replace(/\b([Aa])nother target (?!player|opponent|spell)/g, (_x, a: string) => (a === 'A' ? 'Target another ' : 'target another '));
+  const r = parseEffectSentence0(sentence);
+  if (r) return r;
+  // Ondata 17: forme equivalenti ("of their choice", "another target X" = "target another X").
+  const n = sentence.replace(/ of their choice\b/g, '').replace(/\b([Aa])nother target (?!player|opponent|spell)/g, (_x, a: string) => (a === 'A' ? 'Target another ' : 'target another '));
+  return n !== sentence ? parseEffectSentence0(n) : undefined;
+}
+
+function parseEffectSentence0(sentence: string): Effect[] | undefined {
+  const s = sentence.trim().replace(/\.$/, '').replace(/\b[Uu]p to one target\b/g, (x) => (x[0] === 'U' ? 'Target' : 'target'));
   let m: RegExpExecArray | null;
   if (/protection from the color of your choice until end of turn$/.test(s)) return parseEffect17(s);
   { const w10 = /^[A-Z]/.test(s) ? parseEffect10(s) : undefined; if (w10) return w10; }
@@ -1659,11 +1667,15 @@ export function withX(effects: Effect[], x: number): Effect[] {
     if ('maxMv' in r && r.maxMv === X_N) r = { ...r, maxMv: x } as Effect;
     if ('maxCmc' in r && r.maxCmc === X_N) r = { ...r, maxCmc: x } as Effect;
     if (r.kind === 'destroyAllFilter') r = { ...r, x };
+    if (r.kind === 'pump' && (Math.abs(r.power) === -X_N || Math.abs(r.toughness) === -X_N)) {
+      const v = (k: number) => (k === X_N ? x : k === -X_N ? -x : k);
+      r = { ...r, power: v(r.power), toughness: v(r.toughness) };
+    }
     return r;
   });
 }
 
-const usesX = (effects: Effect[]) => effects.some((e) => 'n' in e && e.n === X_N);
+const usesX = (effects: Effect[]) => effects.some((e) => ('n' in e && e.n === X_N) || (e.kind === 'pump' && (Math.abs(e.power) === -X_N || Math.abs(e.toughness) === -X_N)));
 
 const cache = new WeakMap<Card, CardScript>();
 
@@ -2274,7 +2286,7 @@ function parseEffect9(s: string): Effect[] | undefined {
   if (/^Destroy all nonland permanents your opponents control$/.test(s)) return [C9('wipeOpponents')];
   if ((m = /^~ deals X damage to each creature, where X is the number of creatures on the battlefield$/.exec(s))) return [C9('chainReaction')];
   if ((m = /^Creatures your opponents control get ([+-]\d+)\/([+-]\d+) until end of turn$/.exec(s))) return [C9('oppCreaturesPump', { n: Number(m[1]), m: Number(m[2]) })];
-  if ((m = /^Each creature gets -X\/-X until end of turn$/.exec(s))) return [{ kind: 'pump', power: X_N, toughness: X_N, keywords: [], all: true }];
+  if ((m = /^Each creature gets -X\/-X until end of turn$/.exec(s))) return [{ kind: 'pump', power: -X_N, toughness: -X_N, keywords: [], all: true }];
   if (/^Put a \+1\/\+1 counter on each artifact creature you control$/.test(s)) return [C9('countersEach', { s: 'artifact creature' })];
   if ((m = /^Put a \+1\/\+1 counter on each of up to two target creatures$/.exec(s))) return [{ kind: 'counters', n: 1, on: 'target', filter: 'creature' }, { kind: 'counters', n: 1, on: 'target', filter: 'creature' }];
   if (/^Put a -1\/-1 counter on up to one target creature and draw a card$/.test(s)) return [C9('minusCounter', { target: 'creature' }), { kind: 'draw', n: 1 }];
@@ -4152,10 +4164,11 @@ export function parseEffect17(s: string): Effect[] | undefined {
   let m: RegExpExecArray | null;
   let f: PermanentFilter | undefined;
   // Forme brevi con bersagli a parole.
-  if ((m = /^Target (.+?) (?:gets ([+-]\d+)\/([+-]\d+)(?: and gains (.+?))?|gains (.+?)) until end of turn$/.exec(s))) {
+  if ((m = /^Target (.+?) (?:gets ([+-](?:\d+|X))\/([+-](?:\d+|X))(?: and gains (.+?))?|gains (.+?)) until end of turn$/.exec(s))) {
     const f = filterFrom(m[1]);
     const kws = m[4] ? kwList(m[4]) : m[5] ? kwList(m[5]) : [];
-    if (f && kws && /creature|permanent/.test(m[1])) return [{ kind: 'pump', power: m[2] ? Number(m[2]) : 0, toughness: m[3] ? Number(m[3]) : 0, keywords: kws, target: f }];
+    const v = (t?: string) => (!t ? 0 : t === '+X' ? X_N : t === '-X' ? -X_N : Number(t));
+    if (f && kws && /creature|permanent/.test(m[1])) return [{ kind: 'pump', power: v(m[2]), toughness: v(m[3]), keywords: kws, target: f }];
   }
   if ((m = new RegExp(`^(Target opponent|Target player|Each player|Each opponent) sacrifices ${NUM_RE} (.+)$`).exec(s)) && !/ (?:and|then|for) /.test(m[3])) {
     const sp = m[3].replace(/\b(creature|artifact|enchantment|land|permanent|planeswalker|token)s\b/g, '$1').replace(/ and\/or /g, ' or ');
@@ -4173,6 +4186,23 @@ export function parseEffect17(s: string): Effect[] | undefined {
   }
   if ((m = /^You may put (?:a|an) (.+?) card from your hand onto the battlefield( tapped)?$/.exec(s)) && spec16Ok(m[1])) return [C9('handToBf17', { s: m[1], m: m[2] ? 1 : 0 })];
   if (/^Discard all the cards in your hand, then draw that many cards$/.test(s) || /^Discard your hand, then draw that many cards$/.test(s)) return [C9('wheelSelf17')];
+  if ((m = /^Goad target (.+)$/.exec(s))) { const f = filterFrom(m[1]); if (f) return [C9('goad17', { target: f })]; }
+  if ((m = /^(Exile (?:target|another target) .+?)\. Return (?:that card|it|that creature|the exiled card) to the battlefield under (its owner's|your) control at the beginning of the next end step$/.exec(s))) {
+    const ex = parseEffects(m[1]);
+    if (ex?.length === 1 && ex[0].kind === 'exile') return [...ex, C9('retEnd17', { m: m[2] === 'your' ? 1 : 0 })];
+  }
+  if ((m = /^~ deals (\d+) damage to that (?:creature|permanent)'s controller$/.exec(s))) return [C9('dmgCtl17', { n: Number(m[1]) })];
+  if ((m = /^You gain life equal to (that creature's|its|the sacrificed creature's) (power|toughness)$/.exec(s))) return [C9('gainLki17', { s: m[2], m: m[1].startsWith('the sac') ? 1 : 0 })];
+  if ((m = /^~ deals damage equal to the sacrificed creature's (power|toughness) to (any target|target creature|target player or planeswalker|each opponent)$/.exec(s))) {
+    const t = m[2] === 'any target' ? 'any' : m[2] === 'target creature' ? 'creature' : m[2] === 'each opponent' ? undefined : 'player';
+    if (t === 'player') return undefined;
+    return [C9('dmgSac17', { s: m[1], ...(t && { target: t }) })];
+  }
+  if ((m = /^You may ([^.]+)\. If you do, ([^]+)$/.exec(s)) && !/^(pay|sacrifice|discard|exile|tap|return|remove|mill) /.test(m[1])) {
+    const a = parseEffects(cap16(m[1]));
+    const b = parseEffects(cap16(m[2]));
+    if (a && b && !a.some(effectNeedsTarget) && !b.some(effectNeedsTarget)) return [C9('may', { inner: [...a, ...b] })];
+  }
   // Guarda le prime N carte e prendine alcune (scelta del giocatore).
   { const d = dig17(s); if (d) return d; }
   // "You may pay/sacrifice/discard … . If you do, …": un costo facoltativo, poi il resto.

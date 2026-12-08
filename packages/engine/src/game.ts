@@ -2861,6 +2861,7 @@ function activateAbility(state: GameState, player: PlayerId, permId: number, ind
     sacked = choose?.length ? pickOf(cands)[0] : cheapest(state, cands);
     if (!sacked) throw new IllegalAction('Scegli cosa sacrificare.');
     LAST_SAC10 = isCreature(sacked.obj) ? power(sacked) : 0;
+    LAST_SAC17 = { p: LAST_SAC10, t: isCreature(sacked.obj) ? toughness(sacked) : 0 };
   }
   if (ab.cost17) cost17Check(state, player, perm, ab, cost17);
   if (ab.mana && !ab.x11) {
@@ -11652,6 +11653,8 @@ function note16(state: GameState, t: TargetRef | undefined) {
   if (t.kind === 'perm') {
     const x = findPerm(state, t.id);
     if (x) CTL16.set(`perm:${t.id}`, x.controller);
+    if (x && isCreature(x.obj)) LKI17.set(t.id, { p: power(x), t: toughness(x) });
+    if (LKI17.size > 300) LKI17.clear();
   } else if (t.kind === 'stack') {
     const it = state.stack.find((s) => s.id === t.id);
     if (it) CTL16.set(`stack:${t.id}`, it.controller);
@@ -12263,6 +12266,16 @@ function eoc17(state: GameState) {
 }
 function endLater17(state: GameState, player: PlayerId) {
   const s = st11(state);
+  const ret = (s.ret17 ?? []) as { id: number; ctl: PlayerId; turn: number; step: string }[];
+  s.ret17 = ret.filter((r) => r.turn === state.turn && r.step === 'end');
+  for (const r of ret.filter((x) => !(x.turn === state.turn && x.step === 'end'))) {
+    const owner = state.players.find((q) => q.exile.some((o) => o.id === r.id));
+    const o = owner?.exile.find((x) => x.id === r.id);
+    if (!owner || !o) continue;
+    owner.exile.splice(owner.exile.indexOf(o), 1);
+    enterBattlefield(state, o, r.ctl === -1 ? owner.id : r.ctl);
+    log(state, `${o.card.name} torna sul campo.`, player);
+  }
   const list = (s.end17 ?? []) as { id: number; act: string; player: PlayerId }[];
   s.end17 = list.filter((x) => x.player !== player);
   for (const it of list.filter((x) => x.player === player)) {
@@ -12310,6 +12323,48 @@ function resolveC17(state: GameState, player: PlayerId, source: CardObject, e: E
     case 'mayPay17':
       mayPay17(state, player, source, JSON.parse(String(e.s)) as MayCost17);
       return true;
+    case 'goad17': {
+      const x = tp();
+      if (x) {
+        bag(x).goad = { by: player, turn: state.turn };
+        log(state, `${nm(state, x.obj)} è provocata.`, player);
+      }
+      return true;
+    }
+    case 'retEnd17': {
+      const l = LAST16;
+      if (l?.kind !== 'perm') return true;
+      const owner = state.players.find((q) => q.exile.some((o) => o.id === l.id));
+      if (!owner) return true;
+      const s = st11(state);
+      (s.ret17 ??= []).push({ id: l.id, ctl: e.m === 1 ? player : -1, turn: state.turn, step: state.step });
+      return true;
+    }
+    case 'dmgCtl17': {
+      const l = LAST16;
+      const who = l?.kind === 'perm' ? CTL16.get(`perm:${l.id}`) : undefined;
+      if (who !== undefined) dealDamage(state, source, { kind: 'player', id: who }, e.n ?? 1);
+      return true;
+    }
+    case 'gainLki17': {
+      const l = LAST16;
+      const lki = e.m === 1 ? LAST_SAC17 : l?.kind === 'perm' ? LKI17.get(l.id) : undefined;
+      const x = l?.kind === 'perm' && e.m !== 1 ? findPerm(state, l.id) : undefined;
+      const v = x ? (e.s === 'power' ? power(x) : toughness(x)) : lki ? (e.s === 'power' ? lki.p : lki.t) : 0;
+      if (v > 0) {
+        p.life += v;
+        log(state, `${p.name} guadagna ${v} punti vita.`, player);
+      }
+      return true;
+    }
+    case 'dmgSac17': {
+      const v = e.s === 'power' ? LAST_SAC17.p : LAST_SAC17.t;
+      if (v <= 0) return true;
+      if (e.target) {
+        if (target) dealDamage(state, source, target, v);
+      } else for (const q of opponents(state, player)) dealDamage(state, source, { kind: 'player', id: q.id }, v);
+      return true;
+    }
     case 'tapSelf17':
     case 'untapSelf17': {
       const x = findPerm(state, source.id);
@@ -12652,6 +12707,7 @@ function payCost17(state: GameState, player: PlayerId, perm: Permanent, ab: Acti
       for (const x of chosen) {
         if (c.k === 'sac') {
           LAST_SAC10 = isCreature(x.obj) ? power(x) : 0;
+          LAST_SAC17 = { p: LAST_SAC10, t: isCreature(x.obj) ? toughness(x) : 0 };
           log(state, `${p.name} sacrifica ${nm(state, x.obj)}.`, player);
           sacrifice(state, x);
         } else if (c.k === 'tap') x.tapped = true;
@@ -12774,3 +12830,7 @@ function mayPay17(state: GameState, player: PlayerId, source: CardObject, mc: Ma
 }
 
 const C9X17 = (id: string): Effect => ({ kind: 'c9', id }) as Effect;
+
+/** Ondata 17: forza e costituzione dei bersagli e dell'ultima creatura sacrificata (ultima informazione nota). */
+const LKI17 = new Map<number, { p: number; t: number }>();
+let LAST_SAC17 = { p: 0, t: 0 };
