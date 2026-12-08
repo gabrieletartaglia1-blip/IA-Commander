@@ -1,6 +1,6 @@
 import type { Card, Color } from '@iac/cards';
 import { COLORS, frontTypeLine, printingImage } from '@iac/cards';
-import type { ActivatedAbility, Effect, EquipBonus, Face15, FilterSpec, Gate, Keyword, ManaSymbol, Modal, PermanentFilter, SpellFilter, Trigger, TriggerEvent } from './abilities.ts';
+import type { ActivatedAbility, Cost17, MayCost17, Effect, EquipBonus, Face15, FilterSpec, Gate, Keyword, ManaSymbol, Modal, PermanentFilter, SpellFilter, Trigger, TriggerEvent } from './abilities.ts';
 import { X_N, CUSTOM_TARGETS, NAMED_TOKENS16, parseEffects, effectNeedsTarget, faceSpell, faceCards15, filterSpec, gateOpenFor, isPlayable, scriptFor, tierValueOf, withX } from './abilities.ts';
 import { abilityProduces, availableMana, canTapForMana, manaAbilitiesOf, parseCost, planPayment, spendOk10, type ManaCost, type PaymentPlan } from './mana.ts';
 import { Rng } from './rng.ts';
@@ -66,10 +66,20 @@ function pt(v: string | undefined): number {
   return Number.isFinite(n) ? n : 0;
 }
 export function power(p: Permanent): number {
+  if (p.x11?.sw17) return toughRaw17(p);
+  return powerRaw17(p);
+}
+export function toughness(p: Permanent): number {
+  if (p.x11?.sw17) return powerRaw17(p);
+  return toughRaw17(p);
+}
+function powerRaw17(p: Permanent): number {
+  if (p.x11?.base17) return (p.counters ?? 0) + (p.bonus?.power ?? 0) + p.x11.base17.p;
   const base = p.obj.token ? p.obj.token.power : p.dyn?.power ?? activeTierPT(p.obj)?.power ?? pt(p.obj.card.faces?.[0]?.power ?? p.obj.card.power);
   return (p.counters ?? 0) + (p.bonus?.power ?? 0) + base;
 }
-export function toughness(p: Permanent): number {
+function toughRaw17(p: Permanent): number {
+  if (p.x11?.base17) return (p.counters ?? 0) + (p.bonus?.toughness ?? 0) + p.x11.base17.t;
   const base = p.obj.token ? p.obj.token.toughness : p.dyn?.toughness ?? activeTierPT(p.obj)?.toughness ?? pt(p.obj.card.faces?.[0]?.toughness ?? p.obj.card.toughness);
   return (p.counters ?? 0) + (p.bonus?.toughness ?? 0) + base;
 }
@@ -249,7 +259,7 @@ function startTurn(state: GameState, player: PlayerId, draw = true) {
     ex.splice(ex.indexOf(o), 1);
     castFreeAsAbility(state, player, o, 'Ripresa');
   }
-  fireTriggers(state, 'upkeep', [...state.battlefield, ...emblemPerms(state)].filter((x) => x.controller === player));
+  fireTriggers(state, 'upkeep', [...state.battlefield, ...emblemPerms(state), ...graveWatchers17(state)].filter((x) => x.controller === player));
   fireTriggers(state, 'eachUpkeep', [...state.battlefield], undefined, player);
   fireTriggers(state, 'oppUpkeep', state.battlefield.filter((x) => x.controller !== player), undefined, player);
   // Fuori fase: tornano.
@@ -369,6 +379,11 @@ function nextTurn(state: GameState) {
     perm.deathtouched = false;
     perm.tempBonus = undefined;
     perm.regen = undefined;
+    if (perm.x11) {
+      delete perm.x11.sw17;
+      delete perm.x11.base17;
+    }
+    if (perm.obj.x11) delete perm.obj.x11.prot17;
     perm.obj.crewed = undefined;
     perm.obj.saddled = undefined;
     perm.prevent = undefined;
@@ -417,6 +432,7 @@ function fireTriggers(state: GameState, event: TriggerEvent, perms: { obj: CardO
       if (event === 'levelReached' ? t.gate?.min !== tierValue(perm.obj) : !gateOpen(perm.obj, t.gate)) continue;
       if (t.gate9 && !gate9Open(state, perm.controller, t.gate9, perm)) continue;
       if (!once16(state, perm.obj, t)) continue;
+      if (!graveOnly17(state, perm.obj, t)) continue;
       pushStack(state, {
         id: state.nextId++,
         kind: 'trigger',
@@ -435,9 +451,10 @@ function fireTriggers(state: GameState, event: TriggerEvent, perms: { obj: CardO
 
 /** Abilità che guardano altri oggetti: "quando una terra entra", "quando lanci una magia", "quando una creatura muore". */
 function fireWatchers(state: GameState, event: TriggerEvent, subject: { obj: CardObject; controller: PlayerId }, subjectPlayer?: PlayerId, self?: { obj: CardObject; controller: PlayerId }, amount10?: number) {
-  for (const w of [...state.battlefield, ...emblemPerms(state), ...(self ? [self] : [])]) {
+  for (const w of [...state.battlefield, ...emblemPerms(state), ...(self ? [self] : []), ...graveWatchers17(state)]) {
     if (w.obj.token || w.obj.faceDown) continue;
     for (const t of scriptFor(w.obj.card).triggers) {
+      if (!graveOnly17(state, w.obj, t)) continue;
       if (t.event !== event || !t.filter || !gateOpen(w.obj, t.gate)) continue;
       if (w === self && t.filter.other) continue;
       if (!watch9(state, w, t, event, subject)) continue;
@@ -841,6 +858,7 @@ function evalCount(state: GameState, player: PlayerId, c: string): number {
     const zone = m[2] === 'hand' ? p.hand : p.graveyard;
     return zone.filter((o) => !m![1] || (m![1] === 'instant and sorcery' ? isType(o, 'Instant') || isType(o, 'Sorcery') : isType(o, m![1].charAt(0).toUpperCase() + m![1].slice(1)))).length;
   }
+  if (c.startsWith('c17:')) return evalCount17(state, player, c.slice(4));
   m = /^(?:the number of )?(?:(green|white|blue|black|red) )?(\w+?)s? you control$/.exec(c);
   if (!m) return 0;
   const col = m[1] ? ({ green: 'G', white: 'W', blue: 'U', black: 'B', red: 'R' } as Record<string, Color>)[m[1]] : undefined;
@@ -1723,9 +1741,11 @@ function matchesFilter(perm: Permanent, f: PermanentFilter, player: PlayerId): b
     case 'creature or planeswalker':
       return isCreature(o) || isType(o, 'Planeswalker');
     default:
-      return specMatches(perm, filterSpec(f), player);
+      return specMatches(perm, filterSpec(f), player, LT_SRC17);
   }
 }
+/** Ondata 17: la fonte dei bersagli in esame (per "another target …"). */
+let LT_SRC17: CardObject | undefined;
 
 /** Un filtro scritto a parole (vedi filterSpec). */
 export function specMatches(perm: Permanent, spec: FilterSpec | undefined, player: PlayerId, source?: CardObject, x?: number): boolean {
@@ -1741,6 +1761,11 @@ export function specMatches(perm: Permanent, spec: FilterSpec | undefined, playe
   if (spec.colored && !colorsOf(o).length) return false;
   if (spec.who === 'you' && perm.controller !== player) return false;
   if ((spec.who === 'opponent' || spec.who === 'notYou') && perm.controller === player) return false;
+  if (spec.who === 'defending17') {
+    const a = source && ST11 ? ST11.attacks.find((y) => y.attacker === source.id) : undefined;
+    if (a ? perm.controller !== a.defender : perm.controller === player) return false;
+  }
+  if (spec.damaged17 && !(perm.damage > 0)) return false;
   const mv = cmcOf(o);
   if (spec.mvMin !== undefined && mv < spec.mvMin) return false;
   const mvMax = spec.mvMax === X_N ? x : spec.mvMax;
@@ -1767,6 +1792,7 @@ export function protectedFrom(o: CardObject, source?: CardObject): boolean {
   if (source && o.x11?.prot && colorsOf(source).some((c) => (o.x11!.prot as string).includes(c))) return true;
   if (source && o.x11?.protHumans && hasSubtype(source, 'Human')) return true;
   if (source && prot15(o, source)) return true;
+  if (source && o.x11?.prot17 && colorsOf(source).includes(o.x11.prot17 as Color)) return true;
   if (!source || o.token) return false;
   const prot = scriptFor(o.card).protection;
   return !!prot && colorsOf(source).some((c) => prot.includes(c));
@@ -1774,6 +1800,7 @@ export function protectedFrom(o: CardObject, source?: CardObject): boolean {
 
 /** Bersagli legali per un effetto di `player` (con la fonte, per protezione). */
 export function legalTargets(state: GameState, player: PlayerId, e: Effect, source?: CardObject): TargetRef[] {
+  LT_SRC17 = source;
   const out: TargetRef[] = [];
   const targetablePerm = (p: Permanent) =>
     NO_TARGETING || !(p.tempBonus?.prot10 && source && colorsOf(source).some((c) => p.tempBonus!.prot10!.includes(c))) && !hasKw(p.obj, 'shroud') && !(hasKw(p.obj, 'hexproof') && p.controller !== player) && !protectedFrom(p.obj, source);
@@ -1942,7 +1969,7 @@ export function perform(state: GameState, player: PlayerId, action: Action): voi
     }
     case 'activate': {
       COST13 = { discard: [...(action.discard13 ?? [])] };
-      activateAbility(state, player, action.perm, action.ability, action.targets ?? [], action.choose, action.x);
+      activateAbility(state, player, action.perm, action.ability, action.targets ?? [], action.choose, action.x, action.cost17);
       COST13 = undefined;
       break;
     }
@@ -2210,6 +2237,7 @@ export function perform(state: GameState, player: PlayerId, action: Action): voi
         if (ls.length) log(state, `${state.players[player].name} STAPpa ${ls.length} terre.`, player);
       }
       state.delayedEnd = (state.delayedEnd ?? []).filter((x) => x.player !== player);
+      endLater17(state, player);
       endStepWave8(state, player);
       break;
     }
@@ -2786,6 +2814,9 @@ export function activatableAbilities(state: GameState, player: PlayerId, perm: P
       if (ability.maxSpeed && (state.players[player].speed ?? 0) < 4) return false;
       if (ability.saddle && perm.obj.saddled) return false;
       if (ability.sacCost && !sacrificeCandidates(state, player, ability.sacCost, perm).length) return false;
+      if (ability.cost17 && !cost17Ok(state, player, perm, ability)) return false;
+      if (ability.exhaust17 && perm.x11?.exh17?.[index]) return false;
+      if (ability.boast17 && perm.x11?.att17 !== state.turn) return false;
       if (ability.threshold && state.players[player].graveyard.length < 7) return false;
       if (ability.removeCounters && (ability.removeCounters.name === '+1/+1' ? perm.counters ?? 0 : perm.named?.[ability.removeCounters.name] ?? 0) < ability.removeCounters.n) return false;
       if (ability.unattach && perm.attachedTo === undefined) return false;
@@ -2798,7 +2829,7 @@ export function activatableAbilities(state: GameState, player: PlayerId, perm: P
     });
 }
 
-function activateAbility(state: GameState, player: PlayerId, permId: number, index: number, targets: TargetRef[], choose?: number[], xIn?: number) {
+function activateAbility(state: GameState, player: PlayerId, permId: number, index: number, targets: TargetRef[], choose?: number[], xIn?: number, cost17?: number[][]) {
   const perm = findPerm(state, permId);
   if (!perm) throw new IllegalAction('Permanente non trovato.');
   const opt = activatableAbilities(state, player, perm).find((x) => x.index === index);
@@ -2832,7 +2863,9 @@ function activateAbility(state: GameState, player: PlayerId, permId: number, ind
     sacked = choose?.length ? pickOf(cands)[0] : cheapest(state, cands);
     if (!sacked) throw new IllegalAction('Scegli cosa sacrificare.');
     LAST_SAC10 = isCreature(sacked.obj) ? power(sacked) : 0;
+    LAST_SAC17 = { p: LAST_SAC10, t: isCreature(sacked.obj) ? toughness(sacked) : 0 };
   }
+  if (ab.cost17) cost17Check(state, player, perm, ab, cost17);
   if (ab.mana && !ab.x11) {
     const plan = planPayment(state, player, parseCost(equipCost11(state, perm, ab)), ab.tap ? perm : undefined);
     if (!plan) throw new IllegalAction('Mana insufficiente.');
@@ -2869,6 +2902,7 @@ function activateAbility(state: GameState, player: PlayerId, permId: number, ind
     perm.loyaltyUsedTurn = state.turn;
   }
   if (ab.oncePerTurn) perm.usedTurn = { ...perm.usedTurn, [index]: state.turn };
+  if (ab.exhaust17) bag(perm).exh17 = { ...(perm.x11?.exh17 ?? {}), [index]: true };
   if (ab.requires10 === "twice16" || ab.requires10 === "thrice16") used16(state, perm, index);
   let effects = ab.loyaltyX || ab.x11 ? withX(ab.effects, xVal) : ab.effects;
   if (stationer) {
@@ -2897,6 +2931,7 @@ function activateAbility(state: GameState, player: PlayerId, permId: number, ind
     log(state, `${p.name} sacrifica ${nm(state, sacked.obj)}.`, player);
     sacrifice(state, sacked);
   }
+  if (ab.cost17) payCost17(state, player, perm, ab, cost17);
   log(state, `${p.name} attiva ${nm(state, perm.obj)}.`, player);
   pushStack(state, { id: state.nextId++, kind: 'ability', source: perm.obj, controller: player, effects, targets, text: ab.text, ...(ab.x11 && { x: xVal }) });
   targetedTriggers(state, targets, player, false);
@@ -2990,6 +3025,8 @@ export function refreshAttachments(state: GameState) {
         if (a.others && c === src) continue;
         if (a.chosenType && !hasSubtype(c.obj, src.chosenType)) continue;
         if (a.subtype && !hasSubtype(c.obj, a.subtype)) continue;
+        if (a.spec17 && !castSpec16(c.obj, a.spec17)) continue;
+        if (a.kw17 && !hasKw(c.obj, a.kw17 as Keyword)) continue;
         add(c.obj.id, a);
       }
     }
@@ -3012,6 +3049,7 @@ export function refreshAttachments(state: GameState) {
   statics14(state, add);
   statics15(state, add);
   statics16(state, add);
+  statics17(state, add);
   for (const perm of state.battlefield) if (perm.tempBonus) add(perm.obj.id, perm.tempBonus);
   for (const perm of state.battlefield) if (perm.ntBonus) add(perm.obj.id, perm.ntBonus);
   for (const perm of state.battlefield) if (perm.permKw?.length) add(perm.obj.id, { power: 0, toughness: 0, keywords: perm.permKw });
@@ -3037,10 +3075,17 @@ function resolveEffects(state: GameState, player: PlayerId, source: CardObject, 
   const p = state.players[player];
   let last: TargetRef | undefined;
   // Numeri variabili ("per ogni creatura che controlli").
+  SRC17 = source;
   const effects = effects0.map((e) => ('count' in e && e.count ? ({ ...e, n: e.n * evalCount(state, player, e.count) } as Effect) : e));
   last = item?.contLast;
   let mark = state.nextId;
+  STOP17 = false;
   for (let ei = 0; ei < effects.length; ei++) {
+    // Ondata 17: un costo facoltativo non pagato ferma il resto.
+    if (STOP17) {
+      STOP17 = false;
+      return;
+    }
     // Se l'effetto precedente ha chiesto una scelta al giocatore, il resto aspetta la sua risposta.
     if (ei > 0 && deferRest13(state, player, source, effects0.slice(ei), targets.slice(ti), last, item, mark)) return;
     mark = state.nextId;
@@ -3531,7 +3576,7 @@ function resolveSame(state: GameState, player: PlayerId, source: CardObject, e: 
 function edictFor(state: GameState, victim: PlayerId, n: number, filter: string, source: CardObject) {
   const v = state.players[victim];
   if (v.lost) return;
-  const cands = state.battlefield.filter((x) => x.controller === victim && (filter === 'permanent' || (filter === 'creature' ? isCreature(x.obj) : isType(x.obj, filter.charAt(0).toUpperCase() + filter.slice(1)))));
+  const cands = state.battlefield.filter((x) => x.controller === victim && (filter === 'permanent' || (filter === 'creature' ? isCreature(x.obj) : /^[a-z]+$/.test(filter) ? isType(x.obj, filter.charAt(0).toUpperCase() + filter.slice(1)) : castSpec16(x.obj, filter))));
   if (!cands.length) return;
   if (v.isHuman && cands.length > n) {
     askChoice(state, victim, source, { kind: 'sacrifice', perm: source.id, ids: cands.map((c) => c.obj.id), why: 'edict', n }, `${source.card.name}: scegli ${n === 1 ? 'cosa sacrificare' : `${n} permanenti da sacrificare`}.`);
@@ -4097,6 +4142,7 @@ function addTemp(perm: Permanent, power: number, toughness: number, keywords: Ke
 function removePermanent(state: GameState, perm: Permanent, to: 'graveyard' | 'exile' | 'hand') {
   const i = state.battlefield.indexOf(perm);
   if (i < 0) return;
+  if (to === 'graveyard' && perm.obj.x11?.exDie17 === state.turn) to = 'exile';
   const r11 = leave11(state, perm, to);
   if (r11 === 'done') return;
   to = leave14(state, perm, r11);
@@ -4339,6 +4385,7 @@ function resolveCombat(state: GameState) {
   }
   combatDamageStep(state, hasRegular);
   COMBAT_DMG = false;
+  eoc17(state);
 }
 
 function combatDamageStep(state: GameState, strikes: (p: Permanent) => boolean) {
@@ -5976,6 +6023,7 @@ export function channelCost(state: GameState, player: PlayerId, o: CardObject): 
 export function channelableCards(state: GameState, player: PlayerId): CardObject[] {
   if (!isSorcerySpeed(state, player) && !canRespond(state, player)) return [];
   return state.players[player].hand.filter((o) => {
+    if (scriptFor(o.card).channel?.sorcery17 && !isSorcerySpeed(state, player)) return false;
     const c = channelCost(state, player, o);
     return !!c && !!planPayment(state, player, c);
   });
@@ -8932,6 +8980,18 @@ function requires11(state: GameState, player: PlayerId, perm: Permanent, r: stri
 
 /** Costo di un'abilità (Puresteel Paladin: Equipaggiare {0} con metallurgia). */
 function equipCost11(state: GameState, perm: Permanent, ab: ActivatedAbility): string {
+  if (ab.powerUp17 && perm.enteredTurn === state.turn) {
+    const c = parseCost(ab.mana);
+    const sub = parseCost(perm.obj.card.manaCost ?? '');
+    let extra = sub.generic;
+    for (const pip of sub.pips) {
+      const i = c.pips.findIndex((q) => q.join('/') === pip.join('/'));
+      if (i >= 0) c.pips.splice(i, 1);
+      else extra++;
+    }
+    c.generic = Math.max(0, c.generic - extra);
+    return (c.generic ? `{${c.generic}}` : '') + c.pips.map((q) => `{${q.join('/')}}`).join('');
+  }
   if (/^Equip\b/.test(ab.text) && x11Perms(state, 'puresteel', perm.controller).length && mineN11(state, perm.controller, (x) => isType(x.obj, 'Artifact')) >= 3) return '';
   return ab.mana;
 }
@@ -9740,7 +9800,7 @@ function resolveC12(state: GameState, player: PlayerId, source: CardObject, e: E
     }
     default:
       void p;
-      return resolveC14(state, player, source, e, target) || resolveC15(state, player, source, e, target) || resolveC16(state, player, source, e, target, item);
+      return resolveC14(state, player, source, e, target) || resolveC15(state, player, source, e, target) || resolveC16(state, player, source, e, target, item) || resolveC17(state, player, source, e, target, item);
   }
 }
 
@@ -11608,9 +11668,13 @@ function note16(state: GameState, t: TargetRef | undefined) {
   if (t.kind === 'perm') {
     const x = findPerm(state, t.id);
     if (x) CTL16.set(`perm:${t.id}`, x.controller);
+    if (x && isCreature(x.obj)) LKI17.set(t.id, { p: power(x), t: toughness(x) });
+    if (LKI17.size > 300) LKI17.clear();
   } else if (t.kind === 'stack') {
     const it = state.stack.find((s) => s.id === t.id);
     if (it) CTL16.set(`stack:${t.id}`, it.controller);
+    if (it) STACKOBJ17.set(t.id, it.source);
+    if (STACKOBJ17.size > 300) STACKOBJ17.clear();
   }
   if (CTL16.size > 500) CTL16.clear();
 }
@@ -11719,6 +11783,10 @@ function discard16(state: GameState, player: PlayerId, o: CardObject) {
 /** Attacchi: "quando attacchi", "attacca da sola". */
 function attack16(state: GameState, attacks: Attack[]) {
   if (!attacks.length) return;
+  for (const a of attacks) {
+    const x = findPerm(state, a.attacker);
+    if (x) bag(x).att17 = state.turn;
+  }
   const pl = state.active;
   const ws = state.battlefield.filter((x) => x.controller === pl && !x.obj.token);
   for (const w of ws) {
@@ -11775,6 +11843,7 @@ function statics16(state: GameState, add: (id: number, b: EquipBonus) => void) {
       else if (w === 'attack') b.cantAttack15 = true;
       else if (w === 'attack or block') b.cantAttackOrBlock = true;
       else if (w === 'mustAttack') b.goad15 = true;
+      else if (w === 'unblockable') b.unblockable = true;
       else if (w.startsWith('lose:')) LOST11.set(x.obj.id, [...(LOST11.get(x.obj.id) ?? []), w.slice(5) as Keyword]);
     }
     add(x.obj.id, b);
@@ -12139,5 +12208,648 @@ function resolveOpt16(state: GameState, player: PlayerId, c: Choice & { kind: 'o
     }
     return;
   }
+  resolveOpt17(state, player, c, picks, src);
   void src;
 }
+
+// ————— Ondata 17 —————
+
+/** La fonte dell'effetto che si sta risolvendo (per i conteggi "on ~"). */
+let SRC17: CardObject | undefined;
+/** L'oggetto in pila preso di mira (per "se viene neutralizzata così, esiliala"). */
+const STACKOBJ17 = new Map<number, CardObject>();
+
+/** Conteggi a parole dell'ondata 17 (vedi count17). */
+function evalCount17(state: GameState, player: PlayerId, c: string): number {
+  const parts = c.split('|');
+  const p = state.players[player];
+  if (parts[0] === 'perm') {
+    const [, other, where, spec, kw] = parts;
+    return state.battlefield.filter((x) => {
+      if (where === 'you control' && x.controller !== player) return false;
+      if ((where === 'your opponents control' || where === 'an opponent controls') && x.controller === player) return false;
+      if (other && SRC17 && x.obj.id === SRC17.id) return false;
+      if (kw && !hasKw(x.obj, kw as Keyword)) return false;
+      return castSpec16(x.obj, spec);
+    }).length;
+  }
+  if (parts[0] === 'zone') {
+    const [, zone, spec] = parts;
+    const cards = zone === 'your hand' ? p.hand : zone === 'your graveyard' ? p.graveyard : zone === 'all graveyards' ? state.players.flatMap((q) => q.graveyard) : opponents(state, player).flatMap((q) => q.graveyard);
+    return cards.filter((o) => !spec || castSpec16(o, spec)).length;
+  }
+  if (parts[0] === 'ctr') {
+    const x = SRC17 ? findPerm(state, SRC17.id) : undefined;
+    if (!x) return 0;
+    return parts[1] === '+1/+1' ? Math.max(0, x.counters ?? 0) : parts[1] === 'charge' ? x.obj.charge ?? 0 : x.named?.[parts[1]] ?? 0;
+  }
+  if (parts[0] === 'att') {
+    const x = SRC17 ? findPerm(state, SRC17.id) : undefined;
+    if (!x) return 0;
+    return state.battlefield.filter((a) => a.attachedTo === x.obj.id && (parts[1].includes('Aura') && isType(a.obj, 'Aura') || parts[1].includes('Equipment') && hasSubtype(a.obj, 'Equipment'))).length;
+  }
+  if (parts[0] === 'opps') return opponents(state, player).length;
+  return 0;
+}
+
+/** Forza dinamica, signori con filtro a parole. */
+function statics17(state: GameState, add: (id: number, b: EquipBonus) => void) {
+  for (const src of state.battlefield) {
+    if (src.obj.token) continue;
+    const d = scriptFor(src.obj.card).x11?.dyn17 as string | undefined;
+    if (!d) continue;
+    const o = JSON.parse(d) as { who: string; p: number; t: number; cnt: string; kws: Keyword[] };
+    const prev = SRC17;
+    SRC17 = src.obj;
+    const n = evalCount17(state, src.controller, o.cnt);
+    SRC17 = prev;
+    const host = o.who === 'self' ? src : src.attachedTo !== undefined ? findPerm(state, src.attachedTo) : undefined;
+    if (host) add(host.obj.id, { power: o.p * n, toughness: o.t * n, keywords: o.kws });
+  }
+}
+
+/** Azioni rimandate alla fine del combattimento. */
+function eoc17(state: GameState) {
+  const s = st11(state);
+  const list = (s.eoc17 ?? []) as { id: number; act: string; player: PlayerId }[];
+  s.eoc17 = [];
+  for (const it of list) {
+    const x = findPerm(state, it.id);
+    if (!x) continue;
+    if (it.act === 'destroy') destroy(state, x);
+    else if (it.act === 'exile') removePermanent(state, x, 'exile');
+    else if (it.act === 'sac') sacrifice(state, x);
+    else if (it.act === 'tap') x.tapped = true;
+    else if (it.act === 'untap') x.tapped = false;
+  }
+}
+function endLater17(state: GameState, player: PlayerId) {
+  const s = st11(state);
+  const ret = (s.ret17 ?? []) as { id: number; ctl: PlayerId; turn: number; step: string }[];
+  s.ret17 = ret.filter((r) => r.turn === state.turn && r.step === 'end');
+  for (const r of ret.filter((x) => !(x.turn === state.turn && x.step === 'end'))) {
+    const owner = state.players.find((q) => q.exile.some((o) => o.id === r.id));
+    const o = owner?.exile.find((x) => x.id === r.id);
+    if (!owner || !o) continue;
+    owner.exile.splice(owner.exile.indexOf(o), 1);
+    enterBattlefield(state, o, r.ctl === -1 ? owner.id : r.ctl);
+    log(state, `${o.card.name} torna sul campo.`, player);
+  }
+  const list = (s.end17 ?? []) as { id: number; act: string; player: PlayerId }[];
+  s.end17 = list.filter((x) => x.player !== player);
+  for (const it of list.filter((x) => x.player === player)) {
+    const x = findPerm(state, it.id);
+    if (!x) continue;
+    if (it.act === 'exile') removePermanent(state, x, 'exile');
+    else sacrifice(state, x);
+  }
+}
+
+/** Le carte nel cimitero con un innesco che le riporta indietro (funziona dal cimitero). */
+function graveWatchers17(state: GameState): Permanent[] {
+  const out: Permanent[] = [];
+  for (const q of state.players) {
+    if (q.lost) continue;
+    for (const o of q.graveyard) if (graveTrig17(o.card)) out.push({ obj: o, controller: q.id, tapped: false, enteredTurn: 0, damage: 0, deathtouched: false });
+  }
+  return out;
+}
+function graveTrig17(card: Card): boolean {
+  return scriptFor(card).triggers.some((t) => t.effects.some((e) => e.kind === 'c9' && e.id === 'graveSelf17'));
+}
+/** Dal cimitero valgono solo le abilità che la riportano indietro. */
+function graveOnly17(state: GameState, obj: CardObject, t: Trigger): boolean {
+  const inGrave = state.players.some((q) => q.graveyard.includes(obj));
+  return !inGrave || t.effects.some((e) => e.kind === 'c9' && e.id === 'graveSelf17');
+}
+
+/** "That creature" / "it": il bersaglio precedente, l'oggetto dell'innesco, l'ospite o la fonte. */
+function subj17(state: GameState, source: CardObject, item: StackItem | undefined, it: boolean): Permanent | undefined {
+  const l = LAST16;
+  if (l?.kind === 'perm') return findPerm(state, l.id);
+  if (item?.subject !== undefined && item.subject !== source.id) {
+    const x = findPerm(state, item.subject);
+    if (x) return x;
+  }
+  if (!it) return undefined;
+  return host16(state, source) ?? findPerm(state, source.id);
+}
+
+function resolveC17(state: GameState, player: PlayerId, source: CardObject, e: Effect & { kind: 'c9' }, target: TargetRef | undefined, item: StackItem | undefined): boolean {
+  const p = state.players[player];
+  const tp = () => (target?.kind === 'perm' ? findPerm(state, target.id) : undefined);
+  switch (e.id) {
+    case 'mayPay17':
+      mayPay17(state, player, source, JSON.parse(String(e.s)) as MayCost17);
+      return true;
+    case 'goad17': {
+      const x = tp();
+      if (x) {
+        bag(x).goad = { by: player, turn: state.turn };
+        log(state, `${nm(state, x.obj)} è provocata.`, player);
+      }
+      return true;
+    }
+    case 'retEnd17': {
+      const l = LAST16;
+      if (l?.kind !== 'perm') return true;
+      const owner = state.players.find((q) => q.exile.some((o) => o.id === l.id));
+      if (!owner) return true;
+      const s = st11(state);
+      (s.ret17 ??= []).push({ id: l.id, ctl: e.m === 1 ? player : -1, turn: state.turn, step: state.step });
+      return true;
+    }
+    case 'dmgCtl17': {
+      const l = LAST16;
+      const who = l?.kind === 'perm' ? CTL16.get(`perm:${l.id}`) : undefined;
+      if (who !== undefined) dealDamage(state, source, { kind: 'player', id: who }, e.n ?? 1);
+      return true;
+    }
+    case 'gainLki17': {
+      const l = LAST16;
+      const lki = e.m === 1 ? LAST_SAC17 : l?.kind === 'perm' ? LKI17.get(l.id) : undefined;
+      const x = l?.kind === 'perm' && e.m !== 1 ? findPerm(state, l.id) : undefined;
+      const v = x ? (e.s === 'power' ? power(x) : toughness(x)) : lki ? (e.s === 'power' ? lki.p : lki.t) : 0;
+      if (v > 0) {
+        p.life += v;
+        log(state, `${p.name} guadagna ${v} punti vita.`, player);
+      }
+      return true;
+    }
+    case 'dmgSac17': {
+      const v = e.s === 'power' ? LAST_SAC17.p : LAST_SAC17.t;
+      if (v <= 0) return true;
+      if (e.target) {
+        if (target) dealDamage(state, source, target, v);
+      } else for (const q of opponents(state, player)) dealDamage(state, source, { kind: 'player', id: q.id }, v);
+      return true;
+    }
+    case 'tapSelf17':
+    case 'untapSelf17': {
+      const x = findPerm(state, source.id);
+      if (x) x.tapped = e.id === 'tapSelf17';
+      return true;
+    }
+    case 'selfTop17': {
+      return resolveMore(state, player, source, C9X17('selfToTop'), undefined, item, undefined);
+    }
+    case 'oppPump17':
+      for (const x of state.battlefield) if (x.controller !== player && isCreature(x.obj)) addTemp(x, e.n ?? 0, e.m ?? 0);
+      return true;
+    case 'base17': {
+      const x = e.target ? tp() : findPerm(state, source.id);
+      if (x) bag(x).base17 = { p: e.n ?? 0, t: e.m ?? 0 };
+      return true;
+    }
+    case 'handToBf17': {
+      const cs = bestFirst(p.hand.filter((o) => castSpec16(o, String(e.s)) && !isType(o, 'Instant') && !isType(o, 'Sorcery')));
+      if (!cs.length) return true;
+      bag(source).h2b17 = e.m ?? 0;
+      pickCards11(state, player, source, 'handToBf17', cs, `quale carta metti sul campo dalla mano?`, 0, 1);
+      return true;
+    }
+    case 'wheelSelf17': {
+      const k = p.hand.length;
+      for (const o of [...p.hand]) discardObj(state, player, o);
+      drawCards(state, player, k);
+      return true;
+    }
+    case 'dig17': {
+      const d = JSON.parse(String(e.s)) as { spec: string; min: number; max: number; d: string; rest: string };
+      const top = p.library.slice(0, Math.max(0, e.n ?? 1));
+      if (!top.length) return true;
+      const cands = bestFirst(top.filter((o) => castSpec16(o, d.spec)));
+      bag(source).dig17 = { top: top.map((o) => o.id), d: d.d, rest: d.rest } as never;
+      const where = d.d === 'hand' ? 'in mano' : d.d === 'grave' ? 'nel cimitero' : 'sul campo';
+      log(state, `${p.name} guarda le prime ${top.length} carte del grimorio.`, player);
+      pickCards11(state, player, source, 'dig17', cands, `quali carte metti ${where}? (prime ${top.length}: ${top.map((o) => o.card.name).join(', ')}; le altre vanno ${d.rest === 'grave' ? 'nel cimitero' : 'in fondo'})`, d.min, d.max);
+      return true;
+    }
+    case 'subj17': {
+      const x = subj17(state, source, item, e.m === 1);
+      if (!x) return true;
+      const act = String(e.s);
+      if (act.endsWith('Eoc')) {
+        const s = st11(state);
+        s.eoc17 = [...((s.eoc17 ?? []) as unknown[]), { id: x.obj.id, act: act.slice(0, -3), player }];
+        return true;
+      }
+      if (act === 'destroy') destroy(state, x);
+      else if (act === 'exile') removePermanent(state, x, 'exile');
+      else if (act === 'tap') x.tapped = true;
+      else if (act === 'untap') x.tapped = false;
+      else if (act === 'bounce') removePermanent(state, x, 'hand');
+      else if (act === 'damage') dealDamage(state, source, { kind: 'perm', id: x.obj.id }, e.n ?? 1);
+      else if (act === 'pump') {
+        addTemp(x, e.n ?? 0, e.m ?? 0);
+        refreshAttachments(state);
+      }
+      return true;
+    }
+    case 'sacLater17': {
+      const x = findPerm(state, source.id);
+      if (!x) return true;
+      const s = st11(state);
+      if (e.s === 'eoc') s.eoc17 = [...((s.eoc17 ?? []) as unknown[]), { id: x.obj.id, act: 'sac', player }];
+      else s.end17 = [...((s.end17 ?? []) as unknown[]), { id: x.obj.id, act: e.s === 'exileEnd' ? 'exile' : 'sac', player: state.active }];
+      return true;
+    }
+    case 'switch17': {
+      const x = e.target ? tp() : findPerm(state, source.id);
+      if (x) {
+        bag(x).sw17 = !bag(x).sw17;
+        log(state, `${nm(state, x.obj)} scambia forza e costituzione.`, player);
+      }
+      return true;
+    }
+    case 'unblock17': {
+      const x = e.m === 1 ? findPerm(state, source.id) : LAST16?.kind === 'perm' ? findPerm(state, LAST16.id) : undefined;
+      if (x) restrict16(state, x, 'unblockable');
+      return true;
+    }
+    case 'noDefender17': {
+      const x = findPerm(state, source.id);
+      if (x) restrict16(state, x, 'lose:defender');
+      return true;
+    }
+    case 'protChoice17': {
+      const x = e.s === 'self' ? findPerm(state, source.id) : e.s === 'att' ? host16(state, source) : tp();
+      if (!x) return true;
+      const cols = ['W', 'U', 'B', 'R', 'G'] as Color[];
+      const freq = cols.map((c) => state.battlefield.filter((y) => y.controller !== x.controller && colorsOf(y.obj).includes(c)).length);
+      const best = freq.indexOf(Math.max(...freq));
+      askOpt10(state, player, source, { why: 'prot17', options: ['Bianco', 'Blu', 'Nero', 'Rosso', 'Verde'], min: 1, max: 1, ai: [best], ids: [x.obj.id] }, `protezione da quale colore per ${nm(state, x.obj)}?`);
+      return true;
+    }
+    case 'selfHit17': {
+      const x = tp();
+      if (x) dealDamage(state, x.obj, { kind: 'perm', id: x.obj.id }, power(x), hasKw(x.obj, 'deathtouch'));
+      return true;
+    }
+    case 'exileDie17': {
+      const l = LAST16;
+      const xs = l?.kind === 'perm' ? [findPerm(state, l.id)].filter((y): y is Permanent => !!y) : state.battlefield.filter((y) => y.damage > 0 && isCreature(y.obj));
+      for (const y of xs) bag(y.obj).exDie17 = state.turn;
+      return true;
+    }
+    case 'ctrMove17': {
+      const l = LAST16;
+      const o = l?.kind === 'stack' ? STACKOBJ17.get(l.id) : undefined;
+      if (!o) return true;
+      const owner = state.players[o.owner];
+      const i = owner.graveyard.indexOf(o);
+      if (i < 0) return true;
+      owner.graveyard.splice(i, 1);
+      if (e.s === 'exile') owner.exile.push(o);
+      else owner.library.unshift(o);
+      log(state, `${o.card.name} ${e.s === 'exile' ? 'viene esiliata' : 'torna in cima al grimorio'}.`, player);
+      return true;
+    }
+    case 'copySelf17': {
+      const orig = (source.x11?.orig10 as Card | undefined) ?? source.card;
+      for (let i = 0; i < (e.n ?? 1) * tokenMultiplier(state, player); i++) enterBattlefield(state, { id: state.nextId++, card: orig, owner: player, isCommander: false, isToken: true }, player);
+      log(state, `${p.name} crea ${e.n} copie di ${orig.name}.`, player);
+      return true;
+    }
+    case 'populate17': {
+      const toks = state.battlefield.filter((x) => x.controller === player && isCreature(x.obj) && (x.obj.token || x.obj.isToken));
+      if (!toks.length) return true;
+      if (p.isHuman && toks.length > 1) pickPerms11(state, player, source, 'populate17', toks, 'quale pedina copi?', 1, 1);
+      else populate17(state, player, [...toks].sort((a, b) => power(b) - power(a))[0]);
+      return true;
+    }
+    case 'graveSelf17': {
+      const owner = state.players[source.owner];
+      const i = owner.graveyard.indexOf(source);
+      if (i < 0) return true;
+      owner.graveyard.splice(i, 1);
+      if (e.m === 0) {
+        owner.hand.push(source);
+        log(state, `${source.card.name} torna in mano a ${owner.name}.`, player);
+      } else {
+        const x = enterBattlefield(state, source, owner.id);
+        if (e.m === 2) x.tapped = true;
+      }
+      return true;
+    }
+    case 'pumpOthers17': {
+      const kws = (e.s ? String(e.s).split(',').filter(Boolean) : []) as Keyword[];
+      for (const x of creaturesOf(state, player)) if (x.obj.id !== source.id) addTemp(x, e.n ?? 0, e.m ?? 0, kws);
+      refreshAttachments(state);
+      return true;
+    }
+    default:
+      return false;
+  }
+}
+
+function populate17(state: GameState, player: PlayerId, x: Permanent) {
+  const t = x.obj.token;
+  if (t) makeToken(state, player, x.obj.card.name.replace(/ \(pedina\)$/, ''), t.power, t.toughness, t.colors, t.keywords);
+  else enterBattlefield(state, { id: state.nextId++, card: x.obj.card, owner: player, isCommander: false, isToken: true }, player);
+  log(state, `${state.players[player].name} popola: copia di ${nm(state, x.obj)}.`, player);
+}
+
+function resolveOpt17(state: GameState, player: PlayerId, c: Choice & { kind: 'opt' }, picks: number[], src?: CardObject) {
+  const ids = (c.ids ?? []) as number[];
+  if (c.why === 'mayPay17' && src) {
+    const mc = src.x11?.mayPay17 as MayCost17 | undefined;
+    const k = picks[0] ?? 0;
+    if (mc && k > 0 && mayOk17(state, player, src, mc)) {
+      const pick = ids.length ? [[ids[k - 1]]] : undefined;
+      payMay17(state, player, src, mc, pick);
+      return;
+    }
+    // Non paga: il resto dell'effetto non avviene.
+    for (let i = state.stack.length - 1; i >= 0; i--) {
+      const it = state.stack[i];
+      if (it.source === src && it.kind === 'ability' && it.text.endsWith("il resto dell'effetto")) {
+        state.stack.splice(i, 1);
+        break;
+      }
+    }
+    log(state, `${state.players[player].name} non paga.`, player);
+    return;
+  }
+  if (c.why === 'dig17' && src) {
+    const d = src.x11?.dig17 as unknown as { top: number[]; d: string; rest: string } | undefined;
+    const p = state.players[player];
+    if (!d) return;
+    const chosen = picks.map((i) => ids[i]).filter((id) => d.top.includes(id));
+    const top = d.top.map((id) => p.library.find((o) => o.id === id)).filter((o): o is CardObject => !!o);
+    for (const o of top) p.library.splice(p.library.indexOf(o), 1);
+    const taken = top.filter((o) => chosen.includes(o.id));
+    const others = top.filter((o) => !chosen.includes(o.id));
+    for (const o of taken) {
+      if (d.d === 'hand') p.hand.push(o);
+      else if (d.d === 'grave') p.graveyard.push(o);
+      else {
+        const x = enterBattlefield(state, o, player);
+        if (d.d === 'bfT') x.tapped = true;
+      }
+    }
+    if (d.rest === 'grave') p.graveyard.push(...others);
+    else {
+      const r = rng(state);
+      r.shuffle(others);
+      saveRng(state, r);
+      p.library.push(...others);
+    }
+    if (taken.length) log(state, `${p.name} prende ${taken.map((o) => o.card.name).join(', ')}.`, player);
+    delete src.x11!.dig17;
+    return;
+  }
+  if (c.why === 'handToBf17' && src) {
+    const p = state.players[player];
+    const o = p.hand.find((x) => x.id === ids[picks[0] ?? -1]);
+    if (o && picks.length) {
+      p.hand.splice(p.hand.indexOf(o), 1);
+      const x = enterBattlefield(state, o, player);
+      if (src.x11?.h2b17) x.tapped = true;
+      log(state, `${p.name} mette ${o.card.name} sul campo dalla mano.`, player);
+    }
+    return;
+  }
+  if (c.why === 'prot17') {
+    const x = findPerm(state, ids[0]);
+    const col = (['W', 'U', 'B', 'R', 'G'] as Color[])[picks[0] ?? 0];
+    if (x && col) {
+      bag(x.obj).prot17 = col;
+      log(state, `${nm(state, x.obj)} ha protezione dal ${['bianco', 'blu', 'nero', 'rosso', 'verde'][picks[0] ?? 0]} fino a fine turno.`, player);
+    }
+  } else if (c.why === 'populate17') {
+    const x = findPerm(state, ids[picks[0] ?? 0]);
+    if (x) populate17(state, player, x);
+  }
+}
+
+// ————— Ondata 17: costi generali delle abilità attivate —————
+
+/** Un passo di scelta per pagare un costo: permanenti o carte tra cui sceglierne n. */
+export interface CostStep17 {
+  title: string;
+  perms?: number[];
+  cards?: CardObject[];
+  n: number;
+}
+
+function costPerms17(state: GameState, player: PlayerId, perm: Permanent, ab: ActivatedAbility, c: Cost17): Permanent[] {
+  const mine = state.battlefield.filter((x) => x.controller === player && !(c.other && x === perm) && castSpec16(x.obj, c.spec ?? ''));
+  if (c.k === 'tap') return mine.filter((x) => !x.tapped && !(ab.tap && x === perm));
+  if (c.k === 'rmAmong') return mine.filter((x) => ctrOf17(x, c.ctr!) > 0);
+  return mine;
+}
+
+function ctrOf17(x: Permanent, ctr: string): number {
+  if (ctr === '+1/+1') return Math.max(0, x.counters ?? 0);
+  if (ctr === '-1/-1') return Math.max(0, -(x.counters ?? 0));
+  return x.named?.[ctr] ?? 0;
+}
+
+function addCtr17(x: Permanent, ctr: string, d: number) {
+  if (ctr === '+1/+1') x.counters = (x.counters ?? 0) + d;
+  else if (ctr === '-1/-1') x.counters = (x.counters ?? 0) - d;
+  else (x.named ??= {})[ctr] = (x.named?.[ctr] ?? 0) + d;
+}
+
+function costCards17(state: GameState, player: PlayerId, c: Cost17): CardObject[] {
+  const p = state.players[player];
+  if (c.k === 'exileGrave') return p.graveyard.filter((o) => castSpec16(o, c.spec ?? ''));
+  if (c.k === 'discard') return p.hand.filter((o) => castSpec16(o, c.spec ?? ''));
+  return [];
+}
+
+const PERM17 = new Set(['sac', 'tap', 'bounce', 'exileYou', 'rmAmong']);
+const CARD17 = new Set(['exileGrave', 'discard']);
+
+/** Si possono pagare i costi dell'ondata 17? */
+function cost17Ok(state: GameState, player: PlayerId, perm: Permanent, ab: ActivatedAbility): boolean {
+  const p = state.players[player];
+  for (const c of ab.cost17 ?? []) {
+    if (PERM17.has(c.k)) {
+      const ps = costPerms17(state, player, perm, ab, c);
+      if (c.k === 'rmAmong' ? ps.reduce((s, x) => s + ctrOf17(x, c.ctr!), 0) < c.n : ps.length < c.n) return false;
+    } else if (CARD17.has(c.k)) {
+      if (costCards17(state, player, c).length < c.n) return false;
+    } else if (c.k === 'discardRandom' && p.hand.length < c.n) return false;
+    else if (c.k === 'rmAny' && Object.values(perm.named ?? {}).reduce((s, v) => s + Math.max(0, v), 0) + Math.abs(perm.counters ?? 0) < c.n) return false;
+    else if (c.k === 'ctrSelf' && ctrOf17(perm, c.ctr!) < c.n) return false;
+    else if (c.k === 'exert' && perm.x11?.exert17 === state.turn) return false;
+  }
+  return true;
+}
+
+const COST_NAME17: Record<string, string> = { sac: 'sacrificare', tap: 'TAPpare', bounce: 'far tornare in mano', exileYou: 'esiliare', rmAmong: 'da cui togliere un segnalino', exileGrave: 'esiliare dal cimitero', discard: 'scartare' };
+
+/** Le scelte che il giocatore deve fare per pagare i costi (una per parte di costo, in ordine). */
+export function costSteps17(state: GameState, player: PlayerId, perm: Permanent, ab: ActivatedAbility): CostStep17[] {
+  const out: CostStep17[] = [];
+  for (const c of ab.cost17 ?? []) {
+    const n = c.k === 'rmAmong' ? 1 : c.n;
+    const title = `${perm.obj.card.name}: scegli ${n === 1 ? '' : `${n} `}cosa ${COST_NAME17[c.k] ?? ''} per il costo`;
+    if (PERM17.has(c.k)) out.push({ title, perms: costPerms17(state, player, perm, ab, c).map((x) => x.obj.id), n });
+    else if (CARD17.has(c.k)) out.push({ title, cards: costCards17(state, player, c), n });
+  }
+  return out;
+}
+
+/** Controlla le scelte prima di pagare qualsiasi cosa. */
+function cost17Check(state: GameState, player: PlayerId, perm: Permanent, ab: ActivatedAbility, picks?: number[][]) {
+  if (!picks) return;
+  const steps = costSteps17(state, player, perm, ab);
+  steps.forEach((st, i) => {
+    const ids = picks[i] ?? [];
+    const pool = st.perms ?? st.cards!.map((o) => o.id);
+    if (new Set(ids).size !== ids.length || ids.length !== Math.min(st.n, pool.length) || ids.some((id) => !pool.includes(id))) throw new IllegalAction('Scelta non valida per il costo.');
+  });
+}
+
+/** Paga i costi dell'ondata 17 (con le scelte del giocatore, o le più economiche). */
+function payCost17(state: GameState, player: PlayerId, perm: Permanent, ab: ActivatedAbility, picks?: number[][]) {
+  const p = state.players[player];
+  let step = 0;
+  for (const c of ab.cost17 ?? []) {
+    const pick = PERM17.has(c.k) || CARD17.has(c.k) ? picks?.[step++] : undefined;
+    if (PERM17.has(c.k)) {
+      const cands = costPerms17(state, player, perm, ab, c);
+      const n = c.k === 'rmAmong' ? 1 : c.n;
+      let chosen = pick ? pick.map((id) => cands.find((x) => x.obj.id === id)).filter((x): x is Permanent => !!x) : [];
+      if (chosen.length < n) {
+        const rest = [...cands].filter((x) => !chosen.includes(x));
+        if (c.k === 'rmAmong') rest.sort((a, b) => ctrOf17(b, c.ctr!) - ctrOf17(a, c.ctr!));
+        while (chosen.length < n && rest.length) {
+          const x = c.k === 'rmAmong' ? rest[0] : c.k === 'tap' ? [...rest].sort((a, b) => power(a) - power(b))[0] : cheapest(state, rest)!;
+          chosen.push(x);
+          rest.splice(rest.indexOf(x), 1);
+        }
+      }
+      for (const x of chosen) {
+        if (c.k === 'sac') {
+          LAST_SAC10 = isCreature(x.obj) ? power(x) : 0;
+          LAST_SAC17 = { p: LAST_SAC10, t: isCreature(x.obj) ? toughness(x) : 0 };
+          log(state, `${p.name} sacrifica ${nm(state, x.obj)}.`, player);
+          sacrifice(state, x);
+        } else if (c.k === 'tap') x.tapped = true;
+        else if (c.k === 'bounce') removePermanent(state, x, 'hand');
+        else if (c.k === 'exileYou') removePermanent(state, x, 'exile');
+        else if (c.k === 'rmAmong') {
+          let left = c.n;
+          for (const y of [x, ...cands.filter((z) => z !== x)]) {
+            const d = Math.min(left, ctrOf17(y, c.ctr!));
+            addCtr17(y, c.ctr!, -d);
+            left -= d;
+            if (!left) break;
+          }
+        }
+      }
+      if (c.k === 'tap' && chosen.length) log(state, `${p.name} TAPpa ${chosen.map((x) => nm(state, x.obj)).join(', ')}.`, player);
+      if (c.k === 'bounce' && chosen.length) log(state, `${p.name} riprende in mano ${chosen.map((x) => nm(state, x.obj)).join(', ')}.`, player);
+    } else if (CARD17.has(c.k)) {
+      const cands = costCards17(state, player, c);
+      const chosen = pick ? pick.map((id) => cands.find((o) => o.id === id)).filter((o): o is CardObject => !!o) : [];
+      while (chosen.length < c.n) {
+        const lands = state.battlefield.filter((x) => x.controller === player && isLand(x.obj)).length;
+        const rest = cands.filter((o) => !chosen.includes(o)).sort((a, b) => (c.k === 'discard' ? discardValue(a, lands) - discardValue(b, lands) : a.card.cmc - b.card.cmc));
+        if (!rest.length) break;
+        chosen.push(rest[0]);
+      }
+      for (const o of chosen) {
+        if (c.k === 'discard') discardObj(state, player, o);
+        else {
+          p.graveyard.splice(p.graveyard.indexOf(o), 1);
+          p.exile.push(o);
+        }
+      }
+      if (c.k === 'exileGrave') log(state, `${p.name} esilia dal cimitero ${chosen.map((o) => o.card.name).join(', ')}.`, player);
+    } else if (c.k === 'discardRandom') {
+      const r = rng(state);
+      for (let i = 0; i < c.n && p.hand.length; i++) discardObj(state, player, p.hand[r.int(p.hand.length)]);
+      saveRng(state, r);
+    } else if (c.k === 'discardHand') for (const o of [...p.hand]) discardObj(state, player, o);
+    else if (c.k === 'mill') {
+      const milled = p.library.splice(0, c.n);
+      p.graveyard.push(...milled);
+      log(state, `${p.name} macina ${milled.length} ${milled.length === 1 ? 'carta' : 'carte'}.`, player);
+    } else if (c.k === 'ctrSelf') addCtr17(perm, c.ctr!, -c.n);
+    else if (c.k === 'rmAny') {
+      let left = c.n;
+      for (const k of Object.keys(perm.named ?? {})) {
+        const d = Math.min(left, Math.max(0, perm.named![k]));
+        perm.named![k] -= d;
+        left -= d;
+      }
+      if (left && perm.counters) perm.counters += perm.counters > 0 ? -Math.min(left, perm.counters) : Math.min(left, -perm.counters);
+    } else if (c.k === 'selfBounce') removePermanent(state, perm, 'hand');
+    else if (c.k === 'sacSelf') {
+      if (findPerm(state, perm.obj.id)) sacrifice(state, perm);
+    }
+    else if (c.k === 'exert') {
+      bag(perm).exert17 = state.turn;
+      bag(perm).noUntap14 = true;
+    }
+  }
+}
+
+// ————— Ondata 17: costi facoltativi ("you may pay … If you do, …") —————
+
+let STOP17 = false;
+
+/** Un permanente finto per i costi di una magia o di una fonte che non è sul campo. */
+function costHost17(state: GameState, player: PlayerId, source: CardObject): Permanent {
+  return findPerm(state, source.id) ?? ({ obj: source, controller: player, tapped: false } as unknown as Permanent);
+}
+
+const NOAB17 = { tap: false } as ActivatedAbility;
+
+function mayOk17(state: GameState, player: PlayerId, source: CardObject, mc: MayCost17): boolean {
+  const p = state.players[player];
+  if (mc.mana && !planPayment(state, player, parseCost(mc.mana))) return false;
+  if (mc.life && p.life < mc.life) return false;
+  if (mc.energy && (p.energy ?? 0) < mc.energy) return false;
+  if (mc.cost17?.some((c) => c.k === 'sacSelf') && !findPerm(state, source.id)) return false;
+  return !mc.cost17 || cost17Ok(state, player, costHost17(state, player, source), { ...NOAB17, cost17: mc.cost17 });
+}
+
+function payMay17(state: GameState, player: PlayerId, source: CardObject, mc: MayCost17, picks?: number[][]) {
+  const p = state.players[player];
+  if (mc.mana) pay(state, player, planPayment(state, player, parseCost(mc.mana))!);
+  if (mc.life) p.life -= mc.life;
+  if (mc.energy) p.energy = (p.energy ?? 0) - mc.energy;
+  if (mc.cost17) payCost17(state, player, costHost17(state, player, source), { ...NOAB17, cost17: mc.cost17 }, picks);
+  log(state, `${p.name} paga il costo di ${source.card.name}.`, player);
+}
+
+function mayPay17(state: GameState, player: PlayerId, source: CardObject, mc: MayCost17) {
+  const p = state.players[player];
+  if (!mayOk17(state, player, source, mc)) {
+    STOP17 = true;
+    return;
+  }
+  const what = [mc.mana, mc.life && `${mc.life} punti vita`, mc.energy && `${mc.energy} energia`].filter(Boolean).join(' e ');
+  if (p.isHuman) {
+    const steps = mc.cost17 ? costSteps17(state, player, costHost17(state, player, source), { ...NOAB17, cost17: mc.cost17 }) : [];
+    bag(source).mayPay17 = mc as never;
+    if (steps.length === 1 && steps[0].n === 1) {
+      const st = steps[0];
+      const ids = st.perms ?? st.cards!.map((o) => o.id);
+      const names = st.perms ? st.perms.map((id) => nm(state, findPerm(state, id)!.obj)) : st.cards!.map((o) => o.card.name);
+      askOpt10(state, player, source, { why: 'mayPay17', options: ['Non farlo', ...names], min: 1, max: 1, ai: [0], ids }, `${st.title.replace(/ per il costo$/, '')}${what ? ` (e paghi ${what})` : ''}, oppure non farlo?`);
+    } else askOpt10(state, player, source, { why: 'mayPay17', options: ['Non farlo', what ? `Paga ${what}` : 'Sì, fallo'], min: 1, max: 1, ai: [0] }, `paghi il costo${what ? ` (${what})` : ''}?`);
+    return;
+  }
+  // IA: paga mana, vita (se ne ha abbastanza) e costi leggeri; sacrifica solo pedine.
+  const heavy = mc.cost17?.some((c) => c.k === 'sac' || c.k === 'bounce' || c.k === 'exileYou' || c.k === 'sacSelf');
+  const tokenOnly = mc.cost17?.every((c) => c.k !== 'sac' || costPerms17(state, player, costHost17(state, player, source), NOAB17, c).some((x) => x.obj.token || x.obj.isToken));
+  const ok = (!mc.life || p.life - mc.life >= 10) && (!heavy || (tokenOnly && !mc.cost17!.some((c) => c.k === 'sacSelf' || c.k === 'bounce' || c.k === 'exileYou')));
+  if (!ok) {
+    STOP17 = true;
+    return;
+  }
+  payMay17(state, player, source, mc);
+}
+
+const C9X17 = (id: string): Effect => ({ kind: 'c9', id }) as Effect;
+
+/** Ondata 17: forza e costituzione dei bersagli e dell'ultima creatura sacrificata (ultima informazione nota). */
+const LKI17 = new Map<number, { p: number; t: number }>();
+let LAST_SAC17 = { p: 0, t: 0 };

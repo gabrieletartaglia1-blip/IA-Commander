@@ -287,6 +287,8 @@ export type Action =
       x?: number;
       /** Carte della mano scartate per il costo (scelte dal giocatore). */
       discard13?: number[];
+      /** Ondata 17: le scelte per i costi (una lista per ogni passo di costSteps17). */
+      cost17?: number[][];
     }
   | { type: 'mulligan' }
   /** Tiene la mano mettendo in fondo le carte indicate (una per ogni mulligan dopo il primo). */

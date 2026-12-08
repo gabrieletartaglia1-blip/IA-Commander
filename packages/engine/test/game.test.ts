@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Card } from '@iac/cards';
 import {
-  transmutableCards, preparedSpells, initiative12, destroy, hasKw, isLand, isType, refreshAttachments, faceOptions15,
+  costSteps17, transmutableCards, preparedSpells, initiative12, destroy, hasKw, isLand, isType, refreshAttachments, faceOptions15,
   activatableAbilities, canBlock, landsAllowed, checkStateBased, keywords, legalTargets, castableCards, createGame, creaturesOf, decide, findPerm, isCreature, manaChoices, maxX, modeCount, perform, planPayment, parseCost, power, randomDeck, runAI, scriptFor,
   type CardObject, type GameState, type PlayerSetup,
 } from '../src/index.ts';
@@ -2929,5 +2929,115 @@ describe('ondata 16 (controllore)', () => {
     perform(g, 0, { type: 'cast', card: s.id, targets: [{ kind: 'perm', id: o.id }] });
     for (let i = 0; i < 20 && g.stack.length; i++) perform(g, g.waitingFor, g.stack.at(-1)!.controller === g.waitingFor ? { type: 'resolve' } : { type: 'pass' });
     expect([g.players[0].life, g.players[1].life]).toEqual([40, 38]);
+  });
+});
+
+describe('ondata 17 (costi)', () => {
+  const obj = (g: GameState, cd: Card, owner = 0): CardObject => ({ id: g.nextId++, card: cd, owner, isCommander: false });
+  const onField = (g: GameState, cd: Card, owner = 0) => {
+    const o = obj(g, cd, owner);
+    g.battlefield.push({ obj: o, controller: owner, tapped: false, enteredTurn: 0, damage: 0, deathtouched: false });
+    return o;
+  };
+  const resolveAll = (g: GameState) => {
+    for (let i = 0; i < 50 && g.stack.length && !g.stack.at(-1)!.choice; i++) perform(g, g.waitingFor, g.stack.at(-1)!.controller === g.waitingFor ? { type: 'resolve' } : { type: 'pass' });
+  };
+  const bear = (name = 'Orso', extra: Partial<Card> = {}) => card({ name, manaCost: '{1}{G}', cmc: 2, typeLine: 'Creature — Bear', oracleText: '', power: '2', toughness: '2', ...extra });
+
+  it('riconosce i costi nuovi', () => {
+    const lines: [string, string][] = [
+      ['Creature — Human', 'Sacrifice two other creatures: Put an indestructible counter on Prova.'],
+      ['Creature — Elf', 'Tap two untapped Elves you control: Add one mana of any color.'],
+      ['Enchantment', '{1}{G}, Exile two cards from your graveyard: Create a 2/2 green Bear creature token.'],
+      ['Creature — Human', '{1}, Discard a card at random: Put a +1/+1 counter on target creature.'],
+      ['Creature — Human', 'Channel — {1}{G}, Discard Prova: Target creature gets +3/+3 and gains reach until end of turn.'],
+      ['Creature — Human', 'Whenever Prova attacks, you may sacrifice another creature or artifact. If you do, draw a card.'],
+      ['Creature — Human', '{1}{W}, Exile Prova from your graveyard: Create a 1/1 white Spirit creature token with flying. Activate only as a sorcery.'],
+    ];
+    const bad = lines.flatMap(([typeLine, oracleText]) => scriptFor(card({ name: 'Prova', typeLine, oracleText, power: '2', toughness: '2' })).unsupported);
+    expect(bad).toEqual([]);
+  });
+
+  it('sacrifica due altre creature scelte dal giocatore', () => {
+    const g = emptyGame();
+    const z = onField(g, card({ name: 'Prova', typeLine: 'Creature — Human', oracleText: 'Sacrifice two other creatures: Draw a card.', power: '2', toughness: '2' }));
+    const a = onField(g, bear('A'));
+    onField(g, bear('B'));
+    const c = onField(g, bear('C'));
+    const perm = g.battlefield.find((x) => x.obj === z)!;
+    const ab = scriptFor(z.card).activated[0];
+    expect(costSteps17(g, 0, perm, ab)[0].n).toBe(2);
+    expect(() => perform(g, 0, { type: 'activate', perm: z.id, ability: 0, cost17: [[a.id, z.id]] })).toThrow();
+    perform(g, 0, { type: 'activate', perm: z.id, ability: 0, cost17: [[a.id, c.id]] });
+    expect(g.battlefield.filter((x) => isCreature(x.obj)).map((x) => x.obj.card.name).sort()).toEqual(['B', 'Prova']);
+    resolveAll(g);
+    expect(g.players[0].hand.length).toBe(1);
+  });
+
+  it('"puoi sacrificare… se lo fai": il giocatore sceglie o rifiuta', () => {
+    for (const answer of [0, 1]) {
+      const g = emptyGame();
+      g.players[0].isHuman = true;
+      const v = onField(g, bear('Vittima'));
+      const s = obj(g, card({ name: 'Prova', manaCost: '{0}', cmc: 0, typeLine: 'Artifact', oracleText: 'When Prova enters, you may sacrifice another creature. If you do, draw two cards.' }));
+      g.players[0].hand.push(s);
+      perform(g, 0, { type: 'cast', card: s.id, targets: [] });
+      resolveAll(g);
+      expect(g.stack.at(-1)?.choice?.kind).toBe('opt');
+      perform(g, 0, { type: 'resolve', pick: [answer] });
+      resolveAll(g);
+      expect(g.players[0].hand.length).toBe(answer ? 2 : 0);
+      expect(!!g.battlefield.find((x) => x.obj === v)).toBe(!answer);
+    }
+  });
+
+  it('guarda le prime quattro carte: il giocatore sceglie una creatura, il resto in fondo', () => {
+    const g = emptyGame();
+    g.players[0].isHuman = true;
+    const lib = g.players[0].library;
+    const top4 = lib.slice(0, 4);
+    top4[2].card = bear('Scelta');
+    const s = obj(g, card({ name: 'Prova', manaCost: '{0}', cmc: 0, typeLine: 'Sorcery', oracleText: 'Look at the top four cards of your library. You may reveal a creature card with power 2 or less from among them and put it into your hand. Put the rest on the bottom of your library in a random order.' }));
+    g.players[0].hand.push(s);
+    perform(g, 0, { type: 'cast', card: s.id, targets: [] });
+    resolveAll(g);
+    const ch = g.stack.at(-1)?.choice as { options: string[] };
+    expect(ch.options).toEqual(['Scelta']);
+    perform(g, 0, { type: 'resolve', pick: [0] });
+    expect(g.players[0].hand.map((o) => o.card.name)).toEqual(['Scelta']);
+    expect(lib.slice(-3).every((o) => top4.includes(o))).toBe(true);
+  });
+
+  it('esilia e torna alla fine del turno', () => {
+    const g = emptyGame();
+    const v = onField(g, bear('Viaggiatore'), 1);
+    const s = obj(g, card({ name: 'Prova', manaCost: '{0}', cmc: 0, typeLine: 'Instant', oracleText: 'Exile target creature. Return that card to the battlefield under its owner\'s control at the beginning of the next end step.' }));
+    g.players[0].hand.push(s);
+    perform(g, 0, { type: 'cast', card: s.id, targets: [{ kind: 'perm', id: v.id }] });
+    resolveAll(g);
+    expect(g.battlefield.some((x) => x.obj === v)).toBe(false);
+    for (let i = 0; i < 30 && g.step !== 'end'; i++) perform(g, g.waitingFor, g.stack.length ? { type: 'pass' } : { type: 'endTurn' });
+    expect(g.battlefield.find((x) => x.obj === v)?.controller).toBe(1);
+  });
+
+  it('Esaurire: una volta sola', () => {
+    const g = emptyGame();
+    const z = onField(g, card({ name: 'Prova', typeLine: 'Creature — Human', oracleText: 'Exhaust — {0}: Draw a card.', power: '2', toughness: '2' }));
+    const perm = g.battlefield.find((x) => x.obj === z)!;
+    expect(activatableAbilities(g, 0, perm).length).toBe(1);
+    perform(g, 0, { type: 'activate', perm: z.id, ability: 0 });
+    resolveAll(g);
+    expect(activatableAbilities(g, 0, perm).length).toBe(0);
+  });
+
+  it('canalizzare generico dalla mano', () => {
+    const g = emptyGame();
+    for (let i = 0; i < 2; i++) put(g, 0, 'Forest');
+    const o = obj(g, card({ name: 'Prova', manaCost: '{3}{G}', cmc: 4, typeLine: 'Creature — Spirit', oracleText: 'Channel — {1}{G}, Discard Prova: You gain 4 life.', power: '4', toughness: '4' }));
+    g.players[0].hand.push(o);
+    perform(g, 0, { type: 'channel', card: o.id });
+    resolveAll(g);
+    expect(g.players[0].life).toBe(44);
+    expect(g.players[0].graveyard).toContain(o);
   });
 });

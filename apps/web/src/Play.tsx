@@ -71,6 +71,7 @@ import {
   addCostSacArtifact13,
   addCostUsable11,
   maxActX11,
+  costSteps17,
   extraCombats11,
   initiative12,
 } from '@iac/engine';
@@ -183,7 +184,7 @@ type Mode =
       effects: Effect[];
       chosen: TargetRef[];
       resolving?: boolean;
-      activation?: { perm: number; index: number; choose?: number[]; x?: number; discard13?: number[] };
+      activation?: { perm: number; index: number; choose?: number[]; x?: number; discard13?: number[]; cost17?: number[][] };
       castMode?: number;
       /** Scelte del lancio: X e kicker. */
       cast?: CastOpts;
@@ -201,7 +202,7 @@ type Mode =
   | { kind: 'block'; blocks: Block[]; selected?: number }
   | { kind: 'discard'; cards: number[] }
   /** Scegli dei tuoi permanenti per pagare un costo: chi equipaggia, chi va in stazione, cosa sacrificare. */
-  | { kind: 'pick'; title: string; cands: number[]; chosen: number[]; /** Forza totale richiesta (Equipaggio); senza: se ne sceglie uno. */ power?: number; done: (ids: number[]) => void; /** Si può non scegliere niente. */ skip?: () => void }
+  | { kind: 'pick'; title: string; cands: number[]; chosen: number[]; /** Forza totale richiesta (Equipaggio); senza: se ne sceglie uno. */ power?: number; /** Ondata 17: quanti sceglierne. */ count?: number; done: (ids: number[]) => void; /** Si può non scegliere niente. */ skip?: () => void }
   /** Scegli delle carte da un elenco (cimitero, grimorio, mano). */
   | { kind: 'cardPick'; title: string; cards: CardObject[]; n: number; chosen: number[]; done: (ids: number[]) => void }
   /** Abilità −X di un planeswalker: scegli X. */
@@ -431,7 +432,7 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
     if (mode.kind !== 'target') return;
     const chosen = [...mode.chosen, t];
     if (chosen.length === mode.effects.length) {
-      if (mode.activation) act({ type: 'activate', perm: mode.activation.perm, ability: mode.activation.index, targets: chosen, ...(mode.activation.choose && { choose: mode.activation.choose }), ...(mode.activation.x !== undefined && { x: mode.activation.x }), ...(mode.activation.discard13 && { discard13: mode.activation.discard13 }) });
+      if (mode.activation) act({ type: 'activate', perm: mode.activation.perm, ability: mode.activation.index, targets: chosen, ...(mode.activation.choose && { choose: mode.activation.choose }), ...(mode.activation.x !== undefined && { x: mode.activation.x }), ...(mode.activation.discard13 && { discard13: mode.activation.discard13 }), ...(mode.activation.cost17 && { cost17: mode.activation.cost17 }) });
       else if (mode.resolving) act({ type: 'resolve', targets: chosen, ...(mode.resolveMode !== undefined && { mode: mode.resolveMode }) });
       else act({ type: 'cast', card: mode.obj.id, targets: chosen, ...castFields(mode.castMode, mode.cast ?? {}) });
     }
@@ -458,25 +459,40 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
     else act({ type: 'resolve', mode: m });
   };
 
-  const activate = (perm: Permanent, index: number, ability: ActivatedAbility, choose?: number[], x?: number, discard13?: number[]) => {
+  const activate = (perm: Permanent, index: number, ability: ActivatedAbility, choose?: number[], x?: number, discard13?: number[], cost17?: number[][]) => {
     const name = perm.obj.card.name;
+    if (ability.cost17 && !cost17) {
+      // Ondata 17: una scelta per ogni parte del costo (sacrificare, TAPpare, esiliare dal cimitero…).
+      const steps = costSteps17(s, ME, perm, ability);
+      const run = (i: number, acc: number[][]): void => {
+        if (i >= steps.length) return activate(perm, index, ability, choose, x, discard13, acc);
+        const st = steps[i];
+        const pool = st.perms ?? st.cards!.map((o) => o.id);
+        if (pool.length <= st.n) return run(i + 1, [...acc, pool]);
+        const done = (ids: number[]) => run(i + 1, [...acc, ids]);
+        if (st.perms) return setMode({ kind: 'pick', title: st.title, cands: st.perms, chosen: [], count: st.n, done });
+        return setMode({ kind: 'cardPick', title: st.title, cards: st.cards!, n: st.n, chosen: [], done });
+      };
+      return run(0, []);
+    }
+    const c17 = cost17 ? { cost17 } : {};
     if (ability.discard > 0 && !discard13 && me.hand.length > ability.discard) {
       const n = ability.discard;
-      return setMode({ kind: 'cardPick', title: `${name}: scegli ${n === 1 ? 'la carta' : `${n} carte`} da scartare per il costo`, cards: me.hand, n, chosen: [], done: (ids) => activate(perm, index, ability, choose, x, ids) });
+      return setMode({ kind: 'cardPick', title: `${name}: scegli ${n === 1 ? 'la carta' : `${n} carte`} da scartare per il costo`, cards: me.hand, n, chosen: [], done: (ids) => activate(perm, index, ability, choose, x, ids, cost17) });
     }
     const d13 = discard13?.length ? { discard13 } : {};
     if (ability.loyaltyX && x === undefined) return setMode({ kind: 'loyaltyX', perm, index, ability, x: perm.loyalty ?? 0 });
     if (ability.x11 && x === undefined) return setMode({ kind: 'loyaltyX', perm, index, ability, x: maxActX11(s, ME, perm, ability) });
     if (!choose) {
-      const next = (ids: number[]) => activate(perm, index, ability, ids, x, discard13);
+      const next = (ids: number[]) => activate(perm, index, ability, ids, x, discard13, cost17);
       if (ability.crew !== undefined)
         return setMode({ kind: 'pick', title: `${name}: scegli chi equipaggia (forza totale ${ability.crew} o più)`, cands: stationCandidates(s, perm).map((p) => p.obj.id), chosen: [], power: ability.crew, done: next });
       if (ability.station) return setMode({ kind: 'pick', title: `${name}: scegli la creatura da mettere in stazione`, cands: stationCandidates(s, perm).map((p) => p.obj.id), chosen: [], done: next });
       if (ability.sacCost) return setMode({ kind: 'pick', title: `${name}: scegli cosa sacrificare`, cands: sacrificeCandidates(s, ME, ability.sacCost, perm).map((p) => p.obj.id), chosen: [], done: next });
     }
     const needs = ability.effects.filter(effectNeedsTarget);
-    if (needs.length) setMode({ kind: 'target', obj: perm.obj, effects: needs, chosen: [], activation: { perm: perm.obj.id, index, ...(choose && { choose }), ...(x !== undefined && { x }), ...d13 } });
-    else act({ type: 'activate', perm: perm.obj.id, ability: index, ...(choose && { choose }), ...(x !== undefined && { x }), ...d13 });
+    if (needs.length) setMode({ kind: 'target', obj: perm.obj, effects: needs, chosen: [], activation: { perm: perm.obj.id, index, ...(choose && { choose }), ...(x !== undefined && { x }), ...d13, ...c17 } });
+    else act({ type: 'activate', perm: perm.obj.id, ability: index, ...(choose && { choose }), ...(x !== undefined && { x }), ...d13, ...c17 });
   };
 
   const currentEffect = mode.kind === 'target' ? mode.effects[mode.chosen.length] : undefined;
@@ -489,8 +505,9 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
   const clickPerm = (p: Permanent) => {
     if (mode.kind === 'pick') {
       if (!mode.cands.includes(p.obj.id)) return;
-      if (mode.power === undefined) return mode.done([p.obj.id]);
+      if (mode.power === undefined && (mode.count ?? 1) <= 1) return mode.done([p.obj.id]);
       const has = mode.chosen.includes(p.obj.id);
+      if (mode.count !== undefined && !has && mode.chosen.length + 1 >= mode.count) return mode.done([...mode.chosen, p.obj.id]);
       setMode({ ...mode, chosen: has ? mode.chosen.filter((x) => x !== p.obj.id) : [...mode.chosen, p.obj.id] });
       return;
     }
@@ -1072,7 +1089,7 @@ function Controls({
     return (
       <>
         <span>
-          <b>{mode.title}</b>. Clicca {mode.power !== undefined ? 'le creature evidenziate' : 'un permanente evidenziato'}.
+          <b>{mode.title}</b>. Clicca {mode.power !== undefined ? 'le creature evidenziate' : (mode.count ?? 1) > 1 ? `${mode.count} permanenti evidenziati (${mode.chosen.length}/${mode.count})` : 'un permanente evidenziato'}.
           {mode.power !== undefined && ` Forza scelta: ${tot}/${mode.power}.`}
           {!mode.cands.length && ' Non hai niente di adatto.'}
         </span>
