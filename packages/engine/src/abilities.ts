@@ -189,6 +189,8 @@ export interface SelfStatics {
   cantBlock?: boolean;
   unblockable?: boolean;
   mustAttack?: boolean;
+  /** Ondata 21: "blocks each combat if able". */
+  mustBlock21?: boolean;
   noUntap?: boolean;
   bushido?: number;
   toxic?: number;
@@ -728,6 +730,8 @@ export interface CardScript {
   entCtr21?: { k: string; n: number }[];
   /** Ondata 21: "~ doesn't untap during your untap step if it has a depletion counter on it". */
   noUntapCtr21?: string;
+  /** Ondata 21: "Your opponents can't gain life". */
+  oppNoGain21?: boolean;
   /** Ondata 21: Torpor Orb. */
   torpor21?: boolean;
   /** Ondata 21: "If ~ would die, exile it instead". */
@@ -2080,6 +2084,7 @@ export function scriptFor(card: Card): CardScript {
     if (l0 === "~ can't attack") { st.atkIf20 = 'never20'; return; }
     if (l0 === "~ can't be blocked") { st.unblockable = true; return; }
     if (l0 === '~ attacks each combat if able') { st.mustAttack = true; return; }
+    if (l0 === '~ blocks each combat if able') { st.mustBlock21 = true; return; }
     if (l0 === "~ doesn't untap during your untap step") { st.noUntap = true; return; }
     if (l0 === 'You may choose not to untap ~ during your untap step') return;
     if (l0 === 'You may look at the top card of your library any time') return;
@@ -2801,6 +2806,11 @@ function parseMana9(l: string): ManaAbility | undefined {
   }
   if ((m = /^\{T\}: Add \{C\}\. If you control an Urza's .+? and an Urza's .+?, add ((?:\{C\})+) instead$/.exec(line))) return { genericCost: 0, produces: [['C']], tron: m[1].length / 3 };
   if ((m = /^\{T\}: Add one mana of any color among (legendary creatures and planeswalkers|legendary permanents) you control$/.exec(line))) return { genericCost: 0, produces: [[...COLORS]], among: m[1] };
+  if ((m = /^\{T\}: Add (two|three|four|five) mana in any combination of (colors|\{[WUBRGC]\}(?:, \{[WUBRGC]\})*,? and\/or \{[WUBRGC]\})$/.exec(line))) {
+    const n = ({ two: 2, three: 3, four: 4, five: 5 } as Record<string, number>)[m[1]];
+    const cs = m[2] === 'colors' ? [...COLORS] : ([...m[2].matchAll(/\{([WUBRGC])\}/g)].map((x) => x[1]) as ManaSymbol[]);
+    return { genericCost: 0, produces: Array.from({ length: n }, () => [...cs]) };
+  }
   if ((m = /^\{T\}: Add \{C\}\{C\}\. Activate only if you control (five or more lands)$/.exec(line))) return { genericCost: 0, produces: [['C'], ['C']], requires: m[1] };
   return undefined;
 }
@@ -2901,6 +2911,8 @@ function handleLine9(script: CardScript, l0: string, isSpell: boolean): boolean 
   if (/^Artifacts and creatures your opponents control enter tapped$/.test(l0)) { w9().oppEnterTapped = 'artifactsCreatures'; return true; }
   if (/^Each player can't cast more than one spell each turn$/.test(l0)) { script.oneSpell20 = true; return true; }
   if (/^If ~ would die, exile it instead$/.test(l0)) { script.dieEx21 = true; return true; }
+  if (/^Your opponents can't gain life$/.test(l0)) { script.oppNoGain21 = true; return true; }
+  if (/^~ attacks or blocks each combat if able$/.test(l0)) { script.statics.mustAttack = true; script.statics.mustBlock21 = true; return true; }
   if ((m = /^Enchanted land is (?:a|an) (Plains|Island|Swamp|Mountain|Forest)$/.exec(l0))) { script.encLand21 = m[1]; return true; }
   if ((m = /^(Nonbasic lands|All (?:Plains|Islands|Swamps|Mountains|Forests)) are (Plains|Islands|Swamps|Mountains|Forests)$/.exec(l0))) {
     const sp = m[1] === 'Nonbasic lands' ? 'nonbasic land' : m[1].slice(4).replace(/s$/, '');
@@ -5949,6 +5961,19 @@ function parse19b(s: string): Effect[] | undefined {
     const f1 = filterFrom(m[1]);
     const f2 = filterFrom(m[2] ? `another ${m[3]}` : m[3]);
     if (f1 && f2) return [{ kind: 'pump', power: 0, toughness: 0, keywords: [], target: f1 }, { kind: 'fight', target: f2 }];
+  }
+  if (/^Exchange life totals with target (?:opponent|player)$/.test(s)) return [C9('swapLife21', { target: /opponent$/.test(s) ? 'opponent' : 'player' })];
+  if (/^Creatures you control can't be blocked this turn$/.test(s)) return [C9('unblAll21')];
+  if (/^Each player discards their hand$/.test(s)) return [C9('discHandAll21')];
+  if (/^Return all creature cards from your graveyard to the battlefield$/.test(s)) return [C9('massRean21')];
+  if (/^Put a \+1\/\+1 counter on each creature target (?:player|opponent) controls$/.test(s)) return [C9('ctrEachT21', { target: /opponent controls$/.test(s) ? 'opponent' : 'player' })];
+  if ((m = /^Double (~'s|its|that creature's) power(?: and toughness)? until end of turn$/.exec(s))) return [C9('dblPow21', { m: m[1] === "~'s" ? 1 : 2, ...(/toughness/.test(s) && { s: 'pt' }) })];
+  if ((m = /^Two target (.+? each .+)$/.exec(s))) {
+    const r = parseEffectSentence(`Up to two target ${m[1]}`);
+    if (r?.length === 1 && r[0].kind === 'c9' && r[0].id === 'multiT18') {
+      const d = JSON.parse(String(r[0].s));
+      return [{ ...r[0], s: JSON.stringify({ ...d, upTo: false }) }];
+    }
   }
   if ((m = /^You lose half your life, rounded (up|down)$/.exec(s))) return [C9('halfLife21', { m: m[1] === 'up' ? 1 : 0 })];
   if ((m = /^Target (player|opponent) takes an extra turn after this one$/.exec(s))) return [C9('xturn21', { target: m[1] as 'player' | 'opponent' })];

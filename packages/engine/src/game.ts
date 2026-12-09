@@ -3855,7 +3855,7 @@ function resolveEffects(state: GameState, player: PlayerId, source: CardObject, 
 
 function gainLife(state: GameState, player: PlayerId, n: number) {
   const p = state.players[player];
-  if (noGain14(state)) return;
+  if (noGain14(state) || oppNoGain21(state, player)) return;
   if (st11(state)[`noGain19:${player}`] === state.turn) return;
   n = lifePlus15(state, player, n);
   n *= 2 ** w9Perms(state, player, (f) => f.doubleLifeGain).length;
@@ -4406,13 +4406,13 @@ export function dealDamage(state: GameState, source: CardObject, target: TargetR
     if (isType(perm.obj, 'Battle')) {
       perm.defense = (perm.defense ?? 0) - n;
       log(state, `${nm(state, source)} infligge ${n} danni a ${nm(state, perm.obj)} (difesa ${Math.max(0, perm.defense)}).`);
-      if (lifelinkController !== undefined && !noGain14(state)) state.players[lifelinkController].life += lifePlus15(state, lifelinkController, n);
+      if (lifelinkController !== undefined && !noGain14(state) && !oppNoGain21(state, lifelinkController)) state.players[lifelinkController].life += lifePlus15(state, lifelinkController, n);
       return;
     }
     if (isType(perm.obj, 'Planeswalker') && !isCreature(perm.obj)) {
       perm.loyalty = (perm.loyalty ?? 0) - n;
       log(state, `${nm(state, source)} infligge ${n} danni a ${nm(state, perm.obj)} (fedeltà ${Math.max(0, perm.loyalty)}).`);
-      if (lifelinkController !== undefined && !noGain14(state)) state.players[lifelinkController].life += lifePlus15(state, lifelinkController, n);
+      if (lifelinkController !== undefined && !noGain14(state) && !oppNoGain21(state, lifelinkController)) state.players[lifelinkController].life += lifePlus15(state, lifelinkController, n);
       return;
     }
     if (infect || hasKw(source, 'wither')) {
@@ -4420,7 +4420,7 @@ export function dealDamage(state: GameState, source: CardObject, target: TargetR
       perm.counters = (perm.counters ?? 0) - n;
       if (deathtouch) perm.deathtouched = true;
       log(state, `${nm(state, source)} mette ${n} segnalini -1/-1 su ${nm(state, perm.obj)}.`);
-      if (lifelinkController !== undefined && !noGain14(state)) state.players[lifelinkController].life += lifePlus15(state, lifelinkController, n);
+      if (lifelinkController !== undefined && !noGain14(state) && !oppNoGain21(state, lifelinkController)) state.players[lifelinkController].life += lifePlus15(state, lifelinkController, n);
       return;
     }
     perm.damage += n;
@@ -4428,7 +4428,7 @@ export function dealDamage(state: GameState, source: CardObject, target: TargetR
     log(state, `${nm(state, source)} infligge ${n} danni a ${nm(state, perm.obj)}.`);
   }
   dmg16(state, source, target, n);
-  if (lifelinkController !== undefined && !noGain14(state)) state.players[lifelinkController].life += lifePlus15(state, lifelinkController, n);
+  if (lifelinkController !== undefined && !noGain14(state) && !oppNoGain21(state, lifelinkController)) state.players[lifelinkController].life += lifePlus15(state, lifelinkController, n);
 }
 
 export function destroy(state: GameState, perm: Permanent) {
@@ -10802,6 +10802,11 @@ const st14 = (state: GameState) => (st11(state).w14 ??= {}) as Bag11;
 const F14 = (o: CardObject) => X11OF(o);
 
 /** Nessuno può guadagnare punti vita (Erebos, Balefang…). */
+/** Ondata 21: "Your opponents can't gain life". */
+function oppNoGain21(state: GameState, player: PlayerId): boolean {
+  return state.battlefield.some((x) => x.controller !== player && !x.obj.faceDown && !!scriptFor(x.obj.card).oppNoGain21);
+}
+
 function noGain14(state: GameState): boolean {
   return x11Perms(state, 'noGain14').length > 0;
 }
@@ -10914,7 +10919,7 @@ function blockReqs14(state: GameState, player: PlayerId, blocks: Block[]): Block
   let out = [...blocks];
   // Ondata 19: "Target creature blocks (~) this turn if able".
   for (const c of mine) {
-    const r = c.x11?.mb19 ? (JSON.parse(String(c.x11.mb19)) as { t: number; a?: number }) : undefined;
+    const r = c.x11?.mb19 ? (JSON.parse(String(c.x11.mb19)) as { t: number; a?: number }) : statics(c).mustBlock21 ? { t: state.turn } : undefined;
     if (!r || r.t !== state.turn) continue;
     const opts = incoming.filter((a) => (r.a === undefined || a.obj.id === r.a) && canBlock(c, a, state));
     if (!opts.length || out.some((b) => b.blocker === c.obj.id && opts.some((a) => a.obj.id === b.attacker))) continue;
@@ -14756,6 +14761,40 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       log(state, `${state.players[player].name} crea ${n} ${d.nm}.`, player);
       return true;
     }
+    case 'swapLife21':
+      if (target?.kind === 'player') {
+        const a = state.players[player];
+        const b = state.players[target.id];
+        [a.life, b.life] = [b.life, a.life];
+        log(state, `${a.name} e ${b.name} si scambiano i punti vita.`, player);
+      }
+      return true;
+    case 'unblAll21':
+      for (const x of state.battlefield) if (x.controller === player && isCreature(x.obj)) x.tempBonus = { ...(x.tempBonus ?? { power: 0, toughness: 0, keywords: [] }), unblockable: true };
+      refreshAttachments(state);
+      log(state, `Le creature di ${state.players[player].name} non possono essere bloccate in questo turno.`, player);
+      return true;
+    case 'discHandAll21':
+      for (const q of state.players) {
+        if (q.lost || !q.hand.length) continue;
+        const n = q.hand.length;
+        for (const o of [...q.hand]) discardObj(state, q.id, o);
+        log(state, `${q.name} scarta la mano (${n} carte).`, player);
+      }
+      return true;
+    case 'massRean21': {
+      const q = state.players[player];
+      const cs = q.graveyard.filter((o) => isType(o, 'Creature'));
+      for (const o of cs) {
+        q.graveyard.splice(q.graveyard.indexOf(o), 1);
+        enterBattlefield(state, o, player);
+      }
+      log(state, `${q.name} rimette sul campo ${cs.length} creature dal cimitero.`, player);
+      return true;
+    }
+    case 'ctrEachT21':
+      if (target?.kind === 'player') for (const x of state.battlefield) if (x.controller === target.id && isCreature(x.obj)) addPlusCounters(state, x, 1);
+      return true;
     case 'halfLife21': {
       const q = state.players[player];
       const n = e.m === 1 ? Math.ceil(q.life / 2) : Math.floor(q.life / 2);
@@ -14814,10 +14853,10 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       return true;
     }
     case 'dblPow21': {
-      const x = target?.kind === 'perm' ? findPerm(state, target.id) : undefined;
+      const x = e.m === 1 ? findPerm(state, source.id) : e.m === 2 ? subj17(state, source, item, true) : target?.kind === 'perm' ? findPerm(state, target.id) : undefined;
       if (x) {
         const n = Math.max(0, power(x));
-        addTemp(x, n, 0, []);
+        addTemp(x, n, e.s === 'pt' ? Math.max(0, toughness(x)) : 0, []);
         log(state, `${nm(state, x.obj)} raddoppia la sua forza.`, player);
       }
       return true;
