@@ -200,6 +200,7 @@ function startTurn(state: GameState, player: PlayerId, draw = true) {
     if (perm.controller !== player) continue;
     if (perm.tapped && (perm.bonus?.noUntap || (!perm.obj.token && scriptFor(perm.obj.card).statics.noUntap))) continue;
     if (skipUntap14(perm)) continue;
+    if (perm.tapped && lockUntap21(state, perm)) continue;
     if (perm.tapped && perm.stun) {
       perm.stun--;
       log(state, `${nm(state, perm.obj)} perde un segnalino storditore invece di STAPparsi.`, player);
@@ -2480,6 +2481,7 @@ function enterBattlefield(state: GameState, obj: CardObject, controller: PlayerI
   if (!obj.token && s.statics.vanishing) perm.time = s.statics.vanishing;
   if (!obj.token && s.statics.fading) perm.fade = s.statics.fading;
   if (!obj.token && s.statics.oil) perm.oil = s.statics.oil;
+  for (const c of obj.token ? [] : s.entCtr21 ?? []) perm.named = { ...(perm.named ?? {}), [c.k]: (perm.named?.[c.k] ?? 0) + c.n };
   if (!obj.token && (s.statics.fabricate || s.statics.modular)) perm.counters = (perm.counters ?? 0) + (s.statics.fabricate ?? 0) + (s.statics.modular ?? 0);
   if (!obj.token && s.statics.sunburst && obj.colorsSpent) perm.counters = (perm.counters ?? 0) + obj.colorsSpent;
   if (!obj.token && s.x11?.sunCharge18 && obj.colorsSpent) obj.charge = (obj.charge ?? 0) + obj.colorsSpent;
@@ -12350,6 +12352,8 @@ function leave16(state: GameState, perm: Permanent, to: 'graveyard' | 'exile' | 
     delete perm.obj.x11.anim17;
     delete perm.obj.x11.cast;
     delete perm.obj.x11.fromHand;
+    delete perm.obj.x11.lock21;
+    delete perm.obj.x11.lt21;
   }
   if (to === 'graveyard' && isCreature(perm.obj)) st11(state)[`dm18:${perm.controller}`] = state.turn;
   if (!isLand(perm.obj)) st11(state).nl18 = state.turn;
@@ -14735,6 +14739,33 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       log(state, `${nm(state, x.obj)} diventa ${e.s === 'Island' ? 'un\'' : 'un '}${e.s}${e.m === 1 ? ' fino alla fine del turno' : ''}.`, player);
       return true;
     }
+    case 'backDmg21': {
+      const x = subj17(state, source, item, false);
+      const me = findPerm(state, source.id);
+      if (x && me && x !== me && isCreature(x.obj)) dealDamage(state, x.obj, { kind: 'perm', id: me.obj.id }, Math.max(0, power(x)), hasKw(x.obj, 'deathtouch'));
+      return true;
+    }
+    case 'ncTok21': {
+      const d = JSON.parse(String(e.s)) as { tl: string; nm: string; text: string; colors: Color[]; tapped: boolean };
+      const n = (e.n ?? 1) * tokenMultiplier(state, player);
+      for (let i = 0; i < n; i++) {
+        const card = { id: `token-${d.nm}-${d.text}`, name: d.nm, manaCost: '', cmc: 0, typeLine: d.tl, oracleText: d.text, colors: d.colors, colorIdentity: d.colors, keywords: [], layout: 'token', legality: 'legal', firstReleased: '' } as Card;
+        const x = enterBattlefield(state, { id: state.nextId++, card, owner: player, isCommander: false, isToken: true }, player);
+        if (d.tapped && x) x.tapped = true;
+      }
+      log(state, `${state.players[player].name} crea ${n} ${d.nm}.`, player);
+      return true;
+    }
+    case 'lock21': {
+      const x = subj17(state, source, item, false);
+      const me = findPerm(state, source.id);
+      if (x && me) (x.obj.x11 ??= {}).lock21 = JSON.stringify({ src: source.id, k: e.s, ctl: me.controller });
+      return true;
+    }
+    case 'landFreeze21':
+      for (const x of state.battlefield) if (x.controller === player && isLand(x.obj)) bag(x).noUntap14 = true;
+      log(state, `Le terre di ${state.players[player].name} non si STAPpano al prossimo STAP.`, player);
+      return true;
     case 'final21': {
       const x = e.m === 1 ? findPerm(state, source.id) : subj17(state, source, item, false);
       if (x) {
@@ -15317,4 +15348,17 @@ export function landType21(state: GameState, perm: Permanent): string | undefine
   } finally {
     LT_BUSY21--;
   }
+}
+
+/** Ondata 21: "doesn't untap … for as long as ~ remains tapped / you control ~", segnalini di esaurimento. */
+function lockUntap21(state: GameState, perm: Permanent): boolean {
+  const c = scriptFor(perm.obj.card).noUntapCtr21;
+  if (c && !perm.obj.faceDown && (perm.named?.[c] ?? 0) > 0) return true;
+  const raw = perm.obj.x11?.lock21;
+  if (!raw) return false;
+  const l = JSON.parse(String(raw)) as { src: number; k: string; ctl: PlayerId };
+  const src = findPerm(state, l.src);
+  const on = !!src && (l.k === 'tapped' ? src.tapped && src.controller === l.ctl : src.controller === l.ctl);
+  if (!on) delete perm.obj.x11!.lock21;
+  return on;
 }

@@ -724,6 +724,10 @@ export interface CardScript {
   encLand21?: string;
   /** Ondata 21: "Nonbasic lands are Mountains", "All Mountains are Plains". */
   ltAll21?: { spec: string; t: string };
+  /** Ondata 21: "~ enters with two depletion counters on it". */
+  entCtr21?: { k: string; n: number }[];
+  /** Ondata 21: "~ doesn't untap during your untap step if it has a depletion counter on it". */
+  noUntapCtr21?: string;
   /** Ondata 21: Torpor Orb. */
   torpor21?: boolean;
   /** Ondata 21: "If ~ would die, exile it instead". */
@@ -2904,6 +2908,12 @@ function handleLine9(script: CardScript, l0: string, isSpell: boolean): boolean 
     return true;
   }
   if (/^Creatures entering(?: the battlefield)? don't cause abilities to trigger$/.test(l0)) { script.torpor21 = true; return true; }
+  if ((m = /^~ doesn't untap during your untap step if it has an? (\w+) counter on it$/.exec(l0))) { script.noUntapCtr21 = m[1]; return true; }
+  if ((m = new RegExp(`^~ enters(?: the battlefield)?( tapped)? with ${NUMW} ([a-z]+) counters? on it$`).exec(l0)) && !['charge', 'oil', 'loyalty', 'shield', 'stun'].includes(m[3]) && m[2] !== 'X') {
+    (script.entCtr21 ??= []).push({ k: m[3], n: num(m[2]) });
+    if (m[1]) script.entersTapped = true;
+    return true;
+  }
   if ((m = new RegExp(`^(Each opponent's|Your) maximum hand size is reduced by ${NUMW}$`).exec(l0))) { script.handRed20 = { who: m[1] === 'Your' ? 'you' : 'opp', n: num(m[2]) }; return true; }
   if ((m = /^([A-Z][a-z, ]+?) your opponents control enter tapped$/.exec(l0))) {
     // Ondata 20: "Artifacts, creatures, and lands your opponents control enter tapped", "Nonbasic lands …".
@@ -4841,6 +4851,10 @@ export function parseEffect16(s0: string): Effect[] | undefined {
   if ((m = /^Target (.+?) loses (flying|trample|deathtouch|lifelink|reach|first strike|vigilance|menace|haste|indestructible) until end of turn$/.exec(s)) && (f = tf16(m[1]))) return [C9('loseKw16', { target: f, s: m[2] })];
   if ((m = /^Target (.+?) doesn't untap during its controller's next untap step$/.exec(s)) && (f = tf16(m[1]))) return [C9('freeze16', { target: f })];
   if (/^(?:That creature|It) doesn't untap during its controller's next untap step$/.test(s)) return [C9('freezeSame16')];
+  if (/^(?:That land|That permanent|That artifact) doesn't untap during its controller's next untap step$/.test(s)) return [C9('freezeSame16')];
+  if ((m = /^(?:That creature|It|That permanent|That artifact|That land) doesn't untap during its controller's untap step for as long as (~ remains tapped|you control ~)$/.exec(s))) return [C9('lock21', { s: m[1] === '~ remains tapped' ? 'tapped' : 'ctl' })];
+  if (/^Lands you control don't untap during your next untap step$/.test(s)) return [C9('landFreeze21')];
+  if (/^That creature deals damage equal to its power to ~$/.test(s)) return [C9('backDmg21')];
   if ((m = /^(Destroy|Exile) all (.+)$/.exec(s)) && !/ (?:with|that|you|an opponent|target)\b/.test(m[2])) {
     const t = single16(m[2]);
     if (t) return [{ kind: 'destroyAllFilter', filter: t, exile: m[1] === 'Exile' }];
@@ -5954,6 +5968,28 @@ function parse19b(s: string): Effect[] | undefined {
   if ((m = /^The next time (?:an? )?((?:[a-z]+ )*)source of your choice would deal damage to (you|any target) this turn, prevent that damage$/.exec(s))) {
     const sp = m[1].trim();
     if (!sp || spec16Ok(sp)) return [C9('cop20', { s: JSON.stringify({ sp, who: m[2] === 'you' ? 'you' : 'any' }) })];
+  }
+  // Ondata 21: pedine non creatura con abilità ("Create a tapped Planet land token named New Planet with "{T}: …"").
+  if ((m = /^Create (a|an|one|two|three) (tapped )?([A-Za-z ]+?) tokens?(?: named ([A-Z][\w' ,-]+?))? with "([^"]+)"$/.exec(s)) && !/\bcreature\b/.test(m[3])) {
+    const colors: string[] = [];
+    const types: string[] = [];
+    const subs: string[] = [];
+    let ok = true;
+    for (const w of m[3].split(' ').filter((x) => x && x !== 'and')) {
+      const c = ({ white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' } as Record<string, string>)[w];
+      if (c) colors.push(c);
+      else if (w === 'colorless') continue;
+      else if (['artifact', 'enchantment', 'land', 'legendary'].includes(w)) types.push(w.charAt(0).toUpperCase() + w.slice(1));
+      else if (/^[A-Z][a-z]+$/.test(w)) subs.push(w);
+      else ok = false;
+    }
+    const text = m[5].replace(/\.$/, '');
+    const nm = m[4] ?? (subs.join(' ') || 'Token');
+    if (ok && types.some((t) => t !== 'Legendary')) {
+      const tl = `Token ${types.sort((a, b) => (a === 'Legendary' ? -1 : b === 'Legendary' ? 1 : 0)).join(' ')}${subs.length ? ` — ${subs.join(' ')}` : ''}`;
+      const card = { id: `tok21:${tl}:${text}`, name: nm, manaCost: '', cmc: 0, colors, colorIdentity: colors, keywords: [], layout: 'token', legality: 'legal', firstReleased: '', typeLine: tl, oracleText: `${text}.` } as unknown as Card;
+      if (!scriptFor(card).unsupported.length) return [C9('ncTok21', { n: num(m[1]), s: JSON.stringify({ tl, nm, text: `${text}.`, colors, tapped: !!m[2] }) })];
+    }
   }
   // Pedine con tipi in più, decomposte, con un nome o TAPpate e attaccanti.
   if (/^Create .+ tokens?\b/.test(s)) {
