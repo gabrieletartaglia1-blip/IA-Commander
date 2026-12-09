@@ -215,6 +215,8 @@ export interface SelfStatics {
   maxBlockers?: number;
   /** "Se è stata potenziata, entra con N segnalini +1/+1." */
   kickedCounters?: number;
+  /** Ondata 21: "… and with haste" se è stata pagata la kicker. */
+  kickedKw21?: Keyword;
   /** Svanire N: entra con N segnalini tempo. */
   vanishing?: number;
   /** Dissolvenza N. */
@@ -572,6 +574,7 @@ export type TriggerEvent =
   /** Ondata 17: per ogni creatura che blocca o da cui è bloccata (soggetto = l'altra creatura). */
   | 'blockedBy17' | 'blocksCr17' | 'dmgCreature17' | 'scry17' | 'surveil17'
   /** Ondata 18. */
+  | 'tempt21'
   | 'crime18' | 'graveLeave18' | 'eachEnd18' | 'oppEnd18' | 'targeted18' | 'attacksYou18' | 'yourBlocked18' | 'unblocked18' | 'dungeonDone18' | 'dmgAnyCr18' | 'enchDealt18' | 'dmgPw18' | 'explores18' | 'anyBlocks18' | 'enchBlocks18' | 'anyFaceUp18';
 
 /** Per gli eventi su altri oggetti: di chi devono essere e se contano anche questo permanente. */
@@ -727,7 +730,7 @@ export interface CardScript {
   /** Ondata 21: "Nonbasic lands are Mountains", "All Mountains are Plains". */
   ltAll21?: { spec: string; t: string };
   /** Ondata 21: "~ enters with two depletion counters on it". */
-  entCtr21?: { k: string; n: number }[];
+  entCtr21?: { k: string; n: number; hand?: boolean }[];
   /** Ondata 21: "~ doesn't untap during your untap step if it has a depletion counter on it". */
   noUntapCtr21?: string;
   /** Ondata 21: "Your opponents can't gain life". */
@@ -2058,6 +2061,8 @@ export function scriptFor(card: Card): CardScript {
     }
  // Ondata 21: "Whenever you cast an instant, sorcery, or Wizard spell," = "… an instant or sorcery or Wizard spell,".
     { const c3 = /^(Whenever (?:you cast|a player casts|an opponent casts) (?:a|an) )([a-zA-Z]+), ([a-zA-Z]+), or ([a-zA-Z]+) spell, (.+)$/.exec(l); if (c3) return [`${c3[1]}${c3[2]} or ${c3[3]} or ${c3[4]} spell, ${c3[5]}`]; }
+ // Ondata 21: "During your turn, creatures you control get +1/+0" = "As long as it's your turn, …".
+    { const dy = /^During your turn, (?!you may|prevent|spells|as long as|if )([^"]+)$/.exec(l); if (dy && !lineOk20(card, l)) return [`As long as it's your turn, ${dy[1]}`]; }
  // Ondata 21: "This effect doesn't remove ~." non cambia nulla (la protezione qui non fa cadere le Aure).
     if (/ This effect doesn't remove ~\.$/.test(l)) return [l.replace(/ This effect doesn't remove ~\.$/, '')];
  // Ondata 21: "Defender; reach" = "Defender, reach".
@@ -2128,6 +2133,7 @@ export function scriptFor(card: Card): CardScript {
     if ((sm = /^~ can't be blocked by creatures with power (\d+) or less$/.exec(l0))) { st.evadePowerAtMost = Number(sm[1]); return; }
     if (l0 === "~ can't be blocked by more than one creature") { st.maxBlockers = 1; return; }
     if ((sm = new RegExp(`^If ~ was kicked, it enters(?: the battlefield)? with ${NUM_RE} \\+1/\\+1 counters? on it$`).exec(l0)) && !isSpell) { st.kickedCounters = num(sm[1]); return; }
+    if ((sm = new RegExp(`^If ~ was kicked, it enters(?: the battlefield)? with ${NUM_RE} \\+1/\\+1 counters? on it and with (flying|haste|trample|first strike|fear|deathtouch|lifelink|vigilance|menace|reach)$`).exec(l0)) && !isSpell) { st.kickedCounters = num(sm[1]); st.kickedKw21 = sm[2] as Keyword; return; }
     if ((sm = /^(Vanishing|Renown|Bloodthirst) (\d+)$/.exec(l0))) {
       const k = sm[1] === 'Vanishing' ? 'vanishing' : sm[1] === 'Renown' ? 'renown' : 'bloodthirst';
       st[k] = Number(sm[2]);
@@ -2834,6 +2840,7 @@ function parseMana9(l: string): ManaAbility | undefined {
     if (/target|sacrificed|that creature/.test(what)) return undefined;
     return { genericCost: m[1] ? Number(m[1]) : 0, produces: [[m[2] as ManaSymbol]], perCount: what };
   }
+  if ((m = /^\{T\}: Add an amount of \{([WUBRGC])\} equal to (~'s power|the greatest power among creatures you control|your devotion to (?:white|blue|black|red|green))$/.exec(line))) return { genericCost: 0, produces: [[m[1] as ManaSymbol]], perCount: m[2] };
   if ((m = /^\{T\}: Add X mana of any one color, where X is (.+)$/.exec(line)) && !/target|sacrificed|that creature/.test(m[1])) return { genericCost: 0, produces: [[...COLORS]], perCount: m[1] };
   if (/^\{T\}: For each color among permanents you control, add one mana of that color$/.test(line)) return { genericCost: 0, produces: [[...COLORS]], perCount: 'colors among permanents you control' };
   if ((m = /^\{([WUBRG])\/([WUBRG])\}, \{T\}: Add \{(.)\}\{(.)\}, \{(.)\}\{(.)\}, or \{(.)\}\{(.)\}$/.exec(line))) {
@@ -2968,8 +2975,8 @@ function handleLine9(script: CardScript, l0: string, isSpell: boolean): boolean 
   }
   if (/^Creatures entering(?: the battlefield)? don't cause abilities to trigger$/.test(l0)) { script.torpor21 = true; return true; }
   if ((m = /^~ doesn't untap during your untap step if it has an? (\w+) counter on it$/.exec(l0))) { script.noUntapCtr21 = m[1]; return true; }
-  if ((m = new RegExp(`^~ enters(?: the battlefield)?( tapped)? with ${NUMW} ([a-z]+) counters? on it$`).exec(l0)) && !['charge', 'oil', 'loyalty', 'shield', 'stun'].includes(m[3]) && m[2] !== 'X') {
-    (script.entCtr21 ??= []).push({ k: m[3], n: num(m[2]) });
+  if ((m = new RegExp(`^~ enters(?: the battlefield)?( tapped)? with ${NUMW} ([a-z]+(?: strike)?) counters? on it( if you cast it from your hand)?$`).exec(l0)) && !['charge', 'oil', 'loyalty', 'shield', 'stun'].includes(m[3]) && m[2] !== 'X') {
+    (script.entCtr21 ??= []).push({ k: m[3], n: num(m[2]), ...(m[4] && { hand: true }) });
     if (m[1]) script.entersTapped = true;
     return true;
   }
@@ -4546,6 +4553,11 @@ export interface Watch16 {
   attackN?: number;
   /** Magia che bersaglia questo permanente. */
   targetsMe?: boolean;
+  /** Ondata 21: magia con {X}, con una parola chiave, con un'Avventura, che bersaglia un tuo permanente. */
+  x21?: boolean;
+  kw21?: string;
+  adv21?: boolean;
+  tm21?: string;
   /** Prima magia durante il turno di un avversario. */
   firstOppTurn?: boolean;
   /** Ondata 18: solo durante il turno di un avversario / il tuo turno. */
@@ -4634,6 +4646,12 @@ const HEADS16: [RegExp, (m: RegExpExecArray) => { events: TriggerEvent[]; filter
   [/^Whenever a creature (?:an opponent controls )?deals combat damage to you$/, () => ({ events: ['plDealt21'], filter: { whose: 'any', w16: { pd21: { who: 'you', combat: true, cr: true } } } })],
   [/^Whenever you lose life for the first time each turn$/, () => ({ events: ['loseLife'], filter: { whose: 'you', w16: { firstLoss20: true } } })],
   [/^At end of combat$/, () => ({ events: ['eoc21'] })],
+  [/^Whenever an opponent gains life$/, () => ({ events: ['gainLife'], filter: { whose: 'opponent' } })],
+  [/^Whenever you cast a spell with \{X\} in its mana cost$/, () => ({ events: ['cast'], filter: { whose: 'you', w16: { x21: true } } })],
+  [/^Whenever you cast a spell with (cascade|convoke|flashback|delve|improvise|affinity)$/, (m) => ({ events: ['cast'], filter: { whose: 'you', w16: { kw21: m[1] } } })],
+  [/^Whenever you cast a creature spell that has an Adventure$/, () => ({ events: ['cast'], filter: { whose: 'you', w16: { spec: 'creature', adv21: true } } })],
+  [/^Whenever you cast (?:a|an) (?:(.+?) )?spell that targets (?:a|one or more) (creature|permanent|artifact|creature or planeswalker)s? you control$/, (m) => (!m[1] || spec16Ok(m[1]) ? { events: ['cast'], filter: { whose: 'you', w16: { ...(m[1] && { spec: m[1] }), tm21: m[2] } } } : undefined)],
+  [/^Whenever (?:the Ring tempts you|you choose a creature as your Ring-bearer)$/, () => ({ events: ['tempt21'] })],
   [/^When ~ is put into your graveyard from the battlefield$/, () => ({ events: ['dies'] })],
   [/^Whenever (a|another) (nontoken )?creature is put into your graveyard from the battlefield$/, (m) => ({ events: ['creatureDies'], filter: { whose: 'you', other: m[1] === 'another', nontoken: !!m[2] } })],
   [/^Whenever (you cast|a player casts|an opponent casts) (?:a|an) ([a-zA-Z]+(?:, [a-zA-Z]+)+,? or [a-zA-Z]+) spell$/, (m) => { const sp = m[2].replace(/,? or /g, ', ').split(', ').join(' or '); return spec16Ok(sp) ? { events: ['cast'], filter: { whose: m[1] === 'you cast' ? 'you' : m[1] === 'a player casts' ? 'any' : 'opponent', w16: { spec: sp } } } : undefined; }],
@@ -4709,7 +4727,7 @@ const HEADS16: [RegExp, (m: RegExpExecArray) => { events: TriggerEvent[]; filter
   [/^Whenever (?:a player|an opponent) attacks you( or a planeswalker you control| and\/or one or more planeswalkers you control)?$/, (m) => ({ events: ['attacksYou18'], filter: { whose: 'opponent', w16: { oppAttack18: true, ...(m[1] && { pw18: true }) } } })],
   [/^At the beginning of (?:each|the|each player's) end step$/, () => ({ events: ['eachEnd18'] })],
   [/^At the beginning of each opponent's end step$/, () => ({ events: ['oppEnd18'] })],
-  [/^Whenever one or more (?:(.+?) )?cards leave your graveyard( during your turn)?$/, (m) => {
+  [/^Whenever (?:one or more (?:(.+?) )?cards leave|a card leaves) your graveyard( during your turn)?$/, (m) => {
     const sp = (m[1] ?? '').replace(/ and\/or /g, ' or ');
     if (sp && !spec16Ok(sp)) return undefined;
     return { events: ['graveLeave18'], ...((sp || m[2]) && { filter: { whose: 'you', w16: { ...(sp && { spec: sp }), ...(m[2] && { myTurn18: true }) } } }) };
@@ -4900,6 +4918,20 @@ function fallback16b(script: CardScript, line: string, isSpell: boolean): boolea
   if (isSpell) return false;
   if (ifTrig18(script, line, l0)) return true;
   if (orTrig19(script, line, l0)) return true;
+  {
+    // Ondata 21: "~ enters with your choice of a flying counter or a first strike counter on it."
+    const KC = '(flying|first strike|double strike|deathtouch|hexproof|indestructible|lifelink|menace|reach|trample|vigilance|haste)';
+    let km = new RegExp(`^~ enters with your choice of (?:a|an) ${KC} counter or (?:a|an) ${KC} counter on it$`).exec(l0);
+    let ks: string[] | undefined, kn = 1;
+    if (km) ks = [km[1], km[2]];
+    else if ((km = new RegExp(`^~ enters with your choice of two different counters on it from among ${KC}, ${KC}, and ${KC}$`).exec(l0))) { ks = [km[1], km[2], km[3]]; kn = 2; }
+    if (ks) {
+      const effects = [C9('kwCh21', { s: ks.join(','), n: kn })];
+      script.triggers.push({ event: 'etb', effects, text: line, supported: true });
+      script.etbEffects.push(...effects);
+      return true;
+    }
+  }
   {
     const ex = /^You may exert ~ as it attacks\. When you do, (.+)$/.exec(l0);
     const sub = ex ? sub16(`Whenever ~ attacks, you may exert ~. If you do, ${ex[1]}.`, false) : undefined;
@@ -5490,7 +5522,7 @@ function dig17(s: string): Effect[] | undefined {
     max = /^any number/.test(q) ? 99 : /^up to/.test(q) ? (q.endsWith('X') ? -1 : num(q.replace(/^up to /, ''))) : /^(a|an|one)$/.test(q) ? 1 : num(q);
     min = may || /^(up to|any number)/.test(q) ? 0 : max;
     const sp = m[4].replace(/ cards?(?= with|$)/, '').replace(/^cards?$/, '');
-    if (!spec16Ok(sp)) return undefined;
+    if (!spec16Ok(sp)) return dig20(s);
     spec = sp;
     dest = m[5] ?? m[6];
     rest = m[7];
@@ -6176,6 +6208,35 @@ function parse19b(s: string): Effect[] | undefined {
   if ((m = /^Target (creature you control|creature) explores$/.exec(s))) return [C9('exploreT21', { target: m[1] as PermanentFilter })];
   if ((m = /^Target opponent draws (a|two|three) cards?$/.exec(s))) return [{ kind: 'playerDraw', n: num(m[1]), who: 'target' }];
   if ((m = /^Draw a card for each color among permanents you control$/.exec(s))) return [{ kind: 'draw', n: 1, count: `c19:${JSON.stringify({ c: 'cols21', mul: 1, plus: 0 })}` } as Effect];
+  // Ondata 21: "Gain control of all creatures [target opponent controls] until end of turn. Untap them. They gain haste until end of turn."
+  if ((m = /^(?:Then )?[Gg]ain control of all (.+?)(?: (target opponent|target player|your opponents) controls?)? until end of turn\. Untap (?:them|those creatures|those permanents|those artifacts)\. (?:They|Those creatures) gain haste until end of turn$/.exec(s))) {
+    const sp = specSing17(m[1].replace(/ with (power|toughness|mana value) (\d+) or (greater|less)$/, ''));
+    const tail = / with (power|toughness) (\d+) or (greater|less)$/.exec(m[1]);
+    if (sp !== undefined && !/ with mana value/.test(m[1])) return [C9('ctlAll21', { s: (sp || 'creature') + (tail ? tail[0] : ''), ...(m[2] && m[2] !== 'your opponents' && { target: m[2].slice(7) as 'opponent' | 'player' }), m: m[2] === 'your opponents' ? 1 : 0 })];
+  }
+  if ((m = /^For each opponent, gain control of up to one target (creature|artifact|creature or artifact|artifact or creature) that player controls( with mana value \d+ or less| with power \d+ or less)? until end of turn\. Untap (?:those creatures|them|those permanents)\. (?:They|Those creatures) gain haste until end of turn$/.exec(s))) {
+    return [C9('ctlEach21', { s: m[1].replace('creature or artifact', 'artifact or creature') + (m[2] ?? '') })];
+  }
+  // Ondata 21: "Creatures you control get +1/+1 until end of turn. Untap those creatures."
+  if ((m = /^(.+?)\. Untap (?:them|those creatures)$/.exec(s)) && /^(?:Creatures you control (?:get|gain)|Put an? .*counters? on each creature you control$)/.test(m[1])) {
+    const a = parseEffects(`${m[1]}.`);
+    if (a) return [...a, C9('untapAll', { s: 'creature' })];
+  }
+  if ((m = /^Target player shuffles up to (one|two|three|four|five) target cards? from their graveyard into their library$/.exec(s))) return [C9('shufT21', { target: 'player', n: num(m[1]) })];
+  if ((m = /^[Ww]hen you next cast (?:a|an) (instant or sorcery|instant|sorcery|creature|noncreature|Dragon) spell( with mana value \d+ or (?:less|greater))? this turn, copy (?:that spell|it)( twice)?\. You may choose new targets for the cop(?:y|ies)$/.exec(s))) return [C9('nextCopy21', { s: m[1] + (m[2] ?? ''), n: m[3] ? 2 : 1 })];
+  if ((m = /^Look at the top (two|three|four|five|six|seven|X) cards of (your|target player's|target opponent's) library(?:, where X is ([^,]+))?, then put them back in any order$/.exec(s))) {
+    const c = m[3] ? cnt19(m[3]) : undefined;
+    if (m[3] && !c) return undefined;
+    return [{ ...C9('reorder21', { n: m[1] === 'X' ? X_N : num(m[1]), ...(m[2] !== 'your' && { target: m[2].startsWith('target player') ? 'player' : 'opponent' }) }), ...(c && { x20: `c19:${JSON.stringify(c)}` }) } as unknown as Effect];
+  }
+  if ((m = /^Counter target (spell|noncreature spell|creature spell|instant or sorcery spell) unless its controller pays \{(\d)\} for each (.+)$/.exec(s))) {
+    const what = m[3].replace(/\b(card|artifact|creature|permanent|land|Wizard|Faerie|Elf|Goblin|Island)\b/, '$1s');
+    const c = cnt19(`the number of ${what}`);
+    if (c) return [{ kind: 'counter', filter: m[1] as SpellFilter, unless: X_N, x20: `c19:${JSON.stringify({ ...c, mul: c.mul * Number(m[2]) })}` } as unknown as Effect];
+  }
+  if ((m = /^Target (opponent|player) reveals (?:their|his or her) hand\. You (?:may )?choose (?:a|an) (?:(.+?) )?card from it( with mana value \d+ or (?:less|greater))?(?:\. That player shuffles that card into their library| and exile that card|\. Exile that card)$/.exec(s)) && (!m[2] || spec16Ok(m[2] + (m[3] ?? '')))) {
+    return [C9('handEx21', { target: m[1] as 'opponent' | 'player', s: (m[2] ?? '') + (m[3] ?? ''), m: /shuffles/.test(s) ? 1 : 0 })];
+  }
   // Ondata 21: "Flip a coin. If you win the flip, A. If you lose the flip, B."
   if ((m = /^[Ff]lip a coin\. If you (win|lose) the flip, (.+?)(?:\. If you (win|lose) the flip, (.+?))?\.?$/s.exec(s)) && (!m[3] || m[3] !== m[1])) {
     const a = parseEffects(`${cap(m[2])}.`);
@@ -6265,9 +6326,9 @@ function parse19b(s: string): Effect[] | undefined {
   if ((m = /^Counter target (activated ability|triggered ability|activated or triggered ability|spell, activated ability, or triggered ability)$/.exec(s))) {
     return [{ kind: 'counterSpecial', filter: `ab19:${m[1].startsWith('spell') ? 'all' : m[1] === 'activated ability' ? 'act' : m[1] === 'triggered ability' ? 'trig' : 'both'}` }];
   }
-  if ((m = /^Counter target (?:([a-z, -]+?) )?spell(?: with mana value (\d+) or (less|greater))?(?: that targets (you|a (?:creature|permanent|planeswalker|creature or planeswalker)(?: you control)?|(?:a )?(?:creature|permanent)s? you control))?$/.exec(s)) && (m[1] || m[2] || m[4])) {
+  if ((m = /^Counter target (?:([a-z, -]+?) )?spell(?: with mana value (\d+) or (less|greater))?(?: that targets (you|a player|you or a (?:creature|permanent) you control|a (?:creature|permanent|planeswalker|creature or planeswalker)(?: you control)?|(?:a )?(?:creature|permanent)s? you control))?( you don't control| cast from a graveyard| if it was kicked| if no mana was spent to cast it)?$/.exec(s)) && (m[1] || m[2] || m[4] || m[5])) {
     const sp = (m[1] ?? '').replace(/,? or /g, ' or ').replace(/, /g, ' or ');
-    if (!sp || spec16Ok(sp)) return [{ kind: 'counterSpecial', filter: `sp19:${JSON.stringify({ sp, mv: m[2] ? Number(m[2]) : undefined, cmp: m[3], tg: m[4]?.replace(/^a /, '') })}` }];
+    if (!sp || spec16Ok(sp)) return [{ kind: 'counterSpecial', filter: `sp19:${JSON.stringify({ sp, mv: m[2] ? Number(m[2]) : undefined, cmp: m[3], tg: m[4]?.replace(/^a (?!player)/, ''), ...(m[5] && { x21: m[5].trim() }) })}` }];
   }
   // Una X sola in "X damage / X life / X cards": il numero scelto al lancio.
   if ((m = /^(.*?)\bX( damage| life| cards?| \+1\/\+1 counters?)\b(.*)$/.exec(s)) && !/\bX\b/.test(m[1] + m[3])) {
@@ -6359,31 +6420,37 @@ function dig20(s0: string): Effect[] | undefined {
     const r = c ? dig20(`${wx[1]}.${wx[3]}`) : undefined;
     return r?.length === 1 ? [{ ...r[0], x20: `c19:${JSON.stringify(c)}` } as unknown as Effect] : undefined;
   }
-  const s = s0.replace(/, then put (?:the rest|them) /, '. Put the rest ').replace(/ and the (?:rest|other|others) (on the bottom|into your graveyard|into exile)/, '. Put the rest $1').replace(/, put (.+?) into your hand, and exile the rest$/, '. Put $1 into your hand. Exile the rest');
+  const s = s0.replace(/, then put (?:the rest|them) /, '. Put the rest ').replace(/ and the (?:rest|other|others)(?: of the revealed cards)? (on the bottom|into your graveyard|into exile|into your hand)/, '. Put the rest $1').replace(/, put (.+?) into your hand, and exile the rest$/, '. Put $1 into your hand. Exile the rest');
   const h = new RegExp(`^(?:Look at|Reveal) the top (?:${N} )?cards? of your library\\. (.+)$`).exec(s);
   if (!h) return undefined;
   const n = h[1] ? (h[1] === 'X' ? -1 : num(h[1])) : 1;
   const parts = h[2].split(/(?<=\.) /).map((x) => x.replace(/\.$/, ''));
   let rest = '';
   const last = parts[parts.length - 1];
-  const rm = /^(?:Then )?(?:[Pp]ut the (?:rest|other|others|remaining cards) (on the bottom of your library(?: in (?:a random|any) order)?|on the bottom in (?:a random|any) order|into your graveyard)|Exile the rest)$/.exec(last);
-  if (rm) { rest = rm[1] ? (rm[1].startsWith('into') ? 'grave' : 'bottom') : 'exile'; parts.pop(); }
+  const rm = /^(?:Then )?(?:[Pp]ut the (?:rest|other|others|remaining cards) (on the bottom of your library(?: in (?:a random|any) order)?|on the bottom in (?:a random|any) order|into your graveyard|into your hand)|Exile the rest)$/.exec(last);
+  if (rm) { rest = rm[1] ? (rm[1] === 'into your hand' ? 'hand' : rm[1].startsWith('into') ? 'grave' : 'bottom') : 'exile'; parts.pop(); }
   if (parts.length !== 1 || !rest) return undefined;
   const Q = '(a|an|one|two|three|four|five|up to (?:one|two|three|four|five|\\d+)|any number of)';
   const DEST = '(into your hand|onto the battlefield(?: tapped)?|into your graveyard|into exile)';
   let q: string, spec = '', dest: string, may = false;
-  let m = new RegExp(`^(You may )?(?:reveal |put |exile )?${Q} (.+?) from among (?:them|those cards)(?: and put (?:it|that card|them|those cards) | )${DEST}$`).exec(parts[0]);
+  let each: string[] | undefined;
+  {
+    // Ondata 21: "You may put a creature card and/or a land card from among them into your hand".
+    const e2 = new RegExp(`^(You may )?(?:[Rr]eveal |[Pp]ut )(?:a|an) (\\w+) card and/or (?:a|an) (\\w+) card from among (?:them|those cards)(?: and put (?:it|them|those cards|the revealed cards) | )${DEST}$`).exec(parts[0]);
+    if (e2 && spec16Ok(e2[2]) && spec16Ok(e2[3])) parts[0] = `${e2[1] ?? ''}put up to two ${e2[2]} or ${e2[3]} cards from among them ${e2[4]}`.replace(/^put/, e2[1] ? 'put' : 'Put'), each = [e2[2], e2[3]];
+  }
+  let m = new RegExp(`^(You may )?(?:[Rr]eveal |[Pp]ut |[Ee]xile )?${Q} (.+?) from among (?:them|those cards)(?: and put (?:it|that card|them|those cards) | )${DEST}$`).exec(parts[0]);
   if (m) { may = !!m[1]; q = m[2]; spec = m[3]; dest = m[4]; }
   else if ((m = new RegExp(`^(You may )?(?:reveal|exile) ${Q} (.+?) from among (?:them|those cards)$`).exec(parts[0]))) { may = !!m[1]; q = m[2]; spec = m[3]; dest = /exile/.test(parts[0]) ? 'into exile' : 'into your hand'; if (/reveal/.test(parts[0])) return undefined; }
   else if ((m = new RegExp(`^(You may )?[Pp]ut ${Q} of (?:them|those cards) ${DEST}$`).exec(parts[0]))) { may = !!m[1]; q = m[2]; dest = m[3]; }
-  else if ((m = new RegExp(`^[Pp]ut all (.+?) revealed this way ${DEST}$`).exec(parts[0]))) { q = 'all'; spec = m[1]; dest = m[2]; }
+  else if ((m = new RegExp(`^[Pp]ut all (.+?) (?:revealed this way|from among them) ${DEST}$`).exec(parts[0]))) { q = 'all'; spec = m[1].replace(/ and (?=\w+ cards$)/, ' or '); dest = m[2]; }
   else return undefined;
   const max = q === 'all' ? 99 : /^any number/.test(q) ? 99 : /^up to/.test(q) ? num(q.replace(/^up to /, '')) : /^(a|an|one)$/.test(q) ? 1 : num(q);
   const min = q === 'all' ? -2 : may || /^(up to|any number)/.test(q) ? 0 : max;
   const sp = spec.replace(/ cards?(?= with|$)/, '').replace(/^cards?$/, '').replace(/^(?:permanent|nonland|nonland permanent|land|creature)s$/, (x) => x.slice(0, -1));
   if (sp && !spec16Ok(sp)) return undefined;
   const d = dest === 'into your hand' ? 'hand' : dest === 'into your graveyard' ? 'grave' : dest === 'into exile' ? 'exile' : dest.endsWith('tapped') ? 'bfT' : 'bf';
-  return [C9('dig17', { n: n === -1 ? X_N : n, s: JSON.stringify({ spec: sp, min, max, d, rest }) })];
+  return [C9('dig17', { n: n === -1 ? X_N : n, s: JSON.stringify({ spec: sp, min, max, d, rest, ...(each && { each }) }) })];
 }
 
 /** Ondata 20: elenco "has reach, ward {2} and protection from creatures": parole chiave o righe intere concesse. */

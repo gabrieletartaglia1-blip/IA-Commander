@@ -2485,6 +2485,7 @@ function enterBattlefield(state: GameState, obj: CardObject, controller: PlayerI
   }
   if (!obj.token && s.echo) perm.echoDue = true;
   if (!obj.token && obj.kicked && s.statics.kickedCounters) perm.counters = (perm.counters ?? 0) + s.statics.kickedCounters;
+  if (!obj.token && obj.kicked && s.statics.kickedKw21) perm.permKw = [...(perm.permKw ?? []), s.statics.kickedKw21];
   if (!obj.token && s.statics.ewc20) {
     const [per, c] = String(s.statics.ewc20).split('|c19:');
     const n = Number(per) * evalCount(state, controller, `c19:${c}`);
@@ -2497,7 +2498,11 @@ function enterBattlefield(state: GameState, obj: CardObject, controller: PlayerI
   if (!obj.token && s.statics.vanishing) perm.time = s.statics.vanishing;
   if (!obj.token && s.statics.fading) perm.fade = s.statics.fading;
   if (!obj.token && s.statics.oil) perm.oil = s.statics.oil;
-  for (const c of obj.token ? [] : s.entCtr21 ?? []) perm.named = { ...(perm.named ?? {}), [c.k]: (perm.named?.[c.k] ?? 0) + c.n };
+  for (const c of obj.token ? [] : s.entCtr21 ?? []) {
+    if (c.hand && bag(obj).from21 !== 'hand') continue;
+    perm.named = { ...(perm.named ?? {}), [c.k]: (perm.named?.[c.k] ?? 0) + c.n };
+    if (['flying', 'first strike', 'double strike', 'deathtouch', 'hexproof', 'indestructible', 'lifelink', 'menace', 'reach', 'trample', 'vigilance', 'haste'].includes(c.k)) perm.permKw = [...(perm.permKw ?? []), c.k as Keyword];
+  }
   if (!obj.token && (s.statics.fabricate || s.statics.modular)) perm.counters = (perm.counters ?? 0) + (s.statics.fabricate ?? 0) + (s.statics.modular ?? 0);
   if (!obj.token && s.statics.sunburst && obj.colorsSpent) perm.counters = (perm.counters ?? 0) + obj.colorsSpent;
   if (!obj.token && s.x11?.sunCharge18 && obj.colorsSpent) obj.charge = (obj.charge ?? 0) + obj.colorsSpent;
@@ -2838,6 +2843,7 @@ function castSpell(state: GameState, player: PlayerId, obj: CardObject, targets:
   targetedTriggers(state, targets, player, true);
   cast14(state, player, obj, ch, plan);
   cast15(state, player, obj, ch);
+  nextCopy21(state, player, obj);
   addCost19(state, player, obj);
   // Tempesta: una copia per ogni magia lanciata prima in questo turno.
   if (s0.storm) {
@@ -8369,6 +8375,7 @@ function resolveC11(state: GameState, player: PlayerId, source: CardObject, e: E
       r.n = Math.min(4, r.n + 1);
       const cs = creaturesOf(state, player);
       log(state, `L'Anello tenta ${p.name} (livello ${r.n}).`, player);
+      fireTriggers(state, 'tempt21', state.battlefield.filter((x) => x.controller === player));
       if (cs.length) pickPerms11(state, player, source, 'ringBearer', [...cs].sort((a, b) => permValue0(b) - permValue0(a)), 'scegli il Portatore dell\'Anello.', 1, 1);
       return true;
     }
@@ -12303,6 +12310,13 @@ function watch16(state: GameState, w: { obj: CardObject; controller: PlayerId },
     if (!it?.targets?.some((x) => x.kind === 'perm' && x.id === w.obj.id)) return false;
   }
   if (f.oppTurn18 && state.active === w.controller) return false;
+  if (f.x21 && !/\{X\}/.test(subject.obj.card.manaCost ?? '')) return false;
+  if (f.kw21 && !new RegExp(`(?:^|\\n)${f.kw21.charAt(0).toUpperCase() + f.kw21.slice(1)}\\b`).test(subject.obj.card.oracleText ?? '') && !(f.kw21 === 'flashback' && isFlashbackCast(state, subject.obj))) return false;
+  if (f.adv21 && subject.obj.card.layout !== 'adventure') return false;
+  if (f.tm21) {
+    const it = state.stack.find((s) => s.kind === 'spell' && s.source === subject.obj);
+    if (!it?.targets?.some((x) => { if (x.kind !== 'perm') return false; const y = findPerm(state, x.id); return !!y && y.controller === w.controller && permSpec18(y, f.tm21!); })) return false;
+  }
   if (f.kicked18 && !subject.obj.kicked) return false;
   if (f.chosenColor20) {
     const cc = (w as Permanent).chosenColor;
@@ -13092,7 +13106,7 @@ function resolveC17(state: GameState, player: PlayerId, source: CardObject, e: E
       const top = p.library.slice(0, Math.max(0, e.n ?? 1));
       if (!top.length) return true;
       const cands = bestFirst(top.filter((o) => castSpec16(o, d.spec)));
-      bag(source).dig17 = { top: top.map((o) => o.id), d: d.d, rest: d.rest } as never;
+      bag(source).dig17 = { top: top.map((o) => o.id), d: d.d, rest: d.rest, ...((d as { each?: string[] }).each && { each: (d as { each?: string[] }).each }) } as never;
       const where = d.d === 'hand' ? 'in mano' : d.d === 'grave' ? 'nel cimitero' : d.d === 'exile' ? 'in esilio' : 'sul campo';
       log(state, `${p.name} guarda le prime ${top.length} carte del grimorio.`, player);
       if (d.min === -2) {
@@ -13100,7 +13114,7 @@ function resolveC17(state: GameState, player: PlayerId, source: CardObject, e: E
         resolveDig20(state, player, source, cands.map((o) => o.id));
         return true;
       }
-      pickCards11(state, player, source, 'dig17', cands, `quali carte metti ${where}? (prime ${top.length}: ${top.map((o) => o.card.name).join(', ')}; le altre vanno ${d.rest === 'grave' ? 'nel cimitero' : d.rest === 'exile' ? 'in esilio' : 'in fondo'})`, d.min, d.max);
+      pickCards11(state, player, source, 'dig17', cands, `quali carte metti ${where}? (prime ${top.length}: ${top.map((o) => o.card.name).join(', ')}; le altre vanno ${d.rest === 'grave' ? 'nel cimitero' : d.rest === 'exile' ? 'in esilio' : d.rest === 'hand' ? 'in mano' : 'in fondo'}${(d as { each?: string[] }).each ? `; al massimo una per tipo: ${(d as { each?: string[] }).each!.join(', ')}` : ''})`, d.min, d.max);
       return true;
     }
     case 'subj17': {
@@ -14184,6 +14198,39 @@ function permSpec18(x: Permanent, spec0: string, self?: number): boolean {
   return castSpec16(x.obj, m[1]);
 }
 
+/** Ondata 21: "When you next cast an instant or sorcery spell this turn, copy that spell." */
+function nextCopy21(state: GameState, player: PlayerId, obj: CardObject) {
+  const s = st11(state);
+  const list = (s.nc21 as { p: PlayerId; turn: number; spec: string; src: CardObject; n: number }[] | undefined) ?? [];
+  const left: typeof list = [];
+  for (const d of list) {
+    if (d.turn !== state.turn) continue;
+    if (d.p !== player || !castSpec16(obj, d.spec)) { left.push(d); continue; }
+    pushStack(state, { id: state.nextId++, kind: 'trigger', source: d.src, controller: player, effects: Array.from({ length: d.n }, () => ({ kind: 'c9', id: 'copySpellCast11' }) as Effect), text: 'Copia la magia', subject: obj.id, subjectPlayer: player });
+  }
+  s.nc21 = left;
+}
+
+/** Ondata 21: "with mana value N or less/greater". */
+function cmcOk21(o: CardObject, sp: string): boolean {
+  const m = /with mana value (\d+) or (less|greater)$/.exec(sp);
+  if (!m) return true;
+  return m[2] === 'less' ? cmcOf(o) <= Number(m[1]) : cmcOf(o) >= Number(m[1]);
+}
+
+/** Ondata 21: prende il controllo fino a fine turno, STAPpa e dà rapidità. */
+function threaten21(state: GameState, player: PlayerId, x: Permanent) {
+  if (x.threatenedFrom === undefined) x.threatenedFrom = x.controller;
+  x.controller = player;
+  x.tapped = false;
+  x.enteredTurn = Math.min(x.enteredTurn, state.turn - 1);
+  addTemp(x, 0, 0, ['haste']);
+  state.attacks = state.attacks.filter((a) => a.attacker !== x.obj.id);
+  state.blocks = state.blocks.filter((b) => b.blocker !== x.obj.id);
+  log(state, `${state.players[player].name} prende il controllo di ${nm(state, x.obj)} fino a fine turno.`, player);
+  refreshAttachments(state);
+}
+
 /** Ondata 18: "whenever one or more cards leave your graveyard" (confronto con l'ultima volta). */
 function graveLeave18(state: GameState) {
   const s = st11(state);
@@ -14559,6 +14606,69 @@ function resolveOpt19(state: GameState, player: PlayerId, c: Choice & { kind: 'o
       enterBattlefield(state, o, player);
       log(state, `${state.players[player].name} mette sul campo ${o.card.name} dal cimitero di ${q.name}.`, player);
     }
+    return true;
+  }
+  if (c.why === 'reorder21' && src) {
+    const q = state.players[Number(src.x11?.ro21 ?? player)];
+    const sel = picks.map((i) => ids[i]);
+    const n = ids.length;
+    const top = q.library.slice(0, n);
+    if (top.every((o) => ids.includes(o.id))) {
+      const ord = [...sel.map((id) => top.find((o) => o.id === id)!).filter(Boolean), ...top.filter((o) => !sel.includes(o.id))];
+      q.library.splice(0, n, ...ord);
+      if (sel.length) log(state, `${state.players[player].name} riordina le prime ${n} carte del grimorio di ${q.name}.`, player);
+    }
+    return true;
+  }
+  if (c.why === 'handEx21' && src) {
+    const v = state.players[Number(src.x11?.hx21 ?? -1)];
+    const o = v?.hand.find((x) => x.id === ids[picks[0] ?? -1]);
+    if (v && o) {
+      v.hand.splice(v.hand.indexOf(o), 1);
+      if (src.x11?.hxm21) {
+        v.library.push(o);
+        shuffle16(state, v.library);
+        log(state, `${v.name} rimescola ${o.card.name} nel grimorio.`, player);
+      } else {
+        v.exile.push(o);
+        log(state, `${state.players[player].name} esilia ${o.card.name} dalla mano di ${v.name}.`, player);
+      }
+    }
+    return true;
+  }
+  if (c.why === 'kwCh21' && src) {
+    const x = findPerm(state, src.id);
+    const ks = c.options.map((o) => o.replace(/^segnalino /, ''));
+    if (x) {
+      for (const i of picks) {
+        const k = ks[i];
+        if (!k) continue;
+        (x.named ??= {})[k] = (x.named[k] ?? 0) + 1;
+        x.permKw = [...(x.permKw ?? []), k as Keyword];
+        log(state, `${nm(state, x.obj)} riceve un segnalino ${k}.`, player);
+      }
+      refreshAttachments(state);
+    }
+    return true;
+  }
+  if (c.why === 'ctlEach21') {
+    const seen = new Set<PlayerId>();
+    for (const id of picks.map((i) => ids[i])) {
+      const x = findPerm(state, id);
+      if (!x || x.controller === player || seen.has(x.controller)) continue;
+      seen.add(x.controller);
+      threaten21(state, player, x);
+    }
+    return true;
+  }
+  if (c.why === 'shufT21' && src) {
+    const q = state.players[Number(src.x11?.shT21 ?? player)];
+    for (const id of picks.map((i) => ids[i])) {
+      const i = q.graveyard.findIndex((o) => o.id === id);
+      if (i >= 0) q.library.push(...q.graveyard.splice(i, 1));
+    }
+    shuffle16(state, q.library);
+    log(state, `${q.name} rimescola ${picks.length} carte del cimitero nel grimorio.`, player);
     return true;
   }
   if (c.why === 'fb21') {
@@ -15067,6 +15177,64 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
     case 'exploreT21': {
       const x = target?.kind === 'perm' ? findPerm(state, target.id) : undefined;
       if (x) resolveEffects(state, x.controller, x.obj, [{ kind: 'explore' }], [], item);
+      return true;
+    }
+    case 'ctlAll21': {
+      const who = e.m ? state.players.filter((q) => q.id !== player).map((q) => q.id) : target?.kind === 'player' ? [target.id] : undefined;
+      for (const x of state.battlefield.filter((y) => (who ? who.includes(y.controller) : y.controller !== player) && permSpec18(y, String(e.s)))) threaten21(state, player, x);
+      return true;
+    }
+    case 'ctlEach21': {
+      const sp = String(e.s);
+      const mv = / with mana value (\d+) or less$/.exec(sp);
+      const base = sp.replace(/ with mana value \d+ or less$/, '');
+      const cs = state.battlefield.filter((x) => x.controller !== player && permSpec18(x, base.replace(' or ', ' or ')) && (!mv || cmcOf(x.obj) <= Number(mv[1])) && !hasKw(x.obj, 'shroud') && !hasKw(x.obj, 'hexproof'));
+      if (!cs.length) return true;
+      const order = [...cs].sort((a, b) => permValue0(b) - permValue0(a));
+      const ai: number[] = [];
+      const seen = new Set<PlayerId>();
+      order.forEach((x, i) => { if (!seen.has(x.controller)) { seen.add(x.controller); ai.push(i); } });
+      pickPerms11(state, player, source, 'ctlEach21', order, 'Di quali creature prendi il controllo? (al massimo una per avversario)', 0, seen.size, ai);
+      return true;
+    }
+    case 'shufT21': {
+      const q = target?.kind === 'player' ? state.players[target.id] : undefined;
+      if (!q || !q.graveyard.length) return true;
+      bag(source).shT21 = q.id;
+      pickCards11(state, player, source, 'shufT21', [...q.graveyard], `Quali carte del cimitero di ${q.name} rimescoli nel suo grimorio? (fino a ${e.n ?? 1})`, 0, e.n ?? 1, q.id === player ? [...Array(Math.min(e.n ?? 1, q.graveyard.length)).keys()] : []);
+      return true;
+    }
+    case 'nextCopy21': {
+      ((st11(state).nc21 ??= []) as unknown[]).push({ p: player, turn: state.turn, spec: String(e.s), src: source, n: e.n ?? 1 });
+      return true;
+    }
+    case 'reorder21': {
+      const q = target?.kind === 'player' ? state.players[target.id] : state.players[player];
+      const top = q.library.slice(0, Math.max(0, e.n ?? 1));
+      if (top.length < 2) return true;
+      bag(source).ro21 = q.id;
+      pickCards11(state, player, source, 'reorder21', top, `Riordina le prime ${top.length} carte del grimorio di ${q.name}: scegli le carte nell'ordine in cui vuoi che stiano, dalla cima in giù (le non scelte restano sotto, nell'ordine attuale).`, 0, top.length, [...top.keys()]);
+      return true;
+    }
+    case 'handEx21': {
+      const v = target?.kind === 'player' ? state.players[target.id] : undefined;
+      if (!v) return true;
+      log(state, `${v.name} rivela la mano: ${v.hand.map((o) => o.card.name).join(', ') || 'vuota'}.`, v.id);
+      const sp = String(e.s ?? '').trim();
+      const base = sp.replace(/\s*with mana value.*$/, '').trim();
+      const cands = bestFirst(v.hand.filter((o) => (!base || castSpec16(o, base)) && cmcOk21(o, sp)));
+      if (!cands.length) return true;
+      bag(source).hx21 = v.id;
+      bag(source).hxm21 = e.m ?? 0;
+      pickCards11(state, player, source, 'handEx21', cands, `Quale carta della mano di ${v.name} ${e.m ? 'rimescola nel suo grimorio' : 'esili'}?`, 1, 1, [0]);
+      return true;
+    }
+    case 'kwCh21': {
+      const x = findPerm(state, source.id);
+      if (!x) return true;
+      const ks = String(e.s).split(',');
+      const order = [...ks.keys()];
+      askOpt10(state, player, source, { why: 'kwCh21', options: ks.map((k) => `segnalino ${k}`), min: e.n ?? 1, max: e.n ?? 1, ai: order.slice(0, e.n ?? 1) }, `${source.card.name}: con quali segnalini entra?`);
       return true;
     }
     case 'coin21': {
@@ -15604,8 +15772,14 @@ function counter19Ok(state: GameState, player: PlayerId, it: StackItem, filter: 
     return k !== 'act';
   }
   if (it.kind !== 'spell' || scriptFor(it.source.card).uncounterable || cantBeCountered(state, it)) return false;
-  const f = JSON.parse(filter.slice(5)) as { sp: string; mv?: number; cmp?: string; tg?: string };
+  const f = JSON.parse(filter.slice(5)) as { sp: string; mv?: number; cmp?: string; tg?: string; x21?: string };
   if (f.sp && !f.sp.split(' or ').some((a) => castSpec16(it.source, a))) return false;
+  if (f.x21 === "you don't control" && it.controller === player) return false;
+  if (f.x21 === 'cast from a graveyard' && bag(it.source).from21 !== 'gy') return false;
+  if (f.x21 === 'if it was kicked' && !it.source.kicked) return false;
+  if (f.tg === 'a player' && !(it.targets ?? []).some((t) => t.kind === 'player')) return false;
+  if (f.tg && /^you or a /.test(f.tg) && (it.targets ?? []).some((t) => t.kind === 'player' && t.id === player)) return true;
+  if (f.tg === 'a player') return true;
   if (f.mv !== undefined && (f.cmp === 'less' ? cmcOf(it.source) > f.mv : cmcOf(it.source) < f.mv)) return false;
   if (f.tg) {
     const ts = it.targets ?? [];
@@ -15615,7 +15789,7 @@ function counter19Ok(state: GameState, player: PlayerId, it: StackItem, filter: 
       const x = findPerm(state, t.id);
       if (!x) return false;
       if (/you control/.test(f.tg!) && x.controller !== player) return false;
-      const body = f.tg!.replace(/ you control$/, '').replace(/s$/, '');
+      const body = f.tg!.replace(/ you control$/, '').replace(/s$/, '').replace(/^you or a /, '');
       return body === 'permanent' || body.split(' or ').some((b) => castSpec16(x.obj, b));
     });
     if (!ok) return false;
@@ -15636,7 +15810,19 @@ function resolveDig20(state: GameState, player: number, src: CardObject, chosenI
     const d = src.x11?.dig17 as unknown as { top: number[]; d: string; rest: string } | undefined;
     const p = state.players[player];
     if (!d) return;
-    const chosen = chosenIds.filter((id) => d.top.includes(id));
+    let chosen = chosenIds.filter((id) => d.top.includes(id));
+    const each = (d as { each?: string[] }).each;
+    if (each) {
+      // "a creature card and/or a land card": al massimo una carta per ciascun tipo.
+      const used = new Set<number>();
+      chosen = chosen.filter((id) => {
+        const o = p.library.find((c) => c.id === id);
+        const k = o ? each.findIndex((sp, i) => !used.has(i) && castSpec16(o, sp)) : -1;
+        if (k < 0) return false;
+        used.add(k);
+        return true;
+      });
+    }
     const top = d.top.map((id) => p.library.find((o) => o.id === id)).filter((o): o is CardObject => !!o);
     for (const o of top) p.library.splice(p.library.indexOf(o), 1);
     const taken = top.filter((o) => chosen.includes(o.id));
@@ -15652,6 +15838,7 @@ function resolveDig20(state: GameState, player: number, src: CardObject, chosenI
     }
     if (d.rest === 'grave') p.graveyard.push(...others);
     else if (d.rest === 'exile') p.exile.push(...others);
+    else if (d.rest === 'hand') p.hand.push(...others);
     else {
       const r = rng(state);
       r.shuffle(others);
