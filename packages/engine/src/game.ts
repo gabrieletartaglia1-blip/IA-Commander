@@ -3097,10 +3097,11 @@ export function activatableAbilities(state: GameState, player: PlayerId, perm: P
       if (ability.removeCounters && (ability.removeCounters.name === '+1/+1' ? perm.counters ?? 0 : perm.named?.[ability.removeCounters.name] ?? 0) < ability.removeCounters.n) return false;
       if (ability.unattach && perm.attachedTo === undefined) return false;
       if (ability.tap && !canTapForMana(state, perm)) return false;
+      if (ability.untap21 && (!perm.tapped || (isCreature(perm.obj) && perm.enteredTurn === state.turn && !hasKw(perm.obj, 'haste')))) return false;
       if (ability.crew !== undefined && (perm.obj.crewed || !crewPick(state, perm, ability.crew))) return false;
       if (ability.payLife > state.players[player].life) return false;
       if (ability.discard > state.players[player].hand.length) return false;
-      if (ability.mana && !planPayment(state, player, parseCost(equipCost11(state, perm, ability)), ability.tap ? perm : undefined, { forAbil20: perm.obj })) return false;
+      if (ability.mana && !planPayment(state, player, parseCost(equipCost11(state, perm, ability)), ability.tap ? perm : undefined, { forAbil20: perm.obj, ...(ability.wb21 && { convoke: true, improvise: true }) })) return false;
       return ability.effects.filter(effectNeedsTarget).every((e) => legalTargets(state, player, e, perm.obj).some((t) => !(t.kind === 'perm' && t.id === perm.obj.id && e.kind === 'attach')));
     });
 }
@@ -3143,7 +3144,7 @@ function activateAbility(state: GameState, player: PlayerId, permId: number, ind
   }
   if (ab.cost17) cost17Check(state, player, perm, ab, cost17);
   if (ab.mana && !ab.x11) {
-    const plan = planPayment(state, player, parseCost(equipCost11(state, perm, ab)), ab.tap ? perm : undefined, { forAbil20: perm.obj });
+    const plan = planPayment(state, player, parseCost(equipCost11(state, perm, ab)), ab.tap ? perm : undefined, { forAbil20: perm.obj, ...(ab.wb21 && { convoke: true, improvise: true }) });
     if (!plan) throw new IllegalAction('Mana insufficiente.');
     pay(state, player, plan);
   }
@@ -3152,6 +3153,7 @@ function activateAbility(state: GameState, player: PlayerId, permId: number, ind
     if (!host || (ab.equipOnly11 === 'commander' ? !host.obj.isCommander : !/\bLegendary\b/.test(typeLine(host.obj)))) throw new IllegalAction(ab.equipOnly11 === 'commander' ? 'Si può equipaggiare così solo un comandante.' : 'Si può equipaggiare così solo una creatura leggendaria.');
   }
   if (ab.tap) perm.tapped = true;
+  if (ab.untap21) perm.tapped = false;
   if (ab.removeCounters?.name === '+1/+1') perm.counters = (perm.counters ?? 0) - ab.removeCounters.n;
   else if (ab.removeCounters) (perm.named ??= {})[ab.removeCounters.name] -= ab.removeCounters.n;
   if (ab.exileSelf10) {

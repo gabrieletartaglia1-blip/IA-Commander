@@ -89,6 +89,10 @@ export interface ActivatedAbility {
   /** Costo in mana (es. "{2}{G}"), vuoto se non c'è. */
   mana: string;
   tap: boolean;
+  /** Ondata 21: {Q}, STAPpare questo permanente come costo. */
+  untap21?: boolean;
+  /** Ondata 21: Dominare l'acqua: creature e artefatti non TAPpati pagano {1}. */
+  wb21?: boolean;
   sacrifice: boolean;
   payLife: number;
   discard: number;
@@ -1756,7 +1760,7 @@ function parseActivated(line: string): ActivatedAbility | undefined {
   if (!m) return undefined;
   const ab: ActivatedAbility = { text: line, mana: '', tap: false, sacrifice: false, payLife: 0, discard: 0, sorcery: false, effects: [] };
   let rc: RegExpExecArray | null;
-  for (const part of m[1].split(/,\s*/)) {
+  for (const part of m[1].split(/,\s*/).flatMap((x) => (/^Remove .+ from ~ and sacrifice it$/.test(x.trim()) ? [x.trim().replace(/ and sacrifice it$/, ''), 'Sacrifice ~'] : [x]))) {
     let pt = part.trim();
     // Ondata 20: {X} nel costo di un'abilità attivata.
     const xs20 = (pt.match(/\{X\}/g) ?? []).length;
@@ -1768,6 +1772,8 @@ function parseActivated(line: string): ActivatedAbility | undefined {
     }
     if (/^(?:\{(?:\d+|[WUBRGC]|[WUBRG]\/P|2\/[WUBRG]|[WUBRG]\/[WUBRG])\})+$/.test(pt)) ab.mana += pt;
     else if (pt === '{T}') ab.tap = true;
+    else if (pt === '{Q}') ab.untap21 = true;
+    else if ((rc = /^Waterbend (\{\d+\})$/.exec(pt))) { ab.mana += rc[1]; ab.wb21 = true; }
     else if (pt === 'Sacrifice ~') ab.sacrifice = true;
     else if (pt === 'Exile ~') ab.exileSelf10 = true;
     else if (pt === 'Remove a +1/+1 counter from ~') ab.removeCounters = { name: '+1/+1', n: 1 };
