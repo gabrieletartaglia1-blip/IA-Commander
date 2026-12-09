@@ -7,7 +7,7 @@ import { X_N, effectNeedsTarget, scriptFor, withX } from './abilities.ts';
 import {
   extraCombats11, alt10Usable, additionalSacrifice, pitchCards10, canBlock, castView, casualtyCandidates, bargainCandidates, creatureTypesFor, ninjutsuOptions, canPayUpkeep, canTurnFaceUp, sacrificeCandidates, unearthable, suspendable, graveReturnable, castableCards, colorsOf, costOf, creaturesOf, crewPick, morphCastable, stationCrew, findPerm, hasKw, isCreature, isLand, isType, legalTargets,
   MAX_HAND, maxHand20, faceOptions15, withFace15, activatableAbilities, maxX, modalEffects, modeCount, mulliganBottom, mustAttack, opponents, perform, planCast, playableLands,
-  possibleAttackers, power, spellEffectsOf, stackTargetsNeeded, toughness,
+  possibleAttackers, bothOk21, power, spellEffectsOf, stackTargetsNeeded, toughness,
 } from './game.ts';
 import { parseCost, planPayment } from './mana.ts';
 import type { Action, Attack, Block, CardObject, Choice, GameState, Permanent, PlayerId, StackItem, TargetRef } from './types.ts';
@@ -312,6 +312,7 @@ function castOption(state: GameState, me: PlayerId, obj: CardObject, kicked: boo
     let bestMode: { mode?: number; score: number; targets: TargetRef[] } | undefined;
     for (const mode of modes) {
       if (mode !== undefined && s.modeCosts && !planCast(state, me, obj, { x, kicked, mode, ...extra, casualty: undefined, bargain: undefined })) continue;
+      if (mode !== undefined && s.modesBoth21 && (s.modeChoices?.[mode]?.length ?? 0) > 1 && !bothOk21(state, me, obj, !!kicked)) continue;
       if (mode !== undefined && s.modesBothIfCommander && (s.modeChoices?.[mode]?.length ?? 0) > 1 && !state.battlefield.some((p) => p.controller === me && p.obj.isCommander)) continue;
       let ms = 0;
       const ts: TargetRef[] = [];

@@ -2743,6 +2743,7 @@ function castSpell(state: GameState, player: PlayerId, obj: CardObject, targets:
   const withTargets = isSpell || needs.length > 0;
   try {
     if (nModes && !entwine && (mode === undefined || mode < 0 || mode >= nModes)) throw new IllegalAction('Scegli un modo.');
+    if (s0.modesBoth21 && mode !== undefined && (s0.modeChoices?.[mode]?.length ?? 0) > 1 && !bothOk21(state, player, obj, kicked)) throw new IllegalAction('Puoi scegliere entrambi i modi solo se la condizione è soddisfatta.');
     if (s0.modesBothIfCommander && mode !== undefined && (s0.modeChoices?.[mode]?.length ?? 0) > 1 && !state.battlefield.some((x) => x.controller === player && x.obj.isCommander)) throw new IllegalAction('Puoi scegliere entrambi i modi solo se controlli un comandante.');
   if (withTargets && targets.length !== needs.length) throw new IllegalAction('Scegli i bersagli.');
   needs.forEach((e, i) => {
@@ -2906,6 +2907,10 @@ function castSpell(state: GameState, player: PlayerId, obj: CardObject, targets:
   fireWatchers(state, 'cast', { obj, controller: player });
   extortTriggers(state, player, obj);
   for (let i = 0; i < (s0.cascade ?? 0); i++) cascade(state, player, obj.card.cmc);
+  if (s0.ripple21) {
+    bag(obj).rip21 = s0.ripple21;
+    askOpt10(state, player, obj, { why: 'ripple21', options: ['Non rivelare', `Rivela le prime ${s0.ripple21} carte`], min: 1, max: 1, ai: [1] }, `Increspatura ${s0.ripple21}: riveli le prime carte del grimorio?`);
+  }
   // Prodezza: ogni magia non creatura dà +1/+1 fino a fine turno.
   if (!isCreature(obj)) {
     for (const perm of state.battlefield) {
@@ -11486,6 +11491,7 @@ function selfEach19(state: GameState, obj: CardObject, k: string, ctl?: PlayerId
       const me = findPerm(state, obj.id);
       return !me ? 0 : spec === '+1/+1' ? Math.max(0, me.counters ?? 0) : spec === 'charge' ? me.obj.charge ?? 0 : spec === 'oil' ? me.oil ?? 0 : me.named?.[spec] ?? 0;
     }
+    case 'atkTurn21': { const a = st11(state).atkN21 as { t: number; n: number } | undefined; return a?.t === state.turn ? a.n : 0; }
     case 'oppCast': return opponents(state, pl).reduce((n, q) => n + (state.castsThisTurn?.[q.id] ?? 0), 0);
   }
   return 0;
@@ -12533,6 +12539,7 @@ function attack16(state: GameState, attacks: Attack[]) {
   }
   const pl = state.active;
   st11(state)[`raid18:${pl}`] = state.turn;
+  { const s21 = st11(state); const prev = s21.atkN21 as { t: number; n: number } | undefined; s21.atkN21 = { t: state.turn, n: (prev?.t === state.turn ? prev.n : 0) + attacks.length }; s21.atkTurn21 = [...(prev?.t === state.turn ? ((s21.atkTurn21 ?? []) as number[]) : []), ...attacks.map((a) => a.attacker)]; }
   attacksYou18(state, attacks);
   // Ondata 21: inneschi su qualsiasi attacco ("Whenever one or more creatures attack [you]", "enchanted player is attacked").
   for (const w of state.battlefield.filter((x) => !x.obj.token)) {
@@ -12551,7 +12558,8 @@ function attack16(state: GameState, attacks: Attack[]) {
     for (const t of scriptFor(w.obj.card).triggers) {
       if (t.event === 'youAttack16') {
         if (t.filter?.w16?.gate18 && !gate9Open(state, pl, t.filter.w16.gate18, w)) continue;
-        if (attacks.length < (t.filter?.w16?.attackN ?? 1) || !once16(state, w.obj, t)) continue;
+        const sp21 = t.filter?.w16?.spec;
+        if ((sp21 ? attacks.filter((a) => castSpec16(findPerm(state, a.attacker)?.obj ?? ({ card: {} } as CardObject), sp21)).length : attacks.length) < (t.filter?.w16?.attackN ?? 1) || !once16(state, w.obj, t)) continue;
         pushStack(state, { id: state.nextId++, kind: 'trigger', source: w.obj, controller: pl, effects: t.effects, text: t.text, ...(t.modal && { modal: t.modal }), ...(!t.supported && { unsupported: true }) });
       }
       if (t.event === 'alone16' && attacks.length === 1) {
@@ -13902,6 +13910,14 @@ function clash21(state: GameState, player: PlayerId, source: CardObject, opp: Pl
   }
 }
 
+/** Ondata 21: la condizione di "choose both instead" è soddisfatta? */
+export function bothOk21(state: GameState, player: PlayerId, obj: CardObject, kicked = false): boolean {
+  const g = scriptFor(obj.card).modesBoth21;
+  if (!g) return true;
+  if (g === 'kicked') return kicked;
+  return !!gate9Open(state, player, `g18:${g}`, { obj, controller: player } as Permanent);
+}
+
 function recover21(state: GameState, player: PlayerId, source: CardObject, payIt: boolean) {
   const q = state.players[source.owner];
   const i = q.graveyard.indexOf(source);
@@ -14580,6 +14596,7 @@ function gate18(state: GameState, player: PlayerId, g: string, perm?: { obj: Car
     case 'coven18': return new Set(mine().filter((x) => isCreature(x.obj)).map((x) => power(x))).size >= 3;
     case 'void18': return s.nl18 === state.turn || s.warp18 === state.turn;
     case 'diedMine18': return s[`dm18:${player}`] === state.turn;
+    case 'mvs21': return new Set(state.players[player].graveyard.map((o) => cmcOf(o))).size >= Number(a);
     case 'xGe21': return (perm?.obj.xPaid ?? 0) >= Number(a);
     case 'desc21': {
       const d = s[`desc21:${player}`] as { t: number; n: number } | undefined;
@@ -15346,6 +15363,16 @@ function resolveOpt19(state: GameState, player: PlayerId, c: Choice & { kind: 'o
       pay(state, player, plan);
       log(state, `${state.players[player].name} paga {${x}}.`, player);
     } else log(state, `${state.players[player].name} non paga.`, player);
+    return true;
+  }
+  if (c.why === 'ripple21' && src) {
+    if (picks[0] !== 1) return true;
+    const p = state.players[player];
+    const top = p.library.splice(0, Number(src.x11?.rip21 ?? 4));
+    log(state, `Increspatura: ${p.name} rivela ${top.map((o) => o.card.name).join(', ') || 'niente'}.`, player);
+    const same = top.filter((o) => o.card.name === src.card.name);
+    p.library.push(...top.filter((o) => !same.includes(o)));
+    for (const o of same) if (!castFreeAsAbility(state, player, o, 'Increspatura')) p.library.push(o);
     return true;
   }
   if (c.why === 'protAll21') {
