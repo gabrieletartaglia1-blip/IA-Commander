@@ -88,6 +88,7 @@ function toughRaw17(p: Permanent): number {
   return (p.counters ?? 0) + (p.bonus?.toughness ?? 0) + base;
 }
 export function colorsOf(o: CardObject): Color[] {
+  if (o.x11?.col20 !== undefined) return String(o.x11.col20).split('').filter(Boolean) as Color[];
   const a = o.x11?.anim17 as Anim17 | undefined;
   if (a?.c.length) return a.c as Color[];
   return o.token ? o.token.colors : o.card.colors;
@@ -390,7 +391,11 @@ function nextTurn(state: GameState) {
       delete perm.x11.sw17;
       delete perm.x11.base17;
     }
-    if (perm.obj.x11) delete perm.obj.x11.prot17;
+    if (perm.obj.x11) {
+      delete perm.obj.x11.prot17;
+      delete perm.obj.x11.col20;
+      delete perm.obj.x11.sub20;
+    }
     if ((perm.obj.x11?.anim17 as Anim17 | undefined)?.eot) delete perm.obj.x11!.anim17;
     perm.obj.crewed = undefined;
     perm.obj.saddled = undefined;
@@ -779,6 +784,7 @@ export function hasSubtype(o: CardObject, t?: string): boolean {
   if (hasKw(o, 'changeling')) return true;
   if (o.x11?.everyType && /\bCreature\b/.test(typeLine(o))) return true;
   if (t === 'Phyrexian' && o.x11?.phyrexian) return true;
+  if (o.x11?.sub20 && /\bCreature\b/.test(typeLine(o))) return o.x11.sub20 === t;
   const a17 = o.x11?.anim17 as Anim17 | undefined;
   if (a17 && (a17.every || a17.sub.split(' ').includes(t))) return true;
   const sub = o.card.typeLine.split(' // ')[0].split(/[—-]/)[1] ?? '';
@@ -914,6 +920,29 @@ export function cardMatches(o: CardObject, f: string): boolean {
 function attackAllowed(state: GameState, atk: Permanent, defender: PlayerId): boolean {
   const req = statics(atk).attackOnlyIf;
   return !req || state.battlefield.some((x) => x.controller === defender && isLand(x.obj) && frontTypeLine(x.obj.card).includes(req));
+}
+
+/** Ondata 20: tasse sulle magie dei permanenti in gioco. */
+function tax20(state: GameState, obj: CardObject, cost: ManaCost) {
+  for (const src of state.battlefield) {
+    for (const t of statics(src).tax20 ?? []) {
+      if (t.who === 'opp' && src.controller === obj.owner) continue;
+      if (t.who === 'you' && src.controller !== obj.owner) continue;
+      if (t.sp && !castSpec16(obj, t.sp)) continue;
+      if (t.tgt) {
+        const hit = (TARGETS15 ?? []).some((r) => {
+          if (r.kind === 'player') return t.tgt === 'yours' && r.id === src.controller;
+          const x = findPerm(state, r.id);
+          if (!x) return false;
+          return t.tgt === 'self' ? x === src : x.controller === src.controller && (t.tgt === 'yours' || permSpec18(x, t.tgt!));
+        });
+        if (!hit) continue;
+      }
+      const k = parseCost(t.cost);
+      cost.generic += k.generic;
+      cost.pips.push(...k.pips);
+    }
+  }
 }
 
 /** Riduzioni di costo ("Instant and sorcery spells you cast cost {1} less"). */
@@ -1607,6 +1636,7 @@ export function costOf(state: GameState, obj: CardObject, ch: CastChoices = {}, 
   }
   costAdjust14(state, obj, cost);
   costAdjust15(state, obj, cost);
+  tax20(state, obj, cost);
   if (s.affinityArtifacts) {
     const n = state.battlefield.filter((x) => x.controller === obj.owner && isType(x.obj, 'Artifact')).length;
     cost.generic = Math.max(0, cost.generic - n);
@@ -1941,7 +1971,7 @@ function hasAllTargets(state: GameState, player: PlayerId, obj: CardObject): boo
 
 export function possibleAttackers(state: GameState, player: PlayerId): Permanent[] {
   return creaturesOf(state, player).filter(
-    (p) => !p.tapped && !hasKw(p.obj, 'defender') && !p.bonus?.cantAttackOrBlock && !p.bonus?.cantAttack15 && (p.enteredTurn < state.turn || hasKw(p.obj, 'haste')) && (!statics(p).atkIf20 || gate9Open(state, player, statics(p).atkIf20!, p)),
+    (p) => !p.tapped && (!hasKw(p.obj, 'defender') || (!!statics(p).atkDef20 && (statics(p).atkDef20 === 'always20' || gate9Open(state, player, statics(p).atkDef20!, p)))) && !p.bonus?.cantAttackOrBlock && !p.bonus?.cantAttack15 && (p.enteredTurn < state.turn || hasKw(p.obj, 'haste')) && (!statics(p).atkIf20 || gate9Open(state, player, statics(p).atkIf20!, p)),
   );
 }
 
@@ -2388,6 +2418,10 @@ function enterBattlefield(state: GameState, obj: CardObject, controller: PlayerI
     const n = Number(per) * evalCount(state, controller, `c19:${c}`);
     if (n) perm.counters = (perm.counters ?? 0) + n;
   }
+  if (!obj.token && bag(obj).esc20) {
+    delete bag(obj).esc20;
+    if (s.x11?.escCtr20) perm.counters = (perm.counters ?? 0) + Number(s.x11.escCtr20);
+  }
   if (!obj.token && s.statics.vanishing) perm.time = s.statics.vanishing;
   if (!obj.token && s.statics.fading) perm.fade = s.statics.fading;
   if (!obj.token && s.statics.oil) perm.oil = s.statics.oil;
@@ -2697,6 +2731,7 @@ function castSpell(state: GameState, player: PlayerId, obj: CardObject, targets:
   obj.xPaid = x;
   obj.evoked = evoke || undefined;
   obj.disturbed = alt === 'disturb' || undefined;
+  if (alt === 'escape') bag(obj).esc20 = true;
   cast11(state, player, obj, ch, plan, fromHand, flashback);
   const rebound = !!s0.rebound && !flashback && !fromCommand;
   const extras = [bestow && 'con conferire', warp && 'con curvatura', blitz && 'con lampo di guerra', offspring && 'pagando la prole', bargainVictim && 'patteggiata', prepCast && 'preparata', fromCommand && 'dalla zona di comando', flashback && 'con flashback', alt === 'escape' && 'con fuga', alt === 'disturb' && 'con disturbare', alt === 'foretold' && 'predetta', entwine && 'intrecciata', kicked && 'con kicker', evoke && 'con evocare', s0.xCount && `con X = ${x}`].filter(Boolean);
@@ -3088,6 +3123,7 @@ export function refreshAttachments(state: GameState) {
     }
     const b = scriptFor(eq.obj.card).equipBonus;
     if (b) add(host.obj.id, b);
+    for (const c of b?.cond20 ?? []) if (castSpec16(host.obj, c.sp)) add(host.obj.id, c);
   }
   for (const src of [...state.battlefield, ...emblemPerms(state)]) {
     if (src.obj.token) continue;
@@ -4510,7 +4546,7 @@ function declareBlockers(state: GameState, player: PlayerId, blocks0: Block[]) {
     const atk = state.attacks.find((a) => a.attacker === b.attacker);
     if (!blocker || !attacker || !atk || atk.defender !== player || blocker.controller !== player) throw new IllegalAction('Blocco non valido.');
     const times = blocks.filter((x) => x.blocker === b.blocker).length;
-    const extra = Number(X11OF(blocker.obj)?.blockExtra14 ?? 0);
+    const extra = Number(X11OF(blocker.obj)?.blockExtra14 ?? 0) + (blocker.x11?.blkX20t === state.turn ? Number(blocker.x11.blkX20 ?? 0) : 0);
     if ((used.has(b.blocker) && times > 1 + extra) || blocks.filter((x) => x.blocker === b.blocker && x.attacker === b.attacker).length > 1 || !canBlock(blocker, attacker, state)) throw new IllegalAction(`${blocker.obj.card.name} non può bloccare ${attacker.obj.card.name}.`);
     used.add(b.blocker);
   }
@@ -11157,6 +11193,7 @@ function selfCost15(state: GameState, obj: CardObject, s: string): number {
 
 /** Condizioni dei costi alternativi dell'ondata 15. */
 function altCond15(state: GameState, player: PlayerId, _obj: CardObject, cond: string | undefined): boolean | undefined {
+  if (cond === 'spect20') return gate9Open(state, player, 'oppLost18');
   if (cond === 'surge15') return (state.castsThisTurn?.[player] ?? 0) > 0;
   if (cond === 'mutate15') return mutateHosts15(state, player).length > 0;
   return undefined;
@@ -13867,6 +13904,7 @@ function gate19(state: GameState, player: PlayerId, g: string, perm?: { obj: Car
     case 'handLe19': return p.hand.length <= Number(a);
     case 'graveCr19': return p.graveyard.filter((o) => isType(o, 'Creature')).length >= Number(a);
     case 'graveN19': return p.graveyard.length >= Number(a);
+    case 'ent20': return state.battlefield.some((x) => x.controller === player && x.enteredTurn === state.turn && (a !== 'o' || x.obj.id !== perm?.obj.id) && permSpec18(x, g.split(':').slice(2).join(':')));
     case 'graveSp20': return p.graveyard.filter((o) => castSpec16(o, g.split(':').slice(2).join(':'))).length >= Number(a);
     case 'selfPow19': return !!me && power(me) >= Number(a);
     case 'exact19': return state.battlefield.filter((x) => x.controller === player && isType(x.obj, b[0].toUpperCase() + b.slice(1))).length === Number(a);
@@ -14229,6 +14267,16 @@ function addCost19(state: GameState, player: PlayerId, obj: CardObject) {
 }
 
 function resolveOpt19(state: GameState, player: PlayerId, c: Choice & { kind: 'opt' }, picks: number[], ids: number[], src?: CardObject): boolean {
+  if ((c.why === 'col20' || c.why === 'sub20') && src) {
+    const x = state.battlefield.find((y) => y.obj.id === ids[0]);
+    const opt = c.options[picks[0] ?? -1];
+    if (!x || !opt) return true;
+    const b = (x.obj.x11 ??= {});
+    if (c.why === 'col20') b.col20 = ({ Bianco: 'W', Blu: 'U', Nero: 'B', Rosso: 'R', Verde: 'G' } as Record<string, string>)[opt] ?? '';
+    else b.sub20 = opt;
+    log(state, `${nm(state, x.obj)} diventa ${c.why === 'col20' ? opt.toLowerCase() : `un ${opt}`} fino alla fine del turno.`, player);
+    return true;
+  }
   if (c.why === 'top20' && src) {
     const p = state.players[player];
     const o = p.library[0];
@@ -14485,6 +14533,47 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       const pid = t?.kind === 'player' ? (t.id as PlayerId) : t?.kind === 'perm' ? findPerm(state, t.id)?.controller : undefined;
       if (pid === undefined) return true;
       for (const x of state.battlefield.filter((y) => y.controller === pid && isCreature(y.obj))) dealDamage(state, source, { kind: 'perm', id: x.obj.id }, e.n ?? 0);
+      return true;
+    }
+    case 'col20': {
+      const x = e.target ? (target?.kind === 'perm' ? findPerm(state, target.id) : undefined) : e.m === 2 ? subj17(state, source, item, true) : findPerm(state, source.id);
+      if (!x) return true;
+      const k = String(e.s);
+      const b = (x.obj.x11 ??= {});
+      if (k === 'col') {
+        const names = ['Bianco', 'Blu', 'Nero', 'Rosso', 'Verde'];
+        askOpt10(state, player, source, { why: 'col20', options: names, min: 1, max: 1, ai: [0], ids: [x.obj.id] }, `di che colore diventa ${x.obj.card.name}?`);
+        return true;
+      }
+      if (k === 'sub') {
+        const types = new Set<string>();
+        for (const q of Object.values(state.players)) for (const o of [...q.hand, ...q.graveyard, ...q.library, ...q.commandZone]) if (/\bCreature\b/.test(o.card.typeLine)) for (const w of (o.card.typeLine.split(' // ')[0].split(/[—-]/)[1] ?? '').trim().split(/\s+/).filter(Boolean)) types.add(w);
+        for (const y of state.battlefield) if (isCreature(y.obj)) for (const w of (y.obj.card.typeLine.split(' // ')[0].split(/[—-]/)[1] ?? '').trim().split(/\s+/).filter(Boolean)) types.add(w);
+        const opts = [...types].sort();
+        if (!opts.length) return true;
+        askOpt10(state, player, source, { why: 'sub20', options: opts, min: 1, max: 1, ai: [0], ids: [x.obj.id] }, `che tipo di creatura diventa ${x.obj.card.name}?`);
+        return true;
+      }
+      b.col20 = k === 'colorless' ? '' : ({ white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' } as Record<string, string>)[k] ?? '';
+      log(state, `${nm(state, x.obj)} diventa ${k === 'colorless' ? 'incolore' : k} fino alla fine del turno.`, player);
+      return true;
+    }
+    case 'life20': {
+      const ps = e.m === 1 ? [player] : e.m === 3 ? state.players.map((q) => q.id) : target?.kind === 'player' ? [target.id as PlayerId] : [];
+      for (const pid of ps) {
+        const q = state.players[pid];
+        if (q.lost) continue;
+        q.life = e.n ?? 0;
+        log(state, `I punti vita di ${q.name} diventano ${q.life}.`, player);
+      }
+      return true;
+    }
+    case 'blkX20': {
+      const x = e.target ? (target?.kind === 'perm' ? findPerm(state, target.id) : undefined) : findPerm(state, source.id);
+      if (!x) return true;
+      const b = bag(x);
+      b.blkX20 = (b.blkX20t === state.turn ? Number(b.blkX20 ?? 0) : 0) + (e.n ?? 1);
+      b.blkX20t = state.turn;
       return true;
     }
     case 'ctr20': {

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Card } from '@iac/cards';
 import {
   dealDamage, costSteps17, transmutableCards, preparedSpells, initiative12, destroy, hasKw, isLand, isType, refreshAttachments, faceOptions15,
-  activatableAbilities, canBlock, landsAllowed, checkStateBased, keywords, legalTargets, castableCards, createGame, creaturesOf, decide, findPerm, isCreature, manaChoices, maxX, modeCount, perform, planPayment, parseCost, power, randomDeck, runAI, scriptFor,
+  activatableAbilities, possibleAttackers, canBlock, landsAllowed, checkStateBased, keywords, legalTargets, castableCards, createGame, creaturesOf, decide, findPerm, isCreature, manaChoices, maxX, modeCount, perform, planPayment, parseCost, power, randomDeck, runAI, scriptFor,
   type CardObject, type GameState, type PlayerSetup,
 } from '../src/index.ts';
 import { testIndex as idx } from './abilities.test.ts';
@@ -3538,5 +3538,23 @@ describe('ondata 19', () => {
     }
     expect(scriptFor(card({ name: 'Ramo', typeLine: 'Creature — Elf', oracleText: "Whenever Ramo attacks, add {R}. Until end of turn, you don't lose this mana as steps and phases end.", power: '1', toughness: '1' })).unsupported).toEqual([]);
     expect(scriptFor(card({ name: 'Pietra', typeLine: 'Artifact', oracleText: '{T}: Add {C}{C}. Activate only during an opponent\'s turn.' })).manaAbilities[0]?.gate20).toBe('notMyTurn18');
+  });
+
+  it('ondata 20: tasse sulle magie, difensore che attacca, colore scelto', () => {
+    const g = emptyGame();
+    onField(g, card({ name: 'Custode', typeLine: 'Creature — Human', oracleText: 'Noncreature spells cost {1} more to cast.', power: '2', toughness: '1' }), 1);
+    onField(g, c('Forest'), 0);
+    const bolt = { id: g.nextId++, card: card({ name: 'Crescita', typeLine: 'Instant', manaCost: '{G}', cmc: 1, oracleText: 'You gain 3 life.' }), owner: 0, isCommander: false };
+    g.players[0].hand.push(bolt);
+    expect(castableCards(g, 0).some((o) => o.id === bolt.id)).toBe(false);
+    onField(g, c('Forest'), 0);
+    expect(castableCards(g, 0).some((o) => o.id === bolt.id)).toBe(true);
+    const wall = onField(g, card({ name: 'Muro', typeLine: 'Creature — Wall', oracleText: "Defender\nAs long as you control a creature with power 4 or greater, Muro can attack as though it didn't have defender.", power: '0', toughness: '4' }), 0);
+    g.step = 'main1';
+    const can = () => possibleAttackers(g, 0).some((x) => x.obj === wall);
+    expect(can()).toBe(false);
+    onField(g, card({ name: 'Bestia', typeLine: 'Creature — Beast', oracleText: '', power: '5', toughness: '5' }), 0);
+    expect(can()).toBe(true);
+    expect(scriptFor(card({ name: 'Spada', typeLine: 'Artifact — Equipment', oracleText: 'Equipped creature gets +1/+1.\nAs long as equipped creature is a Human, it has lifelink.\nEquip {1}' })).equipBonus?.cond20?.[0]?.sp).toBe('Human');
   });
 });
