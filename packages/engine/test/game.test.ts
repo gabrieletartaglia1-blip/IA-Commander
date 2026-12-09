@@ -3366,4 +3366,17 @@ describe('ondata 19', () => {
     expect(hasKw(permOf(g, a).obj, 'trample')).toBe(true);
     expect(hasKw(permOf(g, b).obj, 'trample')).toBe(false);
   });
+
+  it('"Its controller gains 3 life": il controllore del bersaglio', () => {
+    const g = emptyGame();
+    const t = onField(g, card({ name: 'Orso', typeLine: 'Creature — Bear', oracleText: '', power: '2', toughness: '2' }), 2);
+    const c = obj(g, card({ name: 'Esilio', manaCost: '', cmc: 0, typeLine: 'Instant', oracleText: 'Exile target creature. Its controller gains 3 life.' }));
+    expect(scriptFor(c.card).unsupported).toEqual([]);
+    g.players[0].hand.push(c);
+    const life = g.players[2].life;
+    perform(g, 0, { type: 'cast', card: c.id, targets: [{ kind: 'perm', id: t.id }] });
+    resolveAll(g);
+    expect(findPerm(g, t.id)).toBeUndefined();
+    expect(g.players[2].life).toBe(life + 3);
+  });
 });

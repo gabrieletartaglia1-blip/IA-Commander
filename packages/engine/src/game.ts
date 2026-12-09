@@ -14179,6 +14179,19 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       log(state, `${nm(state, source)}: il danno verrà prevenuto.`, player);
       return true;
     }
+    case 'itsCtl19': {
+      const l = LAST16;
+      const who = l?.kind === 'perm' ? (findPerm(state, l.id)?.controller ?? CTL16.get(`perm:${l.id}`)) : l?.kind === 'player' ? l.id : undefined;
+      if (who === undefined || state.players[who].lost) return true;
+      resolveEffects(state, player, source, e.inner ?? [], [{ kind: 'player', id: who }], item);
+      return true;
+    }
+    case 'thatP19': {
+      const who = item?.subjectPlayer;
+      if (who === undefined || state.players[who].lost) return true;
+      resolveEffects(state, player, source, e.inner ?? [], [{ kind: 'player', id: who }], item);
+      return true;
+    }
     case 'each19': {
       const xs = state.battlefield.filter((x) => group19(state, x, d as Record<string, string>, player, source));
       const prev = SRC17;

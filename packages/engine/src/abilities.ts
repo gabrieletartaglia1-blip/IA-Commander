@@ -1075,6 +1075,22 @@ export function parseEffectSentence(sentence: string): Effect[] | undefined {
   const n = sentence.replace(/ of their choice\b/g, '').replace(/\b([Aa])nother target (?!player|opponent|spell)/g, (_x, a: string) => (a === 'A' ? 'Target another ' : 'target another '));
   const r3 = n !== sentence ? parseEffectSentence0(n) : undefined;
   if (r3) return r3;
+  // Ondata 19: "That player <fa qualcosa>" = "Target player <…>" con il giocatore dell'innesco.
+  {
+    const tp = /^That player (.+?)\.?$/s.exec(sentence.trim());
+    if (tp && !/\bthat player\b|\btarget\b/i.test(tp[1])) {
+      const inner = parseEffectSentence(`Target player ${tp[1]}`);
+      if (inner && inner.filter(effectNeedsTarget).length === 1 && effectNeedsTarget(inner[0])) return [C9('thatP19', { inner })];
+    }
+  }
+  // Ondata 19: "Its controller / That creature's controller <fa qualcosa>": il controllore del bersaglio precedente.
+  {
+    const ic = /^(?:Its|That creature's|That permanent's|Their) controller (.+?)\.?$/s.exec(sentence.trim());
+    if (ic && !/\bthat player\b|\btarget\b/i.test(ic[1])) {
+      const inner = parseEffectSentence(`Target player ${ic[1]}`);
+      if (inner && inner.filter(effectNeedsTarget).length === 1 && effectNeedsTarget(inner[0])) return [C9('itsCtl19', { inner })];
+    }
+  }
   // Ondata 19: un effetto su ogni permanente di un gruppo ("Each creature you control with … gains …", "Put a +1/+1 counter on each …").
   { const r8 = each19(sentence.trim().replace(/\.$/, '')); if (r8) return r8; }
   // Ondata 19: "gains "<abilità>"" fino a fine turno: un segnaposto al posto delle virgolette.
