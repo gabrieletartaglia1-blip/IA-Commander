@@ -1123,6 +1123,11 @@ export function parseEffectSentence(sentence: string): Effect[] | undefined {
       if (base && xs.length >= 1 && xs.length === base.filter((e) => JSON.stringify(e).includes(String(X_N))).length) {
         return base.map((e) => (xs.includes(e) ? ({ ...e, n: 1, count: `c19:${JSON.stringify(self)}` } as Effect) : e));
       }
+      // Ondata 20: X anche fuori da "n" (+X/+X, X/X…): il numero si calcola alla risoluzione.
+      const xa = base?.filter((e) => JSON.stringify(e).includes(String(X_N))) ?? [];
+      if (base && self && xa.length && xa.every((e) => !JSON.stringify(withX([e], 7)).includes(String(X_N)))) {
+        return base.map((e) => (xa.includes(e) ? ({ ...e, x20: `c19:${JSON.stringify(self)}` } as Effect) : e));
+      }
     }
   }
   // Ondata 19: due frasi unite da "and" / ", then" (ognuna deve essere riconosciuta da sola).
@@ -1629,7 +1634,15 @@ function parseActivated(line: string): ActivatedAbility | undefined {
   const ab: ActivatedAbility = { text: line, mana: '', tap: false, sacrifice: false, payLife: 0, discard: 0, sorcery: false, effects: [] };
   let rc: RegExpExecArray | null;
   for (const part of m[1].split(/,\s*/)) {
-    const pt = part.trim();
+    let pt = part.trim();
+    // Ondata 20: {X} nel costo di un'abilità attivata.
+    const xs20 = (pt.match(/\{X\}/g) ?? []).length;
+    if (xs20 && xs20 <= 2 && !ab.x11) {
+      pt = pt.replace(/\{X\}/g, '');
+      ab.x11 = true;
+      if (xs20 === 2) ab.x2 = true;
+      if (!pt) continue;
+    }
     if (/^(?:\{(?:\d+|[WUBRGC]|[WUBRG]\/P|2\/[WUBRG]|[WUBRG]\/[WUBRG])\})+$/.test(pt)) ab.mana += pt;
     else if (pt === '{T}') ab.tap = true;
     else if (pt === 'Sacrifice ~') ab.sacrifice = true;
@@ -1916,7 +1929,7 @@ export function withX(effects: Effect[], x: number): Effect[] {
   });
 }
 
-const usesX = (effects: Effect[]) => effects.some((e) => ('n' in e && e.n === X_N) || (e.kind === 'pump' && (Math.abs(e.power) === -X_N || Math.abs(e.toughness) === -X_N)));
+const usesX = (effects: Effect[]) => effects.some((e) => !(e as { x20?: string }).x20 && (('n' in e && e.n === X_N) || (e.kind === 'pump' && (Math.abs(e.power) === -X_N || Math.abs(e.toughness) === -X_N))));
 
 const cache = new WeakMap<Card, CardScript>();
 
@@ -2294,6 +2307,15 @@ export function scriptFor(card: Card): CardScript {
       const h18 = modalHead18(modal.head);
       if (h18) {
         for (const event of h18.events) script.triggers.push({ event, ...(h18.filter && { filter: h18.filter }), ...(h18.gate9 && { gate9: h18.gate9 }), effects: [], text: line, supported: true, modal: modal.modal });
+        return;
+      }
+    }
+    // Ondata 20: abilità attivata modale "Costo: Choose one — • A. • B." = un'abilità per modo.
+    const ah = /^(.+:)\s*Choose one —\n(.+)$/s.exec(raw);
+    if (ah && !isSpell && !/^(When|Whenever|At) /.test(ah[1])) {
+      const acts = ah[2].split('\n').map((l) => parseActivated(`${ah[1]} ${l.replace(/^•\s*/, '')}`));
+      if (acts.every(Boolean)) {
+        script.activated.push(...(acts as NonNullable<(typeof acts)[number]>[]));
         return;
       }
     }
@@ -5041,7 +5063,7 @@ function dig17(s: string): Effect[] | undefined {
     rest = m[7];
   } else {
     m = new RegExp(`^Look at the top ${N} cards of your library\\. Put ${N} of (?:them|those cards|those) into your hand and the (?:rest|other|others) (on the bottom of your library in (?:a random|any) order|into your graveyard)$`).exec(s);
-    if (!m) return undefined;
+    if (!m) return dig20(s);
     n = num(m[1]);
     min = max = num(m[2]);
     spec = '';
@@ -5579,4 +5601,40 @@ function split20(sentences: string[]): Effect[] | undefined {
     if (b) return [...a, ...b];
   }
   return undefined;
+}
+
+/** Ondata 20: le altre forme del "guarda/rivela le prime N carte e prendine alcune". */
+function dig20(s0: string): Effect[] | undefined {
+  const N = '(a|an|one|two|three|four|five|six|seven|eight|nine|ten|X|\\d+)';
+  const wx = /^((?:Look at|Reveal) the top X cards of your library), where X is ([^.]+)\.(.*)$/.exec(s0);
+  if (wx) {
+    const c = /^~'s power$/.test(wx[2]) ? { c: 'selfPow19', mul: 1, plus: 0 } : cnt19(wx[2]);
+    const r = c ? dig20(`${wx[1]}.${wx[3]}`) : undefined;
+    return r?.length === 1 ? [{ ...r[0], x20: `c19:${JSON.stringify(c)}` } as Effect] : undefined;
+  }
+  const s = s0.replace(/, then put (?:the rest|them) /, '. Put the rest ').replace(/ and the (?:rest|other|others) (on the bottom|into your graveyard|into exile)/, '. Put the rest $1').replace(/, put (.+?) into your hand, and exile the rest$/, '. Put $1 into your hand. Exile the rest');
+  const h = new RegExp(`^(?:Look at|Reveal) the top (?:${N} )?cards? of your library\\. (.+)$`).exec(s);
+  if (!h) return undefined;
+  const n = h[1] ? (h[1] === 'X' ? -1 : num(h[1])) : 1;
+  const parts = h[2].split(/(?<=\.) /).map((x) => x.replace(/\.$/, ''));
+  let rest = '';
+  const last = parts[parts.length - 1];
+  const rm = /^(?:Then )?(?:[Pp]ut the (?:rest|other|others|remaining cards) (on the bottom of your library(?: in (?:a random|any) order)?|on the bottom in (?:a random|any) order|into your graveyard)|Exile the rest)$/.exec(last);
+  if (rm) { rest = rm[1] ? (rm[1].startsWith('into') ? 'grave' : 'bottom') : 'exile'; parts.pop(); }
+  if (parts.length !== 1 || !rest) return undefined;
+  const Q = '(a|an|one|two|three|four|five|up to (?:one|two|three|four|five|\\d+)|any number of)';
+  const DEST = '(into your hand|onto the battlefield(?: tapped)?|into your graveyard|into exile)';
+  let q: string, spec = '', dest: string, may = false;
+  let m = new RegExp(`^(You may )?(?:reveal |put |exile )?${Q} (.+?) from among (?:them|those cards)(?: and put (?:it|that card|them|those cards) | )${DEST}$`).exec(parts[0]);
+  if (m) { may = !!m[1]; q = m[2]; spec = m[3]; dest = m[4]; }
+  else if ((m = new RegExp(`^(You may )?(?:reveal|exile) ${Q} (.+?) from among (?:them|those cards)$`).exec(parts[0]))) { may = !!m[1]; q = m[2]; spec = m[3]; dest = /exile/.test(parts[0]) ? 'into exile' : 'into your hand'; if (/reveal/.test(parts[0])) return undefined; }
+  else if ((m = new RegExp(`^(You may )?[Pp]ut ${Q} of (?:them|those cards) ${DEST}$`).exec(parts[0]))) { may = !!m[1]; q = m[2]; dest = m[3]; }
+  else if ((m = new RegExp(`^[Pp]ut all (.+?) revealed this way ${DEST}$`).exec(parts[0]))) { q = 'all'; spec = m[1]; dest = m[2]; }
+  else return undefined;
+  const max = q === 'all' ? 99 : /^any number/.test(q) ? 99 : /^up to/.test(q) ? num(q.replace(/^up to /, '')) : /^(a|an|one)$/.test(q) ? 1 : num(q);
+  const min = q === 'all' ? -2 : may || /^(up to|any number)/.test(q) ? 0 : max;
+  const sp = spec.replace(/ cards?(?= with|$)/, '').replace(/^cards?$/, '').replace(/^(?:permanent|nonland|nonland permanent|land|creature)s$/, (x) => x.slice(0, -1));
+  if (sp && !spec16Ok(sp)) return undefined;
+  const d = dest === 'into your hand' ? 'hand' : dest === 'into your graveyard' ? 'grave' : dest === 'into exile' ? 'exile' : dest.endsWith('tapped') ? 'bfT' : 'bf';
+  return [C9('dig17', { n: n === -1 ? X_N : n, s: JSON.stringify({ spec: sp, min, max, d, rest }) })];
 }

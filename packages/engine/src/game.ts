@@ -3221,7 +3221,11 @@ function resolveEffects(state: GameState, player: PlayerId, source: CardObject, 
   let last: TargetRef | undefined;
   // Numeri variabili ("per ogni creatura che controlli").
   SRC17 = source;
-  const effects = effects0.map((e) => ('count' in e && e.count ? ({ ...e, n: e.n * evalCount(state, player, e.count) } as Effect) : e));
+  const effects = effects0.map((e) => ('count' in e && e.count ? ({ ...e, n: e.n * evalCount(state, player, e.count) } as Effect) : e)).map((e) => {
+    // Ondata 20: "…+X/+X…, where X is …": la X calcolata adesso.
+    const x20 = (e as { x20?: string }).x20;
+    return x20 ? withX([e], evalCount(state, player, x20))[0] : e;
+  });
   last = item?.contLast;
   let mark = state.nextId;
   STOP17 = false;
@@ -12794,9 +12798,14 @@ function resolveC17(state: GameState, player: PlayerId, source: CardObject, e: E
       if (!top.length) return true;
       const cands = bestFirst(top.filter((o) => castSpec16(o, d.spec)));
       bag(source).dig17 = { top: top.map((o) => o.id), d: d.d, rest: d.rest } as never;
-      const where = d.d === 'hand' ? 'in mano' : d.d === 'grave' ? 'nel cimitero' : 'sul campo';
+      const where = d.d === 'hand' ? 'in mano' : d.d === 'grave' ? 'nel cimitero' : d.d === 'exile' ? 'in esilio' : 'sul campo';
       log(state, `${p.name} guarda le prime ${top.length} carte del grimorio.`, player);
-      pickCards11(state, player, source, 'dig17', cands, `quali carte metti ${where}? (prime ${top.length}: ${top.map((o) => o.card.name).join(', ')}; le altre vanno ${d.rest === 'grave' ? 'nel cimitero' : 'in fondo'})`, d.min, d.max);
+      if (d.min === -2) {
+        // "Put all X cards revealed this way…": nessuna scelta.
+        resolveDig20(state, player, source, cands.map((o) => o.id));
+        return true;
+      }
+      pickCards11(state, player, source, 'dig17', cands, `quali carte metti ${where}? (prime ${top.length}: ${top.map((o) => o.card.name).join(', ')}; le altre vanno ${d.rest === 'grave' ? 'nel cimitero' : d.rest === 'exile' ? 'in esilio' : 'in fondo'})`, d.min, d.max);
       return true;
     }
     case 'subj17': {
@@ -12947,31 +12956,7 @@ function resolveOpt17(state: GameState, player: PlayerId, c: Choice & { kind: 'o
     return;
   }
   if (c.why === 'dig17' && src) {
-    const d = src.x11?.dig17 as unknown as { top: number[]; d: string; rest: string } | undefined;
-    const p = state.players[player];
-    if (!d) return;
-    const chosen = picks.map((i) => ids[i]).filter((id) => d.top.includes(id));
-    const top = d.top.map((id) => p.library.find((o) => o.id === id)).filter((o): o is CardObject => !!o);
-    for (const o of top) p.library.splice(p.library.indexOf(o), 1);
-    const taken = top.filter((o) => chosen.includes(o.id));
-    const others = top.filter((o) => !chosen.includes(o.id));
-    for (const o of taken) {
-      if (d.d === 'hand') p.hand.push(o);
-      else if (d.d === 'grave') p.graveyard.push(o);
-      else {
-        const x = enterBattlefield(state, o, player);
-        if (d.d === 'bfT') x.tapped = true;
-      }
-    }
-    if (d.rest === 'grave') p.graveyard.push(...others);
-    else {
-      const r = rng(state);
-      r.shuffle(others);
-      saveRng(state, r);
-      p.library.push(...others);
-    }
-    if (taken.length) log(state, `${p.name} prende ${taken.map((o) => o.card.name).join(', ')}.`, player);
-    delete src.x11!.dig17;
+    resolveDig20(state, player, src, picks.map((i) => ids[i]));
     return;
   }
   if (c.why === 'handToBf17' && src) {
@@ -14614,4 +14599,35 @@ function copy20Ok(it: StackItem, player: PlayerId, s: string): boolean {
   if (f.you && it.controller !== player) return false;
   if (!isType(it.source, 'Instant') && !isType(it.source, 'Sorcery')) return false;
   return !f.sp || f.sp.split(' or ').some((a) => castSpec16(it.source, a));
+}
+
+/** Ondata 20: sistema le carte guardate da dig17 (prese e resto). */
+function resolveDig20(state: GameState, player: number, src: CardObject, chosenIds: number[]): void {
+    const d = src.x11?.dig17 as unknown as { top: number[]; d: string; rest: string } | undefined;
+    const p = state.players[player];
+    if (!d) return;
+    const chosen = chosenIds.filter((id) => d.top.includes(id));
+    const top = d.top.map((id) => p.library.find((o) => o.id === id)).filter((o): o is CardObject => !!o);
+    for (const o of top) p.library.splice(p.library.indexOf(o), 1);
+    const taken = top.filter((o) => chosen.includes(o.id));
+    const others = top.filter((o) => !chosen.includes(o.id));
+    for (const o of taken) {
+      if (d.d === 'hand') p.hand.push(o);
+      else if (d.d === 'grave') p.graveyard.push(o);
+      else if (d.d === 'exile') p.exile.push(o);
+      else {
+        const x = enterBattlefield(state, o, player);
+        if (d.d === 'bfT') x.tapped = true;
+      }
+    }
+    if (d.rest === 'grave') p.graveyard.push(...others);
+    else if (d.rest === 'exile') p.exile.push(...others);
+    else {
+      const r = rng(state);
+      r.shuffle(others);
+      saveRng(state, r);
+      p.library.push(...others);
+    }
+    if (taken.length) log(state, `${p.name} prende ${taken.map((o) => o.card.name).join(', ')}.`, player);
+    delete src.x11!.dig17;
 }

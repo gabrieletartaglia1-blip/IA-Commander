@@ -3507,4 +3507,20 @@ describe('ondata 19', () => {
     expect(g.players[0].exile.some((o) => o.id === c.id) || g.players[0].graveyard.every((o) => o.id !== c.id)).toBe(true);
     expect(g.players[0].graveyard.some((o) => o.id === c.id)).toBe(false);
   });
+
+  it('ondata 20: {X} nel costo di un\'abilità, X calcolata, scavare nel grimorio', () => {
+    const g = emptyGame();
+    const a = onField(g, card({ name: 'Pozzo', typeLine: 'Artifact', oracleText: '{X}, {T}: You gain X life.' }), 0);
+    for (let i = 0; i < 3; i++) onField(g, card({ name: `Bosco${i}`, typeLine: 'Basic Land — Forest', oracleText: '({T}: Add {G}.)' }), 0);
+    const life = g.players[0].life;
+    perform(g, 0, { type: 'activate', perm: a.id, ability: 0, targets: [], x: 2 });
+    resolveAll(g);
+    expect(g.players[0].life).toBe(life + 2);
+    const b = onField(g, card({ name: 'Capo', typeLine: 'Creature — Elf', oracleText: "{T}: Target creature gets +X/+X until end of turn, where X is the number of creatures you control.", power: '1', toughness: '1' }), 0);
+    expect(scriptFor(permOf(g, b).obj.card).unsupported).toEqual([]);
+    const d = obj(g, card({ name: 'Scavo', manaCost: '', cmc: 0, typeLine: 'Sorcery', oracleText: 'Look at the top three cards of your library. Put one of them into your hand and the rest on the bottom of your library in any order.' }));
+    expect(scriptFor(d.card).unsupported).toEqual([]);
+    const e = obj(g, card({ name: 'Abilità', typeLine: 'Artifact', oracleText: '{1}, {T}, Sacrifice ~: Choose one —\n• You gain 2 life.\n• Draw a card.' }));
+    expect(scriptFor(e.card).activated).toHaveLength(2);
+  });
 });
