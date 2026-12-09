@@ -1867,6 +1867,8 @@ export function legalTargets(state: GameState, player: PlayerId, e: Effect, sour
     for (const p of opponents(state, player)) out.push({ kind: 'player', id: p.id });
   } else if (e.kind === 'stun') {
     for (const p of state.battlefield) if (matchesFilter(p, e.target, player) && targetablePerm(p)) out.push({ kind: 'perm', id: p.obj.id });
+  } else if (e.kind === 'counterSpecial' && /^(?:ab|sp)19:/.test(e.filter)) {
+    for (const it of state.stack) if (it.source !== source && counter19Ok(state, player, it, e.filter)) out.push({ kind: 'stack', id: it.id });
   } else if (e.kind === 'counterSpecial') {
     for (const it of state.stack) {
       if (it.kind !== 'spell' || it.source === source || scriptFor(it.source.card).uncounterable || cantBeCountered(state, it)) continue;
@@ -14402,4 +14404,33 @@ function group19(state: GameState, x: Permanent, g: Record<string, string>, play
   }
   if (!/\b(creature|land|artifact|enchantment|planeswalker|permanent|battle)\b/.test(g.body) && /^[A-Z]/.test(g.body) && !isCreature(x.obj) && !hasSubtype(x.obj, g.body)) return false;
   return castSpec16(x.obj, g.body);
+}
+
+/** Ondata 19: bersagli delle contromagie descritte ("Counter target activated ability", "Counter target black spell that targets a creature you control"). */
+function counter19Ok(state: GameState, player: PlayerId, it: StackItem, filter: string): boolean {
+  if (filter.startsWith('ab19:')) {
+    const k = filter.slice(5);
+    if (it.choice || it.contLast || it.madness) return false;
+    if (it.kind === 'spell') return k === 'all' && !scriptFor(it.source.card).uncounterable && !cantBeCountered(state, it);
+    if (it.kind === 'ability') return k !== 'trig';
+    return k !== 'act';
+  }
+  if (it.kind !== 'spell' || scriptFor(it.source.card).uncounterable || cantBeCountered(state, it)) return false;
+  const f = JSON.parse(filter.slice(5)) as { sp: string; mv?: number; cmp?: string; tg?: string };
+  if (f.sp && !f.sp.split(' or ').some((a) => castSpec16(it.source, a))) return false;
+  if (f.mv !== undefined && (f.cmp === 'less' ? cmcOf(it.source) > f.mv : cmcOf(it.source) < f.mv)) return false;
+  if (f.tg) {
+    const ts = it.targets ?? [];
+    const ok = ts.some((t) => {
+      if (f.tg === 'you') return t.kind === 'player' && t.id === player;
+      if (t.kind !== 'perm') return false;
+      const x = findPerm(state, t.id);
+      if (!x) return false;
+      if (/you control/.test(f.tg!) && x.controller !== player) return false;
+      const body = f.tg!.replace(/ you control$/, '').replace(/s$/, '');
+      return body === 'permanent' || body.split(' or ').some((b) => castSpec16(x.obj, b));
+    });
+    if (!ok) return false;
+  }
+  return true;
 }

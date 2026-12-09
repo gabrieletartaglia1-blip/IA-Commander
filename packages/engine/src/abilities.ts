@@ -1506,7 +1506,16 @@ function parseEquipBonus(line: string): EquipBonus | undefined {
 /** Ondata 19: "Equipped creature gets +N/+N, has X and "…", and is a Y in addition to its other types". */
 function equipBonus19(l: string): EquipBonus | undefined {
   const m = /^Equipped creature ?(?:gets ([+-]\d+)\/([+-]\d+))?(?:(?:,| and)? ?(?:has|have) (.+?))?(?:,? and is (?:an? )?(.+?) in addition to its other (?:creature )?types)?$/.exec(l);
-  if (!m || (!m[1] && !m[3] && !m[4])) return undefined;
+  if (!m || (!m[1] && !m[3] && !m[4])) {
+    // Una regola della creatura stessa, concessa come testo ("attacks each combat if able", "can't block creatures with flying").
+    const r = /^Equipped creature (?:gets ([+-]\d+)\/([+-]\d+)(?:,| and) )?(?:has ([a-z ,]+?),? and )?(.+)$/.exec(l);
+    if (!r || /^(?:gets|has|have|is|loses)\b/.test(r[4])) return undefined;
+    const kws = r[3] ? parseKeywordList(r[3]) : [];
+    if (!kws) return undefined;
+    const parts = grantOk19(`~ ${r[4]}`) ? [r[4]] : r[4].split(/,? and (?=can|attacks|blocks|must)/);
+    if (!parts.every((p) => grantOk19(`~ ${p}`))) return undefined;
+    return { power: Number(r[1] ?? 0), toughness: Number(r[2] ?? 0), keywords: kws, grant19: parts.map((p) => `~ ${p}`) };
+  }
   const kq = m[3] ? kwq19(m[3]) : { kws: [], grants: [] };
   if (!kq) return undefined;
   if (m[4] && !/^(?:[a-z]+ )?[A-Z][a-z]+(?: [A-Z][a-z]+)*$|^artifact$|^(white|blue|black|red|green) [A-Z][a-z]+$/.test(m[4])) return undefined;
@@ -5340,6 +5349,14 @@ function parse19b(s: string): Effect[] | undefined {
     if (inner && inner.filter(effectNeedsTarget).length === 1 && effectNeedsTarget(inner[0])) return [C9('eachP19', { s: m[1] === 'Each player' ? 'all' : 'opp', inner })];
   }
   if (/^Discard your hand$/.test(s)) return [C9('discHand19')];
+  // Contromagie su abilità e su magie descritte.
+  if ((m = /^Counter target (activated ability|triggered ability|activated or triggered ability|spell, activated ability, or triggered ability)$/.exec(s))) {
+    return [{ kind: 'counterSpecial', filter: `ab19:${m[1].startsWith('spell') ? 'all' : m[1] === 'activated ability' ? 'act' : m[1] === 'triggered ability' ? 'trig' : 'both'}` }];
+  }
+  if ((m = /^Counter target (?:([a-z, -]+?) )?spell(?: with mana value (\d+) or (less|greater))?(?: that targets (you|a (?:creature|permanent|planeswalker|creature or planeswalker)(?: you control)?|(?:a )?(?:creature|permanent)s? you control))?$/.exec(s)) && (m[1] || m[2] || m[4])) {
+    const sp = (m[1] ?? '').replace(/,? or /g, ' or ').replace(/, /g, ' or ');
+    if (!sp || spec16Ok(sp)) return [{ kind: 'counterSpecial', filter: `sp19:${JSON.stringify({ sp, mv: m[2] ? Number(m[2]) : undefined, cmp: m[3], tg: m[4]?.replace(/^a /, '') })}` }];
+  }
   // Una X sola in "X damage / X life / X cards": il numero scelto al lancio.
   if ((m = /^(.*?)\bX( damage| life| cards?| \+1\/\+1 counters?)\b(.*)$/.exec(s)) && !/\bX\b/.test(m[1] + m[3])) {
     const r = parseEffectSentence(`${m[1]}9999${m[2]}${m[3]}`);

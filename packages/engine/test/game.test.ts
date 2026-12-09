@@ -3404,4 +3404,24 @@ describe('ondata 19', () => {
     expect(scriptFor(lu.card).unsupported).toEqual([]);
     for (const t of ['Target creature blocks this turn if able.', 'All creatures able to block target creature this turn do so.', 'Target creature phases out.', 'Target opponent sacrifices an attacking creature of their choice.', 'Players can\'t gain life this turn.']) expect(scriptFor(card({ name: 'X', typeLine: 'Instant', oracleText: t })).unsupported).toEqual([]);
   });
+
+  it('Aura con restrizione concessa e contromagia su abilità', () => {
+    const g = emptyGame();
+    const b = onField(g, card({ name: 'Orso', typeLine: 'Creature — Bear', oracleText: '', power: '2', toughness: '2' }), 1);
+    const a = onField(g, card({ name: 'Peso', typeLine: 'Enchantment — Aura', oracleText: 'Enchant creature\nEnchanted creature gets +2/+2 and can\'t block.' }), 1);
+    expect(scriptFor(findPerm(g, a.id)!.obj.card).unsupported).toEqual([]);
+    permOf(g, a).attachedTo = b.id;
+    const k = onField(g, card({ name: 'Lupo', typeLine: 'Creature — Wolf', oracleText: '', power: '2', toughness: '2' }), 0);
+    refreshAttachments(g);
+    expect(power(permOf(g, b))).toBe(4);
+    expect(canBlock(permOf(g, b), permOf(g, k), g)).toBe(false);
+    permOf(g, a).attachedTo = undefined;
+    refreshAttachments(g);
+    expect(canBlock(permOf(g, b), permOf(g, k), g)).toBe(true);
+    const st = obj(g, card({ name: 'Soffoca', manaCost: '', cmc: 0, typeLine: 'Instant', oracleText: 'Counter target activated or triggered ability.' }));
+    expect(scriptFor(st.card).unsupported).toEqual([]);
+    g.stack.push({ id: g.nextId++, kind: 'trigger', source: k, controller: 1, effects: [{ kind: 'draw', n: 1 }], text: 'pesca' });
+    const e = scriptFor(st.card).spellEffects[0];
+    expect(legalTargets(g, 0, e, st).length).toBe(1);
+  });
 });
