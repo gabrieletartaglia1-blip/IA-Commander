@@ -5432,6 +5432,10 @@ function parse19b(s: string): Effect[] | undefined {
     if (inner && inner.filter(effectNeedsTarget).length === 1 && effectNeedsTarget(inner[0])) return [C9('eachP19', { s: m[1] === 'Each player' ? 'all' : 'opp', inner })];
   }
   if (/^Discard your hand$/.test(s)) return [C9('discHand19')];
+  // Ondata 20: "Exile ~" come effetto (e il ritorno alla fine del turno o subito).
+  if (/^Exile ~$/.test(s)) return [C9('exSelf20')];
+  if ((m = /^Exile ~\. Return (?:it|~) to the battlefield under (its owner's|your) control at the beginning of the next end step$/.exec(s))) return [C9('exSelf20'), C9('retSelf20', { m: m[1] === 'your' ? 1 : 0 })];
+  if (/^Exile ~, then return (?:it|that card|~) to the battlefield (?:tapped )?under (?:its owner's|your) control$/.test(s)) return [C9('flkSelf20', { s: / tapped /.test(s) ? 't' : '' })];
   // Ondata 20: copie di magie descritte.
   if ((m = /^Copy target ([a-z ,]*?)spell(?: you control)?( twice)?(?:\. You may choose new targets for the cop(?:y|ies))?$/.exec(s))) {
     const sp = m[1].trim().replace(/,? or /g, ' or ').replace(/, /g, ' or ');

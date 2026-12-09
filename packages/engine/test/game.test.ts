@@ -3494,4 +3494,17 @@ describe('ondata 19', () => {
     checkStateBased(g);
     expect(canBlock(permOf(g, b), permOf(g, k), g)).toBe(false);
   });
+
+  it('ondata 20: "Exile ~" su permanente e su magia', () => {
+    const g = emptyGame();
+    const b = onField(g, card({ name: 'Spirito', typeLine: 'Creature — Spirit', oracleText: '{0}: Exile Spirito. Return it to the battlefield under its owner\'s control at the beginning of the next end step.', power: '2', toughness: '2' }), 0);
+    expect(scriptFor(permOf(g, b).obj.card).unsupported).toEqual([]);
+    const c = obj(g, card({ name: 'Lampo', manaCost: '', cmc: 0, typeLine: 'Sorcery', oracleText: 'Draw a card. Exile Lampo.' }));
+    expect(scriptFor(c.card).unsupported).toEqual([]);
+    g.players[0].hand.push(c);
+    perform(g, 0, { type: 'cast', card: c.id });
+    resolveAll(g);
+    expect(g.players[0].exile.some((o) => o.id === c.id) || g.players[0].graveyard.every((o) => o.id !== c.id)).toBe(true);
+    expect(g.players[0].graveyard.some((o) => o.id === c.id)).toBe(false);
+  });
 });

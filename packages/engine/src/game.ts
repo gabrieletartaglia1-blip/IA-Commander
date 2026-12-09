@@ -1266,7 +1266,7 @@ function resolveTop(state: GameState, player: PlayerId, targets: TargetRef[] | u
       resolveEffects(state, player, obj, withX(item.effects, item.x ?? 0), item.targets ?? []);
       awakenAfter14(state, player, obj);
       if (obj.x11) delete obj.x11.giftTo;
-      const toExile = item.flashback || scriptFor(obj.card).selfExile;
+      const toExile = item.flashback || scriptFor(obj.card).selfExile || obj.x11?.exSelf20 === state.turn;
       const owner = state.players[obj.owner];
       if (scriptFor(obj.card).shuffleSelf10 && !toExile && !item.buyback && !owner.lost && obj.prepCopyOf === undefined) {
         owner.library.push(obj);
@@ -14320,6 +14320,24 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
         log(state, `${state.players[player].name} copia ${it.source.card.name}.`, player);
         newTargets13(state, player, source, cp);
       }
+      return true;
+    }
+    case 'exSelf20': {
+      const x = findPerm(state, source.id);
+      if (x) {
+        removePermanent(state, x, 'exile');
+        log(state, `${nm(state, source)} viene esiliata.`, player);
+      } else if (isType(source, 'Instant') || isType(source, 'Sorcery')) bag(source).exSelf20 = state.turn;
+      return true;
+    }
+    case 'retSelf20': {
+      const owner = state.players.find((q) => q.exile.some((o) => o.id === source.id));
+      if (owner) (st11(state).ret17 ??= []).push({ id: source.id, ctl: e.m === 1 ? player : -1, turn: state.turn, step: state.step });
+      return true;
+    }
+    case 'flkSelf20': {
+      const x = findPerm(state, source.id);
+      if (x) flickerPerm(state, player, x, 0);
       return true;
     }
     case 'last20': {
