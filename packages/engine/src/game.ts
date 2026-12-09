@@ -14221,6 +14221,10 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       for (const who of order) if (!state.players[who].lost) resolveEffects(state, player, source, e.inner ?? [], [{ kind: 'player', id: who }], item);
       return true;
     }
+    case 'dmgSelf19': {
+      if (findPerm(state, source.id)) dealDamage(state, source, { kind: 'perm', id: source.id }, e.n ?? 0);
+      return true;
+    }
     case 'discHand19': {
       const p = state.players[player];
       for (const o of [...p.hand]) discardObj(state, player, o);

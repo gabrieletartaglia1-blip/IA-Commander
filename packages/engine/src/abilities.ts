@@ -1129,7 +1129,7 @@ export function parseEffectSentence(sentence: string): Effect[] | undefined {
   {
     const mh = /^You may have (.+?) (deal|get|gain|lose|mill|discard|sacrifice|fight|become|block|exchange|return|put|draw|create|tap|untap|gets)\b(.*?)\.?$/s.exec(sentence.trim());
     if (mh && !/\b(?:deal|get|gain|lose)\b/.test(mh[1])) {
-      const subj = mh[1];
+      const subj = mh[1] === 'it' && /^(?:deal|fight|gain|get)$/.test(mh[2]) ? '~' : mh[1];
       const plural = /(?:creatures|Allies|Elves|players|[a-z]s) you control$|players$|^other [a-z ]*creatures$|^(?:two|three|\d+) target/.test(subj);
       const v = plural ? mh[2] : ({ deal: 'deals', get: 'gets', gain: 'gains', lose: 'loses', mill: 'mills', discard: 'discards', sacrifice: 'sacrifices', fight: 'fights', become: 'becomes', block: 'blocks', exchange: 'exchanges', return: 'returns', put: 'puts', draw: 'draws', create: 'creates', tap: 'taps', untap: 'untaps', gets: 'gets' } as Record<string, string>)[mh[2]];
       const t = `${subj[0].toUpperCase()}${subj.slice(1)} ${v}${mh[3]}`;
@@ -5340,6 +5340,18 @@ function parse19b(s: string): Effect[] | undefined {
     if (inner && inner.filter(effectNeedsTarget).length === 1 && effectNeedsTarget(inner[0])) return [C9('eachP19', { s: m[1] === 'Each player' ? 'all' : 'opp', inner })];
   }
   if (/^Discard your hand$/.test(s)) return [C9('discHand19')];
+  // Una X sola in "X damage / X life / X cards": il numero scelto al lancio.
+  if ((m = /^(.*?)\bX( damage| life| cards?| \+1\/\+1 counters?)\b(.*)$/.exec(s)) && !/\bX\b/.test(m[1] + m[3])) {
+    const r = parseEffectSentence(`${m[1]}9999${m[2]}${m[3]}`);
+    const js = r ? JSON.stringify(r) : '';
+    if (r && js.split('9999').length === 2 && r.filter((e) => 'n' in e && e.n === 9999).length === 1) return r.map((e) => ('n' in e && e.n === 9999 ? ({ ...e, n: X_N } as Effect) : e));
+  }
+  if ((m = /^~ deals (\d+) damage to (?:itself|~)$/.exec(s))) return [C9('dmgSelf19', { n: Number(m[1]) })];
+  if ((m = /^~ deals (\d+) damage to (.+?) and (\d+) damage to itself$/.exec(s))) {
+    const a = parseEffectSentence(`~ deals ${m[1]} damage to ${m[2]}`);
+    if (a) return [...a, C9('dmgSelf19', { n: Number(m[3]) })];
+  }
+  if ((m = /^~ deals (\d+) damage to them$/.exec(s))) return parseEffectSentence(`~ deals ${m[1]} damage to that player`);
   if ((m = new RegExp(`^Target (player|opponent) discards (${N}) cards? at random$`).exec(s))) return [C9('randDisc19', { n: num(m[2]), target: m[1] as 'player' | 'opponent' })];
   // Segnalini tolti.
   if ((m = new RegExp(`^Remove (all|${N}) ([+-]1/[+-]1|[a-z]+) counters? from (~|enchanted creature|equipped creature|target (?:creature|permanent|artifact))$`).exec(s))) {
