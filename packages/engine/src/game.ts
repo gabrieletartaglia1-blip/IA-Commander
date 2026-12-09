@@ -1397,6 +1397,7 @@ function settle(state: GameState) {
       case 'upkeep':
         if (!state.battlefield.some((x) => x.controller === state.active && !x.obj.token && scriptFor(x.obj.card).statics.skipDraw)) drawCards(state, state.active, 1);
         fireTriggers(state, 'eachDrawStep', [...state.battlefield], undefined, state.active);
+        fireTriggers(state, 'yourDraw20', state.battlefield.filter((x) => x.controller === state.active));
         state.step = 'main1';
         fireTriggers(state, 'firstMain', state.battlefield.filter((x) => x.controller === state.active));
         manaDrain10(state);
@@ -2246,6 +2247,7 @@ export function perform(state: GameState, player: PlayerId, action: Action): voi
       combatCount11(state);
       state.step = 'attack';
       fireTriggers(state, 'beginCombat', state.battlefield.filter((x) => x.controller === player));
+      fireTriggers(state, 'anyCombat20', [...state.battlefield]);
       if (possibleAttackers(state, player).length === 0) {
         state.step = 'main2';
       }
@@ -2789,6 +2791,7 @@ function pay(state: GameState, player: PlayerId, plan: PaymentPlan) {
   for (const perm of plan.tap) {
     perm.tapped = true;
     fireTriggers(state, 'becomesTapped', [perm]);
+    tapped20(state, perm);
     mana11(state, player, perm, plan.tap);
     const sc = scriptFor(perm.obj.card);
     if (sc.manaAbilities.length && sc.manaAbilities.every((a) => a.sacrifice)) sacrifice(state, perm);
@@ -2833,6 +2836,7 @@ function tapForMana(state: GameState, player: PlayerId, perm: Permanent, choice?
   }
   perm.tapped = true;
   fireTriggers(state, 'becomesTapped', [perm]);
+  tapped20(state, perm);
   mana11(state, player, perm, [perm]);
   if (pick.a.noUntap14) bag(perm).noUntap14 = true;
   if (pick.a.sacrifice) sacrifice(state, perm);
@@ -2889,7 +2893,7 @@ export function activatableAbilities(state: GameState, player: PlayerId, perm: P
       if (ability.crew !== undefined && (perm.obj.crewed || !crewPick(state, perm, ability.crew))) return false;
       if (ability.payLife > state.players[player].life) return false;
       if (ability.discard > state.players[player].hand.length) return false;
-      if (ability.mana && !planPayment(state, player, parseCost(equipCost11(state, perm, ability)), ability.tap ? perm : undefined)) return false;
+      if (ability.mana && !planPayment(state, player, parseCost(equipCost11(state, perm, ability)), ability.tap ? perm : undefined, { forAbil20: perm.obj })) return false;
       return ability.effects.filter(effectNeedsTarget).every((e) => legalTargets(state, player, e, perm.obj).some((t) => !(t.kind === 'perm' && t.id === perm.obj.id && e.kind === 'attach')));
     });
 }
@@ -2932,7 +2936,7 @@ function activateAbility(state: GameState, player: PlayerId, permId: number, ind
   }
   if (ab.cost17) cost17Check(state, player, perm, ab, cost17);
   if (ab.mana && !ab.x11) {
-    const plan = planPayment(state, player, parseCost(equipCost11(state, perm, ab)), ab.tap ? perm : undefined);
+    const plan = planPayment(state, player, parseCost(equipCost11(state, perm, ab)), ab.tap ? perm : undefined, { forAbil20: perm.obj });
     if (!plan) throw new IllegalAction('Mana insufficiente.');
     pay(state, player, plan);
   }
@@ -2952,7 +2956,7 @@ function activateAbility(state: GameState, player: PlayerId, permId: number, ind
     xVal = Math.max(0, Math.floor(xIn ?? maxActX11(state, player, perm, ab)));
     const xc = parseCost(ab.mana);
     xc.generic += xVal * (ab.x2 ? 2 : 1);
-    const plan = planPayment(state, player, xc, ab.tap ? perm : undefined);
+    const plan = planPayment(state, player, xc, ab.tap ? perm : undefined, { forAbil20: perm.obj });
     if (!plan) throw new IllegalAction('Mana insufficiente per questa X.');
     pay(state, player, plan);
   }
@@ -4433,6 +4437,7 @@ function declareAttackers(state: GameState, player: PlayerId, attacks: Attack[])
     if (!hasKw(perm.obj, 'vigilance')) {
       perm.tapped = true;
       fireTriggers(state, 'becomesTapped', [perm]);
+      tapped20(state, perm);
     }
   }
   const byDef = new Map<PlayerId, string[]>();
@@ -9219,7 +9224,7 @@ export function maxActX11(state: GameState, player: PlayerId, perm: Permanent, a
   const ok = (k: number) => {
     const c = parseCost(ab.mana);
     c.generic += k * (ab.x2 ? 2 : 1);
-    return !!planPayment(state, player, c, ab.tap ? perm : undefined);
+    return !!planPayment(state, player, c, ab.tap ? perm : undefined, { forAbil20: perm.obj });
   };
   while (x < 30 && ok(x + 1)) x++;
   return x;
@@ -12033,6 +12038,10 @@ function watch16(state: GameState, w: { obj: CardObject; controller: PlayerId },
   }
   if (f.oppTurn18 && state.active === w.controller) return false;
   if (f.kicked18 && !subject.obj.kicked) return false;
+  if (f.chosenColor20) {
+    const cc = (w as Permanent).chosenColor;
+    if (!cc || !(subject.obj.card.colors as string[]).includes(cc)) return false;
+  }
   if (f.myTurn18 && state.active !== w.controller) return false;
   if (f.firstOppTurn) {
     if (state.active === w.controller) return false;
@@ -12066,6 +12075,9 @@ function dmg16(state: GameState, source: CardObject, target: TargetRef, n: numbe
 function dmg16b(state: GameState, source: CardObject, target: TargetRef, n: number) {
   const sp = findPerm(state, source.id);
   if (sp) {
+    const att = state.battlefield.filter((a) => a.attachedTo === sp.obj.id);
+    fireTriggers(state, 'enchDmg20', att);
+    if (COMBAT_DMG) fireTriggers(state, 'enchCDmg20', att);
     fireTriggers(state, 'dmgAny16', [sp]);
     if (COMBAT_DMG) fireTriggers(state, 'dmgCombat16', [sp]);
     if (target.kind === 'player') {
@@ -14650,3 +14662,8 @@ function resolveDig20(state: GameState, player: number, src: CardObject, chosenI
 
 // Ondata 20: le abilità di mana con "Activate only if …" usano le stesse condizioni degli inneschi.
 setManaGate20((state, player, code, perm) => gate9Open(state, player, code, perm));
+
+/** Ondata 20: "Whenever enchanted creature/land becomes tapped". */
+function tapped20(state: GameState, perm: Permanent) {
+  fireTriggers(state, 'enchTapped20', state.battlefield.filter((a) => a.attachedTo === perm.obj.id && hasSubtype(a.obj, 'Aura')));
+}

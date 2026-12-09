@@ -535,6 +535,8 @@ export type Effect =
 
 /** Quando si innesca un'abilità. */
 export type TriggerEvent =
+  /** Ondata 20: inizio di ogni combattimento, tua fase di acquisizione. */
+  | 'anyCombat20' | 'yourDraw20' | 'enchDmg20' | 'enchCDmg20' | 'enchTapped20'
   | 'etb' | 'dies' | 'attacks' | 'upkeep' | 'endStep' | 'combatDamagePlayer'
   /** Eventi su altri oggetti: una terra entra, lanci una magia, una creatura muore o entra. */
   | 'landfall' | 'cast' | 'creatureDies' | 'creatureEtb'
@@ -2442,7 +2444,7 @@ export function scriptFor(card: Card): CardScript {
   // Una X che non viene dal costo ("dove X è…") non la sappiamo ancora calcolare.
   const allEffects = [...script.spellEffects, ...script.triggers.flatMap((t) => t.effects), ...script.activated.filter((a) => !a.x11 && !a.loyaltyX).flatMap((a) => a.effects), ...(script.modes ?? []).flat(), ...(script.kickedEffects ?? [])];
   // Ondata 18: "that many/that much" solo dopo un innesco che porta una quantità (danno).
-  if (script.triggers.some((t) => t.effects.some((e) => e.kind === 'c9' && e.id === 'amt17') && !['dealt16', 'dmgAny16', 'dmgCombat16', 'dmgPlayer16', 'dmgOpp16', 'combatDamagePlayer', 'creatureCombatDamage'].includes(t.event)) || script.spellEffects.concat(script.activated.flatMap((a) => a.effects)).some((e) => e.kind === 'c9' && e.id === 'amt17')) script.unsupported.push('Quantità senza innesco');
+  if (script.triggers.some((t) => t.effects.some((e) => e.kind === 'c9' && e.id === 'amt17') && !['enchDmg20', 'enchCDmg20', 'dealt16', 'dmgAny16', 'dmgCombat16', 'dmgPlayer16', 'dmgOpp16', 'combatDamagePlayer', 'creatureCombatDamage'].includes(t.event)) || script.spellEffects.concat(script.activated.flatMap((a) => a.effects)).some((e) => e.kind === 'c9' && e.id === 'amt17')) script.unsupported.push('Quantità senza innesco');
   if (!script.hasX && !script.xLife && (usesX(allEffects) || script.statics.entersWithCounters === X_N)) script.unsupported.push('X non pagata');
   if (script.hasX && (script.flashback || script.kicker)) script.unsupported.push('Costo con X e costo alternativo');
   script.fullySupported = script.unsupported.length === 0;
@@ -4296,6 +4298,8 @@ export interface Watch16 {
   self18?: boolean;
   gate18?: string;
   kicked18?: boolean;
+  /** Ondata 20: la magia è del colore scelto. */
+  chosenColor20?: boolean;
   /** Bersagliato: chi viene bersagliato, da chi, solo magie, solo la prima volta nel turno. */
   who18?: 'self' | 'ench' | 'yourCreature' | 'yourPerm' | 'anyCreature' | 'youOrPerm';
   by18?: 'opp' | 'you';
@@ -4334,6 +4338,13 @@ function sub16(text: string, isSpell: boolean): CardScript | undefined {
 const HEADS16: [RegExp, (m: RegExpExecArray) => { events: TriggerEvent[]; filter?: TriggerFilter } | undefined][] = [
   [/^When ~ leaves the battlefield$/, () => ({ events: ['leaves16'] })],
   // Ondata 20: altre forme con una descrizione.
+  [/^At the beginning of each combat$/, () => ({ events: ['anyCombat20'] })],
+  [/^Whenever (?:enchanted|equipped) creature deals damage$/, () => ({ events: ['enchDmg20'] })],
+  [/^Whenever (?:enchanted|equipped) creature deals combat damage$/, () => ({ events: ['enchCDmg20'] })],
+  [/^When(?:ever)? enchanted (?:creature|land|permanent|artifact) becomes tapped$/, () => ({ events: ['enchTapped20'] })],
+  [/^At the beginning of your draw step$/, () => ({ events: ['yourDraw20'] })],
+  [/^Whenever (you cast|a player casts|an opponent casts) (?:a|an) (.+?) spell with (mana value|power|toughness) (\d+) or (greater|less)$/, (m) => (spec16Ok(m[2]) ? { events: ['cast'], filter: { whose: m[1] === 'you cast' ? 'you' : m[1] === 'a player casts' ? 'any' : 'opponent', w16: { spec: `${m[2]} with ${m[3]} ${m[4]} or ${m[5]}` } } } : undefined)],
+  [/^Whenever (you cast|a player casts|an opponent casts) (?:a|an) ?(.*?) spell of the chosen color$/, (m) => (!m[2] || spec16Ok(m[2]) ? { events: ['cast'], filter: { whose: m[1] === 'you cast' ? 'you' : m[1] === 'a player casts' ? 'any' : 'opponent', w16: { ...(m[2] && { spec: m[2] }), chosenColor20: true } } } : undefined)],
   [/^Whenever (a|an|another) (.+?) you control deals combat damage to a player$/, (m) => (spec16Ok(m[2]) && !/~/.test(m[2]) ? { events: ['creatureCombatDamage'], filter: { whose: 'you', ...(m[1] === 'another' && { other: true }), w16: { spec: m[2] } } } : undefined)],
   [/^Whenever (a|an|another) (.+?) attacks$/, (m) => (spec16Ok(m[2]) && !/~|\b(?:you|opponent|player)\b/.test(m[2]) && /creature|^[A-Z]/.test(m[2]) ? { events: ['creatureAttacks'], filter: { whose: 'any', ...(m[1] === 'another' && { other: true }), w16: { spec: m[2] } } } : undefined)],
   [/^Whenever you commit a crime$/, () => ({ events: ['crime18'] })],
@@ -4699,6 +4710,16 @@ function fallback17(script: CardScript, l0: string, isSpell: boolean): boolean {
     if (sub && sub.manaAbilities.length === 1 && !sub.activated.length && !sub.triggers.length) {
       const sp = (m[2] ?? 'any').replace(' and ', ' or ').replace(/^instant or sorcery$/, 'instant or sorcery');
       script.manaAbilities.push({ ...sub.manaAbilities[0], spendOnly: `spec17:${sp}` });
+      return true;
+    }
+  }
+  // Ondata 20: "Spend this mana only to activate abilities [of X]" / "… spells or activate abilities [of X]".
+  if ((m = /^(.+?)\. Spend this mana only to (?:cast (?:an? )?(.+?) spells? or (?:to )?)?activate (?:an ability|abilities)(?: of (?:an? )?(.+?)(?: sources?)?)?$/.exec(l0)) && !isSpell) {
+    const sp = m[2]?.replace(/ and\/or /g, ' or ').replace(/ and /g, ' or ');
+    const ab = m[3]?.replace(/s$/, '');
+    const sub = (!sp || spec16Ok(sp)) && (!ab || spec16Ok(ab)) ? sub16(m[1] + '.', false) : undefined;
+    if (sub && sub.manaAbilities.length === 1 && !sub.activated.length && !sub.triggers.length) {
+      script.manaAbilities.push({ ...sub.manaAbilities[0], spendOnly: `${sp ? `spec17:${sp}` : 'ab20'}|ab20:${ab ?? ''}` });
       return true;
     }
   }
