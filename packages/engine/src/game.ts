@@ -1,7 +1,7 @@
 import type { Card, Color } from '@iac/cards';
 import { COLORS, frontTypeLine, printingImage } from '@iac/cards';
 import type { ActivatedAbility, Cost17, MayCost17, Prev19, Effect, EquipBonus, Face15, FilterSpec, Gate, Keyword, ManaSymbol, Modal, PermanentFilter, SpellFilter, Trigger, TriggerEvent } from './abilities.ts';
-import { X_N, SUF20, CUSTOM_TARGETS, NAMED_TOKENS16, parseEffects, effectNeedsTarget, faceSpell, faceCards15, filterSpec, gateOpenFor, isPlayable, scriptFor, tierValueOf, withX } from './abilities.ts';
+import { KWLINE20, X_N, SUF20, CUSTOM_TARGETS, NAMED_TOKENS16, parseEffects, effectNeedsTarget, faceSpell, faceCards15, filterSpec, gateOpenFor, isPlayable, scriptFor, tierValueOf, withX } from './abilities.ts';
 import { setManaGate20, abilityProduces, availableMana, canTapForMana, manaAbilitiesOf, parseCost, planPayment, spendOk10, type ManaCost, type PaymentPlan } from './mana.ts';
 import { Rng } from './rng.ts';
 import type { Action, Attack, Bag11, Block, CardObject, Choice, GameState, Permanent, PlayerId, PlayerState, StackItem, TargetRef } from './types.ts';
@@ -3188,7 +3188,7 @@ function grant19Apply(o: CardObject, grants: string[], add?: string) {
   const ck = `${base.id}|${base.name}|${base.oracleText}|${key}`;
   let c = GCARD19.get(ck);
   if (!c) {
-    const txt = [...new Set(grants)].map((t) => `${t.replace(/~/g, base.name)}.`).join('\n');
+    const txt = [...new Set(grants)].map((t) => `${t.replace(/~/g, base.name)}${KWLINE20.test(t) ? '' : '.'}`).join('\n');
     const addT = (tl: string) => {
       if (!add) return tl;
       const words = add.split(' ');
@@ -5961,6 +5961,7 @@ function addPlusCounters(state: GameState, perm: Permanent, n: number) {
 
 /** Condizioni "if …" delle abilità innescate dell'ondata 9. */
 function gate9Open(state: GameState, player: PlayerId, g: string, perm?: { obj: CardObject; controller: PlayerId }): boolean {
+  if (g === 'never20') return false;
   const g18 = gate18(state, player, g, perm);
   if (g18 !== undefined) return g18;
   const g15 = gate15(state, player, g, perm);

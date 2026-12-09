@@ -1560,7 +1560,7 @@ function equipBonus19(l: string): EquipBonus | undefined {
     if (!parts.every((p) => grantOk19(`~ ${p}`))) return undefined;
     return { power: Number(r[1] ?? 0), toughness: Number(r[2] ?? 0), keywords: kws, grant19: parts.map((p) => `~ ${p}`) };
   }
-  const kq = m[3] ? kwq19(m[3]) : { kws: [], grants: [] };
+  const kq = m[3] ? kwq19(m[3]) ?? kwq20(m[3]) : { kws: [], grants: [] };
   if (!kq) return undefined;
   if (m[4] && !/^(?:[a-z]+ )?[A-Z][a-z]+(?: [A-Z][a-z]+)*$|^artifact$|^(white|blue|black|red|green) [A-Z][a-z]+$/.test(m[4])) return undefined;
   return { power: Number(m[1] ?? 0), toughness: Number(m[2] ?? 0), keywords: kq.kws, ...(kq.grants.length && { grant19: kq.grants }), ...(m[4] && { add19: m[4].replace(/^(white|blue|black|red|green) /, '') }) };
@@ -1586,7 +1586,7 @@ export function grantOk19(text: string): boolean {
   const hit = GRANT_OK19.get(text);
   if (hit !== undefined) return hit;
   GRANT_OK19.set(text, false);
-  const card = { id: `grant19:${text}`, name: 'Ospite Prova', manaCost: '{2}', cmc: 2, colors: [], colorIdentity: [], keywords: [], layout: 'normal', legality: 'legal', firstReleased: '', typeLine: 'Creature — Human', oracleText: `${text.replace(/~/g, 'Ospite Prova')}.`, power: '2', toughness: '2' } as unknown as Card;
+  const card = { id: `grant19:${text}`, name: 'Ospite Prova', manaCost: '{2}', cmc: 2, colors: [], colorIdentity: [], keywords: [], layout: 'normal', legality: 'legal', firstReleased: '', typeLine: 'Creature — Human', oracleText: `${text.replace(/~/g, 'Ospite Prova')}${KWLINE20.test(text) ? '' : '.'}`, power: '2', toughness: '2' } as unknown as Card;
   const sv = CUR16;
   const ok = scriptFor(card).unsupported.length === 0;
   CUR16 = sv;
@@ -2036,6 +2036,7 @@ export function scriptFor(card: Card): CardScript {
     let sm: RegExpExecArray | null;
     if (handleLine9(script, l0, isSpell)) return;
     if (l0 === "~ can't block") { st.cantBlock = true; return; }
+    if (l0 === "~ can't attack") { st.atkIf20 = 'never20'; return; }
     if (l0 === "~ can't be blocked") { st.unblockable = true; return; }
     if (l0 === '~ attacks each combat if able') { st.mustAttack = true; return; }
     if (l0 === "~ doesn't untap during your untap step") { st.noUntap = true; return; }
@@ -4812,6 +4813,15 @@ function fallback17(script: CardScript, l0: string, isSpell: boolean): boolean {
   if (!isSpell) {
     const a = anthem17(l0);
     if (a) { script.anthems.push(a); return true; }
+    // Ondata 20: "Equipped creature gets +X/+X, where X is <numero>".
+    if ((m = /^(~|Equipped creature|Enchanted creature) gets \+X\/\+(X|0)(?: and has (.+?))?, where X is (?:the number of )?(.+)$/.exec(l0))) {
+      const cnt = count17(m[4]);
+      const kws = m[3] ? parseKeywordList(m[3]) : [];
+      if (cnt && kws) {
+        x().dyn17 = JSON.stringify({ who: m[1] === '~' ? 'self' : 'att', p: 1, t: m[2] === 'X' ? 1 : 0, cnt, kws });
+        return true;
+      }
+    }
     // Forza dinamica: "~ gets +1/+1 for each …", "Equipped creature gets +1/+1 for each …".
     if ((m = /^(~|Equipped creature|Enchanted creature) gets \+(\d+)\/\+(\d+) for each (.+?)(?: and has (.+))?$/.exec(l0))) {
       const cnt = count17(m[4]);
@@ -5782,3 +5792,21 @@ function dig20(s0: string): Effect[] | undefined {
   const d = dest === 'into your hand' ? 'hand' : dest === 'into your graveyard' ? 'grave' : dest === 'into exile' ? 'exile' : dest.endsWith('tapped') ? 'bfT' : 'bf';
   return [C9('dig17', { n: n === -1 ? X_N : n, s: JSON.stringify({ spec: sp, min, max, d, rest }) })];
 }
+
+/** Ondata 20: elenco "has reach, ward {2} and protection from creatures": parole chiave o righe intere concesse. */
+function kwq20(text: string): { kws: Keyword[]; grants: string[] } | undefined {
+  if (/"/.test(text)) return undefined;
+  const kws: Keyword[] = [];
+  const grants: string[] = [];
+  for (const it of text.split(/,? and |, /).map((x) => x.trim()).filter(Boolean)) {
+    const k = parseKeywordList(it);
+    if (k) { kws.push(...k); continue; }
+    const line = it.charAt(0).toUpperCase() + it.slice(1);
+    if (!grantOk19(line)) return undefined;
+    grants.push(line);
+  }
+  return { kws, grants };
+}
+
+/** Ondata 20: una riga di parola chiave ("Ward {2}", "Afflict 2", "Protection from creatures"): senza punto finale. */
+export const KWLINE20 = /^(?:Ward|Afflict|Annihilator|Bushido|Toxic|Rampage|Flanking|Dethrone|Exalted|Myriad|Banding|Fading|Vanishing|Protection from|Hexproof from|Mobilize|Modular|Afterlife|Renown|Frenzy|Training|Battle cry)\b(?:[^.]*)$/;
