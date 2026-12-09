@@ -3379,4 +3379,29 @@ describe('ondata 19', () => {
     expect(findPerm(g, t.id)).toBeUndefined();
     expect(g.players[2].life).toBe(life + 3);
   });
+
+  it('"Each opponent mills", "Discard your hand", segnalini tolti, obbligo di blocco', () => {
+    const g = emptyGame();
+    for (const pl of g.players) for (let i = 0; i < 5; i++) pl.library.push(obj(g, card({ name: 'Carta', typeLine: 'Creature — Bear', oracleText: '', power: '2', toughness: '2' }), pl.id));
+    const c = obj(g, card({ name: 'Macina', manaCost: '', cmc: 0, typeLine: 'Sorcery', oracleText: 'Each opponent mills two cards. Discard your hand.' }));
+    expect(scriptFor(c.card).unsupported).toEqual([]);
+    g.players[0].hand.push(obj(g, card({ name: 'Altra', typeLine: 'Instant', oracleText: '' })), c);
+    perform(g, 0, { type: 'cast', card: c.id });
+    resolveAll(g);
+    expect(g.players[1].graveyard.length).toBe(2);
+    expect(g.players[3].graveyard.length).toBe(2);
+    expect(g.players[0].graveyard.some((o) => o.card.name === 'Carta')).toBe(false);
+    expect(g.players[0].hand.length).toBe(0);
+    const k = onField(g, card({ name: 'Orso', typeLine: 'Creature — Bear', oracleText: '', power: '2', toughness: '2' }));
+    permOf(g, k).counters = 3;
+    const r = obj(g, card({ name: 'Togli', manaCost: '', cmc: 0, typeLine: 'Instant', oracleText: 'Remove two +1/+1 counters from target creature.' }));
+    expect(scriptFor(r.card).unsupported).toEqual([]);
+    g.players[0].hand.push(r);
+    perform(g, 0, { type: 'cast', card: r.id, targets: [{ kind: 'perm', id: k.id }] });
+    resolveAll(g);
+    expect(permOf(g, k).counters).toBe(1);
+    const lu = obj(g, card({ name: 'Esca', manaCost: '', cmc: 0, typeLine: 'Instant', oracleText: 'Target creature can\'t be regenerated this turn.' }));
+    expect(scriptFor(lu.card).unsupported).toEqual([]);
+    for (const t of ['Target creature blocks this turn if able.', 'All creatures able to block target creature this turn do so.', 'Target creature phases out.', 'Target opponent sacrifices an attacking creature of their choice.', 'Players can\'t gain life this turn.']) expect(scriptFor(card({ name: 'X', typeLine: 'Instant', oracleText: t })).unsupported).toEqual([]);
+  });
 });

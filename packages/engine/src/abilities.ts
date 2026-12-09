@@ -1141,6 +1141,8 @@ export function parseEffectSentence(sentence: string): Effect[] | undefined {
   { const pv = prev19(sentence.trim().replace(/\.$/, ''), false); if (pv) return pv.target ? [C9('prev19', { s: JSON.stringify(pv), target: pv.target as PermanentFilter })] : [C9('prev19', { s: JSON.stringify(pv) })]; }
   // Ondata 19: "target <descrizione>" = "target creature" con il filtro della descrizione.
   { const r5 = specTarget19(sentence.trim().replace(/\.$/, '')); if (r5) return r5; }
+  // Ondata 19: altre forme generali (ogni avversario, scarti a caso, segnalini tolti…).
+  { const r9 = parse19b(sentence.trim().replace(/\.$/, '').replace(/ of their choice\b/g, '')); if (r9) return r9; }
   // Ondata 19: "If <condizione>, <effetto>" (senza "instead").
   const cf = /^If (.+?), (.+?)\.?$/s.exec(sentence.trim());
   if (cf && !/\binstead\b/.test(cf[2]) && !/^(?:you do|you don't|they do|they don't|that player does|that player doesn't|it was kicked|~ was kicked)$/.test(cf[1])) {
@@ -5326,4 +5328,61 @@ function each19(s: string): Effect[] | undefined {
   } finally {
     EACH19--;
   }
+}
+
+// ————— Ondata 19: altre forme generali —————
+function parse19b(s: string): Effect[] | undefined {
+  let m: RegExpExecArray | null;
+  const N = NUM_RE.slice(1, -1);
+  // "Each opponent <fa qualcosa>" = per ogni avversario, "Target player <…>".
+  if ((m = /^(Each opponent|Each player|Each other player) (.+)$/.exec(s)) && !/\b(?:target|that player|of them|who|each|their choice)\b/.test(m[2])) {
+    const inner = parseEffectSentence(`Target player ${m[2]}`);
+    if (inner && inner.filter(effectNeedsTarget).length === 1 && effectNeedsTarget(inner[0])) return [C9('eachP19', { s: m[1] === 'Each player' ? 'all' : 'opp', inner })];
+  }
+  if (/^Discard your hand$/.test(s)) return [C9('discHand19')];
+  if ((m = new RegExp(`^Target (player|opponent) discards (${N}) cards? at random$`).exec(s))) return [C9('randDisc19', { n: num(m[2]), target: m[1] as 'player' | 'opponent' })];
+  // Segnalini tolti.
+  if ((m = new RegExp(`^Remove (all|${N}) ([+-]1/[+-]1|[a-z]+) counters? from (~|enchanted creature|equipped creature|target (?:creature|permanent|artifact))$`).exec(s))) {
+    const w = m[3] === '~' ? 'self' : m[3].startsWith('target') ? 'target' : 'host';
+    const d = JSON.stringify({ k: m[2], n: m[1] === 'all' ? -1 : num(m[1]), w });
+    return w === 'target' ? [C9('rmCtr19', { s: d, target: m[3].slice(7) as PermanentFilter })] : [C9('rmCtr19', { s: d })];
+  }
+  if ((m = /^Target (opponent|player) gains control of ~$/.exec(s))) return [C9('giveCtl19', { target: m[1] as 'player' | 'opponent' })];
+  if ((m = /^(Your opponents|Players|Each opponent|Each player) can't gain life this turn$/.exec(s))) return [C9('noGain19', { s: /opponent/i.test(m[1]) ? 'opp' : 'all' })];
+  if ((m = /^Target (opponent|player) can't gain life this turn$/.exec(s))) return [C9('noGain19', { s: 'target', target: m[1] as 'player' | 'opponent' })];
+  // Sacrifici di creature in combattimento o TAPpate.
+  if ((m = new RegExp(`^(Target opponent|Target player|Each opponent|Each player|Defending player) sacrifices (${N}) ((?:attacking|blocking|tapped|untapped) (?:creature|artifact|land|permanent)s?)$`).exec(s))) {
+    const who = m[1] === 'Each player' ? 'each' : m[1] === 'Each opponent' ? 'eachOpponent' : m[1] === 'Defending player' ? undefined : 'target';
+    if (who) return [{ kind: 'edict', who, n: num(m[2]), filter: m[3].replace(/s$/, '') }];
+  }
+  if ((m = /^(Target creature|Creatures) can't be regenerated this turn$/.exec(s))) return m[1] === 'Creatures' ? [C9('noRegen19', { s: 'all' })] : [C9('noRegen19', { target: 'creature' })];
+  // Danno a ogni altra creatura.
+  if ((m = /^~ deals (\d+|X) damage to each other (creature|[a-z ]+? creature|creature with [a-z]+)$/.exec(s))) {
+    if (spec16Ok(m[2].replace(/ with [a-z]+$/, ''))) return [C9('dmgOther19', { n: m[1] === 'X' ? X_N : Number(m[1]), s: m[2] })];
+  }
+  // Danno al controllore del permanente dell'evento.
+  if ((m = /^~ deals (\d+) damage to (?:that (?:land|artifact|creature|permanent|enchantment)'s|its) controller$/.exec(s))) {
+    const inner = parseEffectSentence(`~ deals ${m[1]} damage to target player`);
+    if (inner?.length === 1) return [C9('itsCtl19', { inner })];
+  }
+  if ((m = /^~ deals (\d+|X) damage to target (creature|creature or planeswalker) and (\d+|X) damage to that (?:creature|permanent)'s controller$/.exec(s))) {
+    const a = parseEffectSentence(`~ deals ${m[1]} damage to target ${m[2]}`);
+    const inner = parseEffectSentence(`~ deals ${m[3]} damage to target player`);
+    if (a && inner?.length === 1) return [...a, C9('itsCtl19', { inner })];
+  }
+  if ((m = /^~ deals (\d+|X) damage to (target creature|any target) and (\d+|X) damage to (target (?:player|opponent|player or planeswalker|opponent or planeswalker))$/.exec(s))) {
+    const a = parseEffectSentence(`~ deals ${m[1]} damage to ${m[2]}`);
+    const b = parseEffectSentence(`~ deals ${m[3]} damage to ${m[4]}`);
+    if (a && b) return [...a, ...b];
+  }
+  // Rimescolare questa carta nel grimorio del proprietario (dal cimitero o dal campo).
+  if (/^(?:Shuffle (?:it|~) into its owner's library|~'s owner shuffles it into their library)$/.test(s)) return [C9('shufSelf19')];
+  // Fuori fase.
+  if (/^~ phases out$/.test(s)) return [C9('phase19')];
+  if ((m = /^Target (creature|permanent|artifact|nonland permanent|creature you control|permanent you control) phases out$/.exec(s))) return [C9('phase19', { target: m[1] as PermanentFilter })];
+  // Obblighi di blocco.
+  if ((m = /^Target creature blocks (~ )?this turn if able$/.exec(s))) return [C9('mustBlock19', { target: 'creature', s: m[1] ? 'self' : '' })];
+  if ((m = /^(~|Target creature) must be blocked this turn if able$/.exec(s))) return m[1] === '~' ? [C9('mbb19')] : [C9('mbb19', { target: 'creature' })];
+  if ((m = /^All creatures able to block (~|target creature) this turn do so$/.exec(s))) return m[1] === '~' ? [C9('lure19')] : [C9('lure19', { target: 'creature' })];
+  return undefined;
 }
