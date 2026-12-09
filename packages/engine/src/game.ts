@@ -13782,6 +13782,35 @@ function blight21(state: GameState, player: PlayerId, x: Permanent, n: number) {
   checkStateBased(state);
 }
 
+function unlessTxt21(k: string): string {
+  const [a, b] = k.split(':');
+  return a === 'sac' ? `sacrifichi un ${b === 'creature' ? 'creatura' : b === 'land' ? 'terra' : 'permanente'}` : a === 'life' ? `perdi ${b} punti vita` : a === 'dmg' ? `subisci ${b} danni` : 'scarti una carta';
+}
+/** Ondata 21: "… unless they pay {N}": q paga oppure subisce l'effetto. */
+function unlessDo21(state: GameState, ctl: PlayerId, q: PlayerId, source: CardObject, k: string, payIt: boolean, n: number) {
+  const pl = state.players[q];
+  if (payIt) {
+    const plan = planPayment(state, q, { generic: n, pips: [] });
+    if (plan) {
+      pay(state, q, plan);
+      log(state, `${pl.name} paga {${n}}.`, q);
+      return;
+    }
+  }
+  const [a, b] = k.split(':');
+  if (a === 'sac') edictFor(state, q, 1, b, source);
+  else if (a === 'life') {
+    pl.life -= Number(b);
+    log(state, `${pl.name} perde ${b} punti vita.`, q);
+    lifeLost(state, q);
+  } else if (a === 'dmg') dealDamage(state, source, { kind: 'player', id: q }, Number(b));
+  else if (a === 'disc' && pl.hand.length) {
+    if (pl.isHuman) pickCards11(state, q, source, 'discard18', [...pl.hand], 'quale carta scarti?', 1, 1);
+    else discardObj(state, q, [...pl.hand].sort((x, y) => cmcOf(x) - cmcOf(y))[0]);
+  }
+  void ctl;
+}
+
 function recover21(state: GameState, player: PlayerId, source: CardObject, payIt: boolean) {
   const q = state.players[source.owner];
   const i = q.graveyard.indexOf(source);
@@ -15159,6 +15188,18 @@ function resolveOpt19(state: GameState, player: PlayerId, c: Choice & { kind: 'o
     if (x) blight21(state, player, x, Number(src.x11?.bl21 ?? 1));
     return true;
   }
+  if (c.why === 'unless21' && src) {
+    unlessDo21(state, ids[0] ?? player, player, src, String(src.x11?.unl21 ?? ''), picks[0] === 1, Number(c.n ?? 0));
+    return true;
+  }
+  if (c.why === 'discOf21') {
+    const q = state.players[player];
+    for (const id of picks.map((i) => ids[i])) {
+      const o = q.hand.find((x) => x.id === id);
+      if (o) discardObj(state, player, o);
+    }
+    return true;
+  }
   if (c.why === 'ctlEach21') {
     const seen = new Set<PlayerId>();
     for (const id of picks.map((i) => ids[i])) {
@@ -15991,6 +16032,38 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       }
       const v = [...cs].sort((a, b) => toughness(b) - toughness(a) || permValue0(a) - permValue0(b))[0];
       blight21(state, who, v, e.n ?? 1);
+      return true;
+    }
+    case 'unless21': {
+      const who: PlayerId[] = e.m === 1 ? opponents(state, player).map((q) => q.id) : e.m === 2 ? [item?.subjectPlayer ?? (LAST16?.kind === 'player' ? LAST16.id : -1)] : target?.kind === 'player' ? [target.id] : [];
+      for (const q of who) {
+        if (q < 0 || state.players[q]?.lost) continue;
+        const can = !!planPayment(state, q, { generic: Number(e.n ?? 0), pips: [] });
+        if (can && state.players[q].isHuman) {
+          askOpt10(state, q, source, { why: 'unless21', options: ['Non pagare', `Paga {${e.n}}`], min: 1, max: 1, ai: [1], ids: [player], n: Number(e.n ?? 0) }, `paghi {${e.n}}? Altrimenti: ${unlessTxt21(String(e.s))}.`);
+          bag(source).unl21 = String(e.s);
+          continue;
+        }
+        const k = String(e.s);
+        const worth = k.startsWith('sac') || k === 'disc' || Number(k.split(':')[1] ?? 0) >= 2;
+        unlessDo21(state, player, q, source, k, can && worth, Number(e.n ?? 0));
+      }
+      return true;
+    }
+    case 'drawDiscOf21': {
+      const q = state.players[player];
+      const top = q.library.slice(0, e.n ?? 1);
+      drawCards(state, player, e.n ?? 1);
+      const drawn = top.filter((o) => q.hand.includes(o));
+      const k = Math.min(Number(e.m ?? 1), drawn.length);
+      if (!k) return true;
+      if (q.isHuman) {
+        pickCards11(state, player, source, 'discOf21', drawn, `quali scarti tra le carte pescate? (${k})`, k, k);
+        return true;
+      }
+      const lands = q.hand.filter(isLand).length;
+      const order = [...drawn].sort((a, b) => (lands >= 3 ? Number(isLand(b)) - Number(isLand(a)) : 0) || cmcOf(b) - cmcOf(a));
+      for (const o of order.slice(0, k)) discardObj(state, player, o);
       return true;
     }
     case 'coin21': {

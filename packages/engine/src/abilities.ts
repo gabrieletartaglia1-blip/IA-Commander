@@ -6097,6 +6097,12 @@ function each19(s: string): Effect[] | undefined {
 function parse19b(s: string): Effect[] | undefined {
   let m: RegExpExecArray | null;
   const N = NUM_RE.slice(1, -1);
+  // Ondata 21: "Each opponent sacrifices a permanent of their choice unless they pay {3}", "that player loses 2 life unless they pay {2}".
+  if ((m = /^(Each opponent|That player|Target opponent|Target player) (sacrifices a (permanent|creature|land|nonland permanent)(?: of their choice)?|loses (\d+) life|discards a card) unless they pay \{(\d+)\}$/.exec(s))) {
+    const k = m[3] ? `sac:${m[3]}` : m[4] ? `life:${m[4]}` : 'disc';
+    return [C9('unless21', { s: k, n: Number(m[5]), m: m[1] === 'Each opponent' ? 1 : m[1] === 'That player' ? 2 : 0, ...(/^Target/.test(m[1]) && { target: m[1] === 'Target opponent' ? 'opponent' : 'player' }) })];
+  }
+  if ((m = /^~ deals (\d+) damage to (that player|each opponent|target opponent) unless (?:they pay|that player pays) \{(\d+)\}$/.exec(s))) return [C9('unless21', { s: `dmg:${m[1]}`, n: Number(m[3]), m: m[2] === 'each opponent' ? 1 : m[2] === 'that player' ? 2 : 0, ...(m[2] === 'target opponent' && { target: 'opponent' }) })];
   // "Each opponent <fa qualcosa>" = per ogni avversario, "Target player <…>".
   if ((m = /^(Each opponent|Each player|Each other player) (.+)$/.exec(s)) && !/\b(?:target|that player|of them|who|each|their choice)\b/.test(m[2])) {
     const inner = parseEffectSentence(`Target player ${m[2]}`);
@@ -6443,6 +6449,7 @@ function parse19b(s: string): Effect[] | undefined {
     if (!sp || spec16Ok(sp)) return [C9('copy20', { target: 'spell', s: JSON.stringify({ sp, you: / you control/.test(s), n: m[3] ? 2 : 1, ...(m[2] && { mv: Number(m[2]) }) }) })];
   }
   if (s === 'End the turn') return [C9('endTurn21')];
+  if ((m = /^Draw (two|three|four|five) cards, then discard (a card|one|two|three) of them$/.exec(s))) return [C9('drawDiscOf21', { n: NUM[m[1]], m: m[2] === 'a card' ? 1 : NUM[m[2]] })];
   if ((m = /^(?:(You may|Target opponent|Each opponent) )?[Bb]lights? (\d+)$/.exec(s))) {
     if (m[1] === 'Target opponent') return [C9('blight21', { target: 'opponent', n: Number(m[2]) })];
     if (m[1] === 'Each opponent') return [C9('eachP19', { s: 'opp', inner: [C9('blight21', { target: 'player', n: Number(m[2]) })] })];

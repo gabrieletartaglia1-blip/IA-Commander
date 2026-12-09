@@ -3828,5 +3828,13 @@ describe('ondata 19', () => {
     perform(g11, 0, { type: 'declareAttackers', attacks: [{ attacker: bl.id, defender: 1 }] });
     resolveAll(g11);
     expect(findPerm(g11, bl.id)!.counters).toBe(-1);
+    // "Each opponent sacrifices a permanent unless they pay {3}": chi non può pagare sacrifica.
+    const g12 = emptyGame();
+    const vic = onField(g12, card({ name: 'Vittima', typeLine: 'Creature — Bear', oracleText: '', power: '2', toughness: '2' }), 1);
+    const pn = { id: g12.nextId++, card: card({ name: 'Punitore', typeLine: 'Creature — Ogre', manaCost: '{0}', cmc: 0, oracleText: 'When ~ enters, each opponent sacrifices a permanent of their choice unless they pay {3}.', power: '2', toughness: '2' }), owner: 0, isCommander: false };
+    g12.players[0].hand.push(pn);
+    perform(g12, 0, { type: 'cast', card: pn.id, targets: [] });
+    resolveAll(g12);
+    expect(findPerm(g12, vic.id)).toBeUndefined();
   });
 });
