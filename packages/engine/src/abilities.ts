@@ -190,6 +190,8 @@ export interface SelfStatics {
   toxic?: number;
   /** "Entra con N segnalini +1/+1" (X_N = la X pagata; negativo = segnalini -1/-1). */
   entersWithCounters?: number;
+  /** Ondata 20: segnalini +1/+1 in entrata contati ("N|c19:{…}"). */
+  ewc20?: string;
   /** "Non può essere bloccata da creature con forza N o meno." */
   evadePowerAtMost?: number;
   /** "Può bloccare solo creature con volare." */
@@ -2187,6 +2189,13 @@ export function scriptFor(card: Card): CardScript {
       if (sm[1] === 'Bushido') st.bushido = Number(sm[2]);
       else st.toxic = Number(sm[2]);
       return;
+    }
+    if ((sm = new RegExp(`^~ enters(?: the battlefield)? with (?:X \\+1/\\+1 counters? on (?:it|him|her|them), where X is (.+)|${NUM_RE} \\+1/\\+1 counters? on (?:it|him|her|them) for each (.+))$`).exec(l0))) {
+      const k = cnt19(sm[1] ?? sm[3]);
+      if (k) {
+        st.ewc20 = `${sm[1] ? 1 : num(sm[2])}|c19:${JSON.stringify(k)}`;
+        return;
+      }
     }
     if ((sm = new RegExp(`^~ enters(?: the battlefield)? with ${NUM_RE} \\+1/\\+1 counters? on it$`).exec(l0))) {
       st.entersWithCounters = num(sm[1]);
@@ -5215,6 +5224,8 @@ export function cnt19(c0: string): { c: string; mul: number; plus: number } | un
   if ((m = /^twice (.+)$/.exec(c))) { mul = 2; c = m[1]; }
   c = c.replace(/^the total number of /, 'the number of ');
   if (c === 'your life total') return { c: 'life19', mul, plus };
+  if (/^(?:the number of )?creatures? that died this turn$/.test(c)) return { c: 'died20', mul, plus };
+  if (c === 'the greatest power among creatures you control') return { c: 'gpow20', mul, plus };
   if (c === "the number of cards in all players' hands") return { c: 'hands19', mul, plus };
   if (c === 'the number of cards in all graveyards') return { c: 'zone|all graveyards|', mul, plus };
   if ((m = /^the number of (.+?) cards in all graveyards$/.exec(c))) { const k = count17(`${m[1]} cards in all graveyards`); return k ? { c: k, mul, plus } : undefined; }

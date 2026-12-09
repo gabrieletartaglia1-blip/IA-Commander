@@ -876,7 +876,7 @@ function evalCount(state: GameState, player: PlayerId, c: string): number {
     const d = JSON.parse(c.slice(4)) as { c: string; mul: number; plus: number };
     const me = SRC17 ? findPerm(state, SRC17.id) : undefined;
     const lki = SRC17 ? LKI18.get(SRC17.id) : undefined;
-    const n = d.c === 'selfPow19' ? (me ? power(me) : lki?.p ?? 0) : d.c === 'selfTgh19' ? (me ? toughness(me) : lki?.t ?? 0) : d.c === 'life19' ? Math.max(0, p.life) : d.c === 'hands19' ? state.players.reduce((t, q) => t + q.hand.length, 0) : evalCount17(state, player, d.c);
+    const n = d.c === 'died20' ? (st11(state).diedTurn16 === state.turn ? Number(st11(state).diedN20 ?? 0) : 0) : d.c === 'gpow20' ? Math.max(0, ...state.battlefield.filter((x) => x.controller === player && isCreature(x.obj)).map(power)) : d.c === 'selfPow19' ? (me ? power(me) : lki?.p ?? 0) : d.c === 'selfTgh19' ? (me ? toughness(me) : lki?.t ?? 0) : d.c === 'life19' ? Math.max(0, p.life) : d.c === 'hands19' ? state.players.reduce((t, q) => t + q.hand.length, 0) : evalCount17(state, player, d.c);
     return Math.max(0, d.plus + d.mul * n);
   }
   m = /^(?:the number of )?(?:(green|white|blue|black|red) )?(\w+?)s? you control$/.exec(c);
@@ -2377,6 +2377,11 @@ function enterBattlefield(state: GameState, obj: CardObject, controller: PlayerI
   }
   if (!obj.token && s.echo) perm.echoDue = true;
   if (!obj.token && obj.kicked && s.statics.kickedCounters) perm.counters = (perm.counters ?? 0) + s.statics.kickedCounters;
+  if (!obj.token && s.statics.ewc20) {
+    const [per, c] = String(s.statics.ewc20).split('|c19:');
+    const n = Number(per) * evalCount(state, controller, `c19:${c}`);
+    if (n) perm.counters = (perm.counters ?? 0) + n;
+  }
   if (!obj.token && s.statics.vanishing) perm.time = s.statics.vanishing;
   if (!obj.token && s.statics.fading) perm.fade = s.statics.fading;
   if (!obj.token && s.statics.oil) perm.oil = s.statics.oil;
@@ -12077,7 +12082,11 @@ function dmg16b(state: GameState, source: CardObject, target: TargetRef, n: numb
 function leave16(state: GameState, perm: Permanent, to: 'graveyard' | 'exile' | 'hand') {
   LKI18.set(perm.obj.id, { p: power(perm), t: toughness(perm), c: perm.counters ?? 0, ctl: perm.controller });
   if (LKI18.size > 300) LKI18.delete(LKI18.keys().next().value!);
-  if (to === 'graveyard' && isCreature(perm.obj)) st11(state).diedTurn16 = state.turn;
+  if (to === 'graveyard' && isCreature(perm.obj)) {
+    const s = st11(state);
+    s.diedN20 = s.diedTurn16 === state.turn ? Number(s.diedN20 ?? 0) + 1 : 1;
+    s.diedTurn16 = state.turn;
+  }
   fireTriggers(state, 'leaves16', [perm]);
   if (to === 'graveyard' && isCreature(perm.obj)) fireTriggers(state, 'enchDies16', state.battlefield.filter((a) => a.attachedTo === perm.obj.id && isType(a.obj, 'Aura')));
   if (perm.obj.x11) {
