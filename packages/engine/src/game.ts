@@ -13915,7 +13915,7 @@ export function bothOk21(state: GameState, player: PlayerId, obj: CardObject, ki
   const g = scriptFor(obj.card).modesBoth21;
   if (!g) return true;
   if (g === 'kicked') return kicked;
-  return !!gate9Open(state, player, `g18:${g}`, { obj, controller: player } as Permanent);
+  return !!gate9Open(state, player, g, { obj, controller: player } as Permanent);
 }
 
 function recover21(state: GameState, player: PlayerId, source: CardObject, payIt: boolean) {

@@ -3899,5 +3899,14 @@ describe('ondata 19', () => {
     resolveAll(g18);
     expect(g18.players[1].hand.map((o) => o.id)).toContain(bz.id);
     expect(g18.battlefield.some((x) => x.obj.card.name === 'Forest')).toBe(true);
+    // "Choose one. If you descended this turn, you may choose both instead."
+    const g19 = emptyGame();
+    const mc = { id: g19.nextId++, card: card({ name: 'Crollo', typeLine: 'Sorcery', manaCost: '{0}', cmc: 0, oracleText: 'Choose one. If you descended this turn, you may choose both instead.\n• Target player draws a card.\n• You gain 3 life.' }), owner: 0, isCommander: false };
+    const ms = scriptFor(mc.card);
+    expect(ms.unsupported).toEqual([]);
+    expect(ms.modesBoth21).toBe('desc21');
+    const bothI = ms.modeChoices!.findIndex((x) => x.length === 2);
+    g19.players[0].hand.push(mc);
+    expect(() => perform(g19, 0, { type: 'cast', card: mc.id, targets: [{ kind: 'player', id: 0 }], mode: bothI })).toThrow();
   });
 });
