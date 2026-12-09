@@ -1088,7 +1088,7 @@ export function parseEffectSentence(sentence: string): Effect[] | undefined {
   // Ondata 17: forme equivalenti ("of their choice", "another target X" = "target another X").
   const tk = /^(.*\bCreate .+? tokens?)\. (?:It has|They have|They each have) ("[^"]+")\.?$/s.exec(sentence.trim());
   if (tk && !/ with "/.test(tk[1])) { const r2 = parseEffectSentence0(`${tk[1]} with ${tk[2]}`); if (r2) return r2; }
-  const n = sentence.replace(/ of their choice\b/g, '').replace(/\b([Aa])nother target (?!player|opponent|spell)/g, (_x, a: string) => (a === 'A' ? 'Target another ' : 'target another '));
+  const n = sentence.replace(/ of their choice\b/g, '').replace(/\bup to one other target /, 'up to one target another ').replace(/\b([Aa])nother target (?!player|opponent|spell)/g, (_x, a: string) => (a === 'A' ? 'Target another ' : 'target another '));
   const r3 = n !== sentence ? parseEffectSentence0(n) : undefined;
   if (r3) return r3;
   // Ondata 19: "That player <fa qualcosa>" = "Target player <…>" con il giocatore dell'innesco.
@@ -4450,6 +4450,7 @@ const HEADS16: [RegExp, (m: RegExpExecArray) => { events: TriggerEvent[]; filter
   [/^At the beginning of each combat$/, () => ({ events: ['anyCombat20'] })],
   [/^When you unlock this door$/, () => ({ events: ['unlock20'] })],
   [/^Whenever ~ attacks a player$/, () => ({ events: ['attacks'] })],
+  [/^Whenever ~ and at least (two|three) other creatures attack$/, (m) => ({ events: ['youAttack16'], filter: { whose: 'you', w16: { gate18: 'batt20', attackN: m[1] === 'two' ? 3 : 4 } } })],
   [/^Whenever (you cast your|a player casts their|an opponent casts their) (second|third|fourth|fifth) spell each turn$/, (m) => ({ events: ['cast'], filter: { whose: m[1] === 'you cast your' ? 'you' : m[1] === 'a player casts their' ? 'any' : 'opponent', w16: { nth20: { second: 2, third: 3, fourth: 4, fifth: 5 }[m[2]]! } } })],
   [/^Whenever you gain life for the first time each turn$/, () => ({ events: ['gainLife'], filter: { whose: 'you', w16: { firstGain20: true } } })],
   [/^(?:Eerie — )?Whenever an enchantment you control enters and whenever you fully unlock a Room$/, () => ({ events: ['permEtb', 'fullUnlock20'], filter: { whose: 'you', w16: { spec: 'enchantment' } } })],
@@ -4933,6 +4934,11 @@ export function parseEffect17(s: string): Effect[] | undefined {
   if (/^(?:~|It) deals that much damage to each opponent$/.test(s)) return [C9('amt17', { s: 'dmgOpp' })];
   if (/^(?:~|It) deals that much damage to each other opponent$/.test(s)) return [C9('amt17', { s: 'dmgOtherOpp' })];
   if ((m = /^(?:~|It) deals (\d+) damage to each (player|opponent)$/.exec(s))) return [C9('dmgMass18', { s: JSON.stringify({ n: Number(m[1]), parts: [m[2]] }) })];
+  if ((m = new RegExp(`^(?:Up to|One or) ${NUM_RE} target (.+?) each (?:get ([+-]\\d+)/([+-]\\d+) and gain|gain) (.+?) until end of turn$`).exec(s))) {
+    const f = filterFrom(m[2].replace(/\b(creatures|permanents)\b/, (x) => x.slice(0, -1)));
+    const kws = parseKeywordList(m[5]);
+    if (f && kws) return [C9('multiT18', { s: JSON.stringify({ v: 'pump', n: num(m[1]), f, upTo: true, p: Number(m[3] ?? 0), t: Number(m[4] ?? 0), kw: kws }) })];
+  }
   if ((m = new RegExp(`^Up to ${NUM_RE} target (.+?) each get ([+-]\\d+)/([+-]\\d+) until end of turn$`).exec(s))) {
     const f = filterFrom(m[2].replace(/\b(creatures|permanents)\b/, (x) => x.slice(0, -1)));
     if (f) return [C9('multiT18', { s: JSON.stringify({ v: 'pump', n: num(m[1]), f, upTo: true, p: Number(m[3]), t: Number(m[4]) }) })];
@@ -5664,6 +5670,11 @@ function parse19b(s: string): Effect[] | undefined {
   // Ondata 20: cercare una carta con un nome nel grimorio e/o nel cimitero.
   if ((m = /^(?:You may )?[Ss]earch your library and\/or graveyard for a card named (.+?), reveal it, and put it into your hand$/.exec(s)) && !/~/.test(m[1])) return [C9('srchLG20', { s: m[1] })];
   if (/^If you search your library this way, shuffle$/.test(s)) return [C9('none20')];
+  // Ondata 20: controllo fino a fine turno o finché resta una condizione.
+  if ((m = /^Gain control of target (.+?) (until end of turn|for as long as you control ~|for as long as ~ remains on the battlefield|for as long as you control ~ and ~ remains tapped)$/.exec(s))) {
+    const f = m[1] === 'creature' ? 'creature' : filterSpec(m[1]) ? m[1] : undefined;
+    if (f) return [C9('ctl20', { target: f as PermanentFilter, s: m[2] === 'until end of turn' ? 'eot' : /remains tapped/.test(m[2]) ? 'ctlTap' : /you control/.test(m[2]) ? 'ctl' : 'bf' })];
+  }
   // Ondata 20: sacrifica/distruggi/esilia/fai tornare più tardi.
   if ((m = /^(Sacrifice|Destroy|Exile|Return) (it|~|that creature|that token|the token|that permanent)(?: to its owner's hand)? (at end of combat|at the beginning of the next end step)$/.exec(s)) && (m[1] !== 'Return' || / to its owner's hand /.test(s))) {
     const act = { Sacrifice: 'sac', Destroy: 'destroy', Exile: 'exile', Return: 'bounce' }[m[1]]!;

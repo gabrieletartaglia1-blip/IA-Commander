@@ -4754,8 +4754,27 @@ function applyLethalDamage(state: GameState) {
 
 // ————— azioni basate sullo stato —————
 
+/** Ondata 20: il controllo preso "for as long as …" finisce quando la condizione non vale più. */
+function ctl20Check(state: GameState) {
+  for (const x of state.battlefield) {
+    const c = x.x11?.ctl20 as { src: number; ctl: PlayerId; back: PlayerId; how: string } | undefined;
+    if (!c) continue;
+    const src = findPerm(state, c.src);
+    const keep = !!src && (c.how === 'bf' || src.controller === c.ctl) && (c.how !== 'ctlTap' || src.tapped) && x.controller === c.ctl;
+    if (keep) continue;
+    delete x.x11!.ctl20;
+    if (x.controller === c.ctl && !state.players[c.back].lost) {
+      x.controller = c.back;
+      state.attacks = state.attacks.filter((a) => a.attacker !== x.obj.id);
+      state.blocks = state.blocks.filter((b) => b.blocker !== x.obj.id);
+      log(state, `${nm(state, x.obj)} torna sotto il controllo di ${state.players[c.back].name}.`, c.back);
+    }
+  }
+}
+
 export function checkStateBased(state: GameState) {
   ST11 = state;
+  ctl20Check(state);
   lifeLock11(state);
   lifeWatch9(state);
   refreshAttachments(state);
@@ -13496,6 +13515,7 @@ function resolveC18(state: GameState, player: PlayerId, source: CardObject, e: E
       if (d.v === 'pump') {
         bag(source).mtp18 = d.p;
         bag(source).mtt18 = d.t;
+        bag(source).mtk20 = (d.kw ?? []).join(',');
       }
       return true;
     }
@@ -13709,7 +13729,7 @@ function resolveOpt18(state: GameState, player: PlayerId, c: Choice & { kind: 'o
       const x = findPerm(state, id);
       if (!x) continue;
       if (v === 'pump') {
-        addTemp(x, Number(src.x11?.mtp18 ?? 0), Number(src.x11?.mtt18 ?? 0));
+        addTemp(x, Number(src.x11?.mtp18 ?? 0), Number(src.x11?.mtt18 ?? 0), String(src.x11?.mtk20 ?? '').split(',').filter(Boolean) as Keyword[]);
         refreshAttachments(state);
         continue;
       }
@@ -13956,6 +13976,7 @@ function gate19(state: GameState, player: PlayerId, g: string, perm?: { obj: Car
     case 'handLe19': return p.hand.length <= Number(a);
     case 'graveCr19': return p.graveyard.filter((o) => isType(o, 'Creature')).length >= Number(a);
     case 'graveN19': return p.graveyard.length >= Number(a);
+    case 'batt20': return !!perm && state.attacks.some((x) => x.attacker === perm.obj.id);
     case 'atkTop20': {
       const at = perm ? state.attacks.find((x) => x.attacker === perm.obj.id) : undefined;
       if (!at || at.planeswalker !== undefined) return false;
@@ -14649,6 +14670,19 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
         return true;
       }
       pickCards11(state, player, source, 'srchLG20', cs, `cerchi ${e.s} nel grimorio o nel cimitero?`, 0, 1, [0]);
+      return true;
+    }
+    case 'ctl20': {
+      const x = target?.kind === 'perm' ? findPerm(state, target.id) : undefined;
+      if (!x) return true;
+      if (e.s === 'eot') {
+        if (x.threatenedFrom === undefined) x.threatenedFrom = x.controller;
+      } else bag(x).ctl20 = { src: source.id, ctl: player, back: x.controller, how: e.s } as never;
+      x.controller = player;
+      state.attacks = state.attacks.filter((a) => a.attacker !== x.obj.id);
+      state.blocks = state.blocks.filter((b) => b.blocker !== x.obj.id);
+      log(state, `${state.players[player].name} prende il controllo di ${nm(state, x.obj)}${e.s === 'eot' ? ' fino a fine turno' : ''}.`, player);
+      refreshAttachments(state);
       return true;
     }
     case 'later20': {
