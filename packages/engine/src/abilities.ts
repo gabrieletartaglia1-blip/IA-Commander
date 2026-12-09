@@ -1866,7 +1866,7 @@ export function parseEffects(text: string): Effect[] | undefined {
   // "It deals/gets …" all'inizio è la carta stessa; "… counter on it" solo se non c'è un bersaglio a cui riferirsi.
   text = text.replace(/^[Ii]t (deals|gets|gains|explores|fights)\b/, '~ $1');
   if (!/\btarget\b/.test(text)) text = text.replace(/\b([Rr]eturn) it to (the battlefield|its owner's hand)/g, '$1 ~ to $2');
-  if (!/\btarget\b/.test(text)) text = text.replace(/(with (?:a|an|one or more|no) \S+)? counters? on it\b/g, (x, w) => (w ? x : x.replace(/it$/, '~')));
+  if (!/\btarget\b/.test(text)) text = text.replace(/(with (?:a|an|one or more|no|one|two|three|four|five|six|seven|eight|nine|ten|X|\d+) \S+)? counters? on it\b/g, (x, w) => (w ? x : x.replace(/it$/, '~')));
   const whole = parseEffectSentence(text);
   if (whole) return whole;
   const sentences = text.split(/(?<=\.)\s+/).filter(Boolean);
@@ -2841,6 +2841,7 @@ function parseMana9(l: string): ManaAbility | undefined {
     return { genericCost: m[1] ? Number(m[1]) : 0, produces: [[m[2] as ManaSymbol]], perCount: what };
   }
   if ((m = /^\{T\}: Add an amount of \{([WUBRGC])\} equal to (~'s power|the greatest power among creatures you control|your devotion to (?:white|blue|black|red|green))$/.exec(line))) return { genericCost: 0, produces: [[m[1] as ManaSymbol]], perCount: m[2] };
+  if ((m = /^\{T\}: Choose a color\. Add one mana of that color for each (charge counter on ~)$/.exec(line))) return { genericCost: 0, produces: [[...COLORS]], perCount: 'charge counters on ~' };
   if ((m = /^\{T\}: Add X mana of any one color, where X is (.+)$/.exec(line)) && !/target|sacrificed|that creature/.test(m[1])) return { genericCost: 0, produces: [[...COLORS]], perCount: m[1] };
   if (/^\{T\}: For each color among permanents you control, add one mana of that color$/.test(line)) return { genericCost: 0, produces: [[...COLORS]], perCount: 'colors among permanents you control' };
   if ((m = /^\{([WUBRG])\/([WUBRG])\}, \{T\}: Add \{(.)\}\{(.)\}, \{(.)\}\{(.)\}, or \{(.)\}\{(.)\}$/.exec(line))) {
@@ -2959,6 +2960,12 @@ function handleLine9(script: CardScript, l0: string, isSpell: boolean): boolean 
   if (/^Each player can't cast more than one spell each turn$/.test(l0)) { script.oneSpell20 = true; return true; }
   if (/^If ~ would die, exile it instead$/.test(l0)) { script.dieEx21 = true; return true; }
   if (/^Your opponents can't gain life$/.test(l0)) { script.oppNoGain21 = true; return true; }
+  if ((m = /^Enchanted creature (?:gets ([+-]\d+)\/([+-]\d+) and )?loses all abilities$/.exec(l0)) && !script.equipBonus && !script.x11?.becomes) {
+    (script.x11 ??= {}).becomes = 'blank21';
+    if (m[1]) script.equipBonus = { power: Number(m[1]), toughness: Number(m[2]), keywords: [] };
+    return true;
+  }
+  if ((m = /^~ can't block or be blocked by non-([A-Z][a-z]+) creatures$/.exec(l0))) { (script.x11 ??= {}).blkNon21 = m[1]; return true; }
   if ((m = /^~ can't block creatures with power (\d+) or (greater|less)$/.exec(l0))) { (script.x11 ??= {}).blkPow21 = `${m[1]}|${m[2]}`; return true; }
   if (/^(?:Enchanted|Equipped) creature has protection from the chosen color$/.test(l0) && !script.equipBonus) { script.equipBonus = { power: 0, toughness: 0, keywords: [], prot11: '*' }; return true; }
   {
@@ -4936,6 +4943,16 @@ function fallback16b(script: CardScript, line: string, isSpell: boolean): boolea
   if (ifTrig18(script, line, l0)) return true;
   if (orTrig19(script, line, l0)) return true;
   {
+    // Ondata 21: Licid. "{cost}: ~ loses this ability and becomes an Aura enchantment with enchant creature. Attach it to target creature. You may pay {X} to end this effect."
+    const lc = /^(.+?): ~ loses this ability and becomes an Aura enchantment with enchant creature\. Attach it to target creature\. You may pay ((?:\{[^}]+\})+) to end this effect$/.exec(l0);
+    const sb = lc ? sub16(`${lc[1]}: Draw a card.`, false) : undefined;
+    if (lc && sb && sb.activated.length === 1 && !sb.activated[0].requires10) {
+      script.activated.push({ ...sb.activated[0], text: line, effects: [C9('licid21', { target: 'creature' })], requires10: 'g18:notLicid21' });
+      script.activated.push({ text: `${lc[2]}: termina l'effetto (torna una creatura).`, mana: lc[2], tap: false, sacrifice: false, payLife: 0, discard: 0, sorcery: false, effects: [C9('unlicid21')], requires10: 'g18:licid21' });
+      return true;
+    }
+  }
+  {
     // Ondata 21: "~ enters with your choice of a flying counter or a first strike counter on it."
     const KC = '(flying|first strike|double strike|deathtouch|hexproof|indestructible|lifelink|menace|reach|trample|vigilance|haste)';
     let km = new RegExp(`^~ enters with your choice of (?:a|an) ${KC} counter or (?:a|an) ${KC} counter on it$`).exec(l0);
@@ -5613,6 +5630,7 @@ export function cond18(c: string): string | undefined {
     '~ is monstrous': 'monstrous19',
     '~ is renowned': 'renowned19',
     '~ is attacking': 'atk19',
+    '~ is attacking alone': 'alone21',
     "~ is attacking or blocking": 'atkBlk19',
     '~ is blocking': 'blk19',
     "it's attacking": 'atk19',
@@ -6280,6 +6298,30 @@ function parse19b(s: string): Effect[] | undefined {
   }
   if ((m = /^Draw (two|three) cards, then put (a|one|two) cards? from your hand on top of your library(?: in any order)?$/.exec(s))) return [{ kind: 'draw', n: num(m[1]) }, C9('putBack', { n: num(m[2]) })];
   if ((m = /^Target (player|opponent) exiles (a|two|three) cards? from their graveyard$/.exec(s))) return [C9('tExGy21', { target: m[1] as 'player' | 'opponent', n: num(m[2]) })];
+  if ((m = /^(.+? deals .+?)\. You gain life equal to the damage dealt this way$/.exec(s)) && !/\. /.test(m[1])) {
+    const a = parseEffects(`${m[1]}.`);
+    if (a) return [...a, C9('gainDealt21')];
+  }
+  if ((m = /^(Return target nonland permanent to its owner's hand|Destroy up to one target artifact|Destroy target (?:artifact|creature|permanent|nonland permanent))\. If you controlled that permanent, draw a card$/.exec(s))) {
+    const a = parseEffects(`${m[1]}.`);
+    if (a?.length === 1 && effectNeedsTarget(a[0])) return [C9('preCtl21'), ...a, C9('ctlDraw21')];
+  }
+  if ((m = /^(Tap (?:up to )?(?:one or two|two|three|four) target .+?)\. Put a stun counter on each of them$/.exec(s))) {
+    const a = parseEffectSentence(m[1]);
+    if (a?.length === 1 && a[0].kind === 'c9' && a[0].id === 'multiT18') {
+      const d = JSON.parse(String(a[0].s));
+      if (d.v === 'tap') return [{ ...a[0], s: JSON.stringify({ ...d, v: 'tapStun' }) }];
+    }
+  }
+  if ((m = /^Distribute (two|three|four|five|six) (\+1\/\+1|-1\/-1) counters among (one or two|one, two, or three|one, two, three, or four|any number of) target (creatures?(?: you control| your opponents control)?)$/.exec(s))) {
+    return [C9('distCtr21', { n: num(m[1]), m: m[3] === 'one or two' ? 2 : m[3] === 'one, two, or three' ? 3 : m[3] === 'any number of' ? 99 : 4, s: JSON.stringify({ k: m[2], you: /you control/.test(m[4]), opp: /opponents/.test(m[4]) }) })];
+  }
+  if ((m = /^Return (X|two|three) target (creature|artifact|permanent|instant and\/or sorcery) cards from your graveyard to your hand$/.exec(s))) return [C9('gyToHandN21', { s: m[2].replace(' and/or ', ' or '), n: m[1] === 'X' ? X_N : num(m[1]) })];
+  if (/^Target opponent puts a card from their hand on top of their library$/.test(s)) return [C9('oppTop21', { target: 'opponent' })];
+  if (/^Put the cards in your hand on the bottom of your library in any order, then draw that many cards$/.test(s)) return [C9('handBottomDraw21')];
+  if (/^Return ~ and another target creature to their owners' hands$/.test(s)) return [{ kind: 'bounce', target: 'another creature' as PermanentFilter }, { kind: 'returnSelfToHand' }];
+  if ((m = /^~ gets ([+-]\d+)\/([+-]\d+) or ([+-]\d+)\/([+-]\d+) until end of turn$/.exec(s))) return [C9('pmCh21', { s: [m[1], m[2], m[3], m[4]].join(',') })];
+  if ((m = /^Detain up to (two|three) target (creatures|nonland permanents) your opponents control$/.exec(s))) return [C9('multiT18', { s: JSON.stringify({ v: 'detain', n: num(m[1]), f: m[2] === 'creatures' ? 'creature your opponents control' : 'nonland permanent your opponents control', upTo: true }) })];
   // Ondata 21: "Flip a coin. If you win the flip, A. If you lose the flip, B."
   if ((m = /^[Ff]lip a coin\. If you (win|lose) the flip, (.+?)(?:\. If you (win|lose) the flip, (.+?))?\.?$/s.exec(s)) && (!m[3] || m[3] !== m[1])) {
     const a = parseEffects(`${cap(m[2])}.`);
