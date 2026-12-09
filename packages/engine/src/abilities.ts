@@ -4155,6 +4155,14 @@ function handleLine15(script: CardScript, l0: string, isSpell: boolean): boolean
     if (pv) return F('prevS19', JSON.stringify([...(JSON.parse(String(script.x11?.prevS19 ?? '[]')) as unknown[]), pv]));
   }
   if ((m = /^As an additional cost to cast ~, (.+)$/.exec(l0)) && isSpell && !script.x11?.addCost19 && !/^(?:sacrifice an? (?:creature|land|artifact|artifact or creature|creature or artifact)|discard (?:a|an|one|two|three|\d+) cards?|pay X life)$/.test(m[1])) {
+    const MANA20 = '((?:\\{(?:\\d+|[WUBRGC])\\})+)';
+    const op = new RegExp(`^(.+?) or pay ${MANA20}$`).exec(m[1]);
+    const op2 = !op ? new RegExp(`^pay ${MANA20} or (.+)$`).exec(m[1]) : null;
+    if ((op || op2) && !/^pay /.test(op ? op[1] : op2![2])) {
+      const part = op ? op[1] : op2![2];
+      const mc2 = mayCost17(part);
+      if (mc2 && !mc2.mana && (mc2.cost17?.length ?? 0) <= 1 && !mc2.cost17?.some((c) => c.k === 'sacSelf' || c.k === 'selfBounce' || c.k === 'exert' || c.k === 'ctrSelf' || c.k === 'rmAny')) return F('addCost19', JSON.stringify({ ...mc2, orPay20: op ? op[2] : op2![1] }));
+    }
     const mc = mayCost17(m[1]);
     if (mc && !mc.mana && (mc.cost17?.length ?? 0) <= 1 && !mc.cost17?.some((c) => c.k === 'sacSelf' || c.k === 'selfBounce' || c.k === 'exert' || c.k === 'ctrSelf' || c.k === 'rmAny')) return F('addCost19', JSON.stringify(mc));
   }
@@ -5188,6 +5196,8 @@ export interface MayCost17 {
   life?: number;
   energy?: number;
   cost17?: Cost17[];
+  /** Ondata 20: "… or pay {N}": in alternativa si paga questo mana. */
+  orPay20?: string;
 }
 
 function mayCost17(x: string): MayCost17 | undefined {
@@ -5662,6 +5672,22 @@ function parse19b(s: string): Effect[] | undefined {
   }
   if ((m = new RegExp(`^(Target player|Target opponent|Your|Each player)'s life total becomes (${N})$`).exec(s))) return [C9('life20', { n: num(m[2]), ...(m[1] === 'Your' ? { m: 1 } : m[1] === 'Each player' ? { m: 3 } : { target: m[1] === 'Target player' ? 'player' : 'opponent' }) })];
   if ((m = /^(~|Target creature|Target creature you control) can block (an|one|two|three) additional creatures? this turn$/.exec(s))) return [C9('blkX20', { n: m[2] === 'an' ? 1 : num(m[2]), ...(m[1] === '~' ? { m: 1 } : { target: (m[1] === 'Target creature' ? 'creature' : 'creature you control') as PermanentFilter }) })];
+  // Ondata 20: più tipi di segnalini sullo stesso permanente ("a +1/+1 counter and a reach counter on target creature").
+  {
+    const CT = '(?:a|an|one|two|three|four|\\d+|X) (?:\\+1\\/\\+1|-1\\/-1|[a-z]+(?: [a-z]+)?) counters?';
+    const mc = new RegExp(`^Put ((?:${CT}(?:,? and |, ))+${CT}) on (.+)$`).exec(s);
+    if (mc) {
+      const items = mc[1].split(/,? and |, /);
+      const rest = mc[2] === '~' || mc[2] === 'it' || /^each /.test(mc[2]) ? mc[2] : 'that creature';
+      const out: Effect[] = [];
+      for (let i = 0; i < items.length; i++) {
+        const e = parseEffectSentence(`Put ${items[i]} on ${i === 0 ? mc[2] : rest}`);
+        if (!e?.length) { out.length = 0; break; }
+        out.push(...e);
+      }
+      if (out.length) return out;
+    }
+  }
   // Segnalini di ogni tipo su ~ / quella creatura / un bersaglio.
   if ((m = /^Put (a|an|one|two|three|four|X|\d+) (-1\/-1|\+1\/\+1|[a-z]+(?: [a-z]+)?) counters? on (~|it|that creature|target (.+))$/.exec(s)) && !(m[2] === '+1/+1' && m[3] !== 'that creature')) {
     const n = m[1] === 'X' ? X_N : num(m[1]);

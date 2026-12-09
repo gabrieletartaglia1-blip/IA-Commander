@@ -11158,7 +11158,15 @@ function oppLands15(state: GameState, controller: PlayerId, n: number): boolean 
 function castReq15(state: GameState, player: PlayerId, o: CardObject): boolean {
   if (F15(o)?.exileGraveCreature15 && !state.players[player].graveyard.some((c) => c !== o && isCreature(c))) return false;
   const ac = F15(o)?.addCost19;
-  if (ac && !mayOk17(state, player, o, JSON.parse(String(ac)) as MayCost17)) return false;
+  if (ac) {
+    const mc = JSON.parse(String(ac)) as MayCost17;
+    if (!mayOk17(state, player, o, mc)) {
+      if (!mc.orPay20) return false;
+      const k = costOf(state, o, {});
+      const x = parseCost(mc.orPay20);
+      if (!planPayment(state, player, { ...k, generic: k.generic + x.generic, pips: [...k.pips, ...x.pips] })) return false;
+    }
+  }
   return true;
 }
 
@@ -14290,11 +14298,24 @@ function blockSpec18(b: Permanent, a: Permanent, spec: string): boolean {
 }
 
 // ————— Ondata 19: costi addizionali delle magie ("As an additional cost to cast ~, sacrifice a creature") —————
-function addCost19(state: GameState, player: PlayerId, obj: CardObject) {
+function addCost19(state: GameState, player: PlayerId, obj: CardObject, chosen20 = false) {
   const ac = F15(obj)?.addCost19;
   if (!ac) return;
   const mc = JSON.parse(String(ac)) as MayCost17;
   const p = state.players[player];
+  if (mc.orPay20 && !chosen20) {
+    const can = mayOk17(state, player, obj, mc);
+    const plan = planPayment(state, player, parseCost(mc.orPay20));
+    if (!can) {
+      if (plan) pay(state, player, plan);
+      log(state, `${p.name} paga ${mc.orPay20} come costo aggiuntivo.`, player);
+      return;
+    }
+    if (p.isHuman && plan) {
+      askOpt10(state, player, obj, { why: 'orPay20', options: ['Paga il costo aggiuntivo in altro modo', `Paga ${mc.orPay20}`], min: 1, max: 1, ai: [0] }, 'come paghi il costo aggiuntivo?');
+      return;
+    }
+  }
   if (!p.isHuman) {
     payMay17(state, player, obj, mc);
     return;
@@ -14411,6 +14432,17 @@ function resolveOpt19(state: GameState, player: PlayerId, c: Choice & { kind: 'o
     const sep = ids.indexOf(-1);
     const who = ids[picks[0] ?? 0];
     for (const id of ids.slice(sep + 1)) if (findPerm(state, id) && !state.attacks.some((a) => a.attacker === id)) state.attacks.push({ attacker: id, defender: who as PlayerId });
+    return true;
+  }
+  if (c.why === 'orPay20' && src) {
+    const ac = F15(src)?.addCost19;
+    if (!ac) return true;
+    const mc = JSON.parse(String(ac)) as MayCost17;
+    if (picks[0] === 1) {
+      const plan = planPayment(state, player, parseCost(mc.orPay20!));
+      if (plan) pay(state, player, plan);
+      log(state, `${state.players[player].name} paga ${mc.orPay20} come costo aggiuntivo.`, player);
+    } else addCost19(state, player, src, true);
     return true;
   }
   if (c.why === 'addCost19' && src) {

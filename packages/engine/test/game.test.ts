@@ -3579,4 +3579,17 @@ describe('ondata 19', () => {
     expect(canTurnFaceUp(g, 0, perm)).toBe(false);
     expect(scriptFor(perm.obj.card).anthems.length).toBe(1);
   });
+
+  it('ondata 20: costo aggiuntivo "sacrifica una creatura oppure paga {2}"', () => {
+    const g = emptyGame();
+    for (let k = 0; k < 3; k++) onField(g, c('Swamp'), 0);
+    const foe = onField(g, card({ name: 'Nemico', typeLine: 'Creature — Bear', oracleText: '', power: '2', toughness: '2' }), 1);
+    const spell = { id: g.nextId++, card: card({ name: 'Patto', typeLine: 'Instant', manaCost: '{B}', cmc: 1, oracleText: 'As an additional cost to cast Patto, sacrifice a creature or pay {2}.\nDestroy target creature.' }), owner: 0, isCommander: false };
+    g.players[0].hand.push(spell);
+    expect(castableCards(g, 0).some((o) => o.id === spell.id)).toBe(true);
+    perform(g, 0, { type: 'cast', card: spell.id, targets: [{ kind: 'perm', id: foe.id }] });
+    expect(g.battlefield.filter((x) => x.controller === 0 && x.tapped).length).toBe(3);
+    resolveAll(g);
+    expect(g.battlefield.some((x) => x.obj === foe)).toBe(false);
+  });
 });
