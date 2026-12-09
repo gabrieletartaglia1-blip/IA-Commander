@@ -9480,6 +9480,11 @@ const LOST11 = new Map<number, Keyword[]>();
 function statics11(state: GameState, add: (id: number, b: EquipBonus) => void) {
   LOST11.clear();
   const lose = (id: number, ks: Keyword[]) => LOST11.set(id, [...(LOST11.get(id) ?? []), ...ks]);
+  for (const src of state.battlefield) {
+    for (const l of statics(src).loseKw20 ?? []) {
+      for (const x of state.battlefield) if (isCreature(x.obj) && (l.who === 'all' || (l.who === 'opp') === (x.controller !== src.controller))) lose(x.obj.id, l.kws);
+    }
+  }
   for (const x of state.battlefield) if (x.obj.x11) for (const k of ['prot', 'protHumans', 'everyType', 'nbWalk']) delete x.obj.x11[k];
   // Aure "diventa …": la carta incantata cambia del tutto finché l'Aura è attaccata.
   const becomes = new Map<number, string>();

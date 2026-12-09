@@ -219,6 +219,8 @@ export interface SelfStatics {
   fading?: number;
   /** "Instant and sorcery spells you cast cost {1} less to cast." */
   costReduction?: { kind: string; n: number }[];
+  /** Ondata 20: le creature perdono un'abilità e non possono averla ("lose flying and can't have or gain flying"). */
+  loseKw20?: { kws: Keyword[]; who: string }[];
   /** Ondata 20: tasse sulle magie ("Noncreature spells cost {1} more to cast"). who: all|opp|you; tgt: self|yours|<spec> you control. */
   tax20?: { sp: string; cost: string; who: string; tgt?: string }[];
   /** Forza/costituzione pari al numero di… */
@@ -2175,6 +2177,10 @@ export function scriptFor(card: Card): CardScript {
       return;
     }
     if ((sm = new RegExp(`^Escape—(${COST}), Exile ${NUM_RE} other cards? from your graveyard$`).exec(l0))) { script.escape = { cost: sm[1], n: num(sm[2]) }; return; }
+    if ((sm = /^(Creatures your opponents control|Creatures you control|All creatures|Creatures) lose ([a-z ,]+?) and can't have or gain \2$/.exec(l0)) && parseKeywordList(sm[2])) {
+      (st.loseKw20 ??= []).push({ kws: parseKeywordList(sm[2])!, who: /opponents/.test(sm[1]) ? 'opp' : /you control/.test(sm[1]) ? 'you' : 'all' });
+      return;
+    }
     // Ondata 20: tasse sulle magie.
     if ((sm = /^(?:(.+?) )?[Ss]pells(?: (your opponents|you) cast)?(?: that target (~|you or a permanent you control|(?:a|an|one or more) .+? you control))? cost (\{(?:\d+|[WUBRG])\}) more to cast$/.exec(l0))) {
       const sp = (sm[1] ?? '').replace(/ and /g, ' or ').replace(/^(\w)/, (c) => c.toLowerCase());
