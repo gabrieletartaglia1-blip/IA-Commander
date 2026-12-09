@@ -4135,6 +4135,17 @@ function handleLine15(script: CardScript, l0: string, isSpell: boolean): boolean
         return F('anthG19', JSON.stringify(list));
       }
     }
+    // Ondata 20: "As long as C, ~ gets +N/+N and can't block": la regola come testo concesso.
+    const fr2 = !g && !t ? /^(?:[A-Z][a-z]+(?: [a-z]+)? — )?As long as (.+?), (?:~|it) (?:gets ([+-]\d+)\/([+-]\d+)(?:,| and) )?(?:has ([a-z ,]+?),? and )?((?:can't|can|attacks|must|doesn't|blocks|assigns) .+)$/.exec(l0) : null;
+    if (fr2) {
+      const cc = cond[fr2[1]] ?? (cond18(fr2[1]) && `g18:${cond18(fr2[1])}`);
+      const kws = fr2[4] ? parseKeywordList(fr2[4]) : [];
+      if (cc && kws && grantOk19(`~ ${fr2[5]}`)) {
+        const list = JSON.parse(String(script.x11?.anthG19 ?? '[]')) as unknown[];
+        list.push({ sp: 'self', p: Number(fr2[2] ?? 0), t: Number(fr2[3] ?? 0), kws, g: [`~ ${fr2[5]}`], c: cc });
+        return F('anthG19', JSON.stringify(list));
+      }
+    }
     const hit = g ?? t;
     const c18 = g && !cond[g[5]] ? cond18(g[5]) : undefined;
     const c = g ? cond[g[5]] ?? (c18 && `g18:${c18}`) : t ? 'yourTurn' : undefined;

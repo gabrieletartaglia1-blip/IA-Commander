@@ -3480,4 +3480,18 @@ describe('ondata 19', () => {
     resolveAll(g);
     expect(v.hand.length).toBe(before - 1);
   });
+
+  it('ondata 20: regola condizionale della creatura stessa', () => {
+    const g = emptyGame();
+    const b = onField(g, card({ name: 'Orso', typeLine: 'Creature — Bear', oracleText: 'Orso can\'t block as long as you control a Forest.', power: '2', toughness: '2' }), 1);
+    expect(scriptFor(permOf(g, b).obj.card).unsupported).toEqual([]);
+    const k = onField(g, card({ name: 'Lupo', typeLine: 'Creature — Wolf', oracleText: '', power: '2', toughness: '2' }), 0);
+    refreshAttachments(g);
+    checkStateBased(g);
+    expect(canBlock(permOf(g, b), permOf(g, k), g)).toBe(true);
+    onField(g, card({ name: 'Forest', typeLine: 'Basic Land — Forest', oracleText: '({T}: Add {G}.)' }), 1);
+    refreshAttachments(g);
+    checkStateBased(g);
+    expect(canBlock(permOf(g, b), permOf(g, k), g)).toBe(false);
+  });
 });
