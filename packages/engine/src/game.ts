@@ -768,6 +768,7 @@ function dayNightAndWerewolves(state: GameState) {
       const eff = x.obj.token ? undefined : scriptFor(x.obj.card).dayChange14;
       if (eff) pushStack(state, { id: state.nextId++, kind: 'trigger', source: x.obj, controller: x.controller, effects: eff, text: `${x.obj.card.name}: il giorno è cambiato.` });
     }
+    fireTriggers(state, 'dayChange20', [...state.battlefield]);
   }
 }
 
@@ -2598,6 +2599,7 @@ function castSpell(state: GameState, player: PlayerId, obj: CardObject, targets:
   const retrace = alt === 'retrace';
   const entwine = !!ch.entwine && !!s0.entwine && !!s0.modes;
   const fromHand = p.hand.includes(obj);
+  const fromGy20 = p.graveyard.includes(obj);
   const bestow = !!ch.bestow && !!s0.bestow;
   const warp = !!ch.warp && !!s0.warp && fromHand;
   if (warp) st11(state).warp18 = state.turn;
@@ -2752,6 +2754,7 @@ function castSpell(state: GameState, player: PlayerId, obj: CardObject, targets:
   obj.disturbed = alt === 'disturb' || undefined;
   if (alt === 'escape') bag(obj).esc20 = true;
   cast11(state, player, obj, ch, plan, fromHand, flashback);
+  bag(obj).fromGy20 = fromGy20 || undefined;
   const rebound = !!s0.rebound && !flashback && !fromCommand;
   const extras = [bestow && 'con conferire', warp && 'con curvatura', blitz && 'con lampo di guerra', offspring && 'pagando la prole', bargainVictim && 'patteggiata', prepCast && 'preparata', fromCommand && 'dalla zona di comando', flashback && 'con flashback', alt === 'escape' && 'con fuga', alt === 'disturb' && 'con disturbare', alt === 'foretold' && 'predetta', entwine && 'intrecciata', kicked && 'con kicker', evoke && 'con evocare', s0.xCount && `con X = ${x}`].filter(Boolean);
   log(state, `${p.name} lancia ${nm(state, obj)}${extras.length ? ` ${extras.join(', ')}` : ''}.`, player);
@@ -6197,11 +6200,13 @@ function lifeWatch9(state: GameState) {
       log(state, `${p.name} perde ${extra} punti vita in più.`, p.id);
     }
     w.life[p.id] = p.life;
+    const was20 = st11(state)[`ll18:${p.id}`];
     st11(state)[`ll18:${p.id}`] = state.turn;
     for (const x of state.battlefield) {
       if (x.obj.token || x.obj.faceDown) continue;
       for (const t of scriptFor(x.obj.card).triggers) {
         if (t.event !== 'loseLife' || !t.filter) continue;
+        if (t.filter.w16?.firstLoss20 && was20 === state.turn) continue;
         if (t.filter.whose === 'opponent' && x.controller === p.id) continue;
         if (t.filter.whose === 'you' && x.controller !== p.id) continue;
         pushStack(state, { id: state.nextId++, kind: 'trigger', source: x.obj, controller: x.controller, effects: t.effects, text: t.text, ...(t.modal && { modal: t.modal }), subjectPlayer: p.id, amount: total, ...(!t.supported && { unsupported: true }) });
@@ -12227,6 +12232,7 @@ function watch16(state: GameState, w: { obj: CardObject; controller: PlayerId },
   }
   if (f.myTurn18 && state.active !== w.controller) return false;
   if (f.nth20 && (state.castsThisTurn?.[subject.controller] ?? 0) !== f.nth20) return false;
+  if (f.fromGy20 && !bag(subject.obj).fromGy20) return false;
   if (f.expend20 && !(EXP20 && EXP20.prev < f.expend20 && f.expend20 <= EXP20.now)) return false;
   if (f.firstGain20 && (st11(state)[`glc20:${subject.controller}`] as { n: number } | undefined)?.n !== 1) return false;
   if (f.firstOppTurn) {
@@ -12291,6 +12297,8 @@ function leave16(state: GameState, perm: Permanent, to: 'graveyard' | 'exile' | 
     s.diedTurn16 = state.turn;
   }
   fireTriggers(state, 'leaves16', [perm]);
+  fireWatchers(state, 'permLeaves20', perm);
+  fireTriggers(state, 'enchLeaves20', state.battlefield.filter((a) => a.attachedTo === perm.obj.id && isType(a.obj, 'Aura')));
   if (to === 'graveyard' && isCreature(perm.obj)) fireTriggers(state, 'enchDies16', state.battlefield.filter((a) => a.attachedTo === perm.obj.id && isType(a.obj, 'Aura')));
   if (perm.obj.x11) {
     delete perm.obj.x11.anim17;
@@ -14758,6 +14766,16 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
     case 'kwPerm20': {
       const x = subj17(state, source, item, true);
       if (x) x.permKw = [...(x.permKw ?? []), e.s as Keyword];
+      return true;
+    }
+    case 'fight20': {
+      const a = findPerm(state, source.id);
+      const b = target?.kind === 'perm' ? findPerm(state, target.id) : undefined;
+      if (a && b && a !== b && isCreature(a.obj) && isCreature(b.obj)) {
+        log(state, `${nm(state, a.obj)} lotta con ${nm(state, b.obj)}.`, player);
+        dealDamage(state, a.obj, { kind: 'perm', id: b.obj.id }, power(a), hasKw(a.obj, 'deathtouch'));
+        dealDamage(state, b.obj, { kind: 'perm', id: a.obj.id }, power(b), hasKw(b.obj, 'deathtouch'));
+      }
       return true;
     }
     case 'noLand20':

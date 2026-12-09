@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Card } from '@iac/cards';
 import {
   dealDamage, costSteps17, transmutableCards, preparedSpells, initiative12, destroy, hasKw, isLand, isType, refreshAttachments, faceOptions15,
-  activatableAbilities, canTurnFaceUp, possibleAttackers, canBlock, landsAllowed, checkStateBased, keywords, legalTargets, castableCards, createGame, creaturesOf, decide, findPerm, isCreature, manaChoices, maxX, modeCount, perform, planPayment, parseCost, power, randomDeck, runAI, scriptFor,
+  activatableAbilities, maxHand20, canTurnFaceUp, possibleAttackers, canBlock, landsAllowed, checkStateBased, keywords, legalTargets, castableCards, createGame, creaturesOf, decide, findPerm, isCreature, manaChoices, maxX, modeCount, perform, planPayment, parseCost, power, randomDeck, runAI, scriptFor,
   type CardObject, type GameState, type PlayerSetup,
 } from '../src/index.ts';
 import { testIndex as idx } from './abilities.test.ts';
@@ -3611,5 +3611,21 @@ describe('ondata 19', () => {
     perform(g2, 0, { type: 'cast', card: bolt.id, targets: [] });
     resolveAll(g2);
     expect(power(findPerm(g2, duo.id)!)).toBe(3);
+  });
+
+  it("ondata 20: lotta all'entrata, limite della mano ridotto", () => {
+    const g = emptyGame();
+    const foe = onField(g, card({ name: 'Orso', typeLine: 'Creature — Bear', oracleText: '', power: '2', toughness: '2' }), 1);
+    for (let k = 0; k < 5; k++) onField(g, c('Mountain'), 0);
+    const giant = { id: g.nextId++, card: card({ name: 'Gigante', typeLine: 'Creature — Giant', manaCost: '{4}', cmc: 4, oracleText: 'When Gigante enters, it fights up to one target creature you don\'t control.', power: '4', toughness: '4' }), owner: 0, isCommander: false };
+    g.players[0].hand.push(giant);
+    perform(g, 0, { type: 'cast', card: giant.id, targets: [] });
+    while (g.stack.length) perform(g, g.waitingFor, g.stack.at(-1)!.controller !== g.waitingFor ? { type: 'pass' } : g.stack.at(-1)!.kind === 'trigger' ? { type: 'resolve', targets: [{ kind: 'perm', id: foe.id }] } : { type: 'resolve' });
+    expect(g.battlefield.some((x) => x.obj === foe)).toBe(false);
+    expect(findPerm(g, giant.id)!.damage).toBe(2);
+    const g2 = emptyGame();
+    onField(g2, card({ name: 'Laboratorio', typeLine: 'Enchantment', oracleText: 'Each opponent\'s maximum hand size is reduced by two.' }), 1);
+    expect(maxHand20(g2, 0)).toBe(5);
+    expect(maxHand20(g2, 1)).toBe(7);
   });
 });

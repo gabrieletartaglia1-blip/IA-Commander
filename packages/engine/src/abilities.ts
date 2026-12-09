@@ -549,7 +549,7 @@ export type Effect =
 /** Quando si innesca un'abilità. */
 export type TriggerEvent =
   /** Ondata 20: inizio di ogni combattimento, tua fase di acquisizione. */
-  | 'anyCombat20' | 'yourDraw20' | 'enchDmg20' | 'enchCDmg20' | 'enchTapped20' | 'unlock20' | 'fullUnlock20' | 'expend20' | 'xform20'
+  | 'anyCombat20' | 'yourDraw20' | 'enchDmg20' | 'enchCDmg20' | 'enchTapped20' | 'unlock20' | 'fullUnlock20' | 'expend20' | 'xform20' | 'dayChange20' | 'permLeaves20' | 'enchLeaves20'
   | 'etb' | 'dies' | 'attacks' | 'upkeep' | 'endStep' | 'combatDamagePlayer'
   /** Eventi su altri oggetti: una terra entra, lanci una magia, una creatura muore o entra. */
   | 'landfall' | 'cast' | 'creatureDies' | 'creatureEtb'
@@ -4457,6 +4457,8 @@ export interface Watch16 {
   nth20?: number;
   firstGain20?: boolean;
   expend20?: number;
+  firstLoss20?: boolean;
+  fromGy20?: boolean;
   /** Bersagliato: chi viene bersagliato, da chi, solo magie, solo la prima volta nel turno. */
   who18?: 'self' | 'ench' | 'yourCreature' | 'yourPerm' | 'anyCreature' | 'youOrPerm';
   by18?: 'opp' | 'you';
@@ -4514,6 +4516,12 @@ const HEADS16: [RegExp, (m: RegExpExecArray) => { events: TriggerEvent[]; filter
   // Ondata 20: altre forme con una descrizione.
   [/^At the beginning of each combat$/, () => ({ events: ['anyCombat20'] })],
   [/^When you unlock this door$/, () => ({ events: ['unlock20'] })],
+  [/^Whenever day becomes night or night becomes day$/, () => ({ events: ['dayChange20'] })],
+  [/^Whenever you lose life for the first time each turn$/, () => ({ events: ['loseLife'], filter: { whose: 'you', w16: { firstLoss20: true } } })],
+  [/^Whenever you cast a spell from your graveyard$/, () => ({ events: ['cast'], filter: { whose: 'you', w16: { fromGy20: true } } })],
+  [/^Whenever you sacrifice (a|an|another) (.+?)$/, (m) => (spec16Ok(m[2]) ? { events: ['sacrifice'], filter: { whose: 'you', ...(m[1] === 'another' && { other: true }), w16: { spec: m[2] } } } : undefined)],
+  [/^When(?:ever)? (a|an|another) (.+?) you control leaves the battlefield$/, (m) => (spec16Ok(m[2]) ? { events: ['permLeaves20'], filter: { whose: 'you', ...(m[1] === 'another' && { other: true }), w16: { spec: m[2] } } } : undefined)],
+  [/^When(?:ever)? enchanted creature leaves the battlefield$/, () => ({ events: ['enchLeaves20'] })],
   [/^Whenever you expend (\d+)$/, (m) => ({ events: ['expend20'], filter: { whose: 'you', w16: { expend20: Number(m[1]) } } })],
   [/^When(?:ever)? ~ enters or transforms into ~$/, () => ({ events: ['etb', 'xform20'] })],
   [/^Whenever ~ attacks a player$/, () => ({ events: ['attacks'] })],
@@ -5760,6 +5768,10 @@ function parse19b(s: string): Effect[] | undefined {
     return [C9('later20', { s: `${act}|${/combat/.test(m[3]) ? 'eoc' : 'end'}`, m: m[2] === '~' ? 1 : 2 })];
   }
   if (/^(?:It|That creature|~) gains haste(?: until your next turn)?$/.test(s)) return [C9('kwPerm20', { s: 'haste' })];
+  if ((m = /^~ fights (?:up to one )?target (.+)$/.exec(s))) {
+    const f = filterFrom(m[1]);
+    if (f && /creature/.test(m[1])) return [C9('fight20', { target: f })];
+  }
   if ((m = /^Target (player|opponent) can't play lands this turn$/.exec(s))) return [C9('noLand20', { target: m[1] as 'player' | 'opponent' })];
   if ((m = /^(~|It|That creature) loses defender( until end of turn)?$/.exec(s))) return [C9('noDef20', { m: m[1] === '~' ? 1 : 2, ...(m[2] && { s: 'eot' }) })];
   // Ondata 20: colore o tipo di creatura cambiati fino alla fine del turno.
