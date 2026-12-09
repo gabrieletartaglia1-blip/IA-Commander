@@ -124,6 +124,7 @@ export function manaSources(state: GameState, player: PlayerId, exclude?: Perman
 function manaSources0(state: GameState, player: PlayerId, exclude: Permanent | undefined, out: Source[]) {
   for (const perm of state.battlefield) {
     if (perm.controller !== player || perm === exclude || !canTapForMana(state, perm)) continue;
+    if (NO_ACT21?.(state, perm)) continue;
     // Una sola abilità per permanente (serve un solo {T}): la più flessibile.
     const options = manaAbilitiesOf(state, perm)
       .filter((a) => gateOpenFor(perm.obj, a.gate) && (!a.spendOnly || spendOk10(state, FOR_OBJ, a.spendOnly, perm)))
@@ -447,10 +448,10 @@ function extras9(state: GameState, player: PlayerId, perm: Permanent | undefined
     if (!f) continue;
     if (f.enchanted) {
       if (w.attachedTo !== perm.obj.id) continue;
-      out.push(f.add === 'G' ? ['G'] : w.chosenColor ? [w.chosenColor as ManaSymbol] : [...ALL_COLORS]);
+      for (let i = 0; i < (f.n ?? 1); i++) out.push(f.add === 'G' ? ['G'] : f.add !== 'any' && w.chosenColor ? [w.chosenColor as ManaSymbol] : [...ALL_COLORS]);
       continue;
     }
-    if (w.controller !== player) continue;
+    if (w.controller !== player && !f.all) continue;
     if (f.land === 'C') {
       if (prod.some((o) => o.length === 1 && o[0] === 'C')) out.push(['C']);
     } else if (!land) continue;
@@ -486,7 +487,16 @@ function granted9(state: GameState, perm: Permanent): ManaAbility[] {
 }
 
 /** Tutte le abilità di mana di un permanente, comprese quelle concesse. */
+/** Ondata 21: tipo di terra base imposto (Blood Moon, Spreading Seas…). */
+let LAND_TYPE21: ((state: GameState, perm: Permanent) => string | undefined) | undefined;
+export function setLandType21(f: (state: GameState, perm: Permanent) => string | undefined): void {
+  LAND_TYPE21 = f;
+}
+const BASIC21: Record<string, ManaSymbol> = { Plains: 'W', Island: 'U', Swamp: 'B', Mountain: 'R', Forest: 'G' };
+
 export function manaAbilitiesOf(state: GameState, perm: Permanent): ManaAbility[] {
+  const lt = LAND_TYPE21?.(state, perm);
+  if (lt && BASIC21[lt]) return [{ genericCost: 0, produces: [[BASIC21[lt]]] } as ManaAbility];
   const own = scriptFor(perm.obj.card).manaAbilities;
   const g = [...granted9(state, perm), ...granted11(state, perm)];
   return g.length ? [...own, ...g] : own;
@@ -504,6 +514,12 @@ function granted11(state: GameState, perm: Permanent): ManaAbility[] {
     if (f.urzaArt && /\bArtifact\b/.test(t)) out.push({ genericCost: 0, produces: [['U']] });
   }
   return out;
+}
+
+/** Ondata 21: abilità di mana bloccate (Null Rod, Collector Ouphe…). */
+let NO_ACT21: ((state: GameState, perm: Permanent) => boolean) | undefined;
+export function setNoAct21(f: (state: GameState, perm: Permanent) => boolean): void {
+  NO_ACT21 = f;
 }
 
 /** Ondata 20: il controllo delle condizioni ("Activate only if …") arriva dal motore. */

@@ -77,6 +77,7 @@ import {
   costSteps17,
   extraCombats11,
   initiative12,
+  crewPow21,
 } from '@iac/engine';
 import type { ActivatedAbility, Attack, Block, CardObject, Choice, Effect, GameState, ManaSymbol, Permanent, PlayerId, PlayerSetup, StackItem, TargetRef } from '@iac/engine';
 import { CardPreview, ManaCost } from './Mana.tsx';
@@ -398,7 +399,7 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
       return setMode({ kind: 'pick', title: `${o.card.name}: vittima ${scriptFor(o.card).casualty}, scegli la creatura da sacrificare per copiarla`, cands, chosen: [], done: ([id]) => castWith(o, castMode, { ...opts, askCasualty: false, casualty: id }), skip: () => castWith(o, castMode, { ...opts, askCasualty: false }) });
     }
     if (opts.askBargain) {
-      const cands = bargainCandidates(s, ME).map((p) => p.obj.id);
+      const cands = bargainCandidates(s, ME, o).map((p) => p.obj.id);
       return setMode({ kind: 'pick', title: `${o.card.name}: patteggiare, scegli un artefatto, un incantesimo o una pedina da sacrificare`, cands, chosen: [], done: ([id]) => castWith(o, castMode, { ...opts, askBargain: false, bargain: id }), skip: () => castWith(o, castMode, { ...opts, askBargain: false }) });
     }
     if (opts.bestow) return setMode({ kind: 'target', obj: o, effects: [{ kind: 'attach', target: 'creature' }], chosen: [], castMode, cast: opts });
@@ -960,7 +961,7 @@ function Controls({
     const sc = scriptFor(mode.obj.card);
     const n = modeCount(mode.obj);
     const cyc = sc.cycling;
-    const top = maxX(s, ME, mode.obj, mode.kicked);
+    const top = maxX(s, ME, mode.obj, mode.kicked, mode.kicks ?? 0);
     const opts: CastOpts = { ...((sc.xCount || sc.xLife) && { x: Math.min(mode.x, top) }), ...(mode.kicked && { kicked: true }), ...(mode.kicks && { kicks11: mode.kicks }), ...(mode.buyback && { buyback: true }), ...(mode.offspring && { offspring: true }), ...(mode.casualty && { askCasualty: true }), ...(mode.bargain && { askBargain: true }) };
     const inHand = s.players[ME].hand.includes(mode.obj);
     return (
@@ -992,7 +993,7 @@ function Controls({
             <input type="checkbox" checked={!!mode.casualty} onChange={(e) => setMode({ ...mode, casualty: e.target.checked })} /> Vittima {sc.casualty} (copia)
           </label>
         )}
-        {mode.castable && sc.bargain && bargainCandidates(s, ME).length > 0 && (
+        {mode.castable && sc.bargain && bargainCandidates(s, ME, mode.obj).length > 0 && (
           <label className="x-pick">
             <input type="checkbox" checked={!!mode.bargain} onChange={(e) => setMode({ ...mode, bargain: e.target.checked })} /> Patteggiare
           </label>
@@ -1109,7 +1110,7 @@ function Controls({
     );
   }
   if (mode.kind === 'pick') {
-    const tot = mode.chosen.reduce((n, id) => n + (findPerm(s, id) ? power(findPerm(s, id)!) : 0), 0);
+    const tot = mode.chosen.reduce((n, id) => n + (findPerm(s, id) ? crewPow21(findPerm(s, id)!) : 0), 0);
     return (
       <>
         <span>
@@ -1182,7 +1183,7 @@ function Controls({
     return (
       <>
         <span>
-          <b>{top.source.card.name}</b> — {top.upkeep.what}: paghi <ManaCost cost={top.upkeep.cost} /> o lo sacrifichi?
+          <b>{top.source.card.name}</b> — {top.upkeep.what}: paghi {top.upkeep.life ? `${top.upkeep.life} punti vita` : <ManaCost cost={top.upkeep.cost} />} o lo sacrifichi?
         </span>
         <button className="primary" disabled={!canPay} onClick={() => act({ type: 'resolve', pay: true })} title={canPay ? '' : 'Non hai abbastanza mana'}>
           Paga

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Card } from '@iac/cards';
 import {
-  dealDamage, costSteps17, transmutableCards, preparedSpells, initiative12, destroy, hasKw, isLand, isType, refreshAttachments, faceOptions15,
+  dealDamage, costOf, costSteps17, transmutableCards, preparedSpells, initiative12, destroy, hasKw, isLand, isType, refreshAttachments, faceOptions15,
   activatableAbilities, maxHand20, canTurnFaceUp, possibleAttackers, canBlock, landsAllowed, checkStateBased, keywords, legalTargets, castableCards, createGame, creaturesOf, decide, findPerm, isCreature, manaChoices, maxX, modeCount, perform, planPayment, parseCost, power, randomDeck, runAI, scriptFor,
   type CardObject, type GameState, type PlayerSetup,
 } from '../src/index.ts';
@@ -3627,5 +3627,286 @@ describe('ondata 19', () => {
     onField(g2, card({ name: 'Laboratorio', typeLine: 'Enchantment', oracleText: 'Each opponent\'s maximum hand size is reduced by two.' }), 1);
     expect(maxHand20(g2, 0)).toBe(5);
     expect(maxHand20(g2, 1)).toBe(7);
+  });
+
+  it('ondata 21: danno pari alla costituzione, rivela finché trovi, tabella del d20, lancio di moneta', () => {
+    const g = emptyGame();
+    onField(g, card({ name: 'Muro', typeLine: 'Creature — Treefolk', oracleText: 'Each creature you control assigns combat damage equal to its toughness rather than its power.', power: '0', toughness: '5' }), 0);
+    const atk = onField(g, card({ name: 'Muretto', typeLine: 'Creature — Wall', oracleText: '', power: '1', toughness: '4' }), 0);
+    findPerm(g, atk.id)!.enteredTurn = -1;
+    perform(g, 0, { type: 'goToCombat' });
+    perform(g, 0, { type: 'declareAttackers', attacks: [{ attacker: atk.id, defender: 1 }] });
+    perform(g, 1, { type: 'declareBlockers', blocks: [] });
+    expect(g.players[1].life).toBe(36);
+    // Rivela finché trovi una creatura: in mano, il resto in fondo.
+    const g2 = emptyGame();
+    const p = g2.players[0];
+    p.library = [card({ name: 'T1', typeLine: 'Land', oracleText: '' }), card({ name: 'T2', typeLine: 'Instant', oracleText: '' }), card({ name: 'Orso', typeLine: 'Creature — Bear', oracleText: '', power: '2', toughness: '2' }), card({ name: 'Dopo', typeLine: 'Land', oracleText: '' })].map((cd) => ({ id: g2.nextId++, card: cd, owner: 0, isCommander: false }));
+    const sp = { id: g2.nextId++, card: card({ name: 'Rivela', typeLine: 'Sorcery', manaCost: '{0}', cmc: 0, oracleText: 'Reveal cards from the top of your library until you reveal a creature card. Put that card into your hand and the rest on the bottom of your library in a random order.' }), owner: 0, isCommander: false };
+    p.hand.push(sp);
+    perform(g2, 0, { type: 'cast', card: sp.id, targets: [] });
+    resolveAll(g2);
+    expect(p.hand.map((o) => o.card.name)).toEqual(['Orso']);
+    expect(p.library[0].card.name).toBe('Dopo');
+    expect(p.library.length).toBe(3);
+    // Tabella del d20: ogni riga pesca.
+    const d20 = { id: g2.nextId++, card: card({ name: 'Dado', typeLine: 'Sorcery', manaCost: '{0}', cmc: 0, oracleText: 'Roll a d20.\n1—9 | Draw a card.\n10—20 | Draw two cards.' }), owner: 0, isCommander: false };
+    p.hand.push(d20);
+    const h = p.hand.length;
+    perform(g2, 0, { type: 'cast', card: d20.id, targets: [] });
+    resolveAll(g2);
+    expect([h, h + 1]).toContain(p.hand.length);
+    // Moneta: vinci = 6 vita, perdi = nulla.
+    const coin = { id: g2.nextId++, card: card({ name: 'Moneta', typeLine: 'Sorcery', manaCost: '{0}', cmc: 0, oracleText: 'Flip a coin. If you win the flip, you gain 6 life.' }), owner: 0, isCommander: false };
+    p.hand.push(coin);
+    const life = p.life;
+    perform(g2, 0, { type: 'cast', card: coin.id, targets: [] });
+    resolveAll(g2);
+    expect([life, life + 6]).toContain(p.life);
+  });
+  it('ondata 21: Blood Moon, Spreading Seas, Torpor Orb, una magia per turno', () => {
+    const g = emptyGame();
+    const dual = onField(g, card({ name: 'Doppia', typeLine: 'Land — Forest Plains', oracleText: '({T}: Add {G} or {W}.)' }), 0);
+    const pm = () => findPerm(g, dual.id)!;
+    expect(manaChoices(g, 0, pm()).sort()).toEqual(['G', 'W']);
+    onField(g, card({ name: 'Luna', typeLine: 'Enchantment', oracleText: 'Nonbasic lands are Mountains.' }), 1);
+    expect(manaChoices(g, 0, pm())).toEqual(['R']);
+    const orb = onField(g, card({ name: 'Sfera', typeLine: 'Artifact', oracleText: "Creatures entering don't cause abilities to trigger.\nEach player can't cast more than one spell each turn." }), 1);
+    for (let k = 0; k < 3; k++) onField(g, c('Swamp'), 0);
+    const cr = { id: g.nextId++, card: card({ name: 'Ingresso', typeLine: 'Creature — Elf', manaCost: '{1}', cmc: 1, oracleText: 'When Ingresso enters, you gain 5 life.', power: '1', toughness: '1' }), owner: 0, isCommander: false };
+    const cr2 = { id: g.nextId++, card: card({ name: 'Secondo', typeLine: 'Creature — Elf', manaCost: '{1}', cmc: 1, oracleText: '', power: '1', toughness: '1' }), owner: 0, isCommander: false };
+    g.players[0].hand.push(cr, cr2);
+    const life = g.players[0].life;
+    perform(g, 0, { type: 'cast', card: cr.id, targets: [] });
+    resolveAll(g);
+    expect(g.players[0].life).toBe(life);
+    expect(castableCards(g, 0).some((o) => o.id === cr2.id)).toBe(false);
+    expect(orb).toBeTruthy();
+  });
+  it('ondata 21: controllo di tutte le creature, vita per ogni creatura distrutta, segnalini sulle creature con segnalini', () => {
+    const g = emptyGame();
+    const a = onField(g, card({ name: 'Orso A', typeLine: 'Creature — Bear', oracleText: '', power: '2', toughness: '2' }), 1);
+    const b = onField(g, card({ name: 'Orso B', typeLine: 'Creature — Bear', oracleText: '', power: '5', toughness: '5' }), 1);
+    findPerm(g, a.id)!.tapped = true;
+    const sp = { id: g.nextId++, card: card({ name: 'Rivolta', typeLine: 'Sorcery', manaCost: '{0}', cmc: 0, oracleText: 'Gain control of all creatures with power 4 or greater until end of turn. Untap those creatures. They gain haste until end of turn.' }), owner: 0, isCommander: false };
+    g.players[0].hand.push(sp);
+    perform(g, 0, { type: 'cast', card: sp.id, targets: [] });
+    resolveAll(g);
+    expect(findPerm(g, b.id)!.controller).toBe(0);
+    expect(findPerm(g, a.id)!.controller).toBe(1);
+    // Distruggi tutte le creature TAPpate: 2 vita per ciascuna.
+    const g2 = emptyGame();
+    for (let k = 0; k < 2; k++) findPerm(g2, onField(g2, card({ name: `T${k}`, typeLine: 'Creature — Bear', oracleText: '', power: '2', toughness: '2' }), 1).id)!.tapped = true;
+    onField(g2, card({ name: 'Sveglio', typeLine: 'Creature — Bear', oracleText: '', power: '2', toughness: '2' }), 1);
+    const w = { id: g2.nextId++, card: card({ name: 'Ira', typeLine: 'Sorcery', manaCost: '{0}', cmc: 0, oracleText: 'Destroy all tapped creatures. You gain 2 life for each creature destroyed this way.' }), owner: 0, isCommander: false };
+    g2.players[0].hand.push(w);
+    const life = g2.players[0].life;
+    perform(g2, 0, { type: 'cast', card: w.id, targets: [] });
+    resolveAll(g2);
+    expect(g2.players[0].life).toBe(life + 4);
+    expect(g2.battlefield.filter((x) => x.controller === 1).length).toBe(1);
+    // "with a +1/+1 counter on it": solo le creature che ne hanno già uno.
+    const g3 = emptyGame();
+    const x1 = onField(g3, card({ name: 'Con', typeLine: 'Creature — Bear', oracleText: '', power: '2', toughness: '2' }), 0);
+    const x2 = onField(g3, card({ name: 'Senza', typeLine: 'Creature — Bear', oracleText: '', power: '2', toughness: '2' }), 0);
+    findPerm(g3, x1.id)!.counters = 1;
+    const ct = { id: g3.nextId++, card: card({ name: 'Crescita', typeLine: 'Sorcery', manaCost: '{0}', cmc: 0, oracleText: 'Put a +1/+1 counter on each creature you control with a +1/+1 counter on it.' }), owner: 0, isCommander: false };
+    g3.players[0].hand.push(ct);
+    perform(g3, 0, { type: 'cast', card: ct.id, targets: [] });
+    resolveAll(g3);
+    expect(findPerm(g3, x1.id)!.counters).toBe(2);
+    expect(findPerm(g3, x2.id)!.counters ?? 0).toBe(0);
+  });
+  it('ondata 21: emergere, escalation, recupero', () => {
+    const g = emptyGame();
+    onField(g, card({ name: 'Orso', typeLine: 'Creature — Bear', oracleText: '', power: '2', toughness: '2', manaCost: '{2}{G}', cmc: 3 }), 0);
+    const em = { id: g.nextId++, card: card({ name: 'Polpo', typeLine: 'Creature — Eldrazi', manaCost: '{8}', cmc: 8, oracleText: 'Emerge {5}{U}{U}', power: '5', toughness: '6' }), owner: 0, isCommander: false };
+    g.players[0].hand.push(em);
+    expect(costOf(g, em, { alt10: true }).generic).toBe(2);
+    const es = { id: g.nextId++, card: card({ name: 'Scala', typeLine: 'Sorcery', manaCost: '{R}', cmc: 1, oracleText: 'Escalate {1}\nChoose one or more —\n• Target player draws a card.\n• ~ deals 4 damage to target creature.\n• ~ deals 3 damage to target opponent.' }), owner: 0, isCommander: false };
+    const s = scriptFor(es.card);
+    expect(s.unsupported).toEqual([]);
+    const both = s.modeChoices!.findIndex((x) => x.length === 3);
+    expect(costOf(g, es, { mode: both }).generic).toBe(2);
+    // Recupero: la creatura muore, l'IA non può pagare e la carta va in esilio.
+    const rc = { id: g.nextId++, card: card({ name: 'Raccolto', typeLine: 'Instant', manaCost: '{1}{B}', cmc: 2, oracleText: 'Return target creature card from your graveyard to your hand.\nRecover {9}' }), owner: 0, isCommander: false };
+    g.players[0].graveyard.push(rc);
+    destroy(g, g.battlefield[0]);
+    resolveAll(g);
+    expect(g.players[0].exile).toContain(rc);
+    // Creare: esilia il materiale e torna trasformato.
+    const g2 = emptyGame();
+    for (let k = 0; k < 2; k++) onField(g2, c('Forest'), 0);
+    const front = { name: 'Idolo', manaCost: '{1}', typeLine: 'Artifact', oracleText: 'Craft with artifact {2}' };
+    const back = { name: 'Arma Creata', manaCost: '', typeLine: 'Artifact Creature — Golem', oracleText: '', power: '4', toughness: '4' };
+    const dfc = onField(g2, card({ ...front, name: 'Idolo // Arma Creata', layout: 'transform', faces: [front, back] as never }), 0);
+    expect(activatableAbilities(g2, 0, findPerm(g2, dfc.id)!)).toHaveLength(0);
+    const mat = onField(g2, card({ name: 'Rottame', typeLine: 'Artifact', oracleText: '' }), 0);
+    perform(g2, 0, { type: 'activate', perm: dfc.id, ability: 0 });
+    resolveAll(g2);
+    expect(g2.players[0].exile.map((o) => o.id)).toContain(mat.id);
+    expect(g2.battlefield.find((x) => x.obj.id === dfc.id)?.obj.card.name).toBe('Arma Creata');
+    // Termina il turno.
+    const g3 = emptyGame();
+    const ts = { id: g3.nextId++, card: card({ name: 'Stop', typeLine: 'Instant', manaCost: '{0}', cmc: 0, oracleText: 'End the turn.' }), owner: 0, isCommander: false };
+    g3.players[0].hand.push(ts);
+    perform(g3, 0, { type: 'cast', card: ts.id, targets: [] });
+    resolveAll(g3);
+    expect(g3.active).toBe(1);
+    expect(g3.players[0].exile).toContain(ts);
+    // Ward {2}: la magia avversaria viene neutralizzata se il controllore non può pagare.
+    const g4 = emptyGame();
+    const wd = onField(g4, card({ name: 'Custode', typeLine: 'Creature — Spirit', oracleText: 'Ward {2}', power: '2', toughness: '2' }), 1);
+    const bolt = { id: g4.nextId++, card: card({ name: 'Fulmine', typeLine: 'Instant', manaCost: '{0}', cmc: 0, oracleText: 'Destroy target creature.' }), owner: 0, isCommander: false };
+    g4.players[0].hand.push(bolt);
+    perform(g4, 0, { type: 'cast', card: bolt.id, targets: [{ kind: 'perm', id: wd.id }] });
+    resolveAll(g4);
+    expect(findPerm(g4, wd.id)).toBeTruthy();
+    expect(g4.players[0].graveyard).toContain(bolt);
+    // Ruoli: il nuovo sostituisce il vecchio; Maledetto fissa 1/1.
+    const g5 = emptyGame();
+    const ogre = onField(g5, card({ name: 'Ogre', typeLine: 'Creature — Ogre', oracleText: '', power: '4', toughness: '4' }), 0);
+    for (const txt of ['Create a Monster Role token attached to target creature.', 'Create a Cursed Role token attached to target creature.']) {
+      const sp = { id: g5.nextId++, card: card({ name: `Ruolo ${txt.length}`, typeLine: 'Sorcery', manaCost: '{0}', cmc: 0, oracleText: txt }), owner: 0, isCommander: false };
+      g5.players[0].hand.push(sp);
+      perform(g5, 0, { type: 'cast', card: sp.id, targets: [{ kind: 'perm', id: ogre.id }] });
+      resolveAll(g5);
+    }
+    expect(g5.battlefield.filter((x) => x.attachedTo === ogre.id)).toHaveLength(1);
+    expect(power(findPerm(g5, ogre.id)!)).toBe(1);
+    // Carte flip: si capovolge quando infligge danno a un avversario.
+    const g6 = emptyGame();
+    const f0 = { name: 'Corridore', manaCost: '{1}{R}', typeLine: 'Creature — Goblin', oracleText: 'Whenever ~ deals damage to an opponent, flip it.', power: '1', toughness: '1' };
+    const f1 = { name: 'Vulcanico', manaCost: '', typeLine: 'Legendary Creature — Goblin', oracleText: 'Protection from red', power: '2', toughness: '1' };
+    const fl = onField(g6, card({ ...f0, name: 'Corridore // Vulcanico', layout: 'flip', faces: [f0, f1] as never }), 0);
+    dealDamage(g6, fl, { kind: 'player', id: 1 }, 1);
+    resolveAll(g6);
+    expect(findPerm(g6, fl.id)!.obj.card.name).toBe('Vulcanico');
+    expect(power(findPerm(g6, fl.id)!)).toBe(2);
+    // Null Rod e Pithing Needle: abilità attivate bloccate.
+    const g7 = emptyGame();
+    const rock = onField(g7, card({ name: 'Pietra', typeLine: 'Artifact', oracleText: '{1}, {T}: Draw a card.' }), 1);
+    for (let k = 0; k < 2; k++) onField(g7, c('Forest'), 1);
+    g7.waitingFor = 1; g7.active = 1;
+    expect(activatableAbilities(g7, 1, findPerm(g7, rock.id)!)).toHaveLength(1);
+    onField(g7, card({ name: 'Verga', typeLine: 'Artifact', oracleText: "Activated abilities of artifacts can't be activated." }), 0);
+    expect(activatableAbilities(g7, 1, findPerm(g7, rock.id)!)).toHaveLength(0);
+    const g8 = emptyGame();
+    const rock2 = onField(g8, card({ name: 'Pietra', typeLine: 'Artifact', oracleText: '{T}: Draw a card.' }), 1);
+    const nd = { id: g8.nextId++, card: card({ name: 'Ago', typeLine: 'Artifact', manaCost: '{0}', cmc: 0, oracleText: "As ~ enters, choose a card name.\nActivated abilities of sources with the chosen name can't be activated unless they're mana abilities." }), owner: 0, isCommander: false };
+    g8.players[0].hand.push(nd);
+    perform(g8, 0, { type: 'cast', card: nd.id, targets: [] });
+    resolveAll(g8);
+    g8.waitingFor = 1; g8.active = 1;
+    expect(activatableAbilities(g8, 1, findPerm(g8, rock2.id)!)).toHaveLength(0);
+    // Segnalini +1/+1 messi su una tua creatura: innesco (una volta per turno).
+    const g9 = emptyGame();
+    onField(g9, card({ name: 'Osservatore', typeLine: 'Creature — Elf', oracleText: 'Whenever you put a +1/+1 counter on a creature, draw a card. This ability triggers only once each turn.', power: '1', toughness: '1' }), 0);
+    for (let k = 0; k < 5; k++) g9.players[0].library.push({ id: g9.nextId++, card: c('Forest'), owner: 0, isCommander: false });
+    const h0 = g9.players[0].hand.length;
+    for (let k = 0; k < 2; k++) {
+      const sp = { id: g9.nextId++, card: card({ name: `Crescita ${k}`, typeLine: 'Sorcery', manaCost: '{0}', cmc: 0, oracleText: 'Put a +1/+1 counter on each creature you control.' }), owner: 0, isCommander: false };
+      g9.players[0].hand.push(sp);
+      perform(g9, 0, { type: 'cast', card: sp.id, targets: [] });
+      resolveAll(g9);
+    }
+    expect(g9.players[0].hand.length).toBe(h0 + 1);
+    // Scartata per colpa di un avversario: entra sul campo.
+    const g10 = emptyGame();
+    const bal = { id: g10.nextId++, card: card({ name: 'Baloth', typeLine: 'Creature — Beast', manaCost: '{2}{G}{G}', cmc: 4, oracleText: "If a spell or ability an opponent controls causes you to discard ~, put it onto the battlefield instead of putting it into your graveyard.", power: '4', toughness: '4' }), owner: 1, isCommander: false };
+    g10.players[1].hand.push(bal);
+    const dis = { id: g10.nextId++, card: card({ name: 'Pensiero', typeLine: 'Sorcery', manaCost: '{0}', cmc: 0, oracleText: 'Target player discards a card.' }), owner: 0, isCommander: false };
+    g10.players[0].hand.push(dis);
+    perform(g10, 0, { type: 'cast', card: dis.id, targets: [{ kind: 'player', id: 1 }] });
+    resolveAll(g10);
+    expect(findPerm(g10, bal.id)).toBeTruthy();
+    // Avvizzire 1 all'attacco: segnalino -1/-1 su una creatura che controlli.
+    const g11 = emptyGame();
+    const bl = onField(g11, card({ name: 'Avvizzito', typeLine: 'Creature — Elf', oracleText: 'Whenever ~ attacks, blight 1.', power: '3', toughness: '3' }), 0);
+    findPerm(g11, bl.id)!.enteredTurn = -1;
+    g11.step = 'attack';
+    perform(g11, 0, { type: 'declareAttackers', attacks: [{ attacker: bl.id, defender: 1 }] });
+    resolveAll(g11);
+    expect(findPerm(g11, bl.id)!.counters).toBe(-1);
+    // "Each opponent sacrifices a permanent unless they pay {3}": chi non può pagare sacrifica.
+    const g12 = emptyGame();
+    const vic = onField(g12, card({ name: 'Vittima', typeLine: 'Creature — Bear', oracleText: '', power: '2', toughness: '2' }), 1);
+    const pn = { id: g12.nextId++, card: card({ name: 'Punitore', typeLine: 'Creature — Ogre', manaCost: '{0}', cmc: 0, oracleText: 'When ~ enters, each opponent sacrifices a permanent of their choice unless they pay {3}.', power: '2', toughness: '2' }), owner: 0, isCommander: false };
+    g12.players[0].hand.push(pn);
+    perform(g12, 0, { type: 'cast', card: pn.id, targets: [] });
+    resolveAll(g12);
+    expect(findPerm(g12, vic.id)).toBeUndefined();
+    // "When ~ is put into a graveyard from anywhere, shuffle it into its owner's library."
+    const g13 = emptyGame();
+    const ti = { id: g13.nextId++, card: card({ name: 'Titano', typeLine: 'Creature — Eldrazi', oracleText: "When ~ is put into a graveyard from anywhere, shuffle it into its owner's library.", power: '10', toughness: '10' }), owner: 0, isCommander: false };
+    g13.players[0].hand.push(ti);
+    const mind = { id: g13.nextId++, card: card({ name: 'Pensiero', typeLine: 'Sorcery', manaCost: '{0}', cmc: 0, oracleText: 'Target player discards a card.' }), owner: 1, isCommander: false };
+    g13.players[1].hand.push(mind);
+    g13.active = 1; g13.waitingFor = 1;
+    perform(g13, 1, { type: 'cast', card: mind.id, targets: [{ kind: 'player', id: 0 }] });
+    resolveAll(g13);
+    expect(g13.players[0].library).toContain(ti);
+    // Comet Storm: X e multikicker insieme, un bersaglio in più per ogni kicker.
+    const g14 = emptyGame();
+    for (let k = 0; k < 3; k++) onField(g14, c('Forest'), 0);
+    const t1 = onField(g14, card({ name: 'T1', typeLine: 'Creature — Bear', oracleText: '', power: '2', toughness: '2' }), 1);
+    const t2 = onField(g14, card({ name: 'T2', typeLine: 'Creature — Bear', oracleText: '', power: '2', toughness: '2' }), 2);
+    const cs = { id: g14.nextId++, card: card({ name: 'Tempesta', typeLine: 'Instant', manaCost: '{X}', cmc: 0, oracleText: 'Multikicker {1}\nChoose any target, then choose another target for each time ~ was kicked. ~ deals X damage to each of them.' }), owner: 0, isCommander: false };
+    expect(scriptFor(cs.card).unsupported).toEqual([]);
+    g14.players[0].hand.push(cs);
+    perform(g14, 0, { type: 'cast', card: cs.id, targets: [], x: 2, kicks11: 1 });
+    resolveAll(g14);
+    expect(findPerm(g14, t1.id)).toBeUndefined();
+    expect(findPerm(g14, t2.id)).toBeUndefined();
+    // Scontro: vince chi rivela il valore di mana più alto.
+    const g15 = emptyGame();
+    g15.players[0].library.unshift({ id: g15.nextId++, card: card({ name: 'Grosso', typeLine: 'Creature — Giant', manaCost: '{5}', cmc: 5, oracleText: '', power: '5', toughness: '5' }), owner: 0, isCommander: false });
+    g15.players[1].library.unshift({ id: g15.nextId++, card: card({ name: 'Piccolo', typeLine: 'Instant', manaCost: '{1}', cmc: 1, oracleText: '' }), owner: 1, isCommander: false });
+    const cl = { id: g15.nextId++, card: card({ name: 'Sfida', typeLine: 'Sorcery', manaCost: '{0}', cmc: 0, oracleText: 'Clash with an opponent. If you win, you gain 5 life. Otherwise, you lose 1 life.' }), owner: 0, isCommander: false };
+    expect(scriptFor(cl.card).unsupported).toEqual([]);
+    g15.players[0].hand.push(cl);
+    const l15 = g15.players[0].life;
+    perform(g15, 0, { type: 'cast', card: cl.id, targets: [] });
+    resolveAll(g15);
+    expect(g15.players[0].life).toBe(l15 + 5);
+    // "target artifact that player controls": solo i permanenti del giocatore colpito.
+    const g16 = emptyGame();
+    const rog = onField(g16, card({ name: 'Ladro', typeLine: 'Creature — Rogue', oracleText: 'Whenever ~ deals combat damage to a player, you may destroy target artifact that player controls.', power: '2', toughness: '2' }), 0);
+    const a1 = onField(g16, card({ name: 'Arnese1', typeLine: 'Artifact', oracleText: '' }), 1);
+    const a2 = onField(g16, card({ name: 'Arnese2', typeLine: 'Artifact', oracleText: '' }), 2);
+    const tr = scriptFor(rog.card).triggers[0];
+    expect(scriptFor(rog.card).unsupported).toEqual([]);
+    g16.stack.push({ id: g16.nextId++, kind: 'trigger', source: rog, controller: 0, effects: tr.effects, text: tr.text, subjectPlayer: 2 });
+    const lt = legalTargets(g16, 0, tr.effects.find((e) => 'target' in e)!, rog).map((t) => t.id);
+    expect(lt).toContain(a2.id);
+    expect(lt).not.toContain(a1.id);
+    // "You may pay {X}. If you do, create X tokens": l'IA paga tutto quello che può.
+    const g17 = emptyGame();
+    for (let k = 0; k < 3; k++) onField(g17, c('Forest'), 0);
+    const px = { id: g17.nextId++, card: card({ name: 'Reclutatore', typeLine: 'Creature — Human', manaCost: '{0}', cmc: 0, oracleText: 'When ~ enters, you may pay {X}. If you do, create X 1/1 white Soldier creature tokens.', power: '1', toughness: '1' }), owner: 0, isCommander: false };
+    expect(scriptFor(px.card).unsupported).toEqual([]);
+    g17.players[0].hand.push(px);
+    perform(g17, 0, { type: 'cast', card: px.id, targets: [] });
+    resolveAll(g17);
+    expect(g17.battlefield.filter((x) => x.obj.card.name.includes('Soldier')).length).toBe(3);
+    // Tutti i permanenti non terra tornano in mano.
+    const g18 = emptyGame();
+    const bz = onField(g18, card({ name: 'Orsetto', typeLine: 'Creature — Bear', oracleText: '', power: '2', toughness: '2' }), 1);
+    onField(g18, c('Forest'), 1);
+    const tide = { id: g18.nextId++, card: card({ name: 'Marea', typeLine: 'Sorcery', manaCost: '{0}', cmc: 0, oracleText: "Return all nonland permanents to their owners' hands." }), owner: 0, isCommander: false };
+    g18.players[0].hand.push(tide);
+    perform(g18, 0, { type: 'cast', card: tide.id, targets: [] });
+    resolveAll(g18);
+    expect(g18.players[1].hand.map((o) => o.id)).toContain(bz.id);
+    expect(g18.battlefield.some((x) => x.obj.card.name === 'Forest')).toBe(true);
+    // "Choose one. If you descended this turn, you may choose both instead."
+    const g19 = emptyGame();
+    const mc = { id: g19.nextId++, card: card({ name: 'Crollo', typeLine: 'Sorcery', manaCost: '{0}', cmc: 0, oracleText: 'Choose one. If you descended this turn, you may choose both instead.\n• Target player draws a card.\n• You gain 3 life.' }), owner: 0, isCommander: false };
+    const ms = scriptFor(mc.card);
+    expect(ms.unsupported).toEqual([]);
+    expect(ms.modesBoth21).toBe('desc21');
+    const bothI = ms.modeChoices!.findIndex((x) => x.length === 2);
+    g19.players[0].hand.push(mc);
+    expect(() => perform(g19, 0, { type: 'cast', card: mc.id, targets: [{ kind: 'player', id: 0 }], mode: bothI })).toThrow();
   });
 });

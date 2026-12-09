@@ -7,7 +7,7 @@ import { X_N, effectNeedsTarget, scriptFor, withX } from './abilities.ts';
 import {
   extraCombats11, alt10Usable, additionalSacrifice, pitchCards10, canBlock, castView, casualtyCandidates, bargainCandidates, creatureTypesFor, ninjutsuOptions, canPayUpkeep, canTurnFaceUp, sacrificeCandidates, unearthable, suspendable, graveReturnable, castableCards, colorsOf, costOf, creaturesOf, crewPick, morphCastable, stationCrew, findPerm, hasKw, isCreature, isLand, isType, legalTargets,
   MAX_HAND, maxHand20, faceOptions15, withFace15, activatableAbilities, maxX, modalEffects, modeCount, mulliganBottom, mustAttack, opponents, perform, planCast, playableLands,
-  possibleAttackers, power, spellEffectsOf, stackTargetsNeeded, toughness,
+  possibleAttackers, bothOk21, power, spellEffectsOf, stackTargetsNeeded, toughness,
 } from './game.ts';
 import { parseCost, planPayment } from './mana.ts';
 import type { Action, Attack, Block, CardObject, Choice, GameState, Permanent, PlayerId, StackItem, TargetRef } from './types.ts';
@@ -246,7 +246,7 @@ function castOptions(state: GameState, me: PlayerId): Option[] {
       if (v) base.casualty = v.obj.id;
     }
     if (s.bargain) {
-      const v = tokenVictim(bargainCandidates(state, me));
+      const v = tokenVictim(bargainCandidates(state, me, obj));
       if (v) base.bargain = v.obj.id;
     }
     if (planCast(state, me, obj)) {
@@ -264,7 +264,9 @@ function castOptions(state: GameState, me: PlayerId): Option[] {
     if (s.kicker && s.x11?.multikicker) {
       let k = 0;
       while (k < 10 && planCast(state, me, obj, { kicks11: k + 1 })) k++;
-      if (k > 0) variants.push({ kicked: false, x: 0, extra: { ...base, kicks11: k } });
+      if (k > 0 && !s.xCount) variants.push({ kicked: false, x: 0, extra: { ...base, kicks11: k } });
+      // Ondata 21: X e multikicker insieme (Comet Storm): prova ogni ripartizione.
+      if (s.xCount) for (let j = 1; j <= k; j++) variants.push({ kicked: false, x: maxX(state, me, obj, false, j), extra: { ...base, kicks11: j } });
     } else if (s.kicker && planCast(state, me, obj, { kicked: true })) variants.push({ kicked: true, x: maxX(state, me, obj, true) });
     if (s.evoke && state.players[me].hand.includes(obj) && planCast(state, me, obj, { evoke: true })) variants.push({ kicked: false, x: 0, evoke: true });
     let best: Option | undefined;
@@ -310,6 +312,7 @@ function castOption(state: GameState, me: PlayerId, obj: CardObject, kicked: boo
     let bestMode: { mode?: number; score: number; targets: TargetRef[] } | undefined;
     for (const mode of modes) {
       if (mode !== undefined && s.modeCosts && !planCast(state, me, obj, { x, kicked, mode, ...extra, casualty: undefined, bargain: undefined })) continue;
+      if (mode !== undefined && s.modesBoth21 && (s.modeChoices?.[mode]?.length ?? 0) > 1 && !bothOk21(state, me, obj, !!kicked)) continue;
       if (mode !== undefined && s.modesBothIfCommander && (s.modeChoices?.[mode]?.length ?? 0) > 1 && !state.battlefield.some((p) => p.controller === me && p.obj.isCommander)) continue;
       let ms = 0;
       const ts: TargetRef[] = [];
@@ -624,7 +627,7 @@ export function decide(state: GameState, me: PlayerId): Action {
   if (top?.upkeep) {
     // Costi di mantenimento: paga se può e se il permanente vale qualcosa.
     const perm = findPerm(state, top.upkeep.perm);
-    return { type: 'resolve', pay: !!perm && canPayUpkeep(state, top) && permValue(perm) >= 1 };
+    return { type: 'resolve', pay: !!perm && canPayUpkeep(state, top) && permValue(perm) >= 1 && (!top.upkeep.life || state.players[top.controller].life - top.upkeep.life > 5) };
   }
   if (top) {
     // Abilità modali: sceglie il modo che vale di più.
