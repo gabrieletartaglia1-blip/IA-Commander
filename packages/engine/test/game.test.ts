@@ -3880,5 +3880,24 @@ describe('ondata 19', () => {
     const lt = legalTargets(g16, 0, tr.effects.find((e) => 'target' in e)!, rog).map((t) => t.id);
     expect(lt).toContain(a2.id);
     expect(lt).not.toContain(a1.id);
+    // "You may pay {X}. If you do, create X tokens": l'IA paga tutto quello che può.
+    const g17 = emptyGame();
+    for (let k = 0; k < 3; k++) onField(g17, c('Forest'), 0);
+    const px = { id: g17.nextId++, card: card({ name: 'Reclutatore', typeLine: 'Creature — Human', manaCost: '{0}', cmc: 0, oracleText: 'When ~ enters, you may pay {X}. If you do, create X 1/1 white Soldier creature tokens.', power: '1', toughness: '1' }), owner: 0, isCommander: false };
+    expect(scriptFor(px.card).unsupported).toEqual([]);
+    g17.players[0].hand.push(px);
+    perform(g17, 0, { type: 'cast', card: px.id, targets: [] });
+    resolveAll(g17);
+    expect(g17.battlefield.filter((x) => x.obj.card.name.includes('Soldier')).length).toBe(3);
+    // Tutti i permanenti non terra tornano in mano.
+    const g18 = emptyGame();
+    const bz = onField(g18, card({ name: 'Orsetto', typeLine: 'Creature — Bear', oracleText: '', power: '2', toughness: '2' }), 1);
+    onField(g18, c('Forest'), 1);
+    const tide = { id: g18.nextId++, card: card({ name: 'Marea', typeLine: 'Sorcery', manaCost: '{0}', cmc: 0, oracleText: "Return all nonland permanents to their owners' hands." }), owner: 0, isCommander: false };
+    g18.players[0].hand.push(tide);
+    perform(g18, 0, { type: 'cast', card: tide.id, targets: [] });
+    resolveAll(g18);
+    expect(g18.players[1].hand.map((o) => o.id)).toContain(bz.id);
+    expect(g18.battlefield.some((x) => x.obj.card.name === 'Forest')).toBe(true);
   });
 });

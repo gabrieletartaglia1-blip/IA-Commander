@@ -482,7 +482,7 @@ function fireTriggers(state: GameState, event: TriggerEvent, perms: { obj: CardO
         kind: 'trigger',
         source: perm.obj,
         controller: perm.controller,
-        effects: withX(t.effects, perm.obj.xPaid ?? 0),
+        effects: t.effects.some((e) => e.kind === 'c9' && e.id === 'mayPayX21') ? t.effects : withX(t.effects, perm.obj.xPaid ?? 0),
         text: triggerText(t),
         ...(subjectPlayer !== undefined && { subjectPlayer }),
         ...(AMT17 !== undefined && { amount: AMT17 }),
@@ -928,7 +928,7 @@ function evalCount(state: GameState, player: PlayerId, c: string): number {
     const me = SRC17 ? findPerm(state, SRC17.id) : undefined;
     const lki = SRC17 ? LKI18.get(SRC17.id) : undefined;
     const mineCr = () => state.battlefield.filter((x) => x.controller === player && isCreature(x.obj));
-    const n = d.c.startsWith('dev20|') ? d.c.slice(6).split(',').reduce((t: number, k: string) => t + devotionTo(state, player, k), 0) : d.c.startsWith('atk20|') ? state.battlefield.filter((x) => isCreature(x.obj) && castSpec16(x.obj, d.c.slice(6))).length : d.c === 'gtgh20' ? Math.max(0, ...mineCr().map(toughness)) : d.c === 'tpow20' ? mineCr().reduce((t, x) => t + Math.max(0, power(x)), 0) : d.c === 'ttgh20' ? mineCr().reduce((t, x) => t + Math.max(0, toughness(x)), 0) : d.c === 'dnl20' ? new Set(state.battlefield.filter((x) => x.controller === player && isLand(x.obj)).map((x) => x.obj.card.name)).size : d.c.startsWith('mv20|') ? mv20(state, player, d.c.slice(5)) : d.c === 'died20' ? (st11(state).diedTurn16 === state.turn ? Number(st11(state).diedN20 ?? 0) : 0) : d.c === 'gpow20' ? Math.max(0, ...state.battlefield.filter((x) => x.controller === player && isCreature(x.obj)).map(power)) : d.c === 'selfPow19' ? (me ? power(me) : lki?.p ?? 0) : d.c === 'selfTgh19' ? (me ? toughness(me) : lki?.t ?? 0) : d.c === 'life19' ? Math.max(0, p.life) : d.c === 'hands19' ? state.players.reduce((t, q) => t + q.hand.length, 0) : d.c.startsWith('obj21|') || d.c.startsWith('sac21|') || /^(?:gain21|dom21|party21|cols21)$/.test(d.c) ? count21(state, player, d.c) : evalCount17(state, player, d.c);
+    const n = d.c.startsWith('dev20|') ? d.c.slice(6).split(',').reduce((t: number, k: string) => t + devotionTo(state, player, k), 0) : d.c.startsWith('atk20|') ? state.battlefield.filter((x) => isCreature(x.obj) && castSpec16(x.obj, d.c.slice(6))).length : d.c === 'gtgh20' ? Math.max(0, ...mineCr().map(toughness)) : d.c === 'tpow20' ? mineCr().reduce((t, x) => t + Math.max(0, power(x)), 0) : d.c === 'ttgh20' ? mineCr().reduce((t, x) => t + Math.max(0, toughness(x)), 0) : d.c === 'dnl20' ? new Set(state.battlefield.filter((x) => x.controller === player && isLand(x.obj)).map((x) => x.obj.card.name)).size : d.c.startsWith('mv20|') ? mv20(state, player, d.c.slice(5)) : d.c === 'died20' ? (st11(state).diedTurn16 === state.turn ? Number(st11(state).diedN20 ?? 0) : 0) : d.c === 'gpow20' ? Math.max(0, ...state.battlefield.filter((x) => x.controller === player && isCreature(x.obj)).map(power)) : d.c === 'selfPow19' ? (me ? power(me) : lki?.p ?? 0) : d.c === 'selfTgh19' ? (me ? toughness(me) : lki?.t ?? 0) : d.c === 'life19' ? Math.max(0, p.life) : d.c === 'hands19' ? state.players.reduce((t, q) => t + q.hand.length, 0) : d.c.startsWith('obj21|') || d.c.startsWith('sac21|') || /^(?:gain21|dom21|party21|cols21|desc21)$/.test(d.c) ? count21(state, player, d.c) : evalCount17(state, player, d.c);
     return Math.max(0, d.plus + d.mul * n);
   }
   m = /^(?:the number of )?(?:(green|white|blue|black|red) )?(\w+?)s? you control$/.exec(c);
@@ -2485,6 +2485,8 @@ function entersTapped(state: GameState, obj: CardObject, controller: PlayerId, p
       return !state.battlefield.some((x) => x.controller === controller && isCreature(x.obj) && /\bLegendary\b/.test(typeLine(x.obj)));
     case 'controlType14':
       return !state.battlefield.some((x) => x.controller === controller && isType(x.obj, u.type));
+    case 'spec21':
+      return !state.battlefield.some((x) => x.controller === controller && permSpec18(x, u.spec));
     case 'oppLands15':
       return !oppLands15(state, controller, u.n);
     case 'revealType': {
@@ -3143,7 +3145,7 @@ function activateAbility(state: GameState, player: PlayerId, permId: number, ind
   if (ab.crew !== undefined) {
     if (choose?.length) {
       const picked = pickOf(stationCandidates(state, perm));
-      if (picked.some((c) => !c) || picked.reduce((n, c) => n + power(c!), 0) < ab.crew) throw new IllegalAction(`Servono creature stappate con forza totale ${ab.crew} o più.`);
+      if (picked.some((c) => !c) || picked.reduce((n, c) => n + crewPow21(c!), 0) < ab.crew) throw new IllegalAction(`Servono creature stappate con forza totale ${ab.crew} o più.`);
       crew = picked as Permanent[];
     } else crew = crewPick(state, perm, ab.crew);
     if (!crew) throw new IllegalAction('Non hai abbastanza creature per equipaggiare.');
@@ -3233,16 +3235,21 @@ function activateAbility(state: GameState, player: PlayerId, permId: number, ind
  * Le creature da TAPpare per Equipaggio N: prima quelle appena entrate (non potrebbero attaccare),
  * poi le più deboli, finché la forza totale arriva a N.
  */
+/** Ondata 21: la forza con cui una creatura equipaggia/sella ("as though its power were 2 greater", "using its toughness"). */
+export function crewPow21(c: Permanent): number {
+  const s = scriptFor(c.obj.card);
+  return (s.crewTgh21 ? toughness(c) : power(c)) + (s.crewPlus21 ?? 0);
+}
 export function crewPick(state: GameState, vehicle: Permanent, n: number): Permanent[] | undefined {
   const cands = creaturesOf(state, vehicle.controller)
-    .filter((c) => c !== vehicle && !c.tapped && power(c) > 0)
-    .sort((a, b) => Number(a.enteredTurn < state.turn) - Number(b.enteredTurn < state.turn) || power(a) - power(b));
+    .filter((c) => c !== vehicle && !c.tapped && crewPow21(c) > 0)
+    .sort((a, b) => Number(a.enteredTurn < state.turn) - Number(b.enteredTurn < state.turn) || crewPow21(a) - crewPow21(b));
   const out: Permanent[] = [];
   let tot = 0;
   for (const c of cands) {
     if (tot >= n) break;
     out.push(c);
-    tot += power(c);
+    tot += crewPow21(c);
   }
   return tot >= n ? out : undefined;
 }
@@ -3475,6 +3482,7 @@ function resolveEffects(state: GameState, player: PlayerId, source: CardObject, 
   last = item?.contLast;
   let mark = state.nextId;
   STOP17 = false;
+  XPAY21 = undefined;
   for (let ei = 0; ei < effects.length; ei++) {
     // Ondata 17: un costo facoltativo non pagato ferma il resto.
     if (STOP17) {
@@ -3489,7 +3497,7 @@ function resolveEffects(state: GameState, player: PlayerId, source: CardObject, 
     }
     if (ei > 0 && deferRest13(state, player, source, effects0.slice(ei), targets.slice(ti), last, item, mark)) return;
     mark = state.nextId;
-    const e = effects[ei];
+    const e = XPAY21 !== undefined ? withX([effects[ei]], XPAY21)[0] : effects[ei];
     if ('same' in e && e.same) {
       if (!last || (last.kind === 'perm' && !findPerm(state, last.id))) continue;
       resolveSame(state, player, source, e, last);
@@ -4569,6 +4577,7 @@ function removePermanent(state: GameState, perm: Permanent, to: 'graveyard' | 'e
   if (to === 'graveyard' && perm.obj.x11?.exDie17 === state.turn) to = 'exile';
   // Ondata 21: segnalino finalità e "If ~ would die, exile it instead".
   if (to === 'graveyard' && isCreature(perm.obj) && ((perm.named?.finality ?? 0) > 0 || (!perm.obj.faceDown && scriptFor(perm.obj.card).dieEx21) || perm.obj.x11?.dmgEx21 === state.turn)) to = 'exile';
+  if (to === 'graveyard' && isCreature(perm.obj) && state.battlefield.some((y) => { const k = y !== perm && !y.obj.faceDown && scriptFor(y.obj.card).oppDieEx21; return !!k && (k === 'other' || (y.controller !== perm.controller && (k === 'opp' || !perm.obj.token))); })) to = 'exile';
   const r11 = leave11(state, perm, to);
   if (r11 === 'done') return;
   to = leave14(state, perm, r11);
@@ -5349,11 +5358,12 @@ function noteTarget(state: GameState, t: TargetRef | undefined) {
 function searchMatch(o: CardObject, filter: string, x: number): boolean {
   if (filter === 'any') return true;
   if (filter.startsWith('named ')) return filter.slice(6).split(/,? or |, /).includes(o.card.name);
-  const m = / with (mana value|power) (X|\d+) or less$/.exec(filter);
+  const m = / with (mana value|power) (X|\d+)( or less| or greater)?$/.exec(filter);
   const base = m ? filter.slice(0, m.index) : filter;
   if (m) {
     const lim = m[2] === 'X' ? x : Number(m[2]);
-    if (m[1] === 'mana value' ? cmcOf(o) > lim : !(/\bCreature\b/.test(frontTypeLine(o.card)) && Number(o.card.power ?? 0) <= lim)) return false;
+    const v = m[1] === 'mana value' ? cmcOf(o) : /\bCreature\b/.test(frontTypeLine(o.card)) ? Number(o.card.power ?? 0) : NaN;
+    if (Number.isNaN(v) || (m[3] === ' or greater' ? v < lim : m[3] ? v > lim : v !== lim)) return false;
   }
   const col = /^(white|blue|black|red|green) (.+)$/.exec(base);
   if (col) {
@@ -13844,6 +13854,12 @@ function graveEnter21(state: GameState) {
     const before = new Set(prev[q.id] ?? []);
     const added = q.graveyard.filter((o) => !before.has(o.id));
     if (!added.length) continue;
+    // Ondata 21: "discendere" = una carta permanente messa nel tuo cimitero.
+    const perms21 = added.filter((o) => !isType(o, 'Instant') && !isType(o, 'Sorcery')).length;
+    if (perms21) {
+      const d = s[`desc21:${q.id}`] as { t: number; n: number } | undefined;
+      s[`desc21:${q.id}`] = { t: state.turn, n: (d?.t === state.turn ? d.n : 0) + perms21 };
+    }
     // La carta stessa ("When ~ is put into a graveyard from anywhere").
     for (const o of added) {
       for (const t of scriptFor(o.card).triggers) {
@@ -14121,6 +14137,7 @@ function resolveC18(state: GameState, player: PlayerId, source: CardObject, e: E
         else if (d.v === 'tap') x.tapped = true;
         else if (d.v === 'untap') x.tapped = false;
         else if (d.v === 'noBlock') restrict16(state, x, 'block');
+        else if (d.v === 'bounce21') removePermanent(state, x, 'hand');
         else if (d.v === 'noAttack') restrict16(state, x, 'attack');
       }
       if (xs.length) log(state, `${nm(state, source)}: effetto su ${xs.length} permanenti.`, player);
@@ -14563,6 +14580,11 @@ function gate18(state: GameState, player: PlayerId, g: string, perm?: { obj: Car
     case 'coven18': return new Set(mine().filter((x) => isCreature(x.obj)).map((x) => power(x))).size >= 3;
     case 'void18': return s.nl18 === state.turn || s.warp18 === state.turn;
     case 'diedMine18': return s[`dm18:${player}`] === state.turn;
+    case 'xGe21': return (perm?.obj.xPaid ?? 0) >= Number(a);
+    case 'desc21': {
+      const d = s[`desc21:${player}`] as { t: number; n: number } | undefined;
+      return d?.t === state.turn && d.n > 0;
+    }
     case 'oppLost18': return opponents(state, player).some((q) => s[`ll18:${q.id}`] === state.turn);
     case 'fromHand18': return !!perm?.obj.x11?.cast && !!perm.obj.x11.fromHand;
   }
@@ -15307,6 +15329,23 @@ function resolveOpt19(state: GameState, player: PlayerId, c: Choice & { kind: 'o
       else y.counters = (y.counters ?? 0) + d.x;
     }
     refreshAttachments(state);
+    return true;
+  }
+  if (c.why === 'mayPayX21' && src) {
+    const x = picks[0] ?? 0;
+    const plan = x > 0 ? planPayment(state, player, { generic: x, pips: [] }) : undefined;
+    for (let i = state.stack.length - 1; i >= 0; i--) {
+      const it = state.stack[i];
+      if (it.source === src && it.kind === 'ability' && it.text.endsWith("il resto dell'effetto")) {
+        if (plan) it.effects = withX(it.effects, x);
+        else state.stack.splice(i, 1);
+        break;
+      }
+    }
+    if (plan) {
+      pay(state, player, plan);
+      log(state, `${state.players[player].name} paga {${x}}.`, player);
+    } else log(state, `${state.players[player].name} non paga.`, player);
     return true;
   }
   if (c.why === 'protAll21') {
@@ -16246,6 +16285,31 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       askOpt10(state, player, source, { why: 'protAll21', options: ['Bianco', 'Blu', 'Nero', 'Rosso', 'Verde'], min: 1, max: 1, ai: [freq.indexOf(Math.max(...freq))], ids: xs.map((x) => x.obj.id) }, 'protezione da quale colore?');
       return true;
     }
+    case 'noCtrSac21': {
+      const x = findPerm(state, source.id);
+      const k = String(e.s);
+      if (x && (x.named?.[k] ?? (k === 'charge' ? x.obj.charge ?? 0 : 0)) <= 0) sacrifice(state, x);
+      return true;
+    }
+    case 'mayPayX21': {
+      let mx = 0;
+      while (mx < 30 && planPayment(state, player, { generic: mx + 1, pips: [] })) mx++;
+      if (!mx) { STOP17 = true; return true; }
+      if (state.players[player].isHuman) {
+        askOpt10(state, player, source, { why: 'mayPayX21', options: ['Non pagare', ...Array.from({ length: mx }, (_, i) => `X = ${i + 1}`)], min: 1, max: 1, ai: [mx] }, 'paghi {X}? Scegli X.');
+        return true;
+      }
+      pay(state, player, planPayment(state, player, { generic: mx, pips: [] })!);
+      XPAY21 = mx;
+      log(state, `${state.players[player].name} paga {${mx}}.`, player);
+      return true;
+    }
+    case 'revTop21': {
+      const o = state.players[player].library[0];
+      COIN21 = o && castSpec16(o, String(e.s)) ? 1 : 0;
+      log(state, `${state.players[player].name} rivela ${o?.card.name ?? 'niente'} dalla cima del grimorio.`, player);
+      return true;
+    }
     case 'digNone21':
       if (DIG21 > 0) SKIP19 = Number(e.m);
       return true;
@@ -16941,6 +17005,7 @@ function main2_21(state: GameState) {
 
 const UNT21: Permanent[] = [];
 let COIN21 = 0;
+let XPAY21: number | undefined;
 let DIG21 = 0;
 
 /** Ondata 21: sposta la carta in cima al grimorio dove dice top21. */
@@ -16987,6 +17052,10 @@ let ITEM21: StackItem | undefined;
 let DL21: { item?: number; src: number; n: number } | undefined;
 /** Ondata 21: numeri riferiti all'oggetto dell'evento ("its power", "that spell's mana value", "the sacrificed creature's power"). */
 function count21(state: GameState, player: PlayerId, c: string): number {
+  if (c === 'desc21') {
+    const d = st11(state)[`desc21:${player}`] as { t: number; n: number } | undefined;
+    return d?.t === state.turn ? d.n : 0;
+  }
   if (c === 'gain21') {
     const g = st11(state)[`gl18:${player}`] as { t: number; n: number } | undefined;
     return g?.t === state.turn ? g.n : 0;

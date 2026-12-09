@@ -77,6 +77,7 @@ import {
   costSteps17,
   extraCombats11,
   initiative12,
+  crewPow21,
 } from '@iac/engine';
 import type { ActivatedAbility, Attack, Block, CardObject, Choice, Effect, GameState, ManaSymbol, Permanent, PlayerId, PlayerSetup, StackItem, TargetRef } from '@iac/engine';
 import { CardPreview, ManaCost } from './Mana.tsx';
@@ -1109,7 +1110,7 @@ function Controls({
     );
   }
   if (mode.kind === 'pick') {
-    const tot = mode.chosen.reduce((n, id) => n + (findPerm(s, id) ? power(findPerm(s, id)!) : 0), 0);
+    const tot = mode.chosen.reduce((n, id) => n + (findPerm(s, id) ? crewPow21(findPerm(s, id)!) : 0), 0);
     return (
       <>
         <span>
