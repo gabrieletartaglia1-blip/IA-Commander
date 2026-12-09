@@ -2802,6 +2802,8 @@ function castFaceDown(state: GameState, player: PlayerId, id: number) {
 
 /** Le creature a faccia in giù del giocatore che può girare adesso. */
 export function canTurnFaceUp(state: GameState, player: PlayerId, perm: Permanent): boolean {
+  const rm = room20(perm);
+  if (rm) return perm.controller === player && state.waitingFor === player && isSorcerySpeed(state, player) && !!planPayment(state, player, parseCost(rm.locked.manaCost));
   const m = perm.obj.faceDown && perm.controller === player ? faceUpCost18(perm) : undefined;
   if (!m || state.waitingFor !== player || state.step === 'mulligan' || state.step === 'gameOver') return false;
   return !!planPayment(state, player, parseCost(m.mana));
@@ -2810,6 +2812,11 @@ export function canTurnFaceUp(state: GameState, player: PlayerId, perm: Permanen
 function turnFaceUp(state: GameState, player: PlayerId, id: number) {
   const perm = findPerm(state, id);
   if (!perm || !canTurnFaceUp(state, player, perm)) throw new IllegalAction('Non puoi girare questa creatura adesso.');
+  const rm = room20(perm);
+  if (rm) {
+    unlock20(state, player, perm, rm);
+    return;
+  }
   const m = faceUpCost18(perm)!;
   pay(state, player, planPayment(state, player, parseCost(m.mana))!);
   perm.obj.faceDown = undefined;
@@ -2819,6 +2826,32 @@ function turnFaceUp(state: GameState, player: PlayerId, id: number) {
   refreshAttachments(state);
   fireTriggers(state, 'faceUp16', [perm]);
   fireWatchers(state, 'anyFaceUp18', perm);
+  checkStateBased(state);
+}
+
+/** Ondata 20: Stanze. La porta chiusa di una Stanza in campo (se c'è). */
+function room20(perm: Permanent): { whole: Card; locked: NonNullable<Card['faces']>[number]; open: number } | undefined {
+  const whole = (perm.obj.x11?.faceOrig15 as unknown as Card | undefined) ?? perm.obj.orig10 ?? perm.obj.card;
+  if (perm.obj.token || whole.layout !== 'split' || !/\bRoom\b/.test(whole.typeLine) || (whole.faces?.length ?? 0) < 2 || perm.obj.x11?.room20) return undefined;
+  const open = perm.obj.card === whole ? 0 : 1;
+  return { whole, locked: whole.faces![1 - open], open };
+}
+
+/** Sblocca la porta chiusa (azione speciale): la Stanza ha le abilità di entrambe e si innesca "When you unlock this door". */
+function unlock20(state: GameState, player: PlayerId, perm: Permanent, rm: NonNullable<ReturnType<typeof room20>>) {
+  pay(state, player, planPayment(state, player, parseCost(rm.locked.manaCost))!);
+  const faceIdx = 1 - rm.open;
+  const door = faceCards15(rm.whole).find((f) => f.kind === 'room' && f.face === faceIdx)?.card ?? ({ ...rm.whole, id: `${rm.whole.id}:f0`, name: rm.locked.name, manaCost: rm.locked.manaCost, typeLine: rm.locked.typeLine, oracleText: rm.locked.oracleText, faces: undefined, layout: 'normal' } as Card);
+  const fs = rm.whole.faces!;
+  const both: Card = { ...rm.whole, id: `${rm.whole.id}:room20`, manaCost: fs[0].manaCost + fs[1].manaCost, cmc: (rm.whole.cmc ?? 0), typeLine: fs[0].typeLine, oracleText: `${fs[0].oracleText}\n${fs[1].oracleText}`, faces: undefined, layout: 'normal' };
+  perm.obj.orig10 = rm.whole;
+  bag(perm.obj).room20 = true;
+  log(state, `${state.players[player].name} sblocca ${rm.locked.name}.`, player);
+  perm.obj.card = door;
+  fireTriggers(state, 'unlock20', [perm]);
+  perm.obj.card = both;
+  fireWatchers(state, 'fullUnlock20', perm);
+  refreshAttachments(state);
   checkStateBased(state);
 }
 
@@ -4365,6 +4398,7 @@ function removePermanent(state: GameState, perm: Permanent, to: 'graveyard' | 'e
     perm.obj.card = perm.obj.orig10;
     perm.obj.orig10 = undefined;
   }
+  if (perm.obj.x11?.room20) delete perm.obj.x11.room20;
   if (perm.unearthed || (perm.obj.disturbed && to === 'graveyard')) to = 'exile';
   perm.obj.disturbed = undefined;
   state.battlefield.splice(i, 1);
@@ -13977,7 +14011,9 @@ function attach18(state: GameState, player: PlayerId, eq: Permanent, host: Perma
 }
 
 /** Il costo per girare a faccia in su: metamorfosi, oppure il costo di mana di una creatura manifestata. */
-export function faceUpCost18(perm: Permanent): { mana: string; mega?: boolean } | undefined {
+export function faceUpCost18(perm: Permanent): { mana: string; mega?: boolean; room20?: string } | undefined {
+  const rm = room20(perm);
+  if (rm) return { mana: rm.locked.manaCost, room20: rm.locked.name };
   const m = scriptFor(perm.obj.card).morph;
   if (m) return m;
   if (perm.obj.x11?.manifest18 && /\bCreature\b/.test(frontTypeLine(perm.obj.card)) && perm.obj.card.manaCost) return { mana: perm.obj.card.manaCost };
@@ -14533,6 +14569,11 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       const pid = t?.kind === 'player' ? (t.id as PlayerId) : t?.kind === 'perm' ? findPerm(state, t.id)?.controller : undefined;
       if (pid === undefined) return true;
       for (const x of state.battlefield.filter((y) => y.controller === pid && isCreature(y.obj))) dealDamage(state, source, { kind: 'perm', id: x.obj.id }, e.n ?? 0);
+      return true;
+    }
+    case 'prep20': {
+      const x = e.target ? (target?.kind === 'perm' ? findPerm(state, target.id) : undefined) : findPerm(state, source.id);
+      if (x && !x.prepared) prepare(state, x);
       return true;
     }
     case 'col20': {

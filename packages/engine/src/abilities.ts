@@ -545,7 +545,7 @@ export type Effect =
 /** Quando si innesca un'abilità. */
 export type TriggerEvent =
   /** Ondata 20: inizio di ogni combattimento, tua fase di acquisizione. */
-  | 'anyCombat20' | 'yourDraw20' | 'enchDmg20' | 'enchCDmg20' | 'enchTapped20'
+  | 'anyCombat20' | 'yourDraw20' | 'enchDmg20' | 'enchCDmg20' | 'enchTapped20' | 'unlock20' | 'fullUnlock20'
   | 'etb' | 'dies' | 'attacks' | 'upkeep' | 'endStep' | 'combatDamagePlayer'
   /** Eventi su altri oggetti: una terra entra, lanci una magia, una creatura muore o entra. */
   | 'landfall' | 'cast' | 'creatureDies' | 'creatureEtb'
@@ -4324,7 +4324,7 @@ export interface Face15 {
   /** Indice dell'opzione (1, 2, …). */
   face: number;
   card: Card;
-  kind: 'split' | 'fuse' | 'aftermath' | 'adventure' | 'back';
+  kind: 'split' | 'fuse' | 'aftermath' | 'adventure' | 'back' | 'room';
 }
 
 const faceCache15 = new WeakMap<Card, Face15[]>();
@@ -4356,7 +4356,8 @@ export function faceCards15(card: Card): Face15[] {
         const strip = (t: string) => t.split('\n').filter((l) => l.trim() !== 'Fuse').join('\n');
         out.push({ face: 2, kind: 'fuse', card: { ...card, id: `${card.id}:fuse`, name: card.name, manaCost: fs[0].manaCost + fs[1].manaCost, cmc: mvOf15(fs[0].manaCost) + mvOf15(fs[1].manaCost), typeLine: fs[0].typeLine, oracleText: `${strip(fs[0].oracleText)}\n${strip(fs[1].oracleText)}`, faces: undefined, layout: 'normal' } });
       }
-    } else if (card.layout === 'adventure') out.push({ face: 1, card: mk(1), kind: 'adventure' });
+    } else if (card.layout === 'split') out.push({ face: 1, card: mk(1), kind: 'room' });
+    else if (card.layout === 'adventure') out.push({ face: 1, card: mk(1), kind: 'adventure' });
     else if (card.layout === 'modal_dfc') out.push({ face: 1, card: mk(1), kind: 'back' });
   }
   faceCache15.set(card, out);
@@ -4431,6 +4432,8 @@ const HEADS16: [RegExp, (m: RegExpExecArray) => { events: TriggerEvent[]; filter
   [/^When ~ leaves the battlefield$/, () => ({ events: ['leaves16'] })],
   // Ondata 20: altre forme con una descrizione.
   [/^At the beginning of each combat$/, () => ({ events: ['anyCombat20'] })],
+  [/^When you unlock this door$/, () => ({ events: ['unlock20'] })],
+  [/^(?:Eerie — )?Whenever an enchantment you control enters and whenever you fully unlock a Room$/, () => ({ events: ['permEtb', 'fullUnlock20'], filter: { whose: 'you', w16: { spec: 'enchantment' } } })],
   [/^Whenever (?:enchanted|equipped) creature deals damage$/, () => ({ events: ['enchDmg20'] })],
   [/^Whenever (?:enchanted|equipped) creature deals combat damage$/, () => ({ events: ['enchCDmg20'] })],
   [/^When(?:ever)? enchanted (?:creature|land|permanent|artifact) becomes tapped$/, () => ({ events: ['enchTapped20'] })],
@@ -4642,7 +4645,7 @@ function fallback16b(script: CardScript, line: string, isSpell: boolean): boolea
       return true;
     }
   }
-  const m = /^((?:When|Whenever|At) [^,]+), (.+)$/.exec(l0);
+  const m = /^(?:(?!Max speed)[A-Z][a-z]+(?: [a-z]+)? — )?((?:When|Whenever|At) [^,]+), (.+)$/.exec(l0);
   if (!m) return false;
   // Ondata 20: "a creature you control with a +1/+1 counter on it dies" = "a creature with a +1/+1 counter on it you control dies".
   const hn20 = m[1].replace(/^(When(?:ever)? (?:a|an|another|one or more) )(.+?) you control ((?:with|without) .+?) (dies|die|attacks|attack|enters|enter|deals combat damage to a player|deal combat damage to a player|becomes blocked|attacks alone|blocks)$/, '$1$2 $3 you control $4');
@@ -5629,6 +5632,9 @@ function parse19b(s: string): Effect[] | undefined {
   if (/^Discard your hand$/.test(s)) return [C9('discHand19')];
   if (/^Until end of turn, you don't lose this mana as steps and phases end$/.test(s)) return [C9('keepMana20')];
   if (/^(?:~|It) assigns no combat damage this turn$/.test(s)) return [C9('noCd20')];
+  // Ondata 20: "~ becomes prepared" (la magia della carta si può lanciare dall'esilio).
+  if (/^(?:If ~ isn't prepared, )?(?:~|it|It) becomes prepared$/.test(s)) return [C9('prep20', { m: 1 })];
+  if ((m = /^Target (creature(?: you control)?(?: that attacked this turn)?) becomes prepared$/.exec(s)) && !/attacked/.test(m[1])) return [C9('prep20', { target: m[1] as PermanentFilter })];
   // Ondata 20: colore o tipo di creatura cambiati fino alla fine del turno.
   if ((m = /^(~|It|That creature|Target (creature|permanent|artifact|creature you control|land|spell or permanent)) becomes (the color of your choice|the color or colors of your choice|colorless|white|blue|black|red|green|the creature type of your choice) until end of turn$/.exec(s)) && m[2] !== 'spell or permanent') {
     const k = /creature type/.test(m[3]) ? 'sub' : /choice/.test(m[3]) ? 'col' : m[3];

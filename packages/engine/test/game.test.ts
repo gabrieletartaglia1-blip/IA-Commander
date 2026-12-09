@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Card } from '@iac/cards';
 import {
   dealDamage, costSteps17, transmutableCards, preparedSpells, initiative12, destroy, hasKw, isLand, isType, refreshAttachments, faceOptions15,
-  activatableAbilities, possibleAttackers, canBlock, landsAllowed, checkStateBased, keywords, legalTargets, castableCards, createGame, creaturesOf, decide, findPerm, isCreature, manaChoices, maxX, modeCount, perform, planPayment, parseCost, power, randomDeck, runAI, scriptFor,
+  activatableAbilities, canTurnFaceUp, possibleAttackers, canBlock, landsAllowed, checkStateBased, keywords, legalTargets, castableCards, createGame, creaturesOf, decide, findPerm, isCreature, manaChoices, maxX, modeCount, perform, planPayment, parseCost, power, randomDeck, runAI, scriptFor,
   type CardObject, type GameState, type PlayerSetup,
 } from '../src/index.ts';
 import { testIndex as idx } from './abilities.test.ts';
@@ -3556,5 +3556,27 @@ describe('ondata 19', () => {
     onField(g, card({ name: 'Bestia', typeLine: 'Creature — Beast', oracleText: '', power: '5', toughness: '5' }), 0);
     expect(can()).toBe(true);
     expect(scriptFor(card({ name: 'Spada', typeLine: 'Artifact — Equipment', oracleText: 'Equipped creature gets +1/+1.\nAs long as equipped creature is a Human, it has lifelink.\nEquip {1}' })).equipBonus?.cond20?.[0]?.sp).toBe('Human');
+  });
+
+  it('ondata 20: Stanze, sbloccare la porta chiusa', () => {
+    const g = emptyGame();
+    const faces = [
+      { name: 'Biblioteca', manaCost: '{G}', typeLine: 'Enchantment — Room', oracleText: 'When you unlock this door, you gain 2 life.' },
+      { name: 'Serra', manaCost: '{1}{G}', typeLine: 'Enchantment — Room', oracleText: 'When you unlock this door, draw a card.\nCreatures you control get +1/+1.' },
+    ];
+    const room = card({ name: 'Biblioteca // Serra', typeLine: 'Enchantment — Room // Enchantment — Room', manaCost: '{G} // {1}{G}', cmc: 3, layout: 'split', oracleText: '', faces } as never);
+    const o = onField(g, room, 0);
+    const perm = permOf(g, o);
+    for (let i = 0; i < 2; i++) onField(g, c('Forest'), 0);
+    g.players[0].library.push({ id: g.nextId++, card: c('Forest'), owner: 0, isCommander: false });
+    expect(canTurnFaceUp(g, 0, perm)).toBe(true);
+    const life = g.players[0].life;
+    const hand = g.players[0].hand.length;
+    perform(g, 0, { type: 'turnFaceUp', perm: o.id });
+    resolveAll(g);
+    expect(g.players[0].hand.length).toBe(hand + 1);
+    expect(g.players[0].life).toBe(life);
+    expect(canTurnFaceUp(g, 0, perm)).toBe(false);
+    expect(scriptFor(perm.obj.card).anthems.length).toBe(1);
   });
 });

@@ -1059,7 +1059,7 @@ function Controls({
             Aggiungi <span className={`pip pip-${c}`}>{c}</span>
           </button>
         ))}
-        {mode.faceUp && <button className="primary" onClick={() => act({ type: 'turnFaceUp', perm: mode.perm.obj.id })}>Gira a faccia in su {faceUpCost18(mode.perm)?.mana}</button>}
+        {mode.faceUp && <button className="primary" onClick={() => act({ type: 'turnFaceUp', perm: mode.perm.obj.id })}>{faceUpCost18(mode.perm)?.room20 ? `Sblocca ${faceUpCost18(mode.perm)?.room20}` : 'Gira a faccia in su'} {faceUpCost18(mode.perm)?.mana}</button>}
         {mode.abilities.map(({ index, ability }) => (
           <button key={index} onClick={() => activate(mode.perm, index, ability)} title={ability.text}>
             {ability.text.length > 60 ? `${ability.text.slice(0, 57)}…` : ability.text}
