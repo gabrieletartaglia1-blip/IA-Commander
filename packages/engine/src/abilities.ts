@@ -315,7 +315,7 @@ export interface W9Flags {
   /** Abilità di mana concesse: chi le riceve. */
   grantMana?: 'lands' | 'creatures' | 'tokens' | 'countered' | 'nontokenCreaturesForest';
   /** Mana extra quando una terra di quel tipo (o qualsiasi) viene TAPpata per mana. */
-  extraManaOnTap?: { land: string; add: ManaSymbol | 'same' | 'chosen'; enchanted?: boolean; each?: boolean };
+  extraManaOnTap?: { land: string; add: ManaSymbol | 'same' | 'chosen' | 'any'; enchanted?: boolean; each?: boolean; n?: number; all?: boolean };
   /** I danni dei tuoi oggetti agli avversari sono raddoppiati/triplicati. */
   damageMult?: { n: number; oppOnly: boolean; noncombat?: boolean };
   /** Gli avversari perdono il doppio della vita nel tuo turno. */
@@ -551,7 +551,7 @@ export type Effect =
 /** Quando si innesca un'abilità. */
 export type TriggerEvent =
   /** Ondata 20: inizio di ogni combattimento, tua fase di acquisizione. */
-  | 'anyCombat20' | 'yourDraw20' | 'enchDmg20' | 'enchCDmg20' | 'enchTapped20' | 'unlock20' | 'fullUnlock20' | 'expend20' | 'xform20' | 'dayChange20' | 'permLeaves20' | 'enchLeaves20' | 'plDealt21' | 'oppCombat21' | 'oppDraw21' | 'main2_21' | 'anyMain2_21' | 'anyMain1_21' | 'enchCtlUp21' | 'enchCtlEnd21' | 'enchCtlDraw21' | 'epEnd21' | 'epDraw21' | 'monEnd21' | 'untapSelf21'
+  | 'anyCombat20' | 'yourDraw20' | 'enchDmg20' | 'enchCDmg20' | 'enchTapped20' | 'unlock20' | 'fullUnlock20' | 'expend20' | 'xform20' | 'dayChange20' | 'permLeaves20' | 'enchLeaves20' | 'plDealt21' | 'oppCombat21' | 'oppDraw21' | 'main2_21' | 'anyMain2_21' | 'anyMain1_21' | 'enchCtlUp21' | 'enchCtlEnd21' | 'enchCtlDraw21' | 'epEnd21' | 'epDraw21' | 'monEnd21' | 'untapSelf21' | 'eoc21' | 'sacSelf21' | 'dealtC21' | 'eqDealt21'
   | 'etb' | 'dies' | 'attacks' | 'upkeep' | 'endStep' | 'combatDamagePlayer'
   /** Eventi su altri oggetti: una terra entra, lanci una magia, una creatura muore o entra. */
   | 'landfall' | 'cast' | 'creatureDies' | 'creatureEtb'
@@ -1195,7 +1195,7 @@ export function parseEffectSentence(sentence: string): Effect[] | undefined {
   {
     const fe = /^(.+?),? for each (.+?)\.?$/s.exec(sentence.trim());
     if (fe && !/\bX\b|where X|for each/.test(fe[1]) && !/^(?:time|1 life|one|{|mana|color|opponent who)/.test(fe[2])) {
-      const c = cnt19(`the number of ${fe[2]}`) ?? (/^(?:attacking|blocking|tapped|untapped) creatures?$/.test(fe[2]) ? { c: `atk20|${fe[2].split(' ')[0]}`, mul: 1, plus: 0 } : undefined);
+      const c = cnt19(`the number of ${fe[2]}`) ?? (fe[2] === 'basic land type among lands you control' ? { c: 'dom21', mul: 1, plus: 0 } : fe[2] === 'creature in your party' ? { c: 'party21', mul: 1, plus: 0 } : fe[2] === 'color among permanents you control' ? { c: 'cols21', mul: 1, plus: 0 } : undefined) ?? (/^(?:attacking|blocking|tapped|untapped) creatures?$/.test(fe[2]) ? { c: `atk20|${fe[2].split(' ')[0]}`, mul: 1, plus: 0 } : undefined);
       let t = fe[1];
       const before = t;
       t = t.replace(/([+-])1\/([+-])1\b/, '$1X/$2X').replace(/([+-])1\/([+-]0)\b/, '$1X/$2').replace(/([+-]0)\/([+-])1\b/, '$1/$2X');
@@ -2055,6 +2055,8 @@ export function scriptFor(card: Card): CardScript {
       const c = al[4].replace(/^it's\b/, al[1] === '~' ? '~ is' : `${al[1].toLowerCase()} is`).replace(/^it\b/, al[1] === '~' ? '~' : al[1].toLowerCase());
       return [`As long as ${c}, ${al[1]} ${al[2]} ${al[3]}.`];
     }
+ // Ondata 21: "Whenever you cast an instant, sorcery, or Wizard spell," = "… an instant or sorcery or Wizard spell,".
+    { const c3 = /^(Whenever (?:you cast|a player casts|an opponent casts) (?:a|an) )([a-zA-Z]+), ([a-zA-Z]+), or ([a-zA-Z]+) spell, (.+)$/.exec(l); if (c3) return [`${c3[1]}${c3[2]} or ${c3[3]} or ${c3[4]} spell, ${c3[5]}`]; }
  // Ondata 21: "This effect doesn't remove ~." non cambia nulla (la protezione qui non fa cadere le Aure).
     if (/ This effect doesn't remove ~\.$/.test(l)) return [l.replace(/ This effect doesn't remove ~\.$/, '')];
  // Ondata 21: "Defender; reach" = "Defender, reach".
@@ -2922,6 +2924,8 @@ function handleLine9(script: CardScript, l0: string, isSpell: boolean): boolean 
   if (/^Each creature you control with a counter on it has "\{T\}: Add \{G\}\."$/.test(l0)) { w9().grantMana = 'countered'; return true; }
   if ((m = /^Whenever you tap an? (Swamp|Forest|Island|Mountain|Plains) for mana, add an additional \{([WUBRG])\}$/.exec(l0))) { w9().extraManaOnTap = { land: m[1], add: m[2] as ManaSymbol }; return true; }
   if (/^Whenever you tap a land for mana, add one mana of any type that land produced$/.test(l0)) { w9().extraManaOnTap = { land: 'land', add: 'same' }; return true; }
+  if ((m = /^Whenever enchanted land is tapped for mana, its controller adds an additional (one mana of any color|two mana in any combination of colors|\{G\}\{G\})$/.exec(l0))) { w9().extraManaOnTap = { land: 'land', add: m[1] === '{G}{G}' ? 'G' : 'any', enchanted: true, n: /^one/.test(m[1]) ? 1 : 2 }; return true; }
+  if (/^Whenever a player taps a land for mana, that player adds one mana of any type that land produced$/.test(l0)) { w9().extraManaOnTap = { land: 'land', add: 'same', all: true }; return true; }
   if ((m = /^Whenever enchanted (land|Forest) is tapped for mana, its controller adds an additional (\{G\}|one mana of the chosen color)$/.exec(l0))) {
     w9().extraManaOnTap = { land: m[1], add: m[2] === '{G}' ? 'G' : 'chosen', enchanted: true };
     if (m[2] !== '{G}') script.chooseColor = true;
@@ -4551,6 +4555,7 @@ export interface Watch16 {
   expend20?: number;
   firstLoss20?: boolean;
   /** Ondata 21: un giocatore riceve danno (chi, da combattimento o no, fonte). */
+  from21?: 'hand' | 'exile' | 'nothand';
   pd21?: { who: 'you' | 'opp' | 'any'; combat?: boolean; src?: 'opp' | 'you'; cr?: boolean };
   fromGy20?: boolean;
   /** Bersagliato: chi viene bersagliato, da chi, solo magie, solo la prima volta nel turno. */
@@ -4622,6 +4627,19 @@ const HEADS16: [RegExp, (m: RegExpExecArray) => { events: TriggerEvent[]; filter
   [/^Whenever a source (an opponent|you) controls? deals (noncombat |combat )?damage to (you|an opponent)$/, (m) => ({ events: ['plDealt21'], filter: { whose: 'any', w16: { pd21: { who: m[3] === 'you' ? 'you' : 'opp', src: m[1] === 'you' ? 'you' : 'opp', ...(m[2] && { combat: m[2] === 'combat ' }) } } } })],
   [/^Whenever a creature (?:an opponent controls )?deals combat damage to you$/, () => ({ events: ['plDealt21'], filter: { whose: 'any', w16: { pd21: { who: 'you', combat: true, cr: true } } } })],
   [/^Whenever you lose life for the first time each turn$/, () => ({ events: ['loseLife'], filter: { whose: 'you', w16: { firstLoss20: true } } })],
+  [/^At end of combat$/, () => ({ events: ['eoc21'] })],
+  [/^When ~ is put into your graveyard from the battlefield$/, () => ({ events: ['dies'] })],
+  [/^Whenever (a|another) (nontoken )?creature is put into your graveyard from the battlefield$/, (m) => ({ events: ['creatureDies'], filter: { whose: 'you', other: m[1] === 'another', nontoken: !!m[2] } })],
+  [/^Whenever (you cast|a player casts|an opponent casts) (?:a|an) ([a-zA-Z]+(?:, [a-zA-Z]+)+,? or [a-zA-Z]+) spell$/, (m) => { const sp = m[2].replace(/,? or /g, ', ').split(', ').join(' or '); return spec16Ok(sp) ? { events: ['cast'], filter: { whose: m[1] === 'you cast' ? 'you' : m[1] === 'a player casts' ? 'any' : 'opponent', w16: { spec: sp } } } : undefined; }],
+  [/^When ~ enters and at the beginning of your upkeep$/, () => ({ events: ['etb', 'upkeep'] })],
+  [/^When you sacrifice ~$/, () => ({ events: ['sacSelf21'] })],
+  [/^When(?:ever)? ~ attacks?$/, () => ({ events: ['attacks'] })],
+  [/^When(?:ever)? ~ deals combat damage to (?:a player or battle|an opponent|a player)$/, () => ({ events: ['combatDamagePlayer'] })],
+  [/^Whenever you attack a player$/, () => ({ events: ['youAttack16'], filter: { whose: 'you', w16: {} } })],
+  [/^Whenever you're dealt damage$/, () => ({ events: ['plDealt21'], filter: { whose: 'any', w16: { pd21: { who: 'you' } } } })],
+  [/^Whenever you lose life$/, () => ({ events: ['loseLife'], filter: { whose: 'you', w16: {} } })],
+  [/^Whenever you cast (?:(?:a|an) (.+?) spell|a spell) from (your hand|exile|anywhere other than your hand)$/, (m) => (!m[1] || spec16Ok(m[1]) ? { events: ['cast'], filter: { whose: 'you', w16: { ...(m[1] && { spec: m[1] }), from21: m[2] === 'your hand' ? 'hand' : m[2] === 'exile' ? 'exile' : 'nothand' } } } : undefined)],
+  [/^When(?:ever)? another creature enters$/, () => ({ events: ['creatureEtb'], filter: { whose: 'any', other: true } })],
   [/^Whenever you cast a spell from your graveyard$/, () => ({ events: ['cast'], filter: { whose: 'you', w16: { fromGy20: true } } })],
   [/^Whenever you sacrifice (a|an|another) (.+?)$/, (m) => (spec16Ok(m[2]) ? { events: ['sacrifice'], filter: { whose: 'you', ...(m[1] === 'another' && { other: true }), w16: { spec: m[2] } } } : undefined)],
   [/^When(?:ever)? (a|an|another) (.+?) you control leaves the battlefield$/, (m) => (spec16Ok(m[2]) ? { events: ['permLeaves20'], filter: { whose: 'you', ...(m[1] === 'another' && { other: true }), w16: { spec: m[2] } } } : undefined)],
@@ -4701,6 +4719,9 @@ const HEADS16: [RegExp, (m: RegExpExecArray) => { events: TriggerEvent[]; filter
   [/^Whenever ~ becomes blocked$/, () => ({ events: ['blocked15'] })],
   [/^Whenever ~ blocks$/, () => ({ events: ['blocks15'] })],
   [/^Whenever ~ is dealt damage$/, () => ({ events: ['dealt16'] })],
+  [/^Whenever a source deals damage to ~$/, () => ({ events: ['dealt16'] })],
+  [/^Whenever ~ is dealt combat damage$/, () => ({ events: ['dealtC21'] })],
+  [/^When(?:ever)? equipped creature is dealt damage$/, () => ({ events: ['eqDealt21'] })],
   [/^Whenever ~ deals damage to an opponent$/, () => ({ events: ['dmgOpp16'] })],
   [/^Whenever ~ deals damage to a player$/, () => ({ events: ['dmgPlayer16'] })],
   [/^Whenever ~ deals damage$/, () => ({ events: ['dmgAny16'] })],
@@ -4732,6 +4753,7 @@ const HEADS16: [RegExp, (m: RegExpExecArray) => { events: TriggerEvent[]; filter
   [/^At the beginning of combat on your turn$/, () => ({ events: ['beginCombat'] })],
   [/^Whenever you attack$/, () => ({ events: ['youAttack16'], filter: { whose: 'you', w16: {} } })],
   [new RegExp(`^Whenever you attack with ${NUM_RE} or more creatures$`), (m) => ({ events: ['youAttack16'], filter: { whose: 'you', w16: { attackN: num(m[1]) } } })],
+  [new RegExp(`^Whenever ${NUM_RE} or more creatures you control attack$`), (m) => ({ events: ['youAttack16'], filter: { whose: 'you', w16: { attackN: num(m[1]) } } })],
   [/^Whenever a creature you control attacks alone$/, () => ({ events: ['alone16'], filter: { whose: 'you', w16: {} } })],
   [/^Whenever you draw your second card each turn$/, () => ({ events: ['draw'], filter: { whose: 'you', nth11: 2 } })],
   [/^Whenever you cycle or discard (?:a|another) card$/, () => ({ events: ['discard16'], filter: { whose: 'you', w16: {} } })],
@@ -5706,6 +5728,9 @@ export function cnt19(c0: string): { c: string; mul: number; plus: number } | un
   if ((m = /^(?:its|that creature's|that permanent's|that card's|the exiled card's|that spell's|the revealed card's|the returned creature's|the destroyed creature's|that artifact's) (power|toughness|mana value)$/.exec(c))) return { c: `obj21|${m[1] === 'power' ? 'pow' : m[1] === 'toughness' ? 'tgh' : 'mv'}`, mul, plus };
   if ((m = /^the sacrificed (?:creature|artifact|permanent)'s (power|toughness|mana value)$/.exec(c))) return { c: `sac21|${m[1] === 'power' ? 'pow' : m[1] === 'toughness' ? 'tgh' : 'mv'}`, mul, plus };
   if (c === 'the amount of life you gained this turn') return { c: 'gain21', mul, plus };
+  if (/^the number of basic land types? among lands you control$/.test(c)) return { c: 'dom21', mul, plus };
+  if (/^the number of creatures in your party$/.test(c)) return { c: 'party21', mul, plus };
+  if (/^the number of colors among permanents you control$/.test(c)) return { c: 'cols21', mul, plus };
   if (c === 'the number of attacking creatures') return { c: 'atk20|attacking', mul, plus };
   if (c === "~'s toughness") return { c: 'selfTgh19', mul, plus };
   if (/^(?:the number of )?creatures? that died this turn$/.test(c)) return { c: 'died20', mul, plus };
@@ -6127,6 +6152,8 @@ function parse19b(s: string): Effect[] | undefined {
     const f = filterFrom(/another|other/.test(m[1]) ? `another ${m[2]}` : m[2]) ?? filterFrom(m[2]);
     if (f) return [C9('cpTok21', { target: f })];
   }
+  if (/^After this (?:main )?phase, there is an additional combat phase(?: followed by an additional main phase)?$/.test(s)) return [C9('extraCombat11')];
+  if (/^Untap all (?:attacking creatures|creatures that attacked this turn|creatures you control|each creature you control)$/.test(s.replace('Untap each creature you control', 'Untap all creatures you control'))) return [C9(/attack/.test(s) ? 'untapAtk21' : 'untapAllCreatures11')];
   // Ondata 21: "Flip a coin. If you win the flip, A. If you lose the flip, B."
   if ((m = /^[Ff]lip a coin\. If you (win|lose) the flip, (.+?)(?:\. If you (win|lose) the flip, (.+?))?\.?$/s.exec(s)) && (!m[3] || m[3] !== m[1])) {
     const a = parseEffects(`${cap(m[2])}.`);

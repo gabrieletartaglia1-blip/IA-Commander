@@ -362,6 +362,7 @@ function sacrifice(state: GameState, perm: Permanent) {
   const ctl = perm.controller;
   st11(state).lastSacMv = cmcOf(perm.obj);
   removePermanent(state, perm, 'graveyard');
+  if (!perm.obj.token) fireTriggers(state, 'sacSelf21', [{ obj: perm.obj, controller: ctl }]);
   fireWatchers(state, 'sacrifice', { obj: perm.obj, controller: ctl });
   if (perm.obj.token || perm.obj.isToken) batsDrain11(state, ctl);
 }
@@ -919,7 +920,7 @@ function evalCount(state: GameState, player: PlayerId, c: string): number {
     const me = SRC17 ? findPerm(state, SRC17.id) : undefined;
     const lki = SRC17 ? LKI18.get(SRC17.id) : undefined;
     const mineCr = () => state.battlefield.filter((x) => x.controller === player && isCreature(x.obj));
-    const n = d.c.startsWith('dev20|') ? d.c.slice(6).split(',').reduce((t: number, k: string) => t + devotionTo(state, player, k), 0) : d.c.startsWith('atk20|') ? state.battlefield.filter((x) => isCreature(x.obj) && castSpec16(x.obj, d.c.slice(6))).length : d.c === 'gtgh20' ? Math.max(0, ...mineCr().map(toughness)) : d.c === 'tpow20' ? mineCr().reduce((t, x) => t + Math.max(0, power(x)), 0) : d.c === 'ttgh20' ? mineCr().reduce((t, x) => t + Math.max(0, toughness(x)), 0) : d.c === 'dnl20' ? new Set(state.battlefield.filter((x) => x.controller === player && isLand(x.obj)).map((x) => x.obj.card.name)).size : d.c.startsWith('mv20|') ? mv20(state, player, d.c.slice(5)) : d.c === 'died20' ? (st11(state).diedTurn16 === state.turn ? Number(st11(state).diedN20 ?? 0) : 0) : d.c === 'gpow20' ? Math.max(0, ...state.battlefield.filter((x) => x.controller === player && isCreature(x.obj)).map(power)) : d.c === 'selfPow19' ? (me ? power(me) : lki?.p ?? 0) : d.c === 'selfTgh19' ? (me ? toughness(me) : lki?.t ?? 0) : d.c === 'life19' ? Math.max(0, p.life) : d.c === 'hands19' ? state.players.reduce((t, q) => t + q.hand.length, 0) : d.c.startsWith('obj21|') || d.c.startsWith('sac21|') || d.c === 'gain21' ? count21(state, player, d.c) : evalCount17(state, player, d.c);
+    const n = d.c.startsWith('dev20|') ? d.c.slice(6).split(',').reduce((t: number, k: string) => t + devotionTo(state, player, k), 0) : d.c.startsWith('atk20|') ? state.battlefield.filter((x) => isCreature(x.obj) && castSpec16(x.obj, d.c.slice(6))).length : d.c === 'gtgh20' ? Math.max(0, ...mineCr().map(toughness)) : d.c === 'tpow20' ? mineCr().reduce((t, x) => t + Math.max(0, power(x)), 0) : d.c === 'ttgh20' ? mineCr().reduce((t, x) => t + Math.max(0, toughness(x)), 0) : d.c === 'dnl20' ? new Set(state.battlefield.filter((x) => x.controller === player && isLand(x.obj)).map((x) => x.obj.card.name)).size : d.c.startsWith('mv20|') ? mv20(state, player, d.c.slice(5)) : d.c === 'died20' ? (st11(state).diedTurn16 === state.turn ? Number(st11(state).diedN20 ?? 0) : 0) : d.c === 'gpow20' ? Math.max(0, ...state.battlefield.filter((x) => x.controller === player && isCreature(x.obj)).map(power)) : d.c === 'selfPow19' ? (me ? power(me) : lki?.p ?? 0) : d.c === 'selfTgh19' ? (me ? toughness(me) : lki?.t ?? 0) : d.c === 'life19' ? Math.max(0, p.life) : d.c === 'hands19' ? state.players.reduce((t, q) => t + q.hand.length, 0) : d.c.startsWith('obj21|') || d.c.startsWith('sac21|') || /^(?:gain21|dom21|party21|cols21)$/.test(d.c) ? count21(state, player, d.c) : evalCount17(state, player, d.c);
     return Math.max(0, d.plus + d.mul * n);
   }
   m = /^(?:the number of )?(?:(green|white|blue|black|red) )?(\w+?)s? you control$/.exec(c);
@@ -2659,6 +2660,7 @@ function castSpell(state: GameState, player: PlayerId, obj: CardObject, targets:
   const entwine = !!ch.entwine && !!s0.entwine && !!s0.modes;
   const fromHand = p.hand.includes(obj);
   const fromGy20 = p.graveyard.includes(obj);
+  const fromEx21 = state.players.some((q) => q.exile.includes(obj));
   const bestow = !!ch.bestow && !!s0.bestow;
   const warp = !!ch.warp && !!s0.warp && fromHand;
   if (warp) st11(state).warp18 = state.turn;
@@ -2814,6 +2816,7 @@ function castSpell(state: GameState, player: PlayerId, obj: CardObject, targets:
   if (alt === 'escape') bag(obj).esc20 = true;
   cast11(state, player, obj, ch, plan, fromHand, flashback);
   bag(obj).fromGy20 = fromGy20 || undefined;
+  bag(obj).from21 = fromHand ? 'hand' : fromEx21 ? 'exile' : fromGy20 ? 'gy' : 'other';
   const rebound = !!s0.rebound && !flashback && !fromCommand;
   const extras = [bestow && 'con conferire', warp && 'con curvatura', blitz && 'con lampo di guerra', offspring && 'pagando la prole', bargainVictim && 'patteggiata', prepCast && 'preparata', fromCommand && 'dalla zona di comando', flashback && 'con flashback', alt === 'escape' && 'con fuga', alt === 'disturb' && 'con disturbare', alt === 'foretold' && 'predetta', entwine && 'intrecciata', kicked && 'con kicker', evoke && 'con evocare', s0.xCount && `con X = ${x}`].filter(Boolean);
   log(state, `${p.name} lancia ${nm(state, obj)}${extras.length ? ` ${extras.join(', ')}` : ''}.`, player);
@@ -4742,6 +4745,7 @@ function resolveCombat(state: GameState) {
   combatDamageStep(state, hasRegular);
   COMBAT_DMG = false;
   eoc17(state);
+  fireTriggers(state, 'eoc21', [...state.battlefield]);
 }
 
 function combatDamageStep(state: GameState, strikes: (p: Permanent) => boolean) {
@@ -12307,6 +12311,7 @@ function watch16(state: GameState, w: { obj: CardObject; controller: PlayerId },
   if (f.myTurn18 && state.active !== w.controller) return false;
   if (f.nth20 && (state.castsThisTurn?.[subject.controller] ?? 0) !== f.nth20) return false;
   if (f.fromGy20 && !bag(subject.obj).fromGy20) return false;
+  if (f.from21 && (f.from21 === 'nothand' ? bag(subject.obj).from21 === 'hand' : bag(subject.obj).from21 !== f.from21)) return false;
   if (f.expend20 && !(EXP20 && EXP20.prev < f.expend20 && f.expend20 <= EXP20.now)) return false;
   if (f.firstGain20 && (st11(state)[`glc20:${subject.controller}`] as { n: number } | undefined)?.n !== 1) return false;
   if (f.firstOppTurn) {
@@ -12355,6 +12360,8 @@ function dmg16b(state: GameState, source: CardObject, target: TargetRef, n: numb
   if (target.kind === 'perm') {
     const tp = findPerm(state, target.id);
     if (tp) fireTriggers(state, 'dealt16', [tp]);
+    if (tp && COMBAT_DMG) fireTriggers(state, 'dealtC21', [tp]);
+    if (tp) fireTriggers(state, 'eqDealt21', state.battlefield.filter((a) => a.attachedTo === tp.obj.id && hasSubtype(a.obj, 'Equipment')));
     if (sp && tp && COMBAT_DMG && isCreature(tp.obj)) pairTrig17(state, sp, 'dmgCreature17', tp);
     if (sp && tp && isCreature(tp.obj)) pairTrig17(state, sp, 'dmgAnyCr18', tp);
     if (tp) fireTriggers(state, 'enchDealt18', state.battlefield.filter((a) => a.attachedTo === tp.obj.id && hasSubtype(a.obj, 'Aura')));
@@ -14984,6 +14991,12 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       log(state, `${state.players[player].name} crea una copia di ${nm(state, o)}.`, player);
       return true;
     }
+    case 'untapAtk21': {
+      const ids = new Set((state.attacks ?? []).map((a) => a.attacker));
+      const k = (st11(state).atkTurn21 ?? []) as number[];
+      for (const x of state.battlefield) if (x.controller === player && (ids.has(x.obj.id) || k.includes(x.obj.id))) x.tapped = false;
+      return true;
+    }
     case 'coin21': {
       const r = rng(state);
       COIN21 = r.next() < 0.5 ? 1 : 0;
@@ -15709,6 +15722,9 @@ function count21(state: GameState, player: PlayerId, c: string): number {
     const g = st11(state)[`gl18:${player}`] as { t: number; n: number } | undefined;
     return g?.t === state.turn ? g.n : 0;
   }
+  if (c === 'dom21') return ['Plains', 'Island', 'Swamp', 'Mountain', 'Forest'].filter((t) => state.battlefield.some((x) => x.controller === player && isLand(x.obj) && hasSubtype(x.obj, t))).length;
+  if (c === 'party21') return partySize14(state, player);
+  if (c === 'cols21') return new Set(state.battlefield.filter((x) => x.controller === player).flatMap((x) => colorsOf(x.obj))).size;
   const k = c.split('|')[1];
   if (c.startsWith('sac21|')) return k === 'pow' ? LAST_SAC17.p : k === 'tgh' ? LAST_SAC17.t : LAST_SAC17.m;
   const tg = ITEM21?.targets?.find((t) => t.kind === 'perm' || t.kind === 'stack');

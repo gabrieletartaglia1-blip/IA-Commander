@@ -447,10 +447,10 @@ function extras9(state: GameState, player: PlayerId, perm: Permanent | undefined
     if (!f) continue;
     if (f.enchanted) {
       if (w.attachedTo !== perm.obj.id) continue;
-      out.push(f.add === 'G' ? ['G'] : w.chosenColor ? [w.chosenColor as ManaSymbol] : [...ALL_COLORS]);
+      for (let i = 0; i < (f.n ?? 1); i++) out.push(f.add === 'G' ? ['G'] : f.add !== 'any' && w.chosenColor ? [w.chosenColor as ManaSymbol] : [...ALL_COLORS]);
       continue;
     }
-    if (w.controller !== player) continue;
+    if (w.controller !== player && !f.all) continue;
     if (f.land === 'C') {
       if (prod.some((o) => o.length === 1 && o[0] === 'C')) out.push(['C']);
     } else if (!land) continue;
