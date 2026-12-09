@@ -1810,7 +1810,7 @@ export function parseEffects(text: string): Effect[] | undefined {
       e = inner?.map((x) => (x.kind === 'pump' ? { ...x, same: true } : x));
     } else if (/^Untap (?:it|that creature)\.?$/.test(s) && hasTarget) e = [{ kind: 'untap', target: 'permanent', same: true }];
     else e = parseEffectSentence(s) ?? parseAnded(s) ?? parseThen(s);
-    if (!e) return undefined;
+    if (!e) return split20(sentences);
     out.push(...e);
   }
   return out;
@@ -5417,6 +5417,11 @@ function parse19b(s: string): Effect[] | undefined {
     if (inner && inner.filter(effectNeedsTarget).length === 1 && effectNeedsTarget(inner[0])) return [C9('eachP19', { s: m[1] === 'Each player' ? 'all' : 'opp', inner })];
   }
   if (/^Discard your hand$/.test(s)) return [C9('discHand19')];
+  // Ondata 20: "target creature an opponent controls" = "target creature you don't control" (in Commander non ci sono compagni).
+  if (/\btarget [a-z ]+? an opponent controls\b/.test(s)) {
+    const r = parseEffectSentence(s.replace(/\b(target [a-z ]+?) an opponent controls\b/g, "$1 you don't control"));
+    if (r) return r;
+  }
   // Ondata 20: "that much / that many" = la quantità dell'evento.
   if ((m = /^(.*?)\bthat (?:much|many)( damage| life| cards?| \+1\/\+1 counters?)\b(.*)$/.exec(s)) && !/\bthat (?:much|many)\b/.test(m[1] + m[3])) {
     const r = parseEffectSentence(`${m[1]}9999${m[2]}${m[3]}`);
@@ -5530,4 +5535,16 @@ function lineOk20(card: Card, line: string): boolean {
   const ok = scriptFor(c).unsupported.length === 0;
   CUR16 = sv;
   return ok;
+}
+
+/** Ondata 20: un gruppo di frasi riconosciuto insieme (es. "Look at the top… Put the rest…") seguito o preceduto da altre frasi. */
+function split20(sentences: string[]): Effect[] | undefined {
+  if (sentences.length < 2 || sentences.length > 6) return undefined;
+  for (let k = sentences.length - 1; k >= 1; k--) {
+    const a = parseEffectSentence(sentences.slice(0, k).join(' '));
+    if (!a) continue;
+    const b = parseEffects(sentences.slice(k).join(' '));
+    if (b) return [...a, ...b];
+  }
+  return undefined;
 }
