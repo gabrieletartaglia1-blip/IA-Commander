@@ -7106,6 +7106,7 @@ function clone10Apply(state: GameState, player: PlayerId, obj: CardObject, of: P
     }
     const kwTxt = c.kws?.length ? `${c.kws.map((k) => k[0].toUpperCase() + k.slice(1)).join(', ')}\n` : '';
     const copy: Card = { ...of.obj.card, typeLine: tl, ...(c.extra === 'bird' && { oracleText: `Flying\n${of.obj.card.oracleText}` }), ...(kwTxt && { oracleText: `${kwTxt}${of.obj.card.oracleText}`, keywords: [...(of.obj.card.keywords ?? []), ...c.kws!.map((k) => k[0].toUpperCase() + k.slice(1))] }), ...(c.keepName && { name: obj.card.name }), ...(c.pt && { power: String(c.pt[0]), toughness: String(c.pt[1]) }) };
+    if (c.txt20) copy.oracleText = `${copy.oracleText}\n${c.txt20}.`;
     void base;
     obj.orig10 = obj.card;
     obj.card = copy;
@@ -14246,6 +14247,42 @@ function resolveOpt19(state: GameState, player: PlayerId, c: Choice & { kind: 'o
     }
     return true;
   }
+  if (c.why === 'sacUnl20' && src) {
+    const d = src.x11?.sacUnl20 as unknown as { k: string } | undefined;
+    const me = findPerm(state, src.id);
+    const id = ids[picks[0] ?? -1];
+    const p = state.players[player];
+    if (!d || id === undefined || id === -1) {
+      if (me) sacrifice(state, me);
+      return true;
+    }
+    if (d.k === 'rnd') {
+      const r = rng(state);
+      const o = p.hand[Math.floor(r.next() * p.hand.length)];
+      saveRng(state, r);
+      if (o) discardObj(state, player, o);
+    } else if (d.k === 'disc2') {
+      pickCards11(state, player, src, 'disc2x20', [...p.hand], 'quali due carte scarti?', 2, 2);
+    } else if (d.k === 'disc') {
+      const o = p.hand.find((x) => x.id === id);
+      if (o) discardObj(state, player, o);
+    } else if (d.k === 'exg') {
+      const i = p.graveyard.findIndex((x) => x.id === id);
+      if (i >= 0) p.exile.push(...p.graveyard.splice(i, 1));
+    } else {
+      const x = findPerm(state, id);
+      if (x) d.k === 'sac' ? sacrifice(state, x) : removePermanent(state, x, 'hand');
+    }
+    return true;
+  }
+  if (c.why === 'disc2x20') {
+    const p = state.players[player];
+    for (const id of picks.map((i) => ids[i])) {
+      const o = p.hand.find((x) => x.id === id);
+      if (o) discardObj(state, player, o);
+    }
+    return true;
+  }
   if (c.why === 'retOther20') {
     const x = findPerm(state, ids[picks[0] ?? 0] ?? -1);
     if (x) {
@@ -14406,6 +14443,41 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       if (target?.kind !== 'player') return true;
       const top = state.players[target.id].library.slice(0, e.n ?? 1);
       if (state.players[player].isHuman && top.length) log(state, `${state.players[player].name} guarda: ${top.map((o) => o.card.name).join(', ')}.`, player);
+      return true;
+    }
+    case 'sacUnl20': {
+      const me = findPerm(state, source.id);
+      if (!me) return true;
+      const d = JSON.parse(String(e.s)) as { k: string; sp: string; other: boolean };
+      const p = state.players[player];
+      const okSpec = (o: CardObject) => !d.sp || (/^non([A-Z]\w+) (.+)$/.test(d.sp) ? !hasSubtype(o, /^non([A-Z]\w+)/.exec(d.sp)![1]) && castSpec16(o, d.sp.replace(/^non[A-Z]\w+ /, '')) : castSpec16(o, d.sp));
+      let ids: number[] = [];
+      let opts: string[] = [];
+      if (d.k === 'rnd' || d.k === 'disc2') {
+        if (p.hand.length >= (d.k === 'disc2' ? 2 : 1)) { ids = [0]; opts = [d.k === 'rnd' ? 'Scarta una carta a caso' : 'Scarta due carte (scegli dopo)']; }
+      } else if (d.k === 'disc') {
+        const cs = p.hand.filter(okSpec);
+        ids = cs.map((o) => o.id);
+        opts = cs.map((o) => `Scarta ${o.card.name}`);
+      } else if (d.k === 'exg') {
+        ids = p.graveyard.map((o) => o.id);
+        opts = p.graveyard.map((o) => `Esilia ${o.card.name} dal cimitero`);
+      } else {
+        const cs = state.battlefield.filter((x) => x.controller === player && (!d.other || x.obj.id !== source.id) && (d.k !== 'sac' || x.obj.id !== source.id) && okSpec(x.obj));
+        ids = cs.map((x) => x.obj.id);
+        opts = cs.map((x) => `${d.k === 'sac' ? 'Sacrifica' : 'Fai tornare in mano'} ${x.obj.card.name}`);
+      }
+      if (!ids.length) {
+        sacrifice(state, me);
+        return true;
+      }
+      bag(source).sacUnl20 = d as never;
+      askOpt10(state, player, source, { why: 'sacUnl20', options: [...opts, `Sacrifica ${source.card.name}`], min: 1, max: 1, ai: [0], ids: [...ids, -1] }, `${source.card.name}: paghi il costo o lo sacrifichi?`);
+      return true;
+    }
+    case 'noCd20': {
+      const x = findPerm(state, source.id);
+      if (x) (x.x11 ??= {}).noCombatDmg = state.turn;
       return true;
     }
     case 'minusAtt20': {

@@ -753,7 +753,7 @@ export interface CardScript {
   /** Ondata 10: X si paga in punti vita (Toxic Deluge). */
   xLife?: boolean;
   /** Ondata 10: entra come copia (Phyrexian Metamorph, Spark Double, Sculpting Steel, Mockingbird). */
-  clone10?: { from: 'artifactOrCreature' | 'creatureOrPwYou' | 'artifact' | 'creatureMv' | 'creatureAny' | 'land' | 'spec19'; extra?: 'artifact' | 'counter' | 'bird' | 'hasteEot' | 'tapped'; spec?: string; ctl?: 'you' | 'opp'; add?: string; notLegend?: boolean; kws?: string[]; ctr?: number; pt?: [number, number]; keepName?: boolean };
+  clone10?: { from: 'artifactOrCreature' | 'creatureOrPwYou' | 'artifact' | 'creatureMv' | 'creatureAny' | 'land' | 'spec19'; extra?: 'artifact' | 'counter' | 'bird' | 'hasteEot' | 'tapped'; spec?: string; ctl?: 'you' | 'opp'; add?: string; notLegend?: boolean; kws?: string[]; ctr?: number; pt?: [number, number]; keepName?: boolean; txt20?: string };
   /** Ondata 11: regole varie (vedi X11). */
   x11?: X11;
   /** "Esilia ~": la magia va in esilio invece che nel cimitero. */
@@ -3065,9 +3065,15 @@ function handleLine10(script: CardScript, l0: string, isSpell: boolean): boolean
     if (m[3] === ' an opponent controls') cl.ctl = 'opp';
     if (m[1]) cl.extra = 'tapped';
     let ok = !!cl.spec;
-    for (const part of (m[4] ?? '').split(/, and |, | and (?=it|its|his|her)/).filter(Boolean)) {
+    const qs20: string[] = [];
+    const ex20 = (m[4] ?? '').replace(/"([^"]+)"/g, (_x, q: string) => (qs20.push(q.replace(/\.$/, '')), 'Q20'));
+    for (const part of ex20.split(/, and |, | and (?=it|its|his|her|has)/).filter(Boolean)) {
       let q: RegExpExecArray | null;
-      if ((q = /^it's (?:an? )?([A-Za-z ]+?) in addition to its other types$/.exec(part))) cl.add = `${cl.add ? `${cl.add} ` : ''}${q[1]}`;
+      if (/^(?:it )?has Q20$/.test(part) && qs20.length === 1 && grantOk19(qs20[0])) (cl as { txt20?: string }).txt20 = qs20[0];
+      else if ((q = /^it's (?:an? )?([A-Za-z ]+?) in addition to its other (?:creature )?types$/.exec(part))) cl.add = `${cl.add ? `${cl.add} ` : ''}${q[1]}`;
+      else if (/^it's an artifact$/.test(part)) cl.add = `${cl.add ? `${cl.add} ` : ''}artifact`;
+      else if ((q = /^(?:it )?has ([a-z ,]+)$/.exec(part)) && parseKeywordList(q[1])) cl.kws = [...(cl.kws ?? []), ...parseKeywordList(q[1])!];
+      else if (/^is an artifact in addition to its other types$/.test(part)) cl.add = `${cl.add ? `${cl.add} ` : ''}artifact`;
       else if (/^it (?:isn't|is not) legendary$/.test(part)) cl.notLegend = true;
       else if (/^(?:its|his|her) name is ~$/.test(part)) cl.keepName = true;
       else if ((q = /^it has (.+)$/.exec(part)) && parseKeywordList(q[1])) cl.kws = [...(cl.kws ?? []), ...parseKeywordList(q[1])!];
@@ -5550,6 +5556,14 @@ function parse19b(s: string): Effect[] | undefined {
   }
   if (/^Discard your hand$/.test(s)) return [C9('discHand19')];
   if (/^Until end of turn, you don't lose this mana as steps and phases end$/.test(s)) return [C9('keepMana20')];
+  if (/^(?:~|It) assigns no combat damage this turn$/.test(s)) return [C9('noCd20')];
+  // "Sacrifice it unless you discard a land card / return a land you control to its owner's hand / sacrifice a Forest / …".
+  if ((m = /^Sacrifice (?:it|~) unless you (discard a card at random|discard (?:a|an) (.+?) card|discard a card|discard two cards|return (?:a|an|another) (.+?) you control to its owner's hand|sacrifice (?:a|an|another) (.+?)|exile a card from your graveyard)$/.exec(s))) {
+    const k = /at random/.test(m[1]) ? 'rnd' : /^discard two/.test(m[1]) ? 'disc2' : /^discard/.test(m[1]) ? 'disc' : /^return/.test(m[1]) ? 'ret' : /^sacrifice/.test(m[1]) ? 'sac' : 'exg';
+    const sp = (m[2] ?? m[3] ?? m[4] ?? '').replace(/^non-([A-Z]\w+) /, 'non$1 ');
+    if (sp && !spec16Ok(sp.replace(/^non[A-Z]\w+ /, ''))) return undefined;
+    return [C9('sacUnl20', { s: JSON.stringify({ k, sp, other: /another/.test(m[1]) }) })];
+  }
   if ((m = new RegExp(`^Put ${NUM_RE} -1\\/-1 counters? on (?:enchanted|equipped) creature$`).exec(s))) return [C9('minusAtt20', { n: num(m[1]) })];
   // "Attacking creatures gain first strike until end of turn" = "Each attacking creature gains …".
   if ((m = /^(Attacking|Blocking|Tapped|Untapped|Attacking and blocking|Attacking or blocking) creatures (get|gain) (.+)$/.exec(s)) && EACH19 === 0) {
