@@ -1744,12 +1744,12 @@ export function planCast(state: GameState, player: PlayerId, obj: CardObject, ch
 }
 
 /** La X più alta che il giocatore può pagare adesso. */
-export function maxX(state: GameState, player: PlayerId, obj: CardObject, kicked = false): number {
+export function maxX(state: GameState, player: PlayerId, obj: CardObject, kicked = false, kicks11 = 0): number {
   const s = scriptFor(obj.card);
   if (s.xLife) return Math.max(0, state.players[player].life - 1);
   if (!s.xCount) return 0;
   let x = 0;
-  while (x < 40 && planCast(state, player, obj, { x: x + 1, kicked })) x++;
+  while (x < 40 && planCast(state, player, obj, { x: x + 1, kicked, ...(kicks11 && { kicks11 }) })) x++;
   return x;
 }
 
@@ -14049,6 +14049,7 @@ function resolveC18(state: GameState, player: PlayerId, source: CardObject, e: E
     }
     case 'multiT18': {
       if (d.n === X_N) d.n = source.xPaid ?? 0;
+      if (d.n === -7777) d.n = X11OF(source)?.strive21 ? 1 + Number(source.x11?.kicks ?? 0) : 99;
       if (!d.n) return true;
       const harm = d.v !== 'untap' && d.v !== 'ctr' && !(d.v === 'pump' && d.p >= 0);
       const cs = state.battlefield.filter((x) => matchesFilter(x, d.f, player) && !hasKw(x.obj, 'shroud') && !(hasKw(x.obj, 'hexproof') && x.controller !== player) && ((d.v !== 'tap' && d.v !== 'tapStun') || !x.tapped) && (d.v !== 'untap' || x.tapped));
@@ -15240,6 +15241,22 @@ function resolveOpt19(state: GameState, player: PlayerId, c: Choice & { kind: 'o
     }
     return true;
   }
+  if (c.why === 'kickMulti21' && src) {
+    const d = src.x11?.km21 as { v: string; x: number } | undefined;
+    if (!d) return true;
+    for (const id of picks.map((i) => ids[i])) {
+      if (id < 0) {
+        if (d.v === 'dmg') dealDamage(state, src, { kind: 'player', id: -id - 1 }, d.x);
+        continue;
+      }
+      const y = findPerm(state, id);
+      if (!y) continue;
+      if (d.v === 'dmg') dealDamage(state, src, { kind: 'perm', id }, d.x);
+      else y.counters = (y.counters ?? 0) + d.x;
+    }
+    refreshAttachments(state);
+    return true;
+  }
   if (c.why === 'ctlEach21') {
     const seen = new Set<PlayerId>();
     for (const id of picks.map((i) => ids[i])) {
@@ -16111,6 +16128,22 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       owner.library.push(...owner.graveyard.splice(0).filter((o) => !o.token && !o.isToken));
       shuffle16(state, owner.library);
       log(state, `${owner.name} rimescola il cimitero nel grimorio.`, owner.id);
+      return true;
+    }
+    case 'kickMulti21': {
+      // Comet Storm, Strength of the Tajuru: 1 + volte pagato il multikicker bersagli, X a ciascuno.
+      const n = 1 + Number(source.x11?.kicks ?? 0);
+      const x = Number(item?.x ?? source.xPaid ?? 0);
+      const perms = state.battlefield.filter((y) => isCreature(y.obj) || (e.m === 1 && (isType(y.obj, 'Planeswalker') || isType(y.obj, 'Battle')))).filter((y) => !hasKw(y.obj, 'shroud') && !(hasKw(y.obj, 'hexproof') && y.controller !== player));
+      const players = e.m === 1 ? state.players.filter((q) => !q.lost) : [];
+      const dmg = e.s === 'dmg';
+      const score = (k: { perm?: Permanent; pl?: PlayerId }) => (k.pl !== undefined ? (k.pl === player ? -100 : dmg ? 5 : -100) : (k.perm!.controller === player) === dmg ? -50 : permValue0(k.perm!) + (dmg && toughness(k.perm!) <= x ? 20 : 0));
+      const cands = [...perms.map((y) => ({ perm: y }) as { perm?: Permanent; pl?: PlayerId }), ...players.map((q) => ({ pl: q.id }) as { perm?: Permanent; pl?: PlayerId })].sort((a, b) => score(b) - score(a));
+      const ids = cands.map((k) => (k.perm ? k.perm.obj.id : -(k.pl! + 1)));
+      const names = cands.map((k) => (k.perm ? `${nm(state, k.perm.obj)}${k.perm.controller !== player ? ` (${state.players[k.perm.controller].name})` : ''}` : state.players[k.pl!].name));
+      const max = Math.min(n, cands.length);
+      bag(source).km21 = { v: e.s, x };
+      askOpt10(state, player, source, { why: 'kickMulti21', options: names, min: max, max, ai: [...Array(max).keys()], ids }, `scegli ${max} bersagli (${dmg ? `${x} danni` : `${x} segnalini +1/+1`} a ciascuno).`);
       return true;
     }
     case 'coin21': {

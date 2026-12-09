@@ -2631,7 +2631,7 @@ export function scriptFor(card: Card): CardScript {
   // Ondata 18: "that many/that much" solo dopo un innesco che porta una quantità (danno).
   if (script.triggers.some((t) => t.effects.some((e) => e.kind === 'c9' && e.id === 'amt17') && !['enchDmg20', 'enchCDmg20', 'dealt16', 'dmgAny16', 'dmgCombat16', 'dmgPlayer16', 'dmgOpp16', 'combatDamagePlayer', 'creatureCombatDamage'].includes(t.event)) || script.spellEffects.concat(script.activated.flatMap((a) => a.effects)).some((e) => e.kind === 'c9' && e.id === 'amt17')) script.unsupported.push('Quantità senza innesco');
   if (!script.hasX && !script.xLife && (usesX(allEffects) || script.statics.entersWithCounters === X_N)) script.unsupported.push('X non pagata');
-  if (script.hasX && (script.flashback || script.kicker)) script.unsupported.push('Costo con X e costo alternativo');
+  if (script.hasX && script.flashback) script.unsupported.push('Costo con X e costo alternativo');
   script.fullySupported = script.unsupported.length === 0;
   cache.set(card, script);
   return script;
@@ -4060,6 +4060,7 @@ function handleLine12(script: CardScript, l0: string, isSpell: boolean): boolean
   if (/^Cipher$/.test(l0) && isSpell) return F('cipher');
   if (/^Enlist$/.test(l0)) return T(trig11('attacks', [C9('enlist12')], l0));
   if ((m = /^Multikicker ((?:\{[^}]+\})+)$/.exec(l0))) { script.kicker = m[1]; return F('multikicker'); }
+  if ((m = /^Strive — ~ costs ((?:\{[^}]+\})+) more to cast for each target beyond the first$/.exec(l0)) && isSpell && !script.kicker) { script.kicker = m[1]; F('multikicker'); return F('strive21'); }
   if ((m = new RegExp(`^~ enters(?: the battlefield)? with ${NUM} (\\+1/\\+1|charge) counters? on it for each time it was kicked$`).exec(l0))) return F(m[2] === 'charge' ? 'kickCharge' : 'kickPlus', N12(m[1]));
   if ((m = new RegExp(`^~ enters(?: the battlefield)? with ${NUM} charge counters? on it$`).exec(l0))) return F('charge', N12(m[1]));
   if ((m = new RegExp(`^~ enters(?: the battlefield)? tapped (?:and )?with ${NUM} charge counters? on it$`).exec(l0))) { script.entersTapped = true; return F('charge', N12(m[1])); }
@@ -6462,6 +6463,12 @@ function parse19b(s: string): Effect[] | undefined {
     if (!sp || spec16Ok(sp)) return [C9('copy20', { target: 'spell', s: JSON.stringify({ sp, you: / you control/.test(s), n: m[3] ? 2 : 1, ...(m[2] && { mv: Number(m[2]) }) }) })];
   }
   if (s === 'End the turn') return [C9('endTurn21')];
+  if ((m = /^Choose (any target|target creature), then choose another (?:any )?(?:target|target creature) for each time ~ was kicked\. (?:~ deals X damage to each of them|Put X \+1\/\+1 counters on each of them)$/.exec(s))) return [C9('kickMulti21', { s: /damage/.test(s) ? 'dmg' : 'ctr', m: m[1] === 'any target' ? 1 : 0 })];
+  // Ondata 21: "any number of target X" (Sforzo: quanti bersagli = 1 + volte pagato il costo extra).
+  if (/\b[Aa]ny number of target /.test(s) && !/\bcards?\b/.test(s)) {
+    const r = parseEffects(s.replace(/\b([Aa])ny number of target /, (_x, a1) => `${a1 === 'A' ? 'Up' : 'up'} to nine target `));
+    if (r?.length && r.every((e) => e.kind === 'c9' && e.id === 'multiT18' && /"n":9,/.test(String(e.s)))) return r.map((e) => ({ ...e, s: String((e as { s: string }).s).replace('"n":9,', '"n":-7777,') }) as Effect);
+  }
   if (/^Its owner shuffles their graveyard into their library$/.test(s)) return [C9('gyShuf21')];
   if ((m = /^Draw (two|three|four|five) cards, then discard (a card|one|two|three) of them$/.exec(s))) return [C9('drawDiscOf21', { n: NUM[m[1]], m: m[2] === 'a card' ? 1 : NUM[m[2]] })];
   if ((m = /^(?:(You may|Target opponent|Each opponent) )?[Bb]lights? (\d+)$/.exec(s))) {

@@ -960,7 +960,7 @@ function Controls({
     const sc = scriptFor(mode.obj.card);
     const n = modeCount(mode.obj);
     const cyc = sc.cycling;
-    const top = maxX(s, ME, mode.obj, mode.kicked);
+    const top = maxX(s, ME, mode.obj, mode.kicked, mode.kicks ?? 0);
     const opts: CastOpts = { ...((sc.xCount || sc.xLife) && { x: Math.min(mode.x, top) }), ...(mode.kicked && { kicked: true }), ...(mode.kicks && { kicks11: mode.kicks }), ...(mode.buyback && { buyback: true }), ...(mode.offspring && { offspring: true }), ...(mode.casualty && { askCasualty: true }), ...(mode.bargain && { askBargain: true }) };
     const inHand = s.players[ME].hand.includes(mode.obj);
     return (

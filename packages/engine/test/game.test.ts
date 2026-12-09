@@ -3846,5 +3846,17 @@ describe('ondata 19', () => {
     perform(g13, 1, { type: 'cast', card: mind.id, targets: [{ kind: 'player', id: 0 }] });
     resolveAll(g13);
     expect(g13.players[0].library).toContain(ti);
+    // Comet Storm: X e multikicker insieme, un bersaglio in più per ogni kicker.
+    const g14 = emptyGame();
+    for (let k = 0; k < 3; k++) onField(g14, c('Forest'), 0);
+    const t1 = onField(g14, card({ name: 'T1', typeLine: 'Creature — Bear', oracleText: '', power: '2', toughness: '2' }), 1);
+    const t2 = onField(g14, card({ name: 'T2', typeLine: 'Creature — Bear', oracleText: '', power: '2', toughness: '2' }), 2);
+    const cs = { id: g14.nextId++, card: card({ name: 'Tempesta', typeLine: 'Instant', manaCost: '{X}', cmc: 0, oracleText: 'Multikicker {1}\nChoose any target, then choose another target for each time ~ was kicked. ~ deals X damage to each of them.' }), owner: 0, isCommander: false };
+    expect(scriptFor(cs.card).unsupported).toEqual([]);
+    g14.players[0].hand.push(cs);
+    perform(g14, 0, { type: 'cast', card: cs.id, targets: [], x: 2, kicks11: 1 });
+    resolveAll(g14);
+    expect(findPerm(g14, t1.id)).toBeUndefined();
+    expect(findPerm(g14, t2.id)).toBeUndefined();
   });
 });
