@@ -5214,10 +5214,11 @@ export function cnt19(c0: string): { c: string; mul: number; plus: number } | un
 }
 
 /** Ondata 19: uno scudo di prevenzione ("Prevent all damage that would be dealt to you this turn by attacking creatures"). */
-export interface Prev19 { who: string; by?: string; kind: 'all' | 'combat' | 'noncombat'; n?: number; target?: string }
+export interface Prev19 { who: string; by?: string; kind: 'all' | 'combat' | 'noncombat'; n?: number; target?: string; both20?: boolean }
 function who19(w: string, stat: boolean): { who: string; target?: string } | undefined {
   let m: RegExpExecArray | null;
   if (w === 'you') return { who: 'you' };
+  if (w === 'players' || w === 'each player') return { who: 'players' };
   if (w === '~') return { who: 'self' };
   if (w === 'enchanted creature' || w === 'equipped creature') return stat ? { who: 'host' } : undefined;
   if (w === 'each creature and each player' || w === 'creatures and players') return { who: 'any' };
@@ -5239,9 +5240,17 @@ function by19(b: string): string | undefined {
   const sp = b.replace(/^(\w+(?: \w+)?)s( you control| your opponents control| without flying| with flying)?$/, '$1$2');
   return filterSpec(sp) ? sp : undefined;
 }
-export function prev19(s: string, stat: boolean): Prev19 | undefined {
+export function prev19(s0: string, stat: boolean): Prev19 | undefined {
   let m: RegExpExecArray | null;
   const tt = stat ? '' : ' this turn';
+  const s = s0.replace(/^Prevent all (combat )?damage (~|target creature|enchanted creature|equipped creature) would deal\b/, 'Prevent all $1damage that $2 would deal');
+  // Ondata 20: "dealt by X" e "dealt to and dealt by X".
+  if ((m = new RegExp(`^Prevent all (combat )?damage that would be dealt (to and dealt )?by (~|target creature|target attacking creature|target blocking creature|target creature you control|enchanted creature|equipped creature)${tt}$`).exec(s))) {
+    const x = m[3] === '~' ? 'self' : m[3].startsWith('target') ? (stat ? undefined : 'target') : stat ? 'host' : undefined;
+    if (!x) return undefined;
+    const tg = m[3].startsWith('target') ? m[3].slice(7) : undefined;
+    return { who: m[2] ? x : 'any', by: `@${x}`, kind: m[1] ? 'combat' : 'all', ...(tg && { target: tg }), ...(m[2] && { both20: true }) };
+  }
   if ((m = new RegExp(`^Prevent all (combat |noncombat )?damage that would be dealt to (.+?)${tt}(?: by (.+?))?${stat ? '' : '(?: this turn)?'}$`).exec(s))) {
     if (!stat && !/this turn/.test(s)) return undefined;
     if (stat && /this turn/.test(s)) return undefined;
@@ -5377,6 +5386,11 @@ function parse19b(s: string): Effect[] | undefined {
     if (inner && inner.filter(effectNeedsTarget).length === 1 && effectNeedsTarget(inner[0])) return [C9('eachP19', { s: m[1] === 'Each player' ? 'all' : 'opp', inner })];
   }
   if (/^Discard your hand$/.test(s)) return [C9('discHand19')];
+  // Ondata 20: "The next time a (red) source of your choice would deal damage to you this turn, prevent that damage".
+  if ((m = /^The next time (?:an? )?((?:[a-z]+ )*)source of your choice would deal damage to (you|any target) this turn, prevent that damage$/.exec(s))) {
+    const sp = m[1].trim();
+    if (!sp || spec16Ok(sp)) return [C9('cop20', { s: JSON.stringify({ sp, who: m[2] === 'you' ? 'you' : 'any' }) })];
+  }
   // Pedine con tipi in più, decomposte, con un nome o TAPpate e attaccanti.
   if (/^Create .+ tokens?\b/.test(s)) {
     let t = s;

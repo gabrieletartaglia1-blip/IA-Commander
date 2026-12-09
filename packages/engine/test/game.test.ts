@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Card } from '@iac/cards';
 import {
-  costSteps17, transmutableCards, preparedSpells, initiative12, destroy, hasKw, isLand, isType, refreshAttachments, faceOptions15,
+  dealDamage, costSteps17, transmutableCards, preparedSpells, initiative12, destroy, hasKw, isLand, isType, refreshAttachments, faceOptions15,
   activatableAbilities, canBlock, landsAllowed, checkStateBased, keywords, legalTargets, castableCards, createGame, creaturesOf, decide, findPerm, isCreature, manaChoices, maxX, modeCount, perform, planPayment, parseCost, power, randomDeck, runAI, scriptFor,
   type CardObject, type GameState, type PlayerSetup,
 } from '../src/index.ts';
@@ -3445,5 +3445,26 @@ describe('ondata 19', () => {
     const z = g.battlefield.find((x) => x.obj.card.name.startsWith('Zombie'))!;
     expect(isType(z.obj, 'Enchantment')).toBe(true);
     expect(canBlock(z, permOf(g, k), g)).toBe(false);
+  });
+
+  it('ondata 20: fonte a scelta prevenuta, kicker nella riga, "If you do"', () => {
+    const g = emptyGame();
+    g.players[0].isHuman = true;
+    const k = onField(g, card({ name: 'Drago', typeLine: 'Creature — Dragon', oracleText: '', power: '5', toughness: '5', colors: ['R'] }), 1);
+    const c = obj(g, card({ name: 'Cerchio', manaCost: '', cmc: 0, typeLine: 'Instant', oracleText: 'The next time a red source of your choice would deal damage to you this turn, prevent that damage.' }));
+    expect(scriptFor(c.card).unsupported).toEqual([]);
+    g.players[0].hand.push(c);
+    perform(g, 0, { type: 'cast', card: c.id });
+    resolveAll(g);
+    expect(g.stack.at(-1)?.choice?.kind).toBe('opt');
+    perform(g, 0, { type: 'resolve', pick: [0] });
+    resolveAll(g);
+    const life = g.players[0].life;
+    dealDamage(g, k, { kind: 'player', id: 0 }, 5);
+    expect(g.players[0].life).toBe(life);
+    dealDamage(g, k, { kind: 'player', id: 0 }, 5);
+    expect(g.players[0].life).toBe(life - 5);
+    for (const t of ['Kicker {4}\nDestroy target creature with mana value 2 or less. If ~ was kicked, instead destroy target creature.', 'Kicker {4}\n~ deals 2 damage to any target. If ~ was kicked, it deals 4 damage instead.']) expect(scriptFor(card({ name: 'Fulmine', typeLine: 'Instant', oracleText: t.replace(/~/g, 'Fulmine') })).unsupported).toEqual([]);
+    expect(scriptFor(card({ name: 'Imp', typeLine: 'Creature — Imp', oracleText: 'When Imp enters, you may exile target creature card from a graveyard. If you do, you gain 2 life.', power: '2', toughness: '2' })).unsupported).toEqual([]);
   });
 });

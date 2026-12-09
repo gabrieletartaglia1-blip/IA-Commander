@@ -4182,7 +4182,7 @@ function createTreasure(state: GameState, player: PlayerId, noRepl = false) {
   enterBattlefield(state, obj, player);
 }
 
-function dealDamage(state: GameState, source: CardObject, target: TargetRef, n: number, deathtouch = false, lifelinkController?: PlayerId) {
+export function dealDamage(state: GameState, source: CardObject, target: TargetRef, n: number, deathtouch = false, lifelinkController?: PlayerId) {
   if (n <= 0) return;
   n = damageMult9(state, source, target, n);
   const shield = target.kind === 'player' ? state.players[target.id] : findPerm(state, target.id);
@@ -12645,7 +12645,7 @@ function subj17(state: GameState, source: CardObject, item: StackItem | undefine
 function resolveC17(state: GameState, player: PlayerId, source: CardObject, e: Effect & { kind: 'c9' }, target: TargetRef | undefined, item: StackItem | undefined): boolean {
   const p = state.players[player];
   const tp = () => (target?.kind === 'perm' ? findPerm(state, target.id) : undefined);
-  if (e.id.endsWith('18') || e.id.endsWith('19')) return resolveC18(state, player, source, e, target, item);
+  if (e.id.endsWith('18') || e.id.endsWith('19') || e.id.endsWith('20')) return resolveC18(state, player, source, e, target, item);
   switch (e.id) {
     case 'mayPay17':
       mayPay17(state, player, source, JSON.parse(String(e.s)) as MayCost17);
@@ -12898,7 +12898,7 @@ function populate17(state: GameState, player: PlayerId, x: Permanent) {
 
 function resolveOpt17(state: GameState, player: PlayerId, c: Choice & { kind: 'opt' }, picks: number[], src?: CardObject) {
   const ids = (c.ids ?? []) as number[];
-  if (c.why.endsWith('18') || c.why.endsWith('19')) return resolveOpt18(state, player, c, picks, ids, src);
+  if (c.why.endsWith('18') || c.why.endsWith('19') || c.why.endsWith('20')) return resolveOpt18(state, player, c, picks, ids, src);
   if (c.why === 'mayPay17' && src) {
     const mc = src.x11?.mayPay17 as MayCost17 | undefined;
     const k = picks[0] ?? 0;
@@ -13253,7 +13253,7 @@ function crime18(state: GameState, player: PlayerId, targets: TargetRef[]) {
 
 // ————— Ondata 18: effetti generali —————
 function resolveC18(state: GameState, player: PlayerId, source: CardObject, e: Effect & { kind: 'c9' }, target: TargetRef | undefined, item: StackItem | undefined): boolean {
-  if (e.id.endsWith('19')) return resolveC19(state, player, source, e, target, item);
+  if (e.id.endsWith('19') || e.id.endsWith('20')) return resolveC19(state, player, source, e, target, item);
   const p = state.players[player];
   const tp = () => (target?.kind === 'perm' ? findPerm(state, target.id) : undefined);
   void tp;
@@ -13538,7 +13538,7 @@ function resolveC18(state: GameState, player: PlayerId, source: CardObject, e: E
 }
 
 function resolveOpt18(state: GameState, player: PlayerId, c: Choice & { kind: 'opt' }, picks: number[], ids: number[], src?: CardObject) {
-  if (c.why.endsWith('19') && resolveOpt19(state, player, c, picks, ids, src)) return;
+  if ((c.why.endsWith('19') || c.why.endsWith('20')) && resolveOpt19(state, player, c, picks, ids, src)) return;
   const p = state.players[player];
   const chosen = picks.map((i) => ids[i]);
   if (c.why === 'attachSubj18' && src) {
@@ -14177,6 +14177,11 @@ function addCost19(state: GameState, player: PlayerId, obj: CardObject) {
 }
 
 function resolveOpt19(state: GameState, player: PlayerId, c: Choice & { kind: 'opt' }, picks: number[], ids: number[], src?: CardObject): boolean {
+  if (c.why === 'cop20') {
+    const id = ids[picks[0] ?? 0];
+    if (id !== undefined) (st11(state).prev19 ??= []).push({ who: c.n ? 'you' : 'any', by: `#${id}`, kind: 'all', once20: true, turn: state.turn, ctl: player, self: src?.id ?? -1 });
+    return true;
+  }
   if (c.why === 'tapAtk19') {
     const sep = ids.indexOf(-1);
     const who = ids[picks[0] ?? 0];
@@ -14257,6 +14262,13 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
         const ai = mine ? Math.max(0, opps.findIndex((q) => q.id === mine.defender)) : opps.indexOf([...opps].sort((a, b) => a.life - b.life)[0]);
         askOpt10(state, player, source, { why: 'tapAtk19', options: opps.map((q) => q.name), min: 1, max: 1, ai: [ai], ids: [...opps.map((q) => q.id), -1, ...xs.map((x) => x.obj.id)] }, 'quale giocatore attaccano le nuove pedine?');
       }
+      return true;
+    }
+    case 'cop20': {
+      const objs: CardObject[] = [...state.battlefield.map((x) => x.obj), ...state.stack.filter((it) => it.kind === 'spell').map((it) => it.source)].filter((o) => !d.sp || castSpec16(o, String(d.sp)));
+      if (!objs.length) return true;
+      const ai = objs.map((o, i) => [i, (findPerm(state, o.id)?.controller ?? state.stack.find((it) => it.source === o)?.controller) !== player ? (findPerm(state, o.id) ? power(findPerm(state, o.id)!) : 5) : -1] as const).sort((a, b) => b[1] - a[1])[0][0];
+      askOpt10(state, player, source, { why: 'cop20', options: objs.map((o) => nm(state, o)), min: 1, max: 1, ai: [ai], ids: objs.map((o) => o.id), n: d.who === 'you' ? 1 : 0 }, 'da quale fonte preveni il prossimo danno?');
       return true;
     }
     case 'discHand19': {
@@ -14367,7 +14379,7 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
   return false;
 }
 
-type Shield19 = Prev19 & { turn?: number; ctl: PlayerId; self: number; tgt?: number; host?: number };
+type Shield19 = Prev19 & { turn?: number; ctl: PlayerId; self: number; tgt?: number; host?: number; once20?: boolean };
 /** Ondata 19: scudi di prevenzione (effetti di questo turno e permanenti). */
 function prevent19(state: GameState, source: CardObject, target: TargetRef, n: number): number {
   const s = st11(state);
@@ -14388,7 +14400,12 @@ function prevent19(state: GameState, source: CardObject, target: TargetRef, n: n
     // Chi riceve il danno.
     const w = sh.who;
     let ok = false;
-    if (w === 'any') ok = true;
+    if (sh.both20) {
+      const x = w === 'self' ? sh.self : w === 'host' ? sh.host : sh.tgt;
+      if (x === undefined || !((target.kind === 'perm' && target.id === x) || source.id === x)) continue;
+      ok = true;
+    } else if (w === 'any') ok = true;
+    else if (w === 'players') ok = target.kind === 'player';
     else if (w === 'you') ok = target.kind === 'player' && target.id === sh.ctl;
     else if (w === 'self') ok = target.kind === 'perm' && target.id === sh.self;
     else if (w === 'host') ok = target.kind === 'perm' && target.id === sh.host;
@@ -14397,11 +14414,12 @@ function prevent19(state: GameState, source: CardObject, target: TargetRef, n: n
     else if (w.startsWith('spec:')) ok = !!tp && specMatches(tp, filterSpec(w.slice(5)), sh.ctl, findPerm(state, sh.self)?.obj);
     if (!ok) continue;
     // Da chi viene.
-    if (sh.by) {
+    if (sh.by && !sh.both20) {
       if (sh.by === '@self' && source.id !== sh.self) continue;
       if (sh.by === '@host' && source.id !== sh.host) continue;
       if (sh.by === '@target' && source.id !== sh.tgt) continue;
-      if (!sh.by.startsWith('@')) {
+      if (sh.by.startsWith('#') && source.id !== Number(sh.by.slice(1))) continue;
+      if (!sh.by.startsWith('@') && !sh.by.startsWith('#')) {
         if (srcPerm ? !specMatches(srcPerm, filterSpec(sh.by), sh.ctl) : !castSpec16(source, sh.by)) continue;
       }
     }
@@ -14414,6 +14432,7 @@ function prevent19(state: GameState, source: CardObject, target: TargetRef, n: n
       continue;
     }
     log(state, `Il danno di ${nm(state, source)} viene prevenuto.`);
+    if (sh.once20) sh.n = 0;
     return 0;
   }
   return n;
