@@ -287,6 +287,8 @@ export interface Alt10 {
   effects?: Effect[];
   /** Ondata 20: parti del costo come i costi delle abilità (sacrificare, TAPpare…). */
   cost20?: Cost17[];
+  /** Ondata 21: Emergere, il generico cala del valore di mana della creatura sacrificata. */
+  emerge21?: boolean;
 }
 
 export interface W9Flags {
@@ -724,6 +726,8 @@ export interface CardScript {
   modes?: Effect[][];
   /** Combinazioni di modi ammesse (indici in `modes`). */
   modeChoices?: number[][];
+  /** Ondata 21: Escalation, costo in più per ogni modo oltre il primo. */
+  escalate21?: string;
   statics: SelfStatics;
   /** Ondata 21: "Enchanted land is an Island". */
   encLand21?: string;
@@ -2351,6 +2355,8 @@ export function scriptFor(card: Card): CardScript {
     if ((sm = /^Echo ((?:\{(?:\d+|[WUBRGC]|[WUBRG]\/P|2\/[WUBRG]|[WUBRG]\/[WUBRG])\})+)$/.exec(l0))) { script.echo = sm[1]; return; }
     if ((sm = /^Cumulative upkeep ((?:\{(?:\d+|[WUBRGC]|[WUBRG]\/P|2\/[WUBRG]|[WUBRG]\/[WUBRG])\})+)$/.exec(l0))) { script.cumulativeUpkeep = sm[1]; return; }
     if ((sm = /^Cumulative upkeep—Pay (\d+) life$/.exec(l0))) { script.cumLife21 = Number(sm[1]); return; }
+    if ((sm = /^Cumulative upkeep \{([WUBRG])\} or \{([WUBRG])\}$/.exec(l0))) { script.cumulativeUpkeep = `{${sm[1]}/${sm[2]}}`; return; }
+    if (l0 === 'Cumulative upkeep {S}') { script.cumulativeUpkeep = '{1}'; return; }
     if ((sm = /^At the beginning of your upkeep, sacrifice ~ unless you pay ((?:\{(?:\d+|[WUBRGC]|[WUBRG]\/P|2\/[WUBRG]|[WUBRG]\/[WUBRG])\})+)$/.exec(l0))) { script.upkeepUnless = sm[1]; return; }
     if ((sm = /^Buyback ((?:\{(?:\d+|[WUBRGC]|[WUBRG]\/P|2\/[WUBRG]|[WUBRG]\/[WUBRG])\})+)$/.exec(l0))) { script.buyback = sm[1]; return; }
     if (l0 === 'Improvise') { script.improvise = true; return; }
@@ -3194,6 +3200,18 @@ function handleLine10(script: CardScript, l0: string, isSpell: boolean): boolean
     return true;
   }
   // Costi alternativi.
+  if ((m = new RegExp(`^Web-slinging ${COST_RE}$`).exec(l0)) && !script.alt10) { script.alt10 = { kind: 'alt', mana: m[1], cost20: [{ k: 'bounce', n: 1, spec: 'tapped creature' }] }; return true; }
+  if ((m = new RegExp(`^Craft with (artifact|an? [A-Z][a-z]+|[A-Z][a-z]+|one or more(?: (?:creatures|artifacts|lands|[A-Z][a-z]+s))?) ${COST_RE}$`).exec(l0)) && !isSpell) {
+    // Ondata 21: Creare: esilia questo permanente e i materiali, poi torna trasformato.
+    const w = m[1].replace(/^(?:an? |one or more ?)/, '').replace(/s$/, '');
+    const spec = w;
+    const many = /^one or more/.test(m[1]) ? 1 : 0;
+    script.activated.push({ text: l0, mana: m[2], tap: false, effects: [C9('craft21', { s: spec, n: many })], sorcery: true, requires10: `g18:craft21:${spec}` } as ActivatedAbility);
+    return true;
+  }
+  if ((m = new RegExp(`^Recover ${COST_RE}$`).exec(l0))) { script.triggers.push({ event: 'creatureDies', effects: [C9('recover21', { s: `m:${m[1]}` })], text: l0, supported: true, filter: { whose: 'you' } as TriggerFilter }); return true; }
+  if ((m = new RegExp(`^Escalate ${COST_RE}$`).exec(l0)) && isSpell) { script.escalate21 = m[1]; return true; }
+  if ((m = new RegExp(`^Emerge(?: from (artifact))? ${COST_RE}$`).exec(l0)) && !script.alt10) { script.alt10 = { kind: 'alt', mana: m[2], cost20: [{ k: 'sac', n: 1, spec: m[1] ? 'artifact' : 'creature' }], emerge21: true }; return true; }
   if ((m = new RegExp(`^Overload ${COST_RE}$`).exec(l0)) && isSpell) { script.alt10 = { kind: 'overload', mana: m[1] }; return true; }
   if (/^You may pay 1 life and exile a blue card from your hand rather than pay ~'s mana cost$/.test(l0)) { script.alt10 = { kind: 'alt', mana: '', life: 1, pitch: 'U' }; return true; }
   if (/^If it's not your turn, you may exile a blue card from your hand rather than pay ~'s mana cost$/.test(l0)) { script.alt10 = { kind: 'alt', mana: '', pitch: 'U', cond: 'notYourTurn' }; return true; }
@@ -6350,9 +6368,15 @@ function parse19b(s: string): Effect[] | undefined {
     return Array.from({ length: k }, () => C9('copySpellCast11'));
   }
   // Ondata 20: copie di magie descritte.
-  if ((m = /^Copy target ([a-z ,]*?)spell(?: you control)?( twice)?(?:\. You may choose new targets for the cop(?:y|ies))?$/.exec(s))) {
+  if ((m = /^Copy target ([a-z ,]*?)spell(?: you control)?(?: with mana value (\d+) or less)?( twice)?(?:\. You may choose new targets for the cop(?:y|ies))?$/.exec(s))) {
     const sp = m[1].trim().replace(/,? or /g, ' or ').replace(/, /g, ' or ');
-    if (!sp || spec16Ok(sp)) return [C9('copy20', { target: 'spell', s: JSON.stringify({ sp, you: / you control/.test(s), n: m[2] ? 2 : 1 }) })];
+    if (!sp || spec16Ok(sp)) return [C9('copy20', { target: 'spell', s: JSON.stringify({ sp, you: / you control/.test(s), n: m[3] ? 2 : 1, ...(m[2] && { mv: Number(m[2]) }) }) })];
+  }
+  if (s === 'End the turn') return [C9('endTurn21')];
+  if ((m = /^[Cc]ounter that spell or ability(?: unless its controller pays \{(\d+)\})?$/.exec(s))) return [C9('ward21', { n: m[1] ? Number(m[1]) : 0, m: m[1] ? 1 : 0 })];
+  // Ondata 21: "Copy target activated or triggered ability you control [from a creature source]."
+  if ((m = /^Copy target (activated or triggered|triggered|activated) ability you control(?: from an? (colorless|creature|artifact) source)?(?:\. You may choose new targets for the copy)?$/.exec(s))) {
+    return [C9('copyAb21', { s: JSON.stringify({ k: m[1], src: m[2] ?? '' }) })];
   }
   // Ondata 20: "target creature an opponent controls" = "target creature you don't control" (in Commander non ci sono compagni).
   if (/\btarget [a-z ]+? an opponent controls\b/.test(s)) {

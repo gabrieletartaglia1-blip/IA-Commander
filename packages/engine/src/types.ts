@@ -151,6 +151,8 @@ export interface Permanent {
 /** Un oggetto in pila: una magia o un'abilità innescata. */
 export interface StackItem {
   id: number;
+  /** Ondata 21: la magia o abilità che ha bersagliato (Ward e simili). */
+  tgtItem21?: number;
   /** Ondata 10: pagata con mana che la rende non neutralizzabile. */
   uncounterable10?: boolean;
   kind: 'spell' | 'trigger' | 'ability';

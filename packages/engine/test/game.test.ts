@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Card } from '@iac/cards';
 import {
-  dealDamage, costSteps17, transmutableCards, preparedSpells, initiative12, destroy, hasKw, isLand, isType, refreshAttachments, faceOptions15,
+  dealDamage, costOf, costSteps17, transmutableCards, preparedSpells, initiative12, destroy, hasKw, isLand, isType, refreshAttachments, faceOptions15,
   activatableAbilities, maxHand20, canTurnFaceUp, possibleAttackers, canBlock, landsAllowed, checkStateBased, keywords, legalTargets, castableCards, createGame, creaturesOf, decide, findPerm, isCreature, manaChoices, maxX, modeCount, perform, planPayment, parseCost, power, randomDeck, runAI, scriptFor,
   type CardObject, type GameState, type PlayerSetup,
 } from '../src/index.ts';
@@ -3716,5 +3716,52 @@ describe('ondata 19', () => {
     resolveAll(g3);
     expect(findPerm(g3, x1.id)!.counters).toBe(2);
     expect(findPerm(g3, x2.id)!.counters ?? 0).toBe(0);
+  });
+  it('ondata 21: emergere, escalation, recupero', () => {
+    const g = emptyGame();
+    onField(g, card({ name: 'Orso', typeLine: 'Creature — Bear', oracleText: '', power: '2', toughness: '2', manaCost: '{2}{G}', cmc: 3 }), 0);
+    const em = { id: g.nextId++, card: card({ name: 'Polpo', typeLine: 'Creature — Eldrazi', manaCost: '{8}', cmc: 8, oracleText: 'Emerge {5}{U}{U}', power: '5', toughness: '6' }), owner: 0, isCommander: false };
+    g.players[0].hand.push(em);
+    expect(costOf(g, em, { alt10: true }).generic).toBe(2);
+    const es = { id: g.nextId++, card: card({ name: 'Scala', typeLine: 'Sorcery', manaCost: '{R}', cmc: 1, oracleText: 'Escalate {1}\nChoose one or more —\n• Target player draws a card.\n• ~ deals 4 damage to target creature.\n• ~ deals 3 damage to target opponent.' }), owner: 0, isCommander: false };
+    const s = scriptFor(es.card);
+    expect(s.unsupported).toEqual([]);
+    const both = s.modeChoices!.findIndex((x) => x.length === 3);
+    expect(costOf(g, es, { mode: both }).generic).toBe(2);
+    // Recupero: la creatura muore, l'IA non può pagare e la carta va in esilio.
+    const rc = { id: g.nextId++, card: card({ name: 'Raccolto', typeLine: 'Instant', manaCost: '{1}{B}', cmc: 2, oracleText: 'Return target creature card from your graveyard to your hand.\nRecover {9}' }), owner: 0, isCommander: false };
+    g.players[0].graveyard.push(rc);
+    destroy(g, g.battlefield[0]);
+    resolveAll(g);
+    expect(g.players[0].exile).toContain(rc);
+    // Creare: esilia il materiale e torna trasformato.
+    const g2 = emptyGame();
+    for (let k = 0; k < 2; k++) onField(g2, c('Forest'), 0);
+    const front = { name: 'Idolo', manaCost: '{1}', typeLine: 'Artifact', oracleText: 'Craft with artifact {2}' };
+    const back = { name: 'Arma Creata', manaCost: '', typeLine: 'Artifact Creature — Golem', oracleText: '', power: '4', toughness: '4' };
+    const dfc = onField(g2, card({ ...front, name: 'Idolo // Arma Creata', layout: 'transform', faces: [front, back] as never }), 0);
+    expect(activatableAbilities(g2, 0, findPerm(g2, dfc.id)!)).toHaveLength(0);
+    const mat = onField(g2, card({ name: 'Rottame', typeLine: 'Artifact', oracleText: '' }), 0);
+    perform(g2, 0, { type: 'activate', perm: dfc.id, ability: 0 });
+    resolveAll(g2);
+    expect(g2.players[0].exile.map((o) => o.id)).toContain(mat.id);
+    expect(g2.battlefield.find((x) => x.obj.id === dfc.id)?.obj.card.name).toBe('Arma Creata');
+    // Termina il turno.
+    const g3 = emptyGame();
+    const ts = { id: g3.nextId++, card: card({ name: 'Stop', typeLine: 'Instant', manaCost: '{0}', cmc: 0, oracleText: 'End the turn.' }), owner: 0, isCommander: false };
+    g3.players[0].hand.push(ts);
+    perform(g3, 0, { type: 'cast', card: ts.id, targets: [] });
+    resolveAll(g3);
+    expect(g3.active).toBe(1);
+    expect(g3.players[0].exile).toContain(ts);
+    // Ward {2}: la magia avversaria viene neutralizzata se il controllore non può pagare.
+    const g4 = emptyGame();
+    const wd = onField(g4, card({ name: 'Custode', typeLine: 'Creature — Spirit', oracleText: 'Ward {2}', power: '2', toughness: '2' }), 1);
+    const bolt = { id: g4.nextId++, card: card({ name: 'Fulmine', typeLine: 'Instant', manaCost: '{0}', cmc: 0, oracleText: 'Destroy target creature.' }), owner: 0, isCommander: false };
+    g4.players[0].hand.push(bolt);
+    perform(g4, 0, { type: 'cast', card: bolt.id, targets: [{ kind: 'perm', id: wd.id }] });
+    resolveAll(g4);
+    expect(findPerm(g4, wd.id)).toBeTruthy();
+    expect(g4.players[0].graveyard).toContain(bolt);
   });
 });
