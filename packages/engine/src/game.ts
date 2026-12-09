@@ -206,8 +206,10 @@ function startTurn(state: GameState, player: PlayerId, draw = true) {
       log(state, `${nm(state, perm.obj)} perde un segnalino storditore invece di STAPparsi.`, player);
       continue;
     }
+    if (perm.tapped) UNT21.push(perm);
     perm.tapped = false;
   }
+  fireTriggers(state, 'untapSelf21', UNT21.splice(0));
   // "Stappa i tuoi permanenti durante il STAP di ogni altro giocatore" (Seedborn Muse…).
   for (const perm of state.battlefield) {
     if (perm.controller === player || !perm.tapped) continue;
@@ -278,6 +280,7 @@ function startTurn(state: GameState, player: PlayerId, draw = true) {
   }
   state.phased = (state.phased ?? []).filter((x) => x.controller !== player || x.x11?.phasedTurn === state.turn);
   fireTriggers(state, 'enchantedUpkeep', state.battlefield.filter((x) => x.enchantedPlayer === player));
+  fireTriggers(state, 'enchCtlUp21', state.battlefield.filter((x) => findPerm(state, x.attachedTo ?? -1)?.controller === player), undefined, player);
   upkeep16(state, player);
 }
 
@@ -1226,6 +1229,7 @@ function resolveChoice(state: GameState, player: PlayerId, item: StackItem, pick
       }
       if (c.why === 'may') {
         if (!yes) return;
+        if (c.other === 21) bag(item.source).do21 = state.turn;
         if (c.cost) {
           const plan = planPayment(state, player, { generic: c.cost, pips: [] });
           if (!plan) throw new IllegalAction(`Non hai abbastanza mana per pagare {${c.cost}}.`);
@@ -1467,8 +1471,12 @@ function settle(state: GameState) {
         if (!state.battlefield.some((x) => x.controller === state.active && !x.obj.token && scriptFor(x.obj.card).statics.skipDraw)) drawCards(state, state.active, 1);
         fireTriggers(state, 'eachDrawStep', [...state.battlefield], undefined, state.active);
         fireTriggers(state, 'yourDraw20', state.battlefield.filter((x) => x.controller === state.active));
+        fireTriggers(state, 'oppDraw21', state.battlefield.filter((x) => x.controller !== state.active), undefined, state.active);
+        fireTriggers(state, 'enchCtlDraw21', state.battlefield.filter((x) => findPerm(state, x.attachedTo ?? -1)?.controller === state.active), undefined, state.active);
+        fireTriggers(state, 'epDraw21', state.battlefield.filter((x) => x.enchantedPlayer === state.active), undefined, state.active);
         state.step = 'main1';
         fireTriggers(state, 'firstMain', state.battlefield.filter((x) => x.controller === state.active));
+        fireTriggers(state, 'anyMain1_21', [...state.battlefield], undefined, state.active);
         manaDrain10(state);
         // Saghe: dopo la pescata, un segnalino sapere e il capitolo corrispondente.
         for (const sg of state.battlefield.filter((x) => x.controller === state.active && x.lore !== undefined)) addLore(state, sg);
@@ -1487,6 +1495,7 @@ function settle(state: GameState) {
           if (windowNext(state)) return;
         }
         state.step = 'main2';
+    main2_21(state);
         resolveCombat(state);
         for (const t of state.battlefield.filter((x) => x.obj.myriad)) removePermanent(state, t, 'exile');
         for (const t of state.battlefield.filter((x) => x.obj.x11?.decAtk19 === state.turn)) {
@@ -2337,8 +2346,10 @@ export function perform(state: GameState, player: PlayerId, action: Action): voi
       state.step = 'attack';
       fireTriggers(state, 'beginCombat', state.battlefield.filter((x) => x.controller === player));
       fireTriggers(state, 'anyCombat20', [...state.battlefield]);
+      fireTriggers(state, 'oppCombat21', state.battlefield.filter((x) => x.controller !== player), undefined, player);
       if (possibleAttackers(state, player).length === 0) {
         state.step = 'main2';
+    main2_21(state);
       }
       break;
     }
@@ -2366,6 +2377,9 @@ export function perform(state: GameState, player: PlayerId, action: Action): voi
       fireTriggers(state, 'endStep', [...state.battlefield, ...emblemPerms(state)].filter((x) => x.controller === player));
       fireTriggers(state, 'eachEnd18', [...state.battlefield], undefined, player);
       fireTriggers(state, 'oppEnd18', state.battlefield.filter((x) => x.controller !== player), undefined, player);
+      fireTriggers(state, 'enchCtlEnd21', state.battlefield.filter((x) => findPerm(state, x.attachedTo ?? -1)?.controller === player), undefined, player);
+      fireTriggers(state, 'epEnd21', state.battlefield.filter((x) => x.enchantedPlayer === player), undefined, player);
+      if (state.monarch === player) fireTriggers(state, 'monEnd21', [...state.battlefield], undefined, player);
       endStep11(state, player);
       returnAtEnd9(state);
       for (const d of (state.delayedEnd ?? []).filter((x) => x.player === player)) {
@@ -3940,7 +3954,7 @@ function resolveMore(state: GameState, player: PlayerId, source: CardObject, e: 
     case 'chooseDiscard': {
       if (!target || target.kind !== 'player' || !legal()) return true;
       const v = state.players[target.id];
-      const ok = (o: CardObject) => e.filter === 'any' || (!isLand(o) && (e.filter === 'nonland' || !isCreature(o)));
+      const ok = (o: CardObject) => (e.spec ? castSpec16(o, e.spec) : e.filter === 'any' || (!isLand(o) && (e.filter === 'nonland' || !isCreature(o))));
       const cands = v.hand.filter(ok);
       log(state, `${v.name} rivela la mano: ${v.hand.map((o) => o.card.name).join(', ') || 'vuota'}.`, target.id);
       if (!cands.length) return true;
@@ -4591,6 +4605,7 @@ function declareAttackers(state: GameState, player: PlayerId, attacks: Attack[])
   emptyPools(state);
   if (!attacks.length) {
     state.step = 'main2';
+    main2_21(state);
     return;
   }
   attacked11(state, player, attacks);
@@ -6003,10 +6018,12 @@ function resolveC9(state: GameState, player: PlayerId, source: CardObject, e: Ef
     case 'may':
     case 'payMay': {
       const n = e.id === 'payMay' ? e.n ?? 1 : 0;
+      if (e.s === 'once21' && bag(source).do21 === state.turn) return true;
       if (human) {
-        askChoice(state, player, source, { kind: 'yesno', perm: source.id, why: 'may', cost: n, effects: e.inner }, n ? `${source.card.name}: paghi {${n}}?` : `${source.card.name}: vuoi farlo?`);
+        askChoice(state, player, source, { kind: 'yesno', perm: source.id, why: 'may', cost: n, effects: e.inner, ...(e.s === 'once21' && { other: 21 }) }, n ? `${source.card.name}: paghi {${n}}?` : `${source.card.name}: vuoi farlo? (una volta per turno)`.replace(/ \(una volta per turno\)$/, e.s === 'once21' ? ' (una volta per turno)' : ''));
         return true;
       }
+      if (e.s === 'once21') bag(source).do21 = state.turn;
       if (n) {
         const plan = planPayment(state, player, { generic: n, pips: [] });
         if (!plan) return true;
@@ -14486,6 +14503,23 @@ function addCost19(state: GameState, player: PlayerId, obj: CardObject, chosen20
 }
 
 function resolveOpt19(state: GameState, player: PlayerId, c: Choice & { kind: 'opt' }, picks: number[], ids: number[], src?: CardObject): boolean {
+  if (c.why === 'topIf21' && src) {
+    const o = state.players[player].library[0];
+    const opts = String(bag(src).top21 ?? '').split(',');
+    if (o && o.id === ids[0]) top21Do(state, player, o, opts[picks[0] ?? 1] ?? 'none');
+    return true;
+  }
+  if (c.why === 'revU21') {
+    const q = state.players[ids[1] ?? player];
+    const o = q?.exile.find((x) => x.id === ids[0]);
+    if (!o || !q) return true;
+    q.exile.splice(q.exile.indexOf(o), 1);
+    if (picks[0] === 0 && castFreeAsAbility(state, player, o, src?.card.name ?? 'Rivelare')) return true;
+    if (c.n === 1) state.players[o.owner].graveyard.push(o);
+    else if (c.n === 2) q.exile.push(o);
+    else q.library.push(o);
+    return true;
+  }
   if (c.why === 'lt21') {
     const x = state.battlefield.find((y) => y.obj.id === ids[0]);
     const opt = c.options[picks[0] ?? -1];
@@ -14817,6 +14851,73 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       if (x && (x.counters ?? 0) < 0) {
         x.counters = 0;
         log(state, `${nm(state, x.obj)} perde tutti i segnalini -1/-1.`, player);
+      }
+      return true;
+    }
+    case 'topIf21': {
+      const d = JSON.parse(e.s ?? '{}') as { spec: string; a: string; b: string; am: boolean; bm: boolean; dont: boolean };
+      const p = state.players[player];
+      const o = p.library[0];
+      if (!o) return true;
+      const hit = castSpec16(o, d.spec);
+      log(state, `${p.name} rivela ${o.card.name} dalla cima del grimorio.`, player);
+      const first = hit ? d.a : d.b;
+      const may = hit ? d.am : d.bm;
+      const alt = hit && d.am && d.dont ? d.b : 'none';
+      if (first === 'none') return true;
+      if (!may) {
+        top21Do(state, player, o, first);
+        return true;
+      }
+      const lab = (k: string) => ({ bf: 'Mettila sul campo', bfT: 'Mettila sul campo TAPpata', hand: 'Prendila in mano', grave: 'Mettila nel cimitero', bottom: 'Mettila in fondo al grimorio', draw: 'Pesca una carta', none: 'Lasciala in cima' })[k] ?? k;
+      const opts = [first, alt === 'none' || alt === first ? 'none' : alt];
+      askOpt10(state, player, source, { why: 'topIf21', options: opts.map(lab), min: 1, max: 1, ai: [0], ids: [o.id] }, `${o.card.name}: cosa fai?`);
+      bag(source).top21 = opts.join(',') as never;
+      return true;
+    }
+    case 'coin21': {
+      const r = rng(state);
+      COIN21 = r.next() < 0.5 ? 1 : 0;
+      saveRng(state, r);
+      log(state, `${state.players[player].name} lancia una moneta e ${COIN21 ? 'vince' : 'perde'} il lancio.`, player);
+      return true;
+    }
+    case 'coinIf21':
+      if (COIN21 !== e.n) SKIP19 = Number(e.m);
+      return true;
+    case 'revU21': {
+      const d = JSON.parse(e.s ?? '{}') as { spec: string; n: number; dest: string; rest: string; v: string };
+      const pid = target?.kind === 'player' ? target.id : e.n === 1 ? item?.subjectPlayer : player;
+      if (pid === undefined) return true;
+      const q = state.players[pid];
+      const hits: CardObject[] = [];
+      const rest: CardObject[] = [];
+      const spec = d.spec.replace(/^(?:a|an) /, '');
+      while (q.library.length && hits.length < d.n) {
+        const o = q.library.shift()!;
+        (castSpec16(o, spec) ? hits : rest).push(o);
+      }
+      log(state, `${q.name} ${d.v === 'exile' ? 'esilia' : 'rivela'} ${hits.length + rest.length} carte dalla cima del grimorio${hits.length ? `: trova ${hits.map((o) => o.card.name).join(', ')}` : ' senza trovare nulla'}.`, player);
+      const restTo = (cs: CardObject[]) => {
+        if (d.rest === 'grave') for (const o of cs) state.players[o.owner].graveyard.push(o);
+        else if (d.rest === 'exile') for (const o of cs) state.players[o.owner].exile.push(o);
+        else state.players[pid].library.push(...rng(state).shuffle(cs));
+      };
+      restTo(rest);
+      for (const o of hits) {
+        if (d.dest === 'hand') {
+          state.players[player].hand.push(o);
+        } else if (d.dest.startsWith('bf')) {
+          const x = enterBattlefield(state, o, d.dest.endsWith('C') || pid === player ? player : pid);
+          if (d.dest.startsWith('bfT')) x.tapped = true;
+        } else if (d.dest === 'cast') {
+          if (isLand(o) || isType(o, 'Aura')) {
+            restTo([o]);
+            continue;
+          }
+          q.exile.push(o);
+          askOpt10(state, player, source, { why: 'revU21', options: [`Lancia ${o.card.name} gratis`, 'Non lanciarla'], min: 1, max: 1, ai: [isPlayable(o.card) ? 0 : 1], ids: [o.id, pid], n: d.rest === 'grave' ? 1 : d.rest === 'exile' ? 2 : 0 }, `lanci ${o.card.name} senza pagarne il costo?`);
+        }
       }
       return true;
     }
@@ -15435,11 +15536,39 @@ function plDealt21(state: GameState, srcObj: CardObject, srcCtl: PlayerId, pid: 
       if (t.event !== 'plDealt21') continue;
       const d = t.filter?.w16?.pd21;
       if (!d) continue;
-      if (d.who === 'you' ? pid !== x.controller : pid === x.controller) continue;
+      if (d.who !== 'any' && (d.who === 'you' ? pid !== x.controller : pid === x.controller)) continue;
       if (d.combat !== undefined && d.combat !== !!COMBAT_DMG) continue;
       if (d.src && (d.src === 'you') !== (srcCtl === x.controller)) continue;
       if (d.cr && !(findPerm(state, srcObj.id) && isCreature(srcObj))) continue;
       pushStack(state, { id: state.nextId++, kind: 'trigger', source: x.obj, controller: x.controller, effects: t.effects, text: t.text, ...(t.modal && { modal: t.modal }), subjectPlayer: pid, amount: AMT17, ...(!t.supported && { unsupported: true }) });
     }
   }
+}
+
+/** Ondata 21: "all'inizio della tua seconda fase principale" e "di ogni fase principale postcombattimento". */
+function main2_21(state: GameState) {
+  fireTriggers(state, 'main2_21', state.battlefield.filter((x) => x.controller === state.active));
+  fireTriggers(state, 'anyMain2_21', [...state.battlefield], undefined, state.active);
+}
+
+const UNT21: Permanent[] = [];
+let COIN21 = 0;
+
+/** Ondata 21: sposta la carta in cima al grimorio dove dice top21. */
+function top21Do(state: GameState, player: PlayerId, o: CardObject, k: string) {
+  const p = state.players[player];
+  if (p.library[0] !== o || k === 'none') return;
+  if (k === 'draw') {
+    drawCards(state, player, 1);
+    return;
+  }
+  p.library.shift();
+  if (k === 'hand') p.hand.push(o);
+  else if (k === 'grave') p.graveyard.push(o);
+  else if (k === 'bottom') p.library.push(o);
+  else {
+    const x = enterBattlefield(state, o, player);
+    if (k === 'bfT') x.tapped = true;
+  }
+  log(state, `${o.card.name}: ${({ hand: 'in mano', grave: 'nel cimitero', bottom: 'in fondo al grimorio', bf: 'sul campo', bfT: 'sul campo TAPpata' } as Record<string, string>)[k] ?? k}.`, player);
 }

@@ -536,7 +536,7 @@ export type Effect =
   /** Segnalini storditore: la prossima volta che si STAPperebbe, toglie un segnalino invece. */
   | { kind: 'stun'; target: PermanentFilter; n: number; same?: boolean }
   /** "Target opponent reveals their hand. You choose a nonland card from it. That player discards that card." */
-  | { kind: 'chooseDiscard'; filter: 'nonland' | 'any' | 'noncreature, nonland' }
+  | { kind: 'chooseDiscard'; filter: 'nonland' | 'any' | 'noncreature, nonland'; spec?: string; to?: 'opponent' }
   /** Ondata 9: cerca nel grimorio N carte con filtro, verso una destinazione. */
   | { kind: 'search'; n: number; filter: string; dest: 'hand' | 'battlefield' | 'top' | 'graveyard'; tapped?: boolean; maxMv?: number; upTo?: boolean; reveal?: boolean; s?: string }
   /** Il controllore dell'ultimo bersaglio crea una pedina (o dei Tesori), o può cercare una terra base. */
@@ -551,7 +551,7 @@ export type Effect =
 /** Quando si innesca un'abilità. */
 export type TriggerEvent =
   /** Ondata 20: inizio di ogni combattimento, tua fase di acquisizione. */
-  | 'anyCombat20' | 'yourDraw20' | 'enchDmg20' | 'enchCDmg20' | 'enchTapped20' | 'unlock20' | 'fullUnlock20' | 'expend20' | 'xform20' | 'dayChange20' | 'permLeaves20' | 'enchLeaves20' | 'plDealt21'
+  | 'anyCombat20' | 'yourDraw20' | 'enchDmg20' | 'enchCDmg20' | 'enchTapped20' | 'unlock20' | 'fullUnlock20' | 'expend20' | 'xform20' | 'dayChange20' | 'permLeaves20' | 'enchLeaves20' | 'plDealt21' | 'oppCombat21' | 'oppDraw21' | 'main2_21' | 'anyMain2_21' | 'anyMain1_21' | 'enchCtlUp21' | 'enchCtlEnd21' | 'enchCtlDraw21' | 'epEnd21' | 'epDraw21' | 'monEnd21' | 'untapSelf21'
   | 'etb' | 'dies' | 'attacks' | 'upkeep' | 'endStep' | 'combatDamagePlayer'
   /** Eventi su altri oggetti: una terra entra, lanci una magia, una creatura muore o entra. */
   | 'landfall' | 'cast' | 'creatureDies' | 'creatureEtb'
@@ -1418,6 +1418,13 @@ function parseEffectMore(s: string): Effect[] | undefined {
   }
   if ((m = /^Target (?:opponent|player) reveals (?:their|his or her) hand\. You choose an? (nonland|noncreature, nonland)? ?card from it\. That player discards that card$/.exec(s))) {
     return [{ kind: 'chooseDiscard', filter: (m[1] ?? 'any') as 'nonland' }];
+  }
+  // Ondata 21: la stessa cosa con una descrizione qualsiasi ("creature", "artifact or creature", "nonland card with mana value 3 or less").
+  if ((m = /^Target (opponent|player) reveals (?:their|his or her) hand\. You choose (?:a|an) (.+?) card(?: from it)?( with mana value \d+ or (?:less|greater))?(?: from it)?\. (?:That player|They) discards? that card$/.exec(s)) && spec16Ok(m[2] + (m[3] ?? ''))) {
+    return [{ kind: 'chooseDiscard', filter: 'any', spec: m[2] + (m[3] ?? ''), ...(m[1] === 'opponent' && { to: 'opponent' as const }) }];
+  }
+  if ((m = /^Target (opponent|player) reveals (?:their|his or her) hand\. You choose a card from it( with mana value \d+ or (?:less|greater))\. (?:That player|They) discards? that card$/.exec(s))) {
+    return [{ kind: 'chooseDiscard', filter: 'any', spec: m[2].trim(), ...(m[1] === 'opponent' && { to: 'opponent' as const }) }];
   }
   // Pedine con più colori o "per ogni…" / "dove X è…".
   const tok = new RegExp(`^Create (${NUM_RE.slice(1, -1)}|X) (\\d+)/(\\d+) ([a-z ,]+?) ((?:[A-Z][a-z]+ ?)+) (?:artifact )?creature tokens?(?: with ([a-z ,]+?))?(?: for each (.+?)|, where X is (.+?))?$`).exec(s);
@@ -4510,7 +4517,7 @@ export interface Watch16 {
   expend20?: number;
   firstLoss20?: boolean;
   /** Ondata 21: un giocatore riceve danno (chi, da combattimento o no, fonte). */
-  pd21?: { who: 'you' | 'opp'; combat?: boolean; src?: 'opp' | 'you'; cr?: boolean };
+  pd21?: { who: 'you' | 'opp' | 'any'; combat?: boolean; src?: 'opp' | 'you'; cr?: boolean };
   fromGy20?: boolean;
   /** Bersagliato: chi viene bersagliato, da chi, solo magie, solo la prima volta nel turno. */
   who18?: 'self' | 'ench' | 'yourCreature' | 'yourPerm' | 'anyCreature' | 'youOrPerm';
@@ -4577,7 +4584,7 @@ const HEADS16: [RegExp, (m: RegExpExecArray) => { events: TriggerEvent[]; filter
   [/^Whenever (a|an) (.+?) player sacrifices (?:a|an) (.+)$/, () => undefined],
   [/^Whenever a player sacrifices (?:a|an) (.+)$/, (m) => (spec16Ok(m[1]) ? { events: ['sacrifice'], filter: { whose: 'any', w16: { spec: m[1] } } } : undefined)],
   [/^Whenever an opponent sacrifices (?:a|an) (.+)$/, (m) => (spec16Ok(m[1]) ? { events: ['sacrifice'], filter: { whose: 'opponent', w16: { spec: m[1] } } } : undefined)],
-  [/^Whenever (an opponent|a player) is dealt (noncombat |combat )?damage$/, (m) => ({ events: ['plDealt21'], filter: { whose: 'any', w16: { pd21: { who: m[1] === 'a player' ? 'opp' : 'opp', ...(m[2] && { combat: m[2] === 'combat ' }) } } } })],
+  [/^Whenever (an opponent|a player) is dealt (noncombat |combat )?damage$/, (m) => ({ events: ['plDealt21'], filter: { whose: 'any', w16: { pd21: { who: m[1] === 'a player' ? 'any' : 'opp', ...(m[2] && { combat: m[2] === 'combat ' }) } } } })],
   [/^Whenever a source (an opponent|you) controls? deals (noncombat |combat )?damage to (you|an opponent)$/, (m) => ({ events: ['plDealt21'], filter: { whose: 'any', w16: { pd21: { who: m[3] === 'you' ? 'you' : 'opp', src: m[1] === 'you' ? 'you' : 'opp', ...(m[2] && { combat: m[2] === 'combat ' }) } } } })],
   [/^Whenever a creature (?:an opponent controls )?deals combat damage to you$/, () => ({ events: ['plDealt21'], filter: { whose: 'any', w16: { pd21: { who: 'you', combat: true, cr: true } } } })],
   [/^Whenever you lose life for the first time each turn$/, () => ({ events: ['loseLife'], filter: { whose: 'you', w16: { firstLoss20: true } } })],
@@ -4602,6 +4609,19 @@ const HEADS16: [RegExp, (m: RegExpExecArray) => { events: TriggerEvent[]; filter
   [/^Whenever (a|an|another) (.+?) attacks$/, (m) => (spec16Ok(m[2]) && !/~|\b(?:you|opponent|player)\b/.test(m[2]) && /creature|^[A-Z]/.test(m[2]) ? { events: ['creatureAttacks'], filter: { whose: 'any', ...(m[1] === 'another' && { other: true }), w16: { spec: m[2] } } } : undefined)],
   [/^Whenever you commit a crime$/, () => ({ events: ['crime18'] })],
   [/^At the beginning of each player's draw step$/, () => ({ events: ['eachDrawStep'] })],
+  [/^At the beginning of combat on each player's turn$/, () => ({ events: ['anyCombat20'] })],
+  [/^At the beginning of combat on each opponent's turn$/, () => ({ events: ['oppCombat21'] })],
+  [/^At the beginning of each (?:opponent's|other player's) draw step$/, () => ({ events: ['oppDraw21'] })],
+  [/^At the beginning of (?:each of )?your (?:postcombat|second) main phases?$/, () => ({ events: ['main2_21'] })],
+  [/^At the beginning of each of your main phases$/, () => ({ events: ['firstMain', 'main2_21'] })],
+  [/^At the beginning of each postcombat main phase$/, () => ({ events: ['anyMain2_21'] })],
+  [/^At the beginning of each player's (?:first|precombat) main phase$/, () => ({ events: ['anyMain1_21'] })],
+  [/^At the beginning of the upkeep of enchanted (?:creature|permanent|land|artifact|enchantment)'s controller$/, () => ({ events: ['enchCtlUp21'] })],
+  [/^At the beginning of the end step of enchanted (?:creature|permanent|land|artifact)'s controller$/, () => ({ events: ['enchCtlEnd21'] })],
+  [/^At the beginning of the draw step of enchanted (?:creature|permanent|land|artifact)'s controller$/, () => ({ events: ['enchCtlDraw21'] })],
+  [/^At the beginning of enchanted (?:player|opponent)'s end step$/, () => ({ events: ['epEnd21'] })],
+  [/^At the beginning of enchanted player's draw step$/, () => ({ events: ['epDraw21'] })],
+  [/^At the beginning of the monarch's end step$/, () => ({ events: ['monEnd21'] })],
   [/^Whenever ~ deals combat damage to a player or planeswalker$/, () => ({ events: ['combatDamagePlayer', 'dmgPw18'] })],
   [/^Whenever you cast a kicked spell$/, () => ({ events: ['cast'], filter: { whose: 'you', w16: { kicked18: true } } })],
   [/^Whenever (a|another) (.+?) you control explores$/, (m) => (spec16Ok(m[2]) ? { events: ['explores18'], filter: { whose: 'you', ...(m[1] === 'another' && { other: true }), w16: { spec: m[2] } } } : undefined)],
@@ -4652,6 +4672,7 @@ const HEADS16: [RegExp, (m: RegExpExecArray) => { events: TriggerEvent[]; filter
   [/^Whenever ~ deals damage$/, () => ({ events: ['dmgAny16'] })],
   [/^Whenever ~ deals combat damage$/, () => ({ events: ['dmgCombat16'] })],
   [/^Whenever ~ becomes tapped$/, () => ({ events: ['becomesTapped'] })],
+  [/^(?:Inspired — )?Whenever ~ becomes untapped$/, () => ({ events: ['untapSelf21'] })],
   [/^When you cycle ~$/, () => ({ events: ['cycled16'] })],
   [/^When you cycle or discard ~$/, () => ({ events: ['cycled16'] })],
   [/^Whenever one or more \+1\/\+1 counters are put on ~$/, () => ({ events: ['counters16'] })],
@@ -4765,6 +4786,17 @@ function tail16(script: CardScript, line: string, isSpell: boolean): boolean {
     }
   }
   // "This ability triggers only once each turn."
+  // Ondata 21: "…, you may X. Do this only once each turn." = il "puoi" vale una volta per turno.
+  if ((m = /^(.+)\. Do this only once each turn$/.exec(line)) && !isSpell) {
+    const s = sub16(m[1], false);
+    const t = s && s.triggers.length === 1 && !s.activated.length ? s.triggers[0] : undefined;
+    if (t && t.supported !== false && t.effects.some((e) => e.kind === 'c9' && e.id === 'may')) {
+      const effects = t.effects.map((e) => (e.kind === 'c9' && e.id === 'may' ? { ...e, s: 'once21' } : e));
+      script.triggers.push({ ...t, effects, text: line });
+      if (t.event === 'etb') script.etbEffects.push(...effects);
+      return true;
+    }
+  }
   if ((m = /^(.+)\. This ability triggers only once each turn$/.exec(line)) && !isSpell) {
     const s = sub16(m[1], false) ?? (/^Whenever [^,]*\bone or more\b/.test(m[1]) ? sub16(once20(m[1]), false) : undefined);
     if (s && s.triggers.length === 1 && !s.activated.length) {
@@ -5953,6 +5985,29 @@ function parse19b(s: string): Effect[] | undefined {
     if (base) return [...base, C9('final21', { m: /^Return ~ /.test(m[1]) ? 1 : 2 })];
   }
   if ((m = /^Target (player|opponent) mills half their library, rounded (down|up)$/.exec(s))) return [C9('millHalf21', { target: m[1] as 'player' | 'opponent', m: m[2] === 'up' ? 1 : 0 })];
+  // Ondata 21: "Reveal/Exile cards from the top of your library until you reveal a X card. Put that card …".
+  if ((m = /^(You may |Target opponent |Target player |That player )?(reveal|exile)s? cards from the top of (?:your|their) library until (?:you|they) (?:reveal|exile) (a|an|two|three) (.+?) cards?( with mana value \d+ or (?:less|greater))?\. (.+?)\.?$/i.exec(s))) {
+    const spec = m[4] + (m[5] ?? '');
+    const t = m[6];
+    const who = !m[1] ? 'you' : /^Target opponent/.test(m[1]) ? 'opponent' : /^Target player/.test(m[1]) ? 'player' : /^That player/.test(m[1]) ? 'that' : 'you';
+    let dest = '';
+    let rest = '';
+    let r2: RegExpExecArray | null;
+    if ((r2 = /^(?:You )?[Pp]ut (?:that card|those cards|those land cards|it) (into your hand|onto the battlefield(?: tapped)?(?: under your control)?) and (?:put )?(?:the rest|all other cards revealed this way)(?: of the revealed cards)? (on the bottom of (?:your|their) library in (?:a random|any) order|into (?:your|their) graveyard)$/.exec(t))) {
+      dest = /hand/.test(r2[1]) ? 'hand' : /tapped/.test(r2[1]) ? 'bfT' : 'bf';
+      if (/under your control/.test(r2[1])) dest += 'C';
+      rest = /graveyard/.test(r2[2]) ? 'grave' : 'bottom';
+    } else if ((r2 = /^You may cast (?:that card|it) without paying its mana cost(?:\. (?:Then )?(?:put|that player puts|they put) (?:all revealed cards not cast this way|the exiled cards that weren't cast this way|each other card exiled this way|the rest|all other cards revealed this way) on the bottom of (?:your|their) library in a random order)?$/.exec(t))) {
+      dest = 'cast';
+      rest = /bottom/.test(t) ? 'bottom' : m[2].toLowerCase() === 'exile' ? 'exile' : '';
+    }
+    const n = num(m[3] === 'an' ? 'a' : m[3]);
+    if (dest && rest && spec16Ok(spec.replace(/^(?:a|an) /, '')) && !(who === 'you' && m[2].toLowerCase() === 'exile' && /^(?:hand|bf)/.test(dest) && false)) {
+      const d = JSON.stringify({ spec, n, dest, rest, v: m[2].toLowerCase() });
+      const e = who === 'opponent' || who === 'player' ? C9('revU21', { s: d, target: who }) : C9('revU21', { s: d, ...(who === 'that' && { n: 1 }) });
+      return m[1] === 'You may ' ? [C9('may', { inner: [e] })] : [e];
+    }
+  }
   if (/^Double target creature's power until end of turn$/.test(s)) return [C9('dblPow21', { target: 'creature' })];
   if ((m = /^(Create .+? creature tokens?) with (toxic|bushido) (\d+)(?: and "([^"]+)")?$/.exec(s))) {
     const r = parseEffectSentence(m[1]);
@@ -5996,6 +6051,27 @@ function parse19b(s: string): Effect[] | undefined {
   if ((m = /^Target (player|opponent) skips their next turn$/.exec(s))) return [C9('skip20', { target: m[1] as 'player' | 'opponent' })];
   if ((m = /^Exile ~\. Return (?:it|~) to the battlefield under (its owner's|your) control at the beginning of the next end step$/.exec(s))) return [C9('exSelf20'), C9('retSelf20', { m: m[1] === 'your' ? 1 : 0 })];
   if (/^Exile ~, then return (?:it|that card|~) to the battlefield (?:tapped )?under (?:its owner's|your) control$/.test(s)) return [C9('flkSelf20', { s: / tapped /.test(s) ? 't' : '' })];
+  // Ondata 21: "Reveal/Look at the top card of your library. If it's a X card, [you may] A. Otherwise / If you don't …, [you may] B."
+  if ((m = /^(?:Reveal|Look at) the top card of your library\. If it's (?:a|an) (.+?) card, (you may )?(?:reveal it and )?(.+?)(?:\. (Otherwise|If you don't put (?:it|that card|the card) (?:into your hand|onto the battlefield)), (you may )?(.+?))?\.?$/.exec(s)) && spec16Ok(m[1])) {
+    const a = top21(m[3]);
+    const b = m[6] ? top21(m[6]) : 'none';
+    if (a && b) return [C9('topIf21', { s: JSON.stringify({ spec: m[1], a, b, am: !!m[2], bm: !!m[5], dont: !!m[4] && m[4] !== 'Otherwise' }) })];
+  }
+  // Ondata 21: "Flip a coin. If you win the flip, A. If you lose the flip, B."
+  if ((m = /^[Ff]lip a coin\. If you (win|lose) the flip, (.+?)(?:\. If you (win|lose) the flip, (.+?))?\.?$/s.exec(s)) && (!m[3] || m[3] !== m[1])) {
+    const a = parseEffects(`${cap(m[2])}.`);
+    const b = m[4] ? parseEffects(`${cap(m[4])}.`) : [];
+    if (a?.length && b) {
+      const out: Effect[] = [C9('coin21'), C9('coinIf21', { n: m[1] === 'win' ? 1 : 0, m: a.length }), ...a];
+      if (b.length) out.push(C9('coinIf21', { n: m[3] === 'win' ? 1 : 0, m: b.length }), ...b);
+      return out;
+    }
+  }
+  // Ondata 21: "copy that spell" negli inneschi di lancio (la magia dell'evento).
+  if ((m = /^[Cc]opy (?:that spell|it|the spell|that spell or ability)( twice| an additional time| three times)?(?:\. You may choose new targets for the cop(?:y|ies))?$/.exec(s))) {
+    const k = m[1] === ' twice' ? 2 : m[1] === ' three times' ? 3 : 1;
+    return Array.from({ length: k }, () => C9('copySpellCast11'));
+  }
   // Ondata 20: copie di magie descritte.
   if ((m = /^Copy target ([a-z ,]*?)spell(?: you control)?( twice)?(?:\. You may choose new targets for the cop(?:y|ies))?$/.exec(s))) {
     const sp = m[1].trim().replace(/,? or /g, ' or ').replace(/, /g, ' or ');
@@ -6208,3 +6284,14 @@ function kwq20(text: string): { kws: Keyword[]; grants: string[] } | undefined {
 
 /** Ondata 20: una riga di parola chiave ("Ward {2}", "Afflict 2", "Protection from creatures"): senza punto finale. */
 export const KWLINE20 = /^(?:Ward|Afflict|Annihilator|Bushido|Toxic|Rampage|Flanking|Dethrone|Exalted|Myriad|Banding|Fading|Vanishing|Protection from|Hexproof from|Mobilize|Modular|Afterlife|Renown|Frenzy|Training|Battle cry)\b(?:[^.]*)$/;
+
+/** Ondata 21: dove va la carta in cima ("put it onto the battlefield tapped", "put that card into your hand", "draw a card"). */
+function top21(x: string): string | undefined {
+  if (/^put (?:it|that card) onto the battlefield$/.test(x)) return 'bf';
+  if (/^put (?:it|that card) onto the battlefield tapped$/.test(x)) return 'bfT';
+  if (/^put (?:it|that card) into your hand$/.test(x)) return 'hand';
+  if (/^put (?:it|that card) into your graveyard$/.test(x)) return 'grave';
+  if (/^put (?:it|that card) on the bottom of your library$/.test(x)) return 'bottom';
+  if (/^draw a card$/.test(x)) return 'draw';
+  return undefined;
+}
