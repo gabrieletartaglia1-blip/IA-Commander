@@ -551,7 +551,7 @@ export type Effect =
 /** Quando si innesca un'abilità. */
 export type TriggerEvent =
   /** Ondata 20: inizio di ogni combattimento, tua fase di acquisizione. */
-  | 'anyCombat20' | 'yourDraw20' | 'enchDmg20' | 'enchCDmg20' | 'enchTapped20' | 'unlock20' | 'fullUnlock20' | 'expend20' | 'xform20' | 'dayChange20' | 'permLeaves20' | 'enchLeaves20'
+  | 'anyCombat20' | 'yourDraw20' | 'enchDmg20' | 'enchCDmg20' | 'enchTapped20' | 'unlock20' | 'fullUnlock20' | 'expend20' | 'xform20' | 'dayChange20' | 'permLeaves20' | 'enchLeaves20' | 'plDealt21'
   | 'etb' | 'dies' | 'attacks' | 'upkeep' | 'endStep' | 'combatDamagePlayer'
   /** Eventi su altri oggetti: una terra entra, lanci una magia, una creatura muore o entra. */
   | 'landfall' | 'cast' | 'creatureDies' | 'creatureEtb'
@@ -4509,6 +4509,8 @@ export interface Watch16 {
   firstGain20?: boolean;
   expend20?: number;
   firstLoss20?: boolean;
+  /** Ondata 21: un giocatore riceve danno (chi, da combattimento o no, fonte). */
+  pd21?: { who: 'you' | 'opp'; combat?: boolean; src?: 'opp' | 'you'; cr?: boolean };
   fromGy20?: boolean;
   /** Bersagliato: chi viene bersagliato, da chi, solo magie, solo la prima volta nel turno. */
   who18?: 'self' | 'ench' | 'yourCreature' | 'yourPerm' | 'anyCreature' | 'youOrPerm';
@@ -4568,6 +4570,16 @@ const HEADS16: [RegExp, (m: RegExpExecArray) => { events: TriggerEvent[]; filter
   [/^At the beginning of each combat$/, () => ({ events: ['anyCombat20'] })],
   [/^When you unlock this door$/, () => ({ events: ['unlock20'] })],
   [/^Whenever day becomes night or night becomes day$/, () => ({ events: ['dayChange20'] })],
+  [/^When(?:ever)? ~ enter$/, () => ({ events: ['etb'] })],
+  [/^Whenever ~ enter or attack$/, () => ({ events: ['etb', 'attacks'] })],
+  [/^When you cast a spell$/, () => ({ events: ['cast'], filter: { whose: 'you' } })],
+  [/^Whenever you scry or surveil$/, () => ({ events: ['scry17', 'surveil17'] })],
+  [/^Whenever (a|an) (.+?) player sacrifices (?:a|an) (.+)$/, () => undefined],
+  [/^Whenever a player sacrifices (?:a|an) (.+)$/, (m) => (spec16Ok(m[1]) ? { events: ['sacrifice'], filter: { whose: 'any', w16: { spec: m[1] } } } : undefined)],
+  [/^Whenever an opponent sacrifices (?:a|an) (.+)$/, (m) => (spec16Ok(m[1]) ? { events: ['sacrifice'], filter: { whose: 'opponent', w16: { spec: m[1] } } } : undefined)],
+  [/^Whenever (an opponent|a player) is dealt (noncombat |combat )?damage$/, (m) => ({ events: ['plDealt21'], filter: { whose: 'any', w16: { pd21: { who: m[1] === 'a player' ? 'opp' : 'opp', ...(m[2] && { combat: m[2] === 'combat ' }) } } } })],
+  [/^Whenever a source (an opponent|you) controls? deals (noncombat |combat )?damage to (you|an opponent)$/, (m) => ({ events: ['plDealt21'], filter: { whose: 'any', w16: { pd21: { who: m[3] === 'you' ? 'you' : 'opp', src: m[1] === 'you' ? 'you' : 'opp', ...(m[2] && { combat: m[2] === 'combat ' }) } } } })],
+  [/^Whenever a creature (?:an opponent controls )?deals combat damage to you$/, () => ({ events: ['plDealt21'], filter: { whose: 'any', w16: { pd21: { who: 'you', combat: true, cr: true } } } })],
   [/^Whenever you lose life for the first time each turn$/, () => ({ events: ['loseLife'], filter: { whose: 'you', w16: { firstLoss20: true } } })],
   [/^Whenever you cast a spell from your graveyard$/, () => ({ events: ['cast'], filter: { whose: 'you', w16: { fromGy20: true } } })],
   [/^Whenever you sacrifice (a|an|another) (.+?)$/, (m) => (spec16Ok(m[2]) ? { events: ['sacrifice'], filter: { whose: 'you', ...(m[1] === 'another' && { other: true }), w16: { spec: m[2] } } } : undefined)],

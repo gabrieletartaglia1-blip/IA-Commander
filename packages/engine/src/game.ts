@@ -12319,6 +12319,7 @@ function dmg16(state: GameState, source: CardObject, target: TargetRef, n: numbe
 }
 function dmg16b(state: GameState, source: CardObject, target: TargetRef, n: number) {
   const sp = findPerm(state, source.id);
+  if (target.kind === 'player') plDealt21(state, source, sp?.controller ?? (state.stack.find((i) => i.source?.id === source.id)?.controller ?? source.owner), target.id);
   if (sp) {
     const att = state.battlefield.filter((a) => a.attachedTo === sp.obj.id);
     fireTriggers(state, 'enchDmg20', att);
@@ -15424,4 +15425,21 @@ function lockUntap21(state: GameState, perm: Permanent): boolean {
   const on = !!src && (l.k === 'tapped' ? src.tapped && src.controller === l.ctl : src.controller === l.ctl);
   if (!on) delete perm.obj.x11!.lock21;
   return on;
+}
+
+/** Ondata 21: "Whenever an opponent is dealt noncombat damage", "Whenever a source an opponent controls deals damage to you". */
+function plDealt21(state: GameState, srcObj: CardObject, srcCtl: PlayerId, pid: PlayerId) {
+  for (const x of state.battlefield) {
+    if (x.obj.token || x.obj.faceDown) continue;
+    for (const t of scriptFor(x.obj.card).triggers) {
+      if (t.event !== 'plDealt21') continue;
+      const d = t.filter?.w16?.pd21;
+      if (!d) continue;
+      if (d.who === 'you' ? pid !== x.controller : pid === x.controller) continue;
+      if (d.combat !== undefined && d.combat !== !!COMBAT_DMG) continue;
+      if (d.src && (d.src === 'you') !== (srcCtl === x.controller)) continue;
+      if (d.cr && !(findPerm(state, srcObj.id) && isCreature(srcObj))) continue;
+      pushStack(state, { id: state.nextId++, kind: 'trigger', source: x.obj, controller: x.controller, effects: t.effects, text: t.text, ...(t.modal && { modal: t.modal }), subjectPlayer: pid, amount: AMT17, ...(!t.supported && { unsupported: true }) });
+    }
+  }
 }
