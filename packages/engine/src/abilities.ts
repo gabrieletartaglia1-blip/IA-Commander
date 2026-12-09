@@ -1156,6 +1156,18 @@ export function parseEffectSentence(sentence: string): Effect[] | undefined {
       const r = parseEffectSentence(`${d[0]} deals X damage to ${d[1]}, where X is ${d[2]}`);
       if (r) return r;
     }
+    // Ondata 21: "Draw cards equal to …", "Put a number of +1/+1 counters on … equal to …", "Create a number of … tokens equal to …".
+    if (!/\bX\b|, where/.test(t)) {
+      const rw = t
+        .replace(/^(Draw|You draw|Target player draws|That player draws|Mill|Target player mills|Each opponent mills) cards equal to (.+)$/, (_a, v: string, n: string) => `${v} X cards, where X is ${n}`)
+        .replace(/^Put a number of (\+1\/\+1|[a-z]+) counters on (.+?) equal to (.+)$/, 'Put X $1 counters on $2, where X is $3')
+        .replace(/^Create a number of (.+?) tokens equal to (.+)$/, 'Create X $1 tokens, where X is $2')
+        .replace(/^Scry X, where/, 'Scry X, where');
+      if (rw !== t) {
+        const r = parseEffectSentence(rw);
+        if (r) return r;
+      }
+    }
     const l1 = /^(Target (?:player|opponent)|Each opponent|That player|You) (gains?|loses?) life equal to (.+)$/.exec(t);
     if (l1 && !/\bX\b/.test(t)) {
       const r = parseEffectSentence(`${l1[1]} ${l1[2]} X life, where X is ${l1[3]}`);
@@ -1906,6 +1918,15 @@ export function parseEffects(text: string): Effect[] | undefined {
     if (/^You may choose new targets for the cop(?:y|ies)\.?$/.test(s) && out.some((x) => x.kind === 'c9' && /^copy/.test(x.id))) {
       prevS = s;
       continue;
+    }
+    // Ondata 21: le pedine appena create ("That token gains haste", "Sacrifice them at the beginning of the next end step").
+    if (/\b[Cc]reate\b/.test(sentences.slice(0, sentences.indexOf(s)).join(' '))) {
+      const nt = /^(?:That token gains|Those tokens gain|They gain|It gains) haste(?: until end of turn)?\.?$/.test(s) ? 'haste' : /^(Exile|Sacrifice) (?:it|them|those tokens|that token|the tokens?) at the beginning of the next end step\.?$/.exec(s)?.[1];
+      if (nt) {
+        out.push(C9('newTok21', { s: nt.toLowerCase() }));
+        prevS = s;
+        continue;
+      }
     }
     prevS = s;
     const it = /^(?:It|That creature) (gets|gains) (.+)$/.exec(s.replace(/\.$/, ''));
@@ -5682,6 +5703,10 @@ export function cnt19(c0: string): { c: string; mul: number; plus: number } | un
     return { c: `dev20|${[m[1], m[2]].filter(Boolean).map((x) => L[x!]).join(',')}`, mul, plus };
   }
   if (c === "~'s power") return { c: 'selfPow19', mul, plus };
+  if ((m = /^(?:its|that creature's|that permanent's|that card's|the exiled card's|that spell's|the revealed card's|the returned creature's|the destroyed creature's|that artifact's) (power|toughness|mana value)$/.exec(c))) return { c: `obj21|${m[1] === 'power' ? 'pow' : m[1] === 'toughness' ? 'tgh' : 'mv'}`, mul, plus };
+  if ((m = /^the sacrificed (?:creature|artifact|permanent)'s (power|toughness|mana value)$/.exec(c))) return { c: `sac21|${m[1] === 'power' ? 'pow' : m[1] === 'toughness' ? 'tgh' : 'mv'}`, mul, plus };
+  if (c === 'the amount of life you gained this turn') return { c: 'gain21', mul, plus };
+  if (c === 'the number of attacking creatures') return { c: 'atk20|attacking', mul, plus };
   if (c === "~'s toughness") return { c: 'selfTgh19', mul, plus };
   if (/^(?:the number of )?creatures? that died this turn$/.test(c)) return { c: 'died20', mul, plus };
   if (c === 'the greatest power among creatures you control') return { c: 'gpow20', mul, plus };
@@ -6097,6 +6122,11 @@ function parse19b(s: string): Effect[] | undefined {
   if ((m = /^~ deals (\d+) damage to target creature\. Excess damage is dealt to that creature's controller instead$/.exec(s))) return [C9('excess21', { n: Number(m[1]), target: 'creature' })];
   if (/^Suspect (?:it|that creature)$/.test(s)) return [C9('suspect21')];
   if ((m = /^Suspect (?:up to one )?target (.+)$/.exec(s)) && filterFrom(m[1])) return [C9('suspect21', { target: filterFrom(m[1])! })];
+  if ((m = /^Create a token that's a copy of (?:(target|another target|up to one target|up to one other target) (.+)|that creature|it|that permanent|that artifact)$/.exec(s))) {
+    if (!m[1]) return [C9('cpTok21')];
+    const f = filterFrom(/another|other/.test(m[1]) ? `another ${m[2]}` : m[2]) ?? filterFrom(m[2]);
+    if (f) return [C9('cpTok21', { target: f })];
+  }
   // Ondata 21: "Flip a coin. If you win the flip, A. If you lose the flip, B."
   if ((m = /^[Ff]lip a coin\. If you (win|lose) the flip, (.+?)(?:\. If you (win|lose) the flip, (.+?))?\.?$/s.exec(s)) && (!m[3] || m[3] !== m[1])) {
     const a = parseEffects(`${cap(m[2])}.`);

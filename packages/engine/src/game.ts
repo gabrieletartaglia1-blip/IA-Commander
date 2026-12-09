@@ -919,7 +919,7 @@ function evalCount(state: GameState, player: PlayerId, c: string): number {
     const me = SRC17 ? findPerm(state, SRC17.id) : undefined;
     const lki = SRC17 ? LKI18.get(SRC17.id) : undefined;
     const mineCr = () => state.battlefield.filter((x) => x.controller === player && isCreature(x.obj));
-    const n = d.c.startsWith('dev20|') ? d.c.slice(6).split(',').reduce((t: number, k: string) => t + devotionTo(state, player, k), 0) : d.c.startsWith('atk20|') ? state.battlefield.filter((x) => isCreature(x.obj) && castSpec16(x.obj, d.c.slice(6))).length : d.c === 'gtgh20' ? Math.max(0, ...mineCr().map(toughness)) : d.c === 'tpow20' ? mineCr().reduce((t, x) => t + Math.max(0, power(x)), 0) : d.c === 'ttgh20' ? mineCr().reduce((t, x) => t + Math.max(0, toughness(x)), 0) : d.c === 'dnl20' ? new Set(state.battlefield.filter((x) => x.controller === player && isLand(x.obj)).map((x) => x.obj.card.name)).size : d.c.startsWith('mv20|') ? mv20(state, player, d.c.slice(5)) : d.c === 'died20' ? (st11(state).diedTurn16 === state.turn ? Number(st11(state).diedN20 ?? 0) : 0) : d.c === 'gpow20' ? Math.max(0, ...state.battlefield.filter((x) => x.controller === player && isCreature(x.obj)).map(power)) : d.c === 'selfPow19' ? (me ? power(me) : lki?.p ?? 0) : d.c === 'selfTgh19' ? (me ? toughness(me) : lki?.t ?? 0) : d.c === 'life19' ? Math.max(0, p.life) : d.c === 'hands19' ? state.players.reduce((t, q) => t + q.hand.length, 0) : evalCount17(state, player, d.c);
+    const n = d.c.startsWith('dev20|') ? d.c.slice(6).split(',').reduce((t: number, k: string) => t + devotionTo(state, player, k), 0) : d.c.startsWith('atk20|') ? state.battlefield.filter((x) => isCreature(x.obj) && castSpec16(x.obj, d.c.slice(6))).length : d.c === 'gtgh20' ? Math.max(0, ...mineCr().map(toughness)) : d.c === 'tpow20' ? mineCr().reduce((t, x) => t + Math.max(0, power(x)), 0) : d.c === 'ttgh20' ? mineCr().reduce((t, x) => t + Math.max(0, toughness(x)), 0) : d.c === 'dnl20' ? new Set(state.battlefield.filter((x) => x.controller === player && isLand(x.obj)).map((x) => x.obj.card.name)).size : d.c.startsWith('mv20|') ? mv20(state, player, d.c.slice(5)) : d.c === 'died20' ? (st11(state).diedTurn16 === state.turn ? Number(st11(state).diedN20 ?? 0) : 0) : d.c === 'gpow20' ? Math.max(0, ...state.battlefield.filter((x) => x.controller === player && isCreature(x.obj)).map(power)) : d.c === 'selfPow19' ? (me ? power(me) : lki?.p ?? 0) : d.c === 'selfTgh19' ? (me ? toughness(me) : lki?.t ?? 0) : d.c === 'life19' ? Math.max(0, p.life) : d.c === 'hands19' ? state.players.reduce((t, q) => t + q.hand.length, 0) : d.c.startsWith('obj21|') || d.c.startsWith('sac21|') || d.c === 'gain21' ? count21(state, player, d.c) : evalCount17(state, player, d.c);
     return Math.max(0, d.plus + d.mul * n);
   }
   m = /^(?:the number of )?(?:(green|white|blue|black|red) )?(\w+?)s? you control$/.exec(c);
@@ -1321,6 +1321,7 @@ function resolveTop(state: GameState, player: PlayerId, targets: TargetRef[] | u
   const p = state.players[player];
   const obj = item.source;
   LIFE18 = state.players.map((q) => q.life);
+  ITEM21 = item.kind === 'trigger' && targets?.length ? { ...item, targets } : item;
   if (item.kind === 'trigger' && targets?.length) {
     crime18(state, player, targets);
     targeted18(state, item, targets);
@@ -3099,7 +3100,7 @@ function activateAbility(state: GameState, player: PlayerId, permId: number, ind
     sacked = choose?.length ? pickOf(cands)[0] : cheapest(state, cands);
     if (!sacked) throw new IllegalAction('Scegli cosa sacrificare.');
     LAST_SAC10 = isCreature(sacked.obj) ? power(sacked) : 0;
-    LAST_SAC17 = { p: LAST_SAC10, t: isCreature(sacked.obj) ? toughness(sacked) : 0 };
+    LAST_SAC17 = { p: LAST_SAC10, t: isCreature(sacked.obj) ? toughness(sacked) : 0, m: cmcOf(sacked.obj) };
   }
   if (ab.cost17) cost17Check(state, player, perm, ab, cost17);
   if (ab.mana && !ab.x11) {
@@ -3389,6 +3390,8 @@ function cdaCount(state: GameState, player: PlayerId, what: 'lands' | 'creatures
 const sameTarget = (a: TargetRef, b: TargetRef) => a.kind === b.kind && a.id === b.id;
 
 function resolveEffects(state: GameState, player: PlayerId, source: CardObject, effects0: Effect[], targets: TargetRef[], item?: StackItem) {
+  if (item && ITEM21?.id !== item.id) ITEM21 = item;
+  if (effects0.some((x) => x.kind === 'c9' && x.id === 'newTok21')) NT21 = state.nextId;
   let ti = 0;
   const p = state.players[player];
   let last: TargetRef | undefined;
@@ -13371,7 +13374,7 @@ function payCost17(state: GameState, player: PlayerId, perm: Permanent, ab: Acti
       for (const x of chosen) {
         if (c.k === 'sac') {
           LAST_SAC10 = isCreature(x.obj) ? power(x) : 0;
-          LAST_SAC17 = { p: LAST_SAC10, t: isCreature(x.obj) ? toughness(x) : 0 };
+          LAST_SAC17 = { p: LAST_SAC10, t: isCreature(x.obj) ? toughness(x) : 0, m: cmcOf(x.obj) };
           log(state, `${p.name} sacrifica ${nm(state, x.obj)}.`, player);
           sacrifice(state, x);
         } else if (c.k === 'tap') x.tapped = true;
@@ -13497,7 +13500,7 @@ const C9X17 = (id: string): Effect => ({ kind: 'c9', id }) as Effect;
 
 /** Ondata 17: forza e costituzione dei bersagli e dell'ultima creatura sacrificata (ultima informazione nota). */
 const LKI17 = new Map<number, { p: number; t: number }>();
-let LAST_SAC17 = { p: 0, t: 0 };
+let LAST_SAC17 = { p: 0, t: 0, m: 0 };
 
 /** Ondata 17: inneschi con un'altra creatura come soggetto (blocchi, danno a una creatura). */
 function pairTrig17(state: GameState, perm: Permanent, event: TriggerEvent, other: Permanent) {
@@ -14963,6 +14966,24 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       log(state, `${nm(state, x.obj)} diventa sospettata (minaccia, non può bloccare).`, player);
       return true;
     }
+    case 'newTok21': {
+      const xs = state.battlefield.filter((x) => x.obj.id >= NT21 && (x.obj.token || x.obj.isToken));
+      for (const x of xs) {
+        if (e.s === 'haste') addTemp(x, 0, 0, ['haste']);
+        else if (e.s === 'sacrifice') (st11(state).sacAtEnd ??= []).push(x.obj.id);
+        else (st11(state).exileAtEnd ??= []).push(x.obj.id);
+      }
+      return true;
+    }
+    case 'cpTok21': {
+      const x = target?.kind === 'perm' ? findPerm(state, target.id) : subj17(state, source, item, false);
+      const o = x?.obj;
+      if (!o) return true;
+      const n = tokenMultiplier(state, player);
+      for (let i = 0; i < n; i++) tokenCopy(state, player, o);
+      log(state, `${state.players[player].name} crea una copia di ${nm(state, o)}.`, player);
+      return true;
+    }
     case 'coin21': {
       const r = rng(state);
       COIN21 = r.next() < 0.5 ? 1 : 0;
@@ -15678,4 +15699,27 @@ function cdPow21(state: GameState, x: Permanent): number {
     if (ok) return Math.max(0, toughness(x));
   }
   return power(x);
+}
+let NT21 = -1;
+
+let ITEM21: StackItem | undefined;
+/** Ondata 21: numeri riferiti all'oggetto dell'evento ("its power", "that spell's mana value", "the sacrificed creature's power"). */
+function count21(state: GameState, player: PlayerId, c: string): number {
+  if (c === 'gain21') {
+    const g = st11(state)[`gl18:${player}`] as { t: number; n: number } | undefined;
+    return g?.t === state.turn ? g.n : 0;
+  }
+  const k = c.split('|')[1];
+  if (c.startsWith('sac21|')) return k === 'pow' ? LAST_SAC17.p : k === 'tgh' ? LAST_SAC17.t : LAST_SAC17.m;
+  const tg = ITEM21?.targets?.find((t) => t.kind === 'perm' || t.kind === 'stack');
+  const tid = tg?.kind === 'stack' ? state.stack.find((i) => i.id === tg.id)?.source.id : tg?.id;
+  const id = ITEM21?.subject !== undefined && ITEM21.subject !== ITEM21.source.id ? ITEM21.subject : tid ?? (LAST16?.kind === 'perm' ? LAST16.id : undefined);
+  if (id === undefined) return 0;
+  const x = findPerm(state, id);
+  if (x) return k === 'pow' ? Math.max(0, power(x)) : k === 'tgh' ? Math.max(0, toughness(x)) : cmcOf(x.obj);
+  const l = LKI18.get(id);
+  if (l && k !== 'mv') return Math.max(0, k === 'pow' ? l.p : l.t);
+  const o = state.stack.find((i) => i.source.id === id)?.source ?? state.players.flatMap((q) => [...q.graveyard, ...q.exile, ...q.hand]).find((y) => y.id === id);
+  if (!o) return 0;
+  return k === 'mv' ? cmcOf(o) : Math.max(0, pt(k === 'pow' ? o.card.power : o.card.toughness));
 }
