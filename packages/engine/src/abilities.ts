@@ -1911,6 +1911,12 @@ export function scriptFor(card: Card): CardScript {
   const typeLine = frontTypeLine(card);
   const text = face ? face.oracleText : card.oracleText;
   const lines = mergeModes(normalizeText(card, text, face?.name)).flatMap((l) => {
+    // Ondata 20: "~ has flying as long as COND" = "As long as COND, ~ has flying".
+    const al = /^(~|Equipped creature|Enchanted creature) (has|gets|can't|can|is|assigns) (.+?) as long as (.+?)\.?$/.exec(l);
+    if (al && !/\bas long as\b/.test(al[3]) && !/,/.test(al[4]) && !lineOk20(card, l)) {
+      const c = al[4].replace(/^it's\b/, al[1] === '~' ? '~ is' : `${al[1].toLowerCase()} is`).replace(/^it\b/, al[1] === '~' ? '~' : al[1].toLowerCase());
+      return [`As long as ${c}, ${al[1]} ${al[2]} ${al[3]}.`];
+    }
     // Ondata 20: "Effetto. If ~ was kicked, altro effetto" diventa due righe, come se il kicker fosse a parte.
     const k = /^(?!When|Whenever|At )(.+?\.) If (?:~|it) was kicked, (.+)$/.exec(l);
     if (!k || /\n/.test(l) || parseEffects(l)) return [l];
@@ -5101,6 +5107,8 @@ export function cond18(c: string): string | undefined {
   if ((m = /^you have (\w+) or fewer cards in hand$/.exec(c))) return `handLe19:${n18(m[1])}`;
   if ((m = /^there are (\w+) or more creature cards in your graveyard$/.exec(c))) return `graveCr19:${n18(m[1])}`;
   if ((m = /^there are (\w+) or more cards in your graveyard$/.exec(c))) return `graveN19:${n18(m[1])}`;
+  if ((m = /^(?:there's an? |there is an? |an? )([a-zA-Z ,]+?) cards? (?:is )?in your graveyard$/.exec(c)) && spec16Ok(m[1].replace(/ or /g, ' or '))) return `graveSp20:1:${m[1]}`;
+  if ((m = /^(?:there are|you have) (\w+) or more ([a-zA-Z ,]+?) cards in your graveyard$/.exec(c)) && n18(m[1]) && spec16Ok(m[2])) return `graveSp20:${n18(m[1])}:${m[2]}`;
   if ((m = /^~'s power is (\d+) or greater$/.exec(c))) return `selfPow19:${m[1]}`;
   if ((m = /^you control exactly (\w+) (creatures?|lands?)$/.exec(c))) return `exact19:${n18(m[1] === 'one' ? 'one' : m[1])}:${m[2].replace(/s$/, '')}`;
   if ((m = /^an opponent has (\w+) or more cards in their graveyard$/.exec(c))) return `oppGrave19:${n18(m[1])}`;
@@ -5485,4 +5493,14 @@ function parse19b(s: string): Effect[] | undefined {
   if ((m = /^(~|Target creature) must be blocked this turn if able$/.exec(s))) return m[1] === '~' ? [C9('mbb19')] : [C9('mbb19', { target: 'creature' })];
   if ((m = /^All creatures able to block (~|target creature) this turn do so$/.exec(s))) return m[1] === '~' ? [C9('lure19')] : [C9('lure19', { target: 'creature' })];
   return undefined;
+}
+
+/** Ondata 20: la riga, da sola su una carta dello stesso tipo, è già gestita? */
+function lineOk20(card: Card, line: string): boolean {
+  if (card.id.startsWith('line20:')) return true;
+  const c = { ...card, id: `line20:${card.id}:${line}`, oracleText: line, faces: undefined, layout: 'normal' } as Card;
+  const sv = CUR16;
+  const ok = scriptFor(c).unsupported.length === 0;
+  CUR16 = sv;
+  return ok;
 }

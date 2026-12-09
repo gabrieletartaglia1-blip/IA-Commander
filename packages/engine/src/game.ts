@@ -13835,6 +13835,7 @@ function gate19(state: GameState, player: PlayerId, g: string, perm?: { obj: Car
     case 'handLe19': return p.hand.length <= Number(a);
     case 'graveCr19': return p.graveyard.filter((o) => isType(o, 'Creature')).length >= Number(a);
     case 'graveN19': return p.graveyard.length >= Number(a);
+    case 'graveSp20': return p.graveyard.filter((o) => castSpec16(o, g.split(':').slice(2).join(':'))).length >= Number(a);
     case 'selfPow19': return !!me && power(me) >= Number(a);
     case 'exact19': return state.battlefield.filter((x) => x.controller === player && isType(x.obj, b[0].toUpperCase() + b.slice(1))).length === Number(a);
     case 'oppGrave19': return opponents(state, player).some((q) => q.graveyard.length >= Number(a));
