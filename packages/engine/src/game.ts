@@ -12118,6 +12118,7 @@ export function castSpec16(o: CardObject, spec: string): boolean {
         const x = ST11 ? findPerm(ST11, o.id) : undefined;
         return !!x && ((x.counters ?? 0) !== 0 || Object.values(x.named ?? {}).some((v) => v > 0) || ST11!.battlefield.some((a) => a.attachedTo === x.obj.id && a.controller === x.controller && (isType(a.obj, 'Equipment') || isType(a.obj, 'Aura'))));
       }
+      case 'commander': return !!o.isCommander;
       case 'outlaw': return ['Assassin', 'Mercenary', 'Pirate', 'Rogue', 'Warlock'].some((t) => hasSubtype(o, t));
       // Ondata 20: stato del permanente.
       case 'attacking': return !!ST11?.attacks.some((a) => a.attacker === o.id);
@@ -13955,6 +13956,12 @@ function gate19(state: GameState, player: PlayerId, g: string, perm?: { obj: Car
     case 'handLe19': return p.hand.length <= Number(a);
     case 'graveCr19': return p.graveyard.filter((o) => isType(o, 'Creature')).length >= Number(a);
     case 'graveN19': return p.graveyard.length >= Number(a);
+    case 'atkTop20': {
+      const at = perm ? state.attacks.find((x) => x.attacker === perm.obj.id) : undefined;
+      if (!at || at.planeswalker !== undefined) return false;
+      const l = state.players[at.defender].life;
+      return opponents(state, player).every((q) => q.life <= l);
+    }
     case 'ent20': return state.battlefield.some((x) => x.controller === player && x.enteredTurn === state.turn && (a !== 'o' || x.obj.id !== perm?.obj.id) && permSpec18(x, g.split(':').slice(2).join(':')));
     case 'graveSp20': return p.graveyard.filter((o) => castSpec16(o, g.split(':').slice(2).join(':'))).length >= Number(a);
     case 'selfPow19': return !!me && power(me) >= Number(a);
@@ -14463,8 +14470,10 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
   switch (e.id) {
     case 'prev19': {
       const pv = JSON.parse(String(e.s)) as Prev19;
-      const sh = { ...pv, turn: state.turn, ctl: player, self: source.id, tgt: target?.kind === 'perm' ? target.id : undefined };
-      if (pv.who === 'target' && !target) return true;
+      const sj = pv.subj20 ? subj17(state, source, item, true) : undefined;
+      if (pv.subj20 && !sj) return true;
+      const sh = { ...pv, turn: state.turn, ctl: player, self: source.id, tgt: sj ? sj.obj.id : target?.kind === 'perm' ? target.id : undefined };
+      if (pv.who === 'target' && !target && !sj) return true;
       (st11(state).prev19 ??= []).push(sh);
       log(state, `${nm(state, source)}: il danno verrà prevenuto.`, player);
       return true;

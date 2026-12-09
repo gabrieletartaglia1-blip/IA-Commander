@@ -4240,7 +4240,7 @@ function handleLine15(script: CardScript, l0: string, isSpell: boolean): boolean
   }
   {
     // Ondata 18: "<descrizione> get +N/+N (and have …)" per creature descritte a parole, anche con "as long as …".
-    const an = /^(?:[A-Z][a-z]+(?: [a-z]+)? — )?(?:As long as (.+?), )?(.+?) (?:get ([+-]\d+)\/([+-]\d+)(?: and (?:have|gain) (.+?))?|have (.+?))(?: as long as (.+))?$/.exec(l0);
+    const an = /^(?:[A-Z][a-z]+(?: [a-z]+)? — )?(?:As long as (.+?), )?(.+?) (?:get ([+-]\d+)\/([+-]\d+)(?: and (?:have|gain) (.+?))?|have (.+?))(?: as long as (.+))?$/.exec(l0.replace(/^Commander creatures you own /, 'Commander creatures you control '));
     if (an && !/\b(target|~|enchanted|equipped|this turn|until)\b/.test(an[2]) && !/^(?:Other )?Creatures you control$/.test(an[2]) && !/power|toughness/.test(an[2])) {
       const sp = single16(an[2].replace(/^All (?:other )?/, (x) => (/other/.test(x) ? 'other ' : '')).replace(/^Other /, 'other ').replace(/^(\w+) tokens\b/, (_x: string, w: string) => `token ${w.toLowerCase()}s`).replace(/^(Creatures?|Artifacts?|Enchantments?|Lands?|Nontoken|Tokens?|Legendary|White|Blue|Black|Red|Green|Attacking|Blocking|Tapped|Untapped|Multicolored|Monocolored|Colorless|Noncreature|Nonland|Nonartifact)\b/, (c) => c.toLowerCase()));
       const kw = an[5] ?? an[6];
@@ -4420,7 +4420,7 @@ export interface Watch16 {
   myTurn18?: boolean;
 }
 
-const SPEC16_WORDS = new Set(['nonwhite', 'nonblue', 'nonblack', 'nonred', 'nongreen', 'white', 'blue', 'black', 'red', 'green', 'multicolored', 'monocolored', 'colorless', 'historic', 'creature', 'noncreature', 'instant', 'sorcery', 'artifact', 'nonartifact', 'enchantment', 'nonenchantment', 'planeswalker', 'land', 'nonland', 'legendary', 'nonlegendary', 'token', 'nontoken', 'permanent', 'kindred', 'battle', 'snow', 'outlaw', 'basic', 'modified', 'attacking', 'blocking', 'tapped', 'untapped']);
+const SPEC16_WORDS = new Set(['nonwhite', 'nonblue', 'nonblack', 'nonred', 'nongreen', 'white', 'blue', 'black', 'red', 'green', 'multicolored', 'monocolored', 'colorless', 'historic', 'creature', 'noncreature', 'instant', 'sorcery', 'artifact', 'nonartifact', 'enchantment', 'nonenchantment', 'planeswalker', 'land', 'nonland', 'legendary', 'nonlegendary', 'token', 'nontoken', 'permanent', 'kindred', 'battle', 'snow', 'outlaw', 'basic', 'modified', 'attacking', 'blocking', 'tapped', 'untapped', 'commander']);
 
 /** La descrizione a parole è di quelle che il motore sa confrontare? */
 export const KW20 = 'flying|trample|deathtouch|defender|reach|first strike|haste|lifelink|menace|vigilance|shadow|horsemanship|fear|intimidate|double strike|indestructible|hexproof|infect|wither|flash|ward|toxic|prowess';
@@ -4449,6 +4449,7 @@ const HEADS16: [RegExp, (m: RegExpExecArray) => { events: TriggerEvent[]; filter
   // Ondata 20: altre forme con una descrizione.
   [/^At the beginning of each combat$/, () => ({ events: ['anyCombat20'] })],
   [/^When you unlock this door$/, () => ({ events: ['unlock20'] })],
+  [/^Whenever ~ attacks a player$/, () => ({ events: ['attacks'] })],
   [/^Whenever (you cast your|a player casts their|an opponent casts their) (second|third|fourth|fifth) spell each turn$/, (m) => ({ events: ['cast'], filter: { whose: m[1] === 'you cast your' ? 'you' : m[1] === 'a player casts their' ? 'any' : 'opponent', w16: { nth20: { second: 2, third: 3, fourth: 4, fifth: 5 }[m[2]]! } } })],
   [/^Whenever you gain life for the first time each turn$/, () => ({ events: ['gainLife'], filter: { whose: 'you', w16: { firstGain20: true } } })],
   [/^(?:Eerie — )?Whenever an enchantment you control enters and whenever you fully unlock a Room$/, () => ({ events: ['permEtb', 'fullUnlock20'], filter: { whose: 'you', w16: { spec: 'enchantment' } } })],
@@ -5324,6 +5325,7 @@ export function cond18(c: string): string | undefined {
     const sp = (m[2] ?? m[4] ?? m[6]).replace(/s$/, '');
     if (spec16Ok(sp)) return `ent20:${w === 'another' ? 'o' : ''}:${sp}`;
   }
+  if (c === 'no opponent has more life than that player') return 'atkTop20';
   if ((m = /^you gained (\d+|two|three|four|five) or more life this turn$/.exec(c))) return `gl18:${n18(m[1])}`;
   if ((m = /^~ is an? (artifact|enchantment|creature|land)$/.exec(c))) return `selfType18:${m[1][0].toUpperCase()}${m[1].slice(1)}`;
   if ((m = /^you have (\d+) or less life$/.exec(c))) return `lifeLe18:${m[1]}`;
@@ -5479,7 +5481,7 @@ export function cnt19(c0: string): { c: string; mul: number; plus: number } | un
 }
 
 /** Ondata 19: uno scudo di prevenzione ("Prevent all damage that would be dealt to you this turn by attacking creatures"). */
-export interface Prev19 { who: string; by?: string; kind: 'all' | 'combat' | 'noncombat'; n?: number; target?: string; both20?: boolean }
+export interface Prev19 { who: string; by?: string; kind: 'all' | 'combat' | 'noncombat'; n?: number; target?: string; both20?: boolean; subj20?: boolean }
 function who19(w: string, stat: boolean): { who: string; target?: string } | undefined {
   let m: RegExpExecArray | null;
   if (w === 'you') return { who: 'you' };
@@ -5510,6 +5512,9 @@ export function prev19(s0: string, stat: boolean): Prev19 | undefined {
   const tt = stat ? '' : ' this turn';
   const s = s0.replace(/^Prevent all (combat )?damage (~|target creature|enchanted creature|equipped creature) would deal\b/, 'Prevent all $1damage that $2 would deal');
   // Ondata 20: "dealt by X" e "dealt to and dealt by X".
+  if (!stat && (m = /^Prevent all (combat )?damage that would be dealt (to and dealt by|to|by) (it|that creature) this turn$/.exec(s))) {
+    return { who: m[2] === 'by' ? 'any' : 'target', ...(m[2] !== 'to' && { by: '@target' }), kind: m[1] ? 'combat' : 'all', subj20: true, ...(m[2] === 'to and dealt by' && { both20: true }) };
+  }
   if ((m = new RegExp(`^Prevent all (combat )?damage that would be dealt (to and dealt )?by (~|target creature|target attacking creature|target blocking creature|target creature you control|enchanted creature|equipped creature)${tt}$`).exec(s))) {
     const x = m[3] === '~' ? 'self' : m[3].startsWith('target') ? (stat ? undefined : 'target') : stat ? 'host' : undefined;
     if (!x) return undefined;
