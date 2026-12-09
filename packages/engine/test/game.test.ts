@@ -3799,5 +3799,26 @@ describe('ondata 19', () => {
     resolveAll(g8);
     g8.waitingFor = 1; g8.active = 1;
     expect(activatableAbilities(g8, 1, findPerm(g8, rock2.id)!)).toHaveLength(0);
+    // Segnalini +1/+1 messi su una tua creatura: innesco (una volta per turno).
+    const g9 = emptyGame();
+    onField(g9, card({ name: 'Osservatore', typeLine: 'Creature — Elf', oracleText: 'Whenever you put a +1/+1 counter on a creature, draw a card. This ability triggers only once each turn.', power: '1', toughness: '1' }), 0);
+    for (let k = 0; k < 5; k++) g9.players[0].library.push({ id: g9.nextId++, card: c('Forest'), owner: 0, isCommander: false });
+    const h0 = g9.players[0].hand.length;
+    for (let k = 0; k < 2; k++) {
+      const sp = { id: g9.nextId++, card: card({ name: `Crescita ${k}`, typeLine: 'Sorcery', manaCost: '{0}', cmc: 0, oracleText: 'Put a +1/+1 counter on each creature you control.' }), owner: 0, isCommander: false };
+      g9.players[0].hand.push(sp);
+      perform(g9, 0, { type: 'cast', card: sp.id, targets: [] });
+      resolveAll(g9);
+    }
+    expect(g9.players[0].hand.length).toBe(h0 + 1);
+    // Scartata per colpa di un avversario: entra sul campo.
+    const g10 = emptyGame();
+    const bal = { id: g10.nextId++, card: card({ name: 'Baloth', typeLine: 'Creature — Beast', manaCost: '{2}{G}{G}', cmc: 4, oracleText: "If a spell or ability an opponent controls causes you to discard ~, put it onto the battlefield instead of putting it into your graveyard.", power: '4', toughness: '4' }), owner: 1, isCommander: false };
+    g10.players[1].hand.push(bal);
+    const dis = { id: g10.nextId++, card: card({ name: 'Pensiero', typeLine: 'Sorcery', manaCost: '{0}', cmc: 0, oracleText: 'Target player discards a card.' }), owner: 0, isCommander: false };
+    g10.players[0].hand.push(dis);
+    perform(g10, 0, { type: 'cast', card: dis.id, targets: [{ kind: 'player', id: 1 }] });
+    resolveAll(g10);
+    expect(findPerm(g10, bal.id)).toBeTruthy();
   });
 });

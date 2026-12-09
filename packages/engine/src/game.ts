@@ -2001,7 +2001,7 @@ export function legalTargets(state: GameState, player: PlayerId, e: Effect, sour
     const t = e.target;
     if (t === 'spell') {
       for (const it of state.stack) if (it.kind === 'spell' && it.source !== source && (e.id !== 'copy20' || copy20Ok(it, player, String(e.s)))) out.push({ kind: 'stack', id: it.id });
-      if (e.id === 'retarget' && e.n !== 1) for (const it of state.stack) if (it.kind === 'ability' && it.targets?.length && !it.choice) out.push({ kind: 'stack', id: it.id });
+      if (e.id === 'retarget' && e.n !== 1 && e.n !== 2) for (const it of state.stack) if (it.kind === 'ability' && it.targets?.length && !it.choice) out.push({ kind: 'stack', id: it.id });
       if (e.id === 'bounceSpellOrPerm') for (const p of state.battlefield) if (p.controller !== player && !isLand(p.obj) && targetablePerm(p)) out.push({ kind: 'perm', id: p.obj.id });
     } else if (t === 'player' || t === 'opponent') {
       for (const p of t === 'opponent' ? opponents(state, player) : alivePlayers(state)) out.push({ kind: 'player', id: p.id });
@@ -2340,7 +2340,12 @@ export function perform(state: GameState, player: PlayerId, action: Action): voi
         resolveMadness(state, player, top, !!action.pay);
         break;
       }
-      resolveTop(state, player, action.targets, action.mode);
+      IN_RES21 = true;
+      try {
+        resolveTop(state, player, action.targets, action.mode);
+      } finally {
+        IN_RES21 = false;
+      }
       break;
     }
     case 'pass': {
@@ -4439,6 +4444,7 @@ export function dealDamage(state: GameState, source: CardObject, target: TargetR
   n = prevent19(state, source, target, n);
   if (n <= 0) return;
   DL21 = DL21 && DL21.item === ITEM21?.id && DL21.src === source.id ? { item: DL21.item, src: source.id, n: DL21.n + n } : { item: ITEM21?.id, src: source.id, n };
+  if (target.kind === 'perm' && scriptFor(source.card).dmgEx21) { const y = findPerm(state, target.id); if (y) bag(y.obj).dmgEx21 = state.turn; }
   const infect = hasKw(source, 'infect');
   if (target.kind === 'player' && protAll11(state, target.id)) {
     log(state, `${state.players[target.id].name} ha protezione da tutto: il danno è prevenuto.`);
@@ -4547,7 +4553,7 @@ function removePermanent(state: GameState, perm: Permanent, to: 'graveyard' | 'e
   if (i < 0) return;
   if (to === 'graveyard' && perm.obj.x11?.exDie17 === state.turn) to = 'exile';
   // Ondata 21: segnalino finalità e "If ~ would die, exile it instead".
-  if (to === 'graveyard' && isCreature(perm.obj) && ((perm.named?.finality ?? 0) > 0 || (!perm.obj.faceDown && scriptFor(perm.obj.card).dieEx21))) to = 'exile';
+  if (to === 'graveyard' && isCreature(perm.obj) && ((perm.named?.finality ?? 0) > 0 || (!perm.obj.faceDown && scriptFor(perm.obj.card).dieEx21) || perm.obj.x11?.dmgEx21 === state.turn)) to = 'exile';
   const r11 = leave11(state, perm, to);
   if (r11 === 'done') return;
   to = leave14(state, perm, r11);
@@ -12482,6 +12488,7 @@ function cycled16(state: GameState, player: PlayerId, o: CardObject) {
 function discard16(state: GameState, player: PlayerId, o: CardObject) {
   fireWatchers(state, 'discard16', { obj: o, controller: player });
   fireTriggers(state, 'selfDisc21', [{ obj: o, controller: player } as Permanent]);
+  if (IN_RES21 && ITEM21 && ITEM21.controller !== player) fireTriggers(state, 'oppDisc21', [{ obj: o, controller: player } as Permanent], undefined, ITEM21.controller);
 }
 
 /** Attacchi: "quando attacchi", "attacca da sola". */
@@ -12539,6 +12546,19 @@ function upkeep16(state: GameState, player: PlayerId) {
 
 /** Segnalini +1/+1 messi su un permanente (controllati a ogni passaggio). */
 function counters16(state: GameState) {
+  // Ondata 21: "Whenever you put one or more +1/+1 counters on a creature you control".
+  const any21 = state.battlefield.some((w) => !w.obj.token && scriptFor(w.obj.card).triggers.some((t) => t.event === 'ctrOn21'));
+  for (const x of state.battlefield) {
+    const now = x.counters ?? 0;
+    const b = x.obj.x11?.c21 as number | undefined;
+    if (!any21) {
+      if (b !== undefined) delete x.obj.x11!.c21;
+      continue;
+    }
+    if (b === now) continue;
+    bag(x.obj).c21 = now;
+    if (b !== undefined && now > b && isCreature(x.obj)) fireWatchers(state, 'ctrOn21', x);
+  }
   for (const x of state.battlefield) {
     if (x.obj.token) continue;
     const now = x.counters ?? 0;
@@ -13746,6 +13766,9 @@ function names21(state: GameState, player: PlayerId, spec: string, act = false):
   return out;
 }
 
+/** Ondata 21: si sta risolvendo un oggetto della pila (per "a spell or ability an opponent controls causes you to discard"). */
+let IN_RES21 = false;
+
 function recover21(state: GameState, player: PlayerId, source: CardObject, payIt: boolean) {
   const q = state.players[source.owner];
   const i = q.graveyard.indexOf(source);
@@ -13828,7 +13851,8 @@ let AMT17: number | undefined;
 // ————— Ondata 18: terre (e altri permanenti) che diventano creature —————
 interface Anim17 { p: number; t: number; kw: Keyword[]; eot: boolean; every: boolean; c: string[]; sub: string; art: boolean }
 function anim17(state: GameState, player: PlayerId, x: Permanent, e: Effect & { kind: 'c9' }) {
-  const a = JSON.parse(String(e.s)) as Anim17;
+  const a = JSON.parse(String(e.s)) as Anim17 & { mv21?: boolean };
+  if (a.mv21) a.p = a.t = cmcOf(x.obj);
   const b = (x.obj.x11 ??= {});
   b.anim17 = a;
   if (a.kw.length) {
@@ -15107,6 +15131,16 @@ function resolveOpt19(state: GameState, player: PlayerId, c: Choice & { kind: 'o
     }
     return true;
   }
+  if (c.why === 'gyTop21') {
+    const q = state.players[player];
+    const os = picks.map((i) => q.graveyard.find((o) => o.id === ids[i])).filter((o): o is CardObject => !!o);
+    for (const o of [...os].reverse()) {
+      q.graveyard.splice(q.graveyard.indexOf(o), 1);
+      q.library.unshift(o);
+    }
+    if (os.length) log(state, `${q.name} mette ${os.length} carte dal cimitero in cima al grimorio.`, player);
+    return true;
+  }
   if (c.why === 'ctlEach21') {
     const seen = new Set<PlayerId>();
     for (const id of picks.map((i) => ids[i])) {
@@ -15912,6 +15946,13 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
         return true;
       }
       flip21(state, x);
+      return true;
+    }
+    case 'gyTop21': {
+      const q = state.players[player];
+      const cs = bestFirst(q.graveyard.filter((o) => castSpec16(o, String(e.s))));
+      if (!cs.length) return true;
+      pickCards11(state, player, source, 'gyTop21', cs, 'quali carte metti in cima al grimorio? (la prima scelta finisce in cima)', 0, cs.length, [...Array(Math.min(2, cs.length)).keys()]);
       return true;
     }
     case 'coin21': {
