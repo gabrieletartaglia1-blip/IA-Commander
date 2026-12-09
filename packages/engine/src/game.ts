@@ -14300,6 +14300,17 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       askOpt10(state, player, source, { why: 'cop20', options: objs.map((o) => nm(state, o)), min: 1, max: 1, ai: [ai], ids: objs.map((o) => o.id), n: d.who === 'you' ? 1 : 0 }, 'da quale fonte preveni il prossimo danno?');
       return true;
     }
+    case 'subj20': {
+      const id = item?.subject;
+      const x = id !== undefined ? findPerm(state, id) : undefined;
+      if (!x) return true;
+      resolveEffects(state, player, source, e.inner ?? [], [{ kind: 'perm', id: x.obj.id }], item);
+      return true;
+    }
+    case 'amt20': {
+      resolveEffects(state, player, source, withX(e.inner ?? [], item?.amount ?? 0), [], item);
+      return true;
+    }
     case 'last20': {
       const l = LAST16;
       if (!l || (l.kind === 'perm' && !findPerm(state, l.id)) || (l.kind === 'player' && state.players[l.id].lost)) return true;

@@ -1793,6 +1793,16 @@ export function parseEffects(text: string): Effect[] | undefined {
         continue;
       }
     }
+    // Ondata 20: "That creature …" senza bersagli prima = la creatura dell'evento.
+    const sj = /^(That creature|It) (.+?)\.?$/.exec(s);
+    if (sj && !hasTarget && !(sj[1] === 'It' && /~/.test(prevS)) && !/\b(?:deals|it|its)\b/.test(sj[2])) {
+      const inner = parseEffectSentence(`Target creature ${sj[2]}`);
+      if (inner && inner.length >= 1 && inner.filter(effectNeedsTarget).length === 1 && effectNeedsTarget(inner[0])) {
+        out.push(C9('subj20', { inner }));
+        prevS = s;
+        continue;
+      }
+    }
     prevS = s;
     const it = /^(?:It|That creature) (gets|gains) (.+)$/.exec(s.replace(/\.$/, ''));
     if (it && hasTarget) {
@@ -5407,6 +5417,12 @@ function parse19b(s: string): Effect[] | undefined {
     if (inner && inner.filter(effectNeedsTarget).length === 1 && effectNeedsTarget(inner[0])) return [C9('eachP19', { s: m[1] === 'Each player' ? 'all' : 'opp', inner })];
   }
   if (/^Discard your hand$/.test(s)) return [C9('discHand19')];
+  // Ondata 20: "that much / that many" = la quantità dell'evento.
+  if ((m = /^(.*?)\bthat (?:much|many)( damage| life| cards?| \+1\/\+1 counters?)\b(.*)$/.exec(s)) && !/\bthat (?:much|many)\b/.test(m[1] + m[3])) {
+    const r = parseEffectSentence(`${m[1]}9999${m[2]}${m[3]}`);
+    const js = r ? JSON.stringify(r) : '';
+    if (r && !r.some(effectNeedsTarget) && js.split('9999').length === 2 && r.filter((e) => 'n' in e && e.n === 9999).length === 1) return [C9('amt20', { inner: r.map((e) => ('n' in e && e.n === 9999 ? ({ ...e, n: X_N } as Effect) : e)) })];
+  }
   // Ondata 20: "Target player draws two cards, then discards a card" / "Target creature gets +2/+2 and must be blocked": il secondo verbo sullo stesso bersaglio.
   if ((m = /^(Target (?:player|opponent|creature|permanent|artifact|land|creature you control|creature an opponent controls|creature you don't control)) (.+?)(?:, then | and )(gets|gains|draws|discards|loses|mills|must|can't|deals|attacks|blocks|becomes|sacrifices|shuffles|reveals|exiles|fights|explores|phases|doesn't)\b(.*)$/.exec(s))) {
     const a = parseEffectSentence(`${m[1]} ${m[2]}`);
