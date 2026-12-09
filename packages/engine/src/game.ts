@@ -1563,7 +1563,7 @@ export function maxHand20(state: GameState, player: PlayerId): number {
 }
 
 function hasNoMaxHand(state: GameState, player: PlayerId): boolean {
-  return [...state.battlefield, ...emblemPerms(state)].some((x) => x.controller === player && !x.obj.token && !!scriptFor(x.obj.card).statics.noMaxHand);
+  return [...state.battlefield, ...emblemPerms(state)].some((x) => !x.obj.token && ((x.controller === player && !!scriptFor(x.obj.card).statics.noMaxHand) || !!scriptFor(x.obj.card).noMaxAll21));
 }
 
 export function drawCards(state: GameState, player: PlayerId, n: number) {
@@ -6417,7 +6417,7 @@ function flash9(state: GameState, player: PlayerId, o: CardObject): boolean {
   if ((state.w9?.flash ?? []).some((f) => f.player === player && f.turn === state.turn)) return true;
   return w9Perms(state, player, (f) => f.flashAll).some((w) => {
     const k = W9OF(w)!.flashAll;
-    return k === 'all' || (k === 'noncreature' && !isCreature(o)) || (k === 'auraEquipment' && (hasSubtype(o, 'Aura') || hasSubtype(o, 'Equipment')));
+    return k === 'all' || (k === 'sorcery' && isType(o, 'Sorcery')) || (k === 'noncreature' && !isCreature(o)) || (k === 'auraEquipment' && (hasSubtype(o, 'Aura') || hasSubtype(o, 'Equipment')));
   });
 }
 
@@ -13655,14 +13655,15 @@ function resolveC18(state: GameState, player: PlayerId, source: CardObject, e: E
       return true;
     }
     case 'multiT18': {
-      const harm = d.v !== 'untap' && !(d.v === 'pump' && d.p >= 0);
+      const harm = d.v !== 'untap' && d.v !== 'ctr' && !(d.v === 'pump' && d.p >= 0);
       const cs = state.battlefield.filter((x) => matchesFilter(x, d.f, player) && !hasKw(x.obj, 'shroud') && !(hasKw(x.obj, 'hexproof') && x.controller !== player) && (d.v !== 'tap' || !x.tapped) && (d.v !== 'untap' || x.tapped));
       if (!cs.length) return true;
       const order = [...cs].sort((a, b) => (harm ? Number(a.controller === player) - Number(b.controller === player) : Number(b.controller === player) - Number(a.controller === player)) || permValue0(b) - permValue0(a));
       const good = order.filter((x) => (x.controller === player) !== harm).length;
       const max = Math.min(d.n, order.length);
-      pickPerms11(state, player, source, 'multiT18', order, `${d.v === 'tap' ? 'quali TAPpi' : d.v === 'untap' ? 'quali STAPpi' : d.v === 'destroy' ? 'quali distruggi' : d.v === 'exile' ? 'quali esili' : 'quali fai tornare in mano'}? (${d.upTo ? 'fino a ' : ''}${d.n})`, d.upTo ? 0 : max, max, [...Array(d.upTo ? Math.min(max, good) : max).keys()]);
+      pickPerms11(state, player, source, 'multiT18', order, `${d.v === 'tap' ? 'quali TAPpi' : d.v === 'untap' ? 'quali STAPpi' : d.v === 'destroy' ? 'quali distruggi' : d.v === 'exile' ? 'quali esili' : d.v === 'ctr' ? 'su quali metti i segnalini' : d.v === 'dmg' ? 'a quali infliggi danno' : 'quali fai tornare in mano'}? (${d.upTo ? 'fino a ' : ''}${d.n})`, d.upTo ? 0 : max, max, [...Array(d.upTo ? Math.min(max, good) : max).keys()]);
       bag(source).mt18 = d.v;
+      if (d.v === 'ctr' || d.v === 'dmg') bag(source).mtp18 = d.p;
       if (d.v === 'pump') {
         bag(source).mtp18 = d.p;
         bag(source).mtt18 = d.t;
@@ -13882,6 +13883,15 @@ function resolveOpt18(state: GameState, player: PlayerId, c: Choice & { kind: 'o
       if (v === 'pump') {
         addTemp(x, Number(src.x11?.mtp18 ?? 0), Number(src.x11?.mtt18 ?? 0), String(src.x11?.mtk20 ?? '').split(',').filter(Boolean) as Keyword[]);
         refreshAttachments(state);
+        continue;
+      }
+      if (v === 'ctr') {
+        x.counters = (x.counters ?? 0) + Number(src.x11?.mtp18 ?? 1);
+        log(state, `${nm(state, x.obj)} riceve ${Number(src.x11?.mtp18 ?? 1)} segnalini +1/+1.`, player);
+        continue;
+      }
+      if (v === 'dmg') {
+        dealDamage(state, src, { kind: 'perm', id: x.obj.id }, Number(src.x11?.mtp18 ?? 1));
         continue;
       }
       if (v === 'tap') x.tapped = true;
@@ -14541,6 +14551,16 @@ function resolveOpt19(state: GameState, player: PlayerId, c: Choice & { kind: 'o
     }
     return true;
   }
+  if (c.why === 'reanOpp21') {
+    const q = state.players.find((y) => y.graveyard.some((o) => o.id === ids[picks[0] ?? -1]));
+    const o = q?.graveyard.find((y) => y.id === ids[picks[0] ?? -1]);
+    if (q && o) {
+      q.graveyard.splice(q.graveyard.indexOf(o), 1);
+      enterBattlefield(state, o, player);
+      log(state, `${state.players[player].name} mette sul campo ${o.card.name} dal cimitero di ${q.name}.`, player);
+    }
+    return true;
+  }
   if (c.why === 'fb21') {
     const o = state.players[player].graveyard.find((x) => x.id === ids[picks[0] ?? -1]);
     if (o) {
@@ -14995,6 +15015,58 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       const ids = new Set((state.attacks ?? []).map((a) => a.attacker));
       const k = (st11(state).atkTurn21 ?? []) as number[];
       for (const x of state.battlefield) if (x.controller === player && (ids.has(x.obj.id) || k.includes(x.obj.id))) x.tapped = false;
+      return true;
+    }
+    case 'connT21': {
+      const x = target?.kind === 'perm' ? findPerm(state, target.id) : undefined;
+      if (!x) return true;
+      const q = state.players[x.controller];
+      drawCards(state, x.controller, 1);
+      if (!q.hand.length) return true;
+      const lands = state.battlefield.filter((y) => y.controller === x.controller && isLand(y.obj)).length;
+      pickCards11(state, x.controller, x.obj, 'connive', [...q.hand].sort((a, b) => discardValue(a, lands) - discardValue(b, lands)), 'trama: quale carta scarti? (Se non è una terra, segnalino +1/+1)', 1, 1);
+      return true;
+    }
+    case 'randSelf21': {
+      const q = state.players[player];
+      if (!q.hand.length) return true;
+      const r = rng(state);
+      const o = q.hand[Math.floor(r.next() * q.hand.length)];
+      saveRng(state, r);
+      log(state, `${q.name} scarta a caso ${o.card.name}.`, player);
+      discardObj(state, player, o);
+      return true;
+    }
+    case 'moveCtr21': {
+      const me = findPerm(state, source.id);
+      const x = target?.kind === 'perm' ? findPerm(state, target.id) : undefined;
+      if (!me || !x || (me.counters ?? 0) <= 0) return true;
+      me.counters = (me.counters ?? 0) - 1;
+      x.counters = (x.counters ?? 0) + 1;
+      log(state, `${nm(state, me.obj)} sposta un segnalino +1/+1 su ${nm(state, x.obj)}.`, player);
+      return true;
+    }
+    case 'vehAll21':
+      for (const x of state.battlefield) if (x.controller === player && hasSubtype(x.obj, 'Vehicle')) x.obj.crewed = true;
+      log(state, `I Veicoli di ${state.players[player].name} diventano creature artefatto fino alla fine del turno.`, player);
+      return true;
+    case 'reanOpp21': {
+      const cs = opponents(state, player).flatMap((q) => q.graveyard).filter((o) => castSpec16(o, String(e.s)));
+      if (!cs.length) return true;
+      pickCards11(state, player, source, 'reanOpp21', bestFirst(cs), 'quale carta dal cimitero di un avversario metti sul campo sotto il tuo controllo?', 1, 1);
+      return true;
+    }
+    case 'shufGy21': {
+      const q = state.players[player];
+      q.library.push(...q.graveyard);
+      q.graveyard = [];
+      rng(state).shuffle(q.library);
+      log(state, `${q.name} mescola il cimitero nel grimorio.`, player);
+      return true;
+    }
+    case 'exploreT21': {
+      const x = target?.kind === 'perm' ? findPerm(state, target.id) : undefined;
+      if (x) resolveEffects(state, x.controller, x.obj, [{ kind: 'explore' }], [], item);
       return true;
     }
     case 'coin21': {

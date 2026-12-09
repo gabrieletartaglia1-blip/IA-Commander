@@ -307,7 +307,7 @@ export interface W9Flags {
   /** Puoi giocare terre dalla cima del grimorio. */
   landsFromTop?: boolean;
   /** Lanci magie (o magie non creatura) come se avessero lampo. */
-  flashAll?: 'all' | 'noncreature' | 'auraEquipment';
+  flashAll?: 'all' | 'noncreature' | 'auraEquipment' | 'sorcery';
   /** "Each land is a Swamp in addition to its other land types". */
   landType?: string;
   /** Le terre hanno tutti i tipi base. */
@@ -732,6 +732,7 @@ export interface CardScript {
   noUntapCtr21?: string;
   /** Ondata 21: "Your opponents can't gain life". */
   oppNoGain21?: boolean;
+  noMaxAll21?: boolean;
   /** Ondata 21: "assigns combat damage equal to its toughness rather than its power". */
   tDmg21?: 'you' | 'all' | 'tgp' | 'self' | 'ench' | 'yourTurn' | 'def';
   /** Ondata 21: Torpor Orb. */
@@ -2914,6 +2915,8 @@ function handleLine9(script: CardScript, l0: string, isSpell: boolean): boolean 
   if (/^You may play lands from your graveyard$/.test(l0)) { w9().landsFromGraveyard = true; return true; }
   if (/^You may cast spells as though they had flash$/.test(l0)) { w9().flashAll = 'all'; return true; }
   if (/^You may cast noncreature spells as though they had flash$/.test(l0)) { w9().flashAll = 'noncreature'; return true; }
+  if (/^You may cast sorcery spells as though they had flash$/.test(l0)) { w9().flashAll = 'sorcery'; return true; }
+  if (/^Players have no maximum hand size$/.test(l0)) { script.noMaxAll21 = true; return true; }
   if (/^You may cast Aura and Equipment spells as though they had flash$/.test(l0)) { w9().flashAll = 'auraEquipment'; return true; }
   // Terre e mana.
   if ((m = /^Each land is a (Swamp|Forest|Island|Mountain|Plains) in addition to its other land types$/.exec(l0))) { w9().landType = m[1]; return true; }
@@ -4163,6 +4166,9 @@ function parseEffect15(s: string): Effect[] | undefined {
   if ((m = /^Amass ([A-Z][a-z]+) (\d+)$/i.exec(s))) return [C9('amass15', { n: Number(m[2]), s: m[1] })];
   if ((m = /^Create (a|two|three) Blood tokens?$/.exec(s))) return [C9('blood15', { n: N15(m[1]) })];
   if (/^(?:~|It) connives$/.test(s)) return [C9('connive11')];
+  if (/^(?:He|She|They) connives?$/.test(s)) return [C9('connive11')];
+  if ((m = /^(?:Up to one )?[Tt]arget (creature you control|creature) connives$/.exec(s))) return [C9('connT21', { target: m[1] as PermanentFilter })];
+  if (/^Discard a card at random$/.test(s)) return [C9('randSelf21')];
   if (/^The Ring tempts you$/i.test(s)) return [C9('tempt11')];
   if ((m = /^Earthbend (\d+)$/i.exec(s))) return [C9('earthbend15', { n: Number(m[1]), target: 'land you control' })];
   if (/^~ can't be blocked this (?:turn|combat)$/.test(s)) return [C9('unblockSelf15')];
@@ -6154,6 +6160,22 @@ function parse19b(s: string): Effect[] | undefined {
   }
   if (/^After this (?:main )?phase, there is an additional combat phase(?: followed by an additional main phase)?$/.test(s)) return [C9('extraCombat11')];
   if (/^Untap all (?:attacking creatures|creatures that attacked this turn|creatures you control|each creature you control)$/.test(s.replace('Untap each creature you control', 'Untap all creatures you control'))) return [C9(/attack/.test(s) ? 'untapAtk21' : 'untapAllCreatures11')];
+  if (/^Move a \+1\/\+1 counter from ~ onto (?:another )?target creature$/.test(s)) return [C9('moveCtr21', { target: /another/.test(s) ? 'another creature' as PermanentFilter : 'creature' })];
+  if (/^Vehicles you control become artifact creatures until end of turn$/.test(s)) return [C9('vehAll21')];
+  if ((m = /^(?:Put|Return) target (creature|artifact or creature|permanent|artifact) card from an opponent's graveyard (?:onto|to) the battlefield under your control$/.exec(s))) return [C9('reanOpp21', { s: m[1] })];
+  if (/^At the beginning of the next end step, sacrifice (?:it|that creature|that token)$/.test(s)) return [C9('sacLater17', { s: 'end' })];
+  if ((m = /^Target creature you control deals damage equal to its power to (?:another )?target (creature|creature you don't control|creature an opponent controls|creature or planeswalker)$/.exec(s))) return [{ kind: 'pump', power: 0, toughness: 0, keywords: [], target: 'creature you control' }, C9('bite15', { target: (m[1] === 'creature an opponent controls' ? "creature you don't control" : m[1]) as PermanentFilter })];
+  if (/^Exile target opponent's graveyard$/.test(s)) return [C9('exileGraveyard', { target: 'opponent' })];
+  if ((m = new RegExp(`^Put (?:a|${NUM_RE}) \\+1/\\+1 counters? on each of (up to )?(two|three|four) (?:other )?target (creatures?(?: you control)?)$`).exec(s))) {
+    const k = /^Put a /.test(s) ? 1 : num(m[1]);
+    const f = filterFrom(m[4].replace('creatures', 'creature'));
+    if (f) return [C9('multiT18', { s: JSON.stringify({ v: 'ctr', n: num(m[3]), f, upTo: !!m[2], p: k }) })];
+  }
+  if ((m = /^~ deals (\d+) damage to each of (up to )?(two|three) target (creatures|creatures and\/or planeswalkers)$/.exec(s))) return [C9('multiT18', { s: JSON.stringify({ v: 'dmg', n: num(m[3]), f: m[4] === 'creatures' ? 'creature' : 'creature or planeswalker', upTo: !!m[2], p: Number(m[1]) }) })];
+  if (/^Shuffle your graveyard into your library$/.test(s)) return [C9('shufGy21')];
+  if ((m = /^Target (creature you control|creature) explores$/.exec(s))) return [C9('exploreT21', { target: m[1] as PermanentFilter })];
+  if ((m = /^Target opponent draws (a|two|three) cards?$/.exec(s))) return [{ kind: 'playerDraw', n: num(m[1]), who: 'target' }];
+  if ((m = /^Draw a card for each color among permanents you control$/.exec(s))) return [{ kind: 'draw', n: 1, count: `c19:${JSON.stringify({ c: 'cols21', mul: 1, plus: 0 })}` } as Effect];
   // Ondata 21: "Flip a coin. If you win the flip, A. If you lose the flip, B."
   if ((m = /^[Ff]lip a coin\. If you (win|lose) the flip, (.+?)(?:\. If you (win|lose) the flip, (.+?))?\.?$/s.exec(s)) && (!m[3] || m[3] !== m[1])) {
     const a = parseEffects(`${cap(m[2])}.`);
