@@ -893,6 +893,12 @@ function parseManaWhat(what: string, genericCost: number): ManaAbility | undefin
 
 /** Un filtro di permanenti scritto a parole, scomposto. */
 export interface FilterSpec {
+  /** Ondata 19: alternative di tipi e sottotipi ("Treefolk or Forest", "creature or Vehicle"). */
+  alts19?: string[];
+  /** Ondata 19: a faccia in giù. */
+  faceDown19?: boolean;
+  /** Ondata 19: con almeno un segnalino di questo tipo. */
+  ctr19?: string;
   /** Ondata 19: almeno uno di questi colori ("white or blue creature"). */
   colors19?: string[];
   /** Ondata 10: le terre devono essere non base. */
@@ -962,8 +968,11 @@ export function filterSpec(f: string): FilterSpec | undefined {
   take(/^tapped /, () => (spec.tapped = true));
   take(/^untapped /, () => (spec.untapped15 = true));
   take(/^(attacking or blocking|attacking|blocking) /, (x) => (spec.combat15 = x[1] === 'attacking' ? 'attacking' : x[1] === 'blocking' ? 'blocking' : 'either'));
-  take(/ with (flying|trample|deathtouch|defender|reach|first strike|haste|lifelink|menace|vigilance)$/, (x) => (spec.kw15 = x[1]));
+  take(/ with (flying|trample|deathtouch|defender|reach|first strike|haste|lifelink|menace|vigilance|shadow|islandwalk|swampwalk|forestwalk|mountainwalk|plainswalk|horsemanship|fear|intimidate|double strike|indestructible|hexproof|infect|wither|flash)$/, (x) => (spec.kw15 = x[1]));
   take(/ without (flying|trample|deathtouch|defender|reach|first strike|haste|lifelink|menace|vigilance)$/, (x) => (spec.noKw15 = x[1]));
+  take(/ with (?:an?|one or more) (\+1\/\+1|-1\/-1|[a-z]+) counters? on (?:it|them)$/, (x) => (spec.ctr19 = x[1]));
+  take(/ (an opponent controls|your opponents control|you control|you don't control)$/, (x) => (spec.who = x[1] === 'you control' ? 'you' : x[1] === "you don't control" ? 'notYou' : 'opponent'));
+  take(/ other than ~$/, () => (spec.other = true));
   if (/\bnonbasic land\b/.test(s)) {
     spec.nonbasic10 = true;
     s = s.replace(/\bnonbasic land\b/, 'land');
@@ -999,6 +1008,12 @@ export function filterSpec(f: string): FilterSpec | undefined {
     spec.notTypes.push(m[1]);
     s = s.slice(m[0].length);
   }
+  if (!spec.notColor && (m = /^non(black|white|blue|red|green) /.exec(s))) {
+    spec.notColor = ({ black: 'B', white: 'W', blue: 'U', red: 'R', green: 'G' } as Record<string, string>)[m[1]];
+    s = s.slice(m[0].length);
+  }
+  if (s === '' && spec.token) s = 'permanent';
+  if ((m = /^face-down /.exec(s))) { spec.faceDown19 = true; s = s.slice(m[0].length); }
   if ((m = /^([A-Z][a-z]+)(?: creature)?$/.exec(s))) {
     spec.subtype = m[1];
     spec.types = LAND_SUBTYPES.includes(m[1]) ? ['land'] : ['creature'];
@@ -1006,8 +1021,14 @@ export function filterSpec(f: string): FilterSpec | undefined {
     if (PERM_TYPES.includes(m[1].toLowerCase())) return SPEC_CACHE.set(f, null), undefined;
   } else {
     const parts = s.split(/,? (?:or|and\/or) |, /).map((x) => x.trim()).filter(Boolean);
-    if (!parts.length || !parts.every((p) => PERM_TYPES.includes(p))) return SPEC_CACHE.set(f, null), undefined;
-    spec.types = parts;
+    const alt = (p: string) => PERM_TYPES.includes(p) || /^[A-Z][a-z]+$/.test(p) || /^(artifact|enchantment|legendary|snow) (creature|land|artifact|enchantment)$/.test(p);
+    if (parts.length && parts.every(alt) && !parts.every((p) => PERM_TYPES.includes(p))) {
+      spec.types = ['permanent'];
+      spec.alts19 = parts;
+    } else {
+      if (!parts.length || !parts.every((p) => PERM_TYPES.includes(p))) return SPEC_CACHE.set(f, null), undefined;
+      spec.types = parts;
+    }
   }
   if (spec.flyingCreature) spec.types.push('creature');
   SPEC_CACHE.set(f, spec);
@@ -4151,7 +4172,7 @@ export interface Watch16 {
   myTurn18?: boolean;
 }
 
-const SPEC16_WORDS = new Set(['nonwhite', 'nonblue', 'nonblack', 'nonred', 'nongreen', 'white', 'blue', 'black', 'red', 'green', 'multicolored', 'monocolored', 'colorless', 'historic', 'creature', 'noncreature', 'instant', 'sorcery', 'artifact', 'nonartifact', 'enchantment', 'nonenchantment', 'planeswalker', 'land', 'nonland', 'legendary', 'nonlegendary', 'token', 'nontoken', 'permanent', 'kindred', 'battle', 'snow', 'outlaw']);
+const SPEC16_WORDS = new Set(['nonwhite', 'nonblue', 'nonblack', 'nonred', 'nongreen', 'white', 'blue', 'black', 'red', 'green', 'multicolored', 'monocolored', 'colorless', 'historic', 'creature', 'noncreature', 'instant', 'sorcery', 'artifact', 'nonartifact', 'enchantment', 'nonenchantment', 'planeswalker', 'land', 'nonland', 'legendary', 'nonlegendary', 'token', 'nontoken', 'permanent', 'kindred', 'battle', 'snow', 'outlaw', 'basic']);
 
 /** La descrizione a parole è di quelle che il motore sa confrontare? */
 export function spec16Ok(s: string): boolean {
@@ -4726,7 +4747,7 @@ export function parseEffect17(s: string): Effect[] | undefined {
     if (m[1] && !f) return undefined;
     return [C9('base17', { n: Number(m[2]), m: Number(m[3]), ...(f && { target: f }) })];
   }
-  if ((m = /^You may put (?:a|an) (.+?) card from your hand onto the battlefield( tapped)?$/.exec(s)) && spec16Ok(m[1])) return [C9('handToBf17', { s: m[1], m: m[2] ? 1 : 0 })];
+  if ((m = /^You may put (?:a|an) (.+?) card from your hand onto the battlefield( tapped)?$/.exec(s)) && spec16Ok(m[1].replace(/ card (?:and\/)?or an? /g, ' or '))) return [C9('handToBf17', { s: m[1].replace(/ card (?:and\/)?or an? /g, ' or '), m: m[2] ? 1 : 0 })];
   if (/^Discard all the cards in your hand, then draw that many cards$/.test(s) || /^Discard your hand, then draw that many cards$/.test(s)) return [C9('wheelSelf17')];
   if ((m = /^(.+?) get ([+-]\d+|[+-]X)\/([+-]\d+|[+-]X)(?: and gain (.+?))? until end of turn$/.exec(s)) && !/target|~|^Creatures you control$|^All creatures$/.test(m[1]) || (m = /^Creatures (target player) controls get ([+-]\d+)\/([+-]\d+)(?: and gain (.+?))? until end of turn$/.exec(s))) {
     const tp17 = m[1] === 'target player';

@@ -1790,6 +1790,9 @@ export function specMatches(perm: Permanent, spec: FilterSpec | undefined, playe
   if (spec.notSubtype && hasSubtype(o, spec.notSubtype)) return false;
   if (spec.notColor && colorsOf(o).includes(spec.notColor as Color)) return false;
   if (spec.color && !colorsOf(o).includes(spec.color as Color)) return false;
+  if (spec.faceDown19 && !o.faceDown) return false;
+  if (spec.alts19 && !spec.alts19.some((a) => (/^[A-Z]/.test(a) ? hasSubtype(o, a) : a.split(' ').every((w) => typeOk(w))))) return false;
+  if (spec.ctr19 && !(spec.ctr19 === '+1/+1' ? (perm.counters ?? 0) > 0 : spec.ctr19 === '-1/-1' ? (perm.counters ?? 0) < 0 : (perm.named?.[spec.ctr19] ?? 0) > 0)) return false;
   if (spec.colors19 && !spec.colors19.some((c) => colorsOf(o).includes(c as Color))) return false;
   if (spec.colored && !colorsOf(o).length) return false;
   if (spec.who === 'you' && perm.controller !== player) return false;
