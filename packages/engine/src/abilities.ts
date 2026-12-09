@@ -980,6 +980,7 @@ export function filterSpec(f: string): FilterSpec | undefined {
   take(/ defending player controls$/, () => (spec.who = 'defending17'));
   take(/ (an opponent controls|your opponents control|you control|you don't control)$/, (x) => (spec.who = x[1] === 'you control' ? 'you' : x[1] === "you don't control" ? 'notYou' : 'opponent'));
   take(/,? or creature with flying$/, () => (spec.flyingCreature = true));
+  take(/^(?:another|other) (?=(?:tapped|untapped|attacking|blocking) )/, () => (spec.other = true));
   take(/^tapped /, () => (spec.tapped = true));
   take(/^untapped /, () => (spec.untapped15 = true));
   take(/^(attacking or blocking|attacking|blocking) /, (x) => (spec.combat15 = x[1] === 'attacking' ? 'attacking' : x[1] === 'blocking' ? 'blocking' : 'either'));
@@ -4393,6 +4394,9 @@ export interface Watch16 {
   kicked18?: boolean;
   /** Ondata 20: la magia è del colore scelto. */
   chosenColor20?: boolean;
+  /** Ondata 20: N-esima magia del turno; prima volta che guadagni punti vita nel turno. */
+  nth20?: number;
+  firstGain20?: boolean;
   /** Bersagliato: chi viene bersagliato, da chi, solo magie, solo la prima volta nel turno. */
   who18?: 'self' | 'ench' | 'yourCreature' | 'yourPerm' | 'anyCreature' | 'youOrPerm';
   by18?: 'opp' | 'you';
@@ -4433,6 +4437,8 @@ const HEADS16: [RegExp, (m: RegExpExecArray) => { events: TriggerEvent[]; filter
   // Ondata 20: altre forme con una descrizione.
   [/^At the beginning of each combat$/, () => ({ events: ['anyCombat20'] })],
   [/^When you unlock this door$/, () => ({ events: ['unlock20'] })],
+  [/^Whenever (you cast your|a player casts their|an opponent casts their) (second|third|fourth|fifth) spell each turn$/, (m) => ({ events: ['cast'], filter: { whose: m[1] === 'you cast your' ? 'you' : m[1] === 'a player casts their' ? 'any' : 'opponent', w16: { nth20: { second: 2, third: 3, fourth: 4, fifth: 5 }[m[2]]! } } })],
+  [/^Whenever you gain life for the first time each turn$/, () => ({ events: ['gainLife'], filter: { whose: 'you', w16: { firstGain20: true } } })],
   [/^(?:Eerie — )?Whenever an enchantment you control enters and whenever you fully unlock a Room$/, () => ({ events: ['permEtb', 'fullUnlock20'], filter: { whose: 'you', w16: { spec: 'enchantment' } } })],
   [/^Whenever (?:enchanted|equipped) creature deals damage$/, () => ({ events: ['enchDmg20'] })],
   [/^Whenever (?:enchanted|equipped) creature deals combat damage$/, () => ({ events: ['enchCDmg20'] })],
@@ -5045,6 +5051,7 @@ export function parseEffect17(s: string): Effect[] | undefined {
   }
   if ((m = /^~ deals (\d+) damage to that (?:creature|permanent)'s controller$/.exec(s))) return [C9('dmgCtl17', { n: Number(m[1]) })];
   if ((m = /^You gain life equal to (that creature's|its|the sacrificed creature's) (power|toughness)$/.exec(s))) return [C9('gainLki17', { s: m[2], m: m[1].startsWith('the sac') ? 1 : 0 })];
+  if ((m = /^(You gain|Its controller gains) life equal to (?:its|that card's|that creature's|that permanent's) (mana value|power|toughness)$/.exec(s))) return [C9('gainLki17', { s: m[2] === 'mana value' ? 'mv' : m[2], m: 0, n: m[1] === 'You gain' ? 0 : 1 })];
   if ((m = /^~ deals damage equal to the sacrificed creature's (power|toughness) to (any target|target creature|target player or planeswalker|each opponent)$/.exec(s))) {
     const t = m[2] === 'any target' ? 'any' : m[2] === 'target creature' ? 'creature' : m[2] === 'each opponent' ? undefined : 'player';
     if (t === 'player') return undefined;
@@ -5635,6 +5642,12 @@ function parse19b(s: string): Effect[] | undefined {
   // Ondata 20: "~ becomes prepared" (la magia della carta si può lanciare dall'esilio).
   if (/^(?:If ~ isn't prepared, )?(?:~|it|It) becomes prepared$/.test(s)) return [C9('prep20', { m: 1 })];
   if ((m = /^Target (creature(?: you control)?(?: that attacked this turn)?) becomes prepared$/.exec(s)) && !/attacked/.test(m[1])) return [C9('prep20', { target: m[1] as PermanentFilter })];
+  // Ondata 20: sacrifica/distruggi/esilia/fai tornare più tardi.
+  if ((m = /^(Sacrifice|Destroy|Exile|Return) (it|~|that creature|that token|the token|that permanent)(?: to its owner's hand)? (at end of combat|at the beginning of the next end step)$/.exec(s)) && (m[1] !== 'Return' || / to its owner's hand /.test(s))) {
+    const act = { Sacrifice: 'sac', Destroy: 'destroy', Exile: 'exile', Return: 'bounce' }[m[1]]!;
+    return [C9('later20', { s: `${act}|${/combat/.test(m[3]) ? 'eoc' : 'end'}`, m: m[2] === '~' ? 1 : 2 })];
+  }
+  if (/^(?:It|That creature|~) gains haste(?: until your next turn)?$/.test(s)) return [C9('kwPerm20', { s: 'haste' })];
   // Ondata 20: colore o tipo di creatura cambiati fino alla fine del turno.
   if ((m = /^(~|It|That creature|Target (creature|permanent|artifact|creature you control|land|spell or permanent)) becomes (the color of your choice|the color or colors of your choice|colorless|white|blue|black|red|green|the creature type of your choice) until end of turn$/.exec(s)) && m[2] !== 'spell or permanent') {
     const k = /creature type/.test(m[3]) ? 'sub' : /choice/.test(m[3]) ? 'col' : m[3];

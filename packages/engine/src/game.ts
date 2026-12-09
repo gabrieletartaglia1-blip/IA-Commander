@@ -3783,6 +3783,9 @@ function gainLife(state: GameState, player: PlayerId, n: number) {
     const k = `gl18:${player}`;
     const cur = st11(state)[k] as { t: number; n: number } | undefined;
     st11(state)[k] = { t: state.turn, n: (cur?.t === state.turn ? cur.n : 0) + n };
+    const kc = `glc20:${player}`;
+    const cc = st11(state)[kc] as { t: number; n: number } | undefined;
+    st11(state)[kc] = { t: state.turn, n: (cc?.t === state.turn ? cc.n : 0) + 1 };
   }
   p.life += n;
   log(state, `${p.name} guadagna ${n} punti vita.`, player);
@@ -12138,6 +12141,8 @@ function watch16(state: GameState, w: { obj: CardObject; controller: PlayerId },
     if (!cc || !(subject.obj.card.colors as string[]).includes(cc)) return false;
   }
   if (f.myTurn18 && state.active !== w.controller) return false;
+  if (f.nth20 && (state.castsThisTurn?.[subject.controller] ?? 0) !== f.nth20) return false;
+  if (f.firstGain20 && (st11(state)[`glc20:${subject.controller}`] as { n: number } | undefined)?.n !== 1) return false;
   if (f.firstOppTurn) {
     if (state.active === w.controller) return false;
     const s = st11(state);
@@ -12726,6 +12731,7 @@ function eoc17(state: GameState) {
     if (it.act === 'destroy') destroy(state, x);
     else if (it.act === 'exile') removePermanent(state, x, 'exile');
     else if (it.act === 'sac') sacrifice(state, x);
+    else if (it.act === 'bounce') removePermanent(state, x, 'hand');
     else if (it.act === 'tap') x.tapped = true;
     else if (it.act === 'untap') x.tapped = false;
   }
@@ -12748,6 +12754,8 @@ function endLater17(state: GameState, player: PlayerId) {
     const x = findPerm(state, it.id);
     if (!x) continue;
     if (it.act === 'exile') removePermanent(state, x, 'exile');
+    else if (it.act === 'destroy') destroy(state, x);
+    else if (it.act === 'bounce') removePermanent(state, x, 'hand');
     else sacrifice(state, x);
   }
 }
@@ -12817,11 +12825,10 @@ function resolveC17(state: GameState, player: PlayerId, source: CardObject, e: E
       const l = LAST16;
       const lki = e.m === 1 ? LAST_SAC17 : l?.kind === 'perm' ? LKI17.get(l.id) : undefined;
       const x = l?.kind === 'perm' && e.m !== 1 ? findPerm(state, l.id) : undefined;
-      const v = x ? (e.s === 'power' ? power(x) : toughness(x)) : lki ? (e.s === 'power' ? lki.p : lki.t) : 0;
-      if (v > 0) {
-        p.life += v;
-        log(state, `${p.name} guadagna ${v} punti vita.`, player);
-      }
+      const anyObj = l?.kind === 'perm' ? (x?.obj ?? state.players.flatMap((q) => [...q.graveyard, ...q.exile, ...q.hand]).find((o) => o.id === l.id)) : undefined;
+      const v = e.s === 'mv' ? anyObj?.card.cmc ?? 0 : x ? (e.s === 'power' ? power(x) : toughness(x)) : lki ? (e.s === 'power' ? lki.p : lki.t) : 0;
+      const who = e.n === 1 ? (x?.controller ?? anyObj?.owner ?? player) : player;
+      if (v > 0) gainLife(state, who, v);
       return true;
     }
     case 'dmgSac17': {
@@ -14574,6 +14581,20 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
     case 'prep20': {
       const x = e.target ? (target?.kind === 'perm' ? findPerm(state, target.id) : undefined) : findPerm(state, source.id);
       if (x && !x.prepared) prepare(state, x);
+      return true;
+    }
+    case 'later20': {
+      const x = e.m === 1 ? findPerm(state, source.id) : subj17(state, source, item, true);
+      if (!x) return true;
+      const s = st11(state);
+      const [act, when] = String(e.s).split('|');
+      if (when === 'eoc') s.eoc17 = [...((s.eoc17 ?? []) as unknown[]), { id: x.obj.id, act, player }];
+      else s.end17 = [...((s.end17 ?? []) as unknown[]), { id: x.obj.id, act, player: state.active }];
+      return true;
+    }
+    case 'kwPerm20': {
+      const x = subj17(state, source, item, true);
+      if (x) x.permKw = [...(x.permKw ?? []), e.s as Keyword];
       return true;
     }
     case 'col20': {
