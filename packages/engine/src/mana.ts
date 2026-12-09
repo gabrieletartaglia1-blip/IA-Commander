@@ -143,6 +143,8 @@ export interface PaymentPlan {
   tap: Permanent[];
   /** Indici del mana della riserva usato. */
   pool: number[];
+  /** Ondata 20: mana speso (per "expend"). */
+  spent?: number;
 }
 
 /** Usa prima il mana già nella riserva; restituisce il costo che resta. */
@@ -177,14 +179,24 @@ export interface PaymentOptions {
   improvise?: boolean;
   /** Ondata 10: la magia che si paga (per il mana con restrizione di spesa). */
   forObj?: CardObject;
+  /** Ondata 20: si paga un'abilità di questo oggetto (mana "only to activate abilities"). */
+  forAbil20?: CardObject;
 }
 
 /** Ondata 10: la magia che si sta pagando adesso (undefined = non è una magia). */
 let FOR_OBJ: CardObject | undefined;
 
 /** Il mana con "Spend this mana only to cast …" può pagare questa magia? */
-export function spendOk10(state: GameState, obj: CardObject | undefined, only: string, src: Permanent): boolean {
-  if (!obj) return false;
+let FOR_AB20: CardObject | undefined;
+export function spendOk10(state: GameState, obj: CardObject | undefined, only0: string, src: Permanent): boolean {
+  // Ondata 20: "…|ab20[:descrizione]" = anche per attivare abilità (di quella descrizione).
+  const [only, ab] = only0.split('|');
+  if (!obj) {
+    if (!FOR_AB20 || !ab) return false;
+    const sp = ab.slice(5);
+    return !sp || spendOk10(state, FOR_AB20, `spec17:${sp}`, src);
+  }
+  if (only === 'ab20') return false;
   const tl = obj.card.faces?.[0]?.typeLine ?? obj.card.typeLine;
   if (only === 'legendary') return /\bLegendary\b/.test(tl);
   if (only === 'chosenCreature') return /\bCreature\b/.test(tl) && (!src.chosenType || new RegExp(`\\b${src.chosenType}\\b`).test(tl) || /\bChangeling\b/i.test(obj.card.oracleText));
@@ -207,12 +219,15 @@ export function planPayment(state: GameState, player: PlayerId, cost: ManaCost, 
   const { rest, used } = applyPool(state.players[player].manaPool ?? [], cost);
   // Due tentativi golosi: prima risparmiando le fonti con costo di attivazione, poi usandole per prime.
   const prev = FOR_OBJ;
+  const prev20 = FOR_AB20;
   FOR_OBJ = opts.forObj;
+  FOR_AB20 = opts.forAbil20;
   try {
     const plan = tryPlan(state, player, rest, false, exclude, opts) ?? tryPlan(state, player, rest, true, exclude, opts);
-    return plan && { tap: plan.tap, pool: used };
+    return plan && { tap: plan.tap, pool: used, spent: costValue(cost) };
   } finally {
     FOR_OBJ = prev;
+    FOR_AB20 = prev20;
   }
 }
 
@@ -397,6 +412,7 @@ export function manaCount9(state: GameState, player: PlayerId, what: string, per
 /** Produzione di un'abilità di mana dell'ondata 9 (undefined: abilità normale). */
 function produces9(state: GameState, player: PlayerId, a: ManaAbility, perm?: Permanent): ManaSymbol[][] | undefined {
   if (a.requires && !requires9(state, player, a.requires)) return [];
+  if (a.gate20 && MANA_GATE20 && !MANA_GATE20(state, player, a.gate20, perm)) return [];
   if (a.perCount) {
     const n = manaCount9(state, player, a.perCount, perm);
     if (a.perCount === 'colors among permanents you control') {
@@ -488,4 +504,10 @@ function granted11(state: GameState, perm: Permanent): ManaAbility[] {
     if (f.urzaArt && /\bArtifact\b/.test(t)) out.push({ genericCost: 0, produces: [['U']] });
   }
   return out;
+}
+
+/** Ondata 20: il controllo delle condizioni ("Activate only if …") arriva dal motore. */
+let MANA_GATE20: ((state: GameState, player: PlayerId, code: string, perm?: Permanent) => boolean) | undefined;
+export function setManaGate20(f: (state: GameState, player: PlayerId, code: string, perm?: Permanent) => boolean): void {
+  MANA_GATE20 = f;
 }
