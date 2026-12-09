@@ -715,6 +715,12 @@ function countCast(state: GameState, player: PlayerId, o?: CardObject) {
   if (o && !isType(o, 'Creature')) st11(state)[`nc18:${player}`] = state.turn;
   const c = (state.castsThisTurn ??= {});
   c[player] = (c[player] ?? 0) + 1;
+  if (o && (isType(o, 'Instant') || isType(o, 'Sorcery'))) {
+    const s = st11(state);
+    const k = `is21:${player}`;
+    const prev = s[k] as { t: number; n: number } | undefined;
+    s[k] = { t: state.turn, n: prev && prev.t === state.turn ? prev.n + 1 : 1 };
+  }
 }
 
 // ————— carte a due facce —————
@@ -3522,8 +3528,11 @@ function resolveEffects(state: GameState, player: PlayerId, source: CardObject, 
         removePermanent(state, perm, 'hand');
         break;
       }
-      case 'destroyAll':
-        for (const c of state.battlefield.filter((x) => isCreature(x.obj))) destroy(state, c);
+      case 'destroyAll': {
+        const vs = state.battlefield.filter((x) => isCreature(x.obj));
+        for (const c of vs) destroy(state, c);
+        DESTROYED21 = vs.filter((v) => !state.battlefield.includes(v)).length;
+      }
         log(state, 'Tutte le creature vengono distrutte.');
         break;
       case 'searchBasics': {
@@ -4010,6 +4019,7 @@ function resolveMore(state: GameState, player: PlayerId, source: CardObject, e: 
       const spec = filterSpec(e.filter);
       const victims = state.battlefield.filter((x) => specMatches(x, spec, player, source, e.x));
       for (const v of victims) (e.exile ? removePermanent(state, v, 'exile') : destroy(state, v));
+      DESTROYED21 = victims.filter((v) => !state.battlefield.includes(v)).length;
       log(state, `${e.exile ? 'Esiliati' : 'Distrutti'} ${victims.length} permanenti.`, player);
       return true;
     }
@@ -10522,6 +10532,11 @@ function blocked12(state: GameState, player: PlayerId, blocks: Block[]) {
 
 /** Regole di blocco dell'ondata 12. */
 function canBlock12(blocker: Permanent, attacker: Permanent): boolean {
+  const bp = X11OF(blocker.obj)?.blkPow21;
+  if (bp) {
+    const [n, c] = String(bp).split('|');
+    if (c === 'greater' ? power(attacker) >= Number(n) : power(attacker) <= Number(n)) return false;
+  }
   const f = X11OF(attacker.obj);
   if (!f) return true;
   if (f.evadePowerMin !== undefined && power(blocker) >= Number(f.evadePowerMin)) return false;
@@ -12311,6 +12326,10 @@ function watch16(state: GameState, w: { obj: CardObject; controller: PlayerId },
   }
   if (f.oppTurn18 && state.active === w.controller) return false;
   if (f.x21 && !/\{X\}/.test(subject.obj.card.manaCost ?? '')) return false;
+  if (f.firstIS21) {
+    const v = st11(state)[`is21:${subject.controller}`] as { t: number; n: number } | undefined;
+    if (!(isType(subject.obj, 'Instant') || isType(subject.obj, 'Sorcery')) || !v || v.t !== state.turn || v.n !== f.firstIS21) return false;
+  }
   if (f.kw21 && !new RegExp(`(?:^|\\n)${f.kw21.charAt(0).toUpperCase() + f.kw21.slice(1)}\\b`).test(subject.obj.card.oracleText ?? '') && !(f.kw21 === 'flashback' && isFlashbackCast(state, subject.obj))) return false;
   if (f.adv21 && subject.obj.card.layout !== 'adventure') return false;
   if (f.tm21) {
@@ -14098,6 +14117,22 @@ function gate18(state: GameState, player: PlayerId, g: string, perm?: { obj: Car
     case 'kicked': return !!perm?.obj.kicked;
     case 'dungeon18': return Number(bag(state.players[player]).dgDone18 ?? 0) > 0 || bag(state.players[player]).undercity === 8;
     case 'upkeep18': return state.step === 'upkeep';
+    case 'myUpkeep21': return state.step === 'upkeep' && state.active === player;
+    case 'isCast21': {
+      const v = s[`is21:${player}`] as { t: number; n: number } | undefined;
+      return !!v && v.t === state.turn && v.n >= Number(a);
+    }
+    case 'casts21': return (state.castsThisTurn?.[player] ?? 0) >= Number(a);
+    case 'and21': return state.active === player && !!gate18(state, player, g.slice(6), perm);
+    case 'nctr21': {
+      const x = perm ? findPerm(state, perm.obj.id) : undefined;
+      return !!x && (x.named?.[b] ?? (b === 'charge' ? x.obj.charge ?? 0 : 0)) >= Number(a);
+    }
+    case 'blocked21': return !!perm && state.blocks.some((bl) => bl.attacker === perm.obj.id);
+    case 'combat21': return state.step === 'attack' || state.step === 'block';
+    case 'dBlk21': return state.step === 'block';
+    case 'preAtk21': return state.step === 'upkeep' || state.step === 'main1';
+    case 'myPreAtk21': return state.active === player && (state.step === 'upkeep' || state.step === 'main1');
     case 'coven18': return new Set(mine().filter((x) => isCreature(x.obj)).map((x) => power(x))).size >= 3;
     case 'void18': return s.nl18 === state.turn || s.warp18 === state.turn;
     case 'diedMine18': return s[`dm18:${player}`] === state.turn;
@@ -14210,6 +14245,9 @@ function nextCopy21(state: GameState, player: PlayerId, obj: CardObject) {
   }
   s.nc21 = left;
 }
+
+/** Ondata 21: permanenti distrutti dall'ultimo "Destroy all" (per "for each creature destroyed this way"). */
+let DESTROYED21 = 0;
 
 /** Ondata 21: "with mana value N or less/greater". */
 function cmcOk21(o: CardObject, sp: string): boolean {
@@ -14651,6 +14689,51 @@ function resolveOpt19(state: GameState, player: PlayerId, c: Choice & { kind: 'o
     }
     return true;
   }
+  if (c.why === 'gyToHand21') {
+    const q = state.players[player];
+    const o = q.graveyard.find((x) => x.id === ids[picks[0] ?? -1]);
+    if (o) {
+      q.graveyard.splice(q.graveyard.indexOf(o), 1);
+      q.hand.push(o);
+      log(state, `${q.name} riprende in mano ${o.card.name} dal cimitero.`, player);
+    }
+    return true;
+  }
+  if (c.why === 'bounceUnl21' && src) {
+    const x = findPerm(state, Number(src.x11?.bu21 ?? -1));
+    if (!x) return true;
+    const plan = picks[0] === 0 ? planPayment(state, x.controller, { generic: c.n ?? 1, pips: [] }) : undefined;
+    if (plan) {
+      pay(state, x.controller, plan);
+      log(state, `${state.players[x.controller].name} paga {${c.n ?? 1}}: ${nm(state, x.obj)} resta sul campo.`, x.controller);
+    } else removePermanent(state, x, 'hand');
+    return true;
+  }
+  if (c.why === 'exGy21') {
+    for (const id of picks.map((i) => ids[i])) {
+      for (const q of state.players) {
+        const o = q.graveyard.find((x) => x.id === id);
+        if (o) {
+          q.graveyard.splice(q.graveyard.indexOf(o), 1);
+          q.exile.push(o);
+          log(state, `${o.card.name} viene esiliata dal cimitero di ${q.name}.`, player);
+        }
+      }
+    }
+    return true;
+  }
+  if (c.why === 'tExGy21') {
+    const q = state.players[player];
+    for (const id of picks.map((i) => ids[i])) {
+      const o = q.graveyard.find((x) => x.id === id);
+      if (o) {
+        q.graveyard.splice(q.graveyard.indexOf(o), 1);
+        q.exile.push(o);
+        log(state, `${q.name} esilia ${o.card.name} dal cimitero.`, player);
+      }
+    }
+    return true;
+  }
   if (c.why === 'ctlEach21') {
     const seen = new Set<PlayerId>();
     for (const id of picks.map((i) => ids[i])) {
@@ -14989,12 +15072,13 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       return true;
     case 'massRean21': {
       const q = state.players[player];
-      const cs = q.graveyard.filter((o) => isType(o, 'Creature'));
+      const cs = q.graveyard.filter((o) => (e.s ? castSpec16(o, String(e.s)) && !isType(o, 'Instant') && !isType(o, 'Sorcery') : isType(o, 'Creature')));
       for (const o of cs) {
         q.graveyard.splice(q.graveyard.indexOf(o), 1);
-        enterBattlefield(state, o, player);
+        const x = enterBattlefield(state, o, player);
+        if (e.m) x.tapped = true;
       }
-      log(state, `${q.name} rimette sul campo ${cs.length} creature dal cimitero.`, player);
+      log(state, `${q.name} rimette sul campo ${cs.length} carte dal cimitero.`, player);
       return true;
     }
     case 'ctrEachT21':
@@ -15235,6 +15319,64 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       const ks = String(e.s).split(',');
       const order = [...ks.keys()];
       askOpt10(state, player, source, { why: 'kwCh21', options: ks.map((k) => `segnalino ${k}`), min: e.n ?? 1, max: e.n ?? 1, ai: order.slice(0, e.n ?? 1) }, `${source.card.name}: con quali segnalini entra?`);
+      return true;
+    }
+    case 'randDisc21': {
+      const p = state.players[player];
+      const r = rng(state);
+      for (let i = 0; i < (e.n ?? 1) && p.hand.length; i++) {
+        const o = p.hand[Math.floor(r.next() * p.hand.length)];
+        log(state, `${p.name} scarta a caso ${o.card.name}.`, player);
+        discardObj(state, player, o);
+      }
+      saveRng(state, r);
+      return true;
+    }
+    case 'gyToHand21': {
+      const p = state.players[player];
+      const cs = bestFirst(p.graveyard.filter((o) => castSpec16(o, String(e.s))));
+      if (cs.length) pickCards11(state, player, source, 'gyToHand21', cs, `Quale carta riprendi in mano dal cimitero? (puoi anche non prenderne)`, 0, 1, [0]);
+      return true;
+    }
+    case 'tGain21': {
+      if (target?.kind !== 'player') return true;
+      gainLife(state, target.id, e.n ?? 1);
+      return true;
+    }
+    case 'bounceUnl21': {
+      const x = target?.kind === 'perm' ? findPerm(state, target.id) : undefined;
+      if (!x) return true;
+      const plan = x.controller !== player ? planPayment(state, x.controller, { generic: e.n ?? 1, pips: [] }) : undefined;
+      if (plan && !state.players[x.controller].isHuman) {
+        pay(state, x.controller, plan);
+        log(state, `${state.players[x.controller].name} paga {${e.n ?? 1}}: ${nm(state, x.obj)} resta sul campo.`, x.controller);
+        return true;
+      }
+      if (plan && state.players[x.controller].isHuman) {
+        bag(source).bu21 = x.obj.id;
+        askOpt10(state, x.controller, source, { why: 'bounceUnl21', options: [`Paga {${e.n ?? 1}}`, 'Non pagare'], min: 1, max: 1, ai: [0], n: e.n ?? 1 }, `${source.card.name}: paghi {${e.n ?? 1}} perché ${x.obj.card.name} non torni in mano?`);
+        return true;
+      }
+      removePermanent(state, x, 'hand');
+      return true;
+    }
+    case 'exGy21': {
+      const cs = alivePlayers(state).flatMap((q) => q.graveyard);
+      if (!cs.length) return true;
+      const order = [...cs].sort((a, b) => Number(a.owner === player) - Number(b.owner === player) || cmcOf(b) - cmcOf(a));
+      pickCards11(state, player, source, 'exGy21', order, `Quali carte esili dai cimiteri? (fino a ${e.n ?? 1})`, 0, e.n ?? 1);
+      return true;
+    }
+    case 'gainDestroyed21': {
+      if (DESTROYED21 > 0) gainLife(state, player, DESTROYED21 * (e.n ?? 1));
+      return true;
+    }
+    case 'tExGy21': {
+      const v = target?.kind === 'player' ? state.players[target.id] : undefined;
+      if (!v || !v.graveyard.length) return true;
+      bag(source).tx21 = v.id;
+      const order = [...v.graveyard].sort((a, b) => cmcOf(a) - cmcOf(b));
+      pickCards11(state, v.id, source, 'tExGy21', order, `${source.card.name}: quale carta del tuo cimitero esili? (${e.n ?? 1})`, Math.min(e.n ?? 1, order.length), e.n ?? 1);
       return true;
     }
     case 'coin21': {

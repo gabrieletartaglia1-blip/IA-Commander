@@ -3683,4 +3683,38 @@ describe('ondata 19', () => {
     expect(castableCards(g, 0).some((o) => o.id === cr2.id)).toBe(false);
     expect(orb).toBeTruthy();
   });
+  it('ondata 21: controllo di tutte le creature, vita per ogni creatura distrutta, segnalini sulle creature con segnalini', () => {
+    const g = emptyGame();
+    const a = onField(g, card({ name: 'Orso A', typeLine: 'Creature — Bear', oracleText: '', power: '2', toughness: '2' }), 1);
+    const b = onField(g, card({ name: 'Orso B', typeLine: 'Creature — Bear', oracleText: '', power: '5', toughness: '5' }), 1);
+    findPerm(g, a.id)!.tapped = true;
+    const sp = { id: g.nextId++, card: card({ name: 'Rivolta', typeLine: 'Sorcery', manaCost: '{0}', cmc: 0, oracleText: 'Gain control of all creatures with power 4 or greater until end of turn. Untap those creatures. They gain haste until end of turn.' }), owner: 0, isCommander: false };
+    g.players[0].hand.push(sp);
+    perform(g, 0, { type: 'cast', card: sp.id, targets: [] });
+    resolveAll(g);
+    expect(findPerm(g, b.id)!.controller).toBe(0);
+    expect(findPerm(g, a.id)!.controller).toBe(1);
+    // Distruggi tutte le creature TAPpate: 2 vita per ciascuna.
+    const g2 = emptyGame();
+    for (let k = 0; k < 2; k++) findPerm(g2, onField(g2, card({ name: `T${k}`, typeLine: 'Creature — Bear', oracleText: '', power: '2', toughness: '2' }), 1).id)!.tapped = true;
+    onField(g2, card({ name: 'Sveglio', typeLine: 'Creature — Bear', oracleText: '', power: '2', toughness: '2' }), 1);
+    const w = { id: g2.nextId++, card: card({ name: 'Ira', typeLine: 'Sorcery', manaCost: '{0}', cmc: 0, oracleText: 'Destroy all tapped creatures. You gain 2 life for each creature destroyed this way.' }), owner: 0, isCommander: false };
+    g2.players[0].hand.push(w);
+    const life = g2.players[0].life;
+    perform(g2, 0, { type: 'cast', card: w.id, targets: [] });
+    resolveAll(g2);
+    expect(g2.players[0].life).toBe(life + 4);
+    expect(g2.battlefield.filter((x) => x.controller === 1).length).toBe(1);
+    // "with a +1/+1 counter on it": solo le creature che ne hanno già uno.
+    const g3 = emptyGame();
+    const x1 = onField(g3, card({ name: 'Con', typeLine: 'Creature — Bear', oracleText: '', power: '2', toughness: '2' }), 0);
+    const x2 = onField(g3, card({ name: 'Senza', typeLine: 'Creature — Bear', oracleText: '', power: '2', toughness: '2' }), 0);
+    findPerm(g3, x1.id)!.counters = 1;
+    const ct = { id: g3.nextId++, card: card({ name: 'Crescita', typeLine: 'Sorcery', manaCost: '{0}', cmc: 0, oracleText: 'Put a +1/+1 counter on each creature you control with a +1/+1 counter on it.' }), owner: 0, isCommander: false };
+    g3.players[0].hand.push(ct);
+    perform(g3, 0, { type: 'cast', card: ct.id, targets: [] });
+    resolveAll(g3);
+    expect(findPerm(g3, x1.id)!.counters).toBe(2);
+    expect(findPerm(g3, x2.id)!.counters ?? 0).toBe(0);
+  });
 });
