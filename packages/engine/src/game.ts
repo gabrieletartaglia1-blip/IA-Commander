@@ -14487,6 +14487,22 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       for (const x of state.battlefield.filter((y) => y.controller === pid && isCreature(y.obj))) dealDamage(state, source, { kind: 'perm', id: x.obj.id }, e.n ?? 0);
       return true;
     }
+    case 'ctr20': {
+      const x = e.target ? (target?.kind === 'perm' ? findPerm(state, target.id) : undefined) : e.m === 2 ? subj17(state, source, item, true) : findPerm(state, source.id);
+      if (!x) return true;
+      const n = e.n ?? 1;
+      const k = String(e.s);
+      if (k === '+1/+1') addPlusCounters(state, x, n);
+      else if (k === '-1/-1') x.counters = (x.counters ?? 0) - n;
+      else if (k === 'shield') bag(x).shield15 = Number(x.x11?.shield15 ?? 0) + n;
+      else {
+        (x.named ??= {})[k] = (x.named[k] ?? 0) + n;
+        if (['flying', 'first strike', 'double strike', 'deathtouch', 'hexproof', 'indestructible', 'lifelink', 'menace', 'reach', 'trample', 'vigilance', 'haste'].includes(k)) x.permKw = [...(x.permKw ?? []), k as Keyword];
+      }
+      refreshAttachments(state);
+      log(state, `${nm(state, x.obj)} riceve ${n} segnalin${n === 1 ? 'o' : 'i'} ${k}.`, player);
+      return true;
+    }
     case 'noCd20': {
       const x = findPerm(state, source.id);
       if (x) (x.x11 ??= {}).noCombatDmg = state.turn;

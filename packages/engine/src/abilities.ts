@@ -5589,6 +5589,15 @@ function parse19b(s: string): Effect[] | undefined {
   if (/^Discard your hand$/.test(s)) return [C9('discHand19')];
   if (/^Until end of turn, you don't lose this mana as steps and phases end$/.test(s)) return [C9('keepMana20')];
   if (/^(?:~|It) assigns no combat damage this turn$/.test(s)) return [C9('noCd20')];
+  // Segnalini di ogni tipo su ~ / quella creatura / un bersaglio.
+  if ((m = /^Put (a|an|one|two|three|four|X|\d+) (-1\/-1|\+1\/\+1|[a-z]+(?: [a-z]+)?) counters? on (~|it|that creature|target (.+))$/.exec(s)) && !(m[2] === '+1/+1' && m[3] !== 'that creature')) {
+    const n = m[1] === 'X' ? X_N : num(m[1]);
+    if (m[4]) {
+      const f = m[4] === 'creature' ? 'creature' : filterSpec(m[4]) ? m[4] : undefined;
+      return f ? [C9('ctr20', { n, s: m[2], target: f as PermanentFilter })] : undefined;
+    }
+    return [C9('ctr20', { n, s: m[2], m: m[3] === 'that creature' ? 2 : 1 })];
+  }
   if ((m = /^(~|It) deals (\d+|X) damage to target (player|opponent|player or planeswalker|opponent or planeswalker) and (\d+|X) damage to each creature (?:that player|that player or that planeswalker's controller|that opponent|that opponent or that planeswalker's controller) controls$/.exec(s))) {
     const a2 = parseEffectSentence(`${m[1]} deals ${m[2]} damage to target ${m[3]}`);
     if (a2?.length === 1) return [...a2, C9('dmgEachCrP20', { n: m[4] === 'X' ? X_N : Number(m[4]) })];
