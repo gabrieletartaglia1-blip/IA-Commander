@@ -397,6 +397,7 @@ export function manaCount9(state: GameState, player: PlayerId, what: string, per
 /** Produzione di un'abilità di mana dell'ondata 9 (undefined: abilità normale). */
 function produces9(state: GameState, player: PlayerId, a: ManaAbility, perm?: Permanent): ManaSymbol[][] | undefined {
   if (a.requires && !requires9(state, player, a.requires)) return [];
+  if (a.gate20 && MANA_GATE20 && !MANA_GATE20(state, player, a.gate20, perm)) return [];
   if (a.perCount) {
     const n = manaCount9(state, player, a.perCount, perm);
     if (a.perCount === 'colors among permanents you control') {
@@ -488,4 +489,10 @@ function granted11(state: GameState, perm: Permanent): ManaAbility[] {
     if (f.urzaArt && /\bArtifact\b/.test(t)) out.push({ genericCost: 0, produces: [['U']] });
   }
   return out;
+}
+
+/** Ondata 20: il controllo delle condizioni ("Activate only if …") arriva dal motore. */
+let MANA_GATE20: ((state: GameState, player: PlayerId, code: string, perm?: Permanent) => boolean) | undefined;
+export function setManaGate20(f: (state: GameState, player: PlayerId, code: string, perm?: Permanent) => boolean): void {
+  MANA_GATE20 = f;
 }

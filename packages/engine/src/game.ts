@@ -2,7 +2,7 @@ import type { Card, Color } from '@iac/cards';
 import { COLORS, frontTypeLine, printingImage } from '@iac/cards';
 import type { ActivatedAbility, Cost17, MayCost17, Prev19, Effect, EquipBonus, Face15, FilterSpec, Gate, Keyword, ManaSymbol, Modal, PermanentFilter, SpellFilter, Trigger, TriggerEvent } from './abilities.ts';
 import { X_N, SUF20, CUSTOM_TARGETS, NAMED_TOKENS16, parseEffects, effectNeedsTarget, faceSpell, faceCards15, filterSpec, gateOpenFor, isPlayable, scriptFor, tierValueOf, withX } from './abilities.ts';
-import { abilityProduces, availableMana, canTapForMana, manaAbilitiesOf, parseCost, planPayment, spendOk10, type ManaCost, type PaymentPlan } from './mana.ts';
+import { setManaGate20, abilityProduces, availableMana, canTapForMana, manaAbilitiesOf, parseCost, planPayment, spendOk10, type ManaCost, type PaymentPlan } from './mana.ts';
 import { Rng } from './rng.ts';
 import type { Action, Attack, Bag11, Block, CardObject, Choice, GameState, Permanent, PlayerId, PlayerState, StackItem, TargetRef } from './types.ts';
 
@@ -2309,7 +2309,8 @@ export function mulliganBottom(p: PlayerState): number {
 }
 
 function emptyPools(state: GameState) {
-  for (const p of state.players) p.manaPool = [];
+  const keep = (state as { x11?: { keep20?: Record<number, number> } }).x11?.keep20;
+  for (const p of state.players) if (keep?.[p.id] !== state.turn) p.manaPool = [];
 }
 
 /** La terra chiede di pagare punti vita per entrare stappata (es. shock land)? */
@@ -10249,9 +10250,9 @@ function statics12(state: GameState, add: (id: number, b: EquipBonus) => void) {
     for (const src of [x, o]) {
       const pb = X11OF(src.obj)?.pairBonus;
       if (!pb) continue;
-      const b = JSON.parse(String(pb)) as { p: number; t: number; kws: Keyword[] };
+      const b = JSON.parse(String(pb)) as { p: number; t: number; kws: Keyword[]; g?: string[] };
       // Il bonus di src vale per entrambe: lo applichiamo a x (o lo riceverà nel suo giro).
-      add(x.obj.id, { power: b.p, toughness: b.t, keywords: b.kws });
+      add(x.obj.id, { power: b.p, toughness: b.t, keywords: b.kws, ...(b.g && { grant19: b.g }) });
     }
   }
 }
@@ -14368,6 +14369,21 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       if (state.players[player].isHuman && top.length) log(state, `${state.players[player].name} guarda: ${top.map((o) => o.card.name).join(', ')}.`, player);
       return true;
     }
+    case 'keepMana20': {
+      ((st11(state) as { keep20?: Record<number, number> }).keep20 ??= {})[player] = state.turn;
+      return true;
+    }
+    case 'graveSelf20': {
+      const owner = state.players[source.owner];
+      const i = owner.graveyard.indexOf(source);
+      if (i < 0) return true;
+      owner.graveyard.splice(i, 1);
+      const x = enterBattlefield(state, source, e.s === 'you' ? player : owner.id);
+      if (e.m === 1) x.tapped = true;
+      if (e.n) x.counters = (x.counters ?? 0) + e.n;
+      log(state, `${source.card.name} torna sul campo.`, player);
+      return true;
+    }
     case 'last20': {
       const l = LAST16;
       if (!l || (l.kind === 'perm' && !findPerm(state, l.id)) || (l.kind === 'player' && state.players[l.id].lost)) return true;
@@ -14631,3 +14647,6 @@ function resolveDig20(state: GameState, player: number, src: CardObject, chosenI
     if (taken.length) log(state, `${p.name} prende ${taken.map((o) => o.card.name).join(', ')}.`, player);
     delete src.x11!.dig17;
 }
+
+// Ondata 20: le abilità di mana con "Activate only if …" usano le stesse condizioni degli inneschi.
+setManaGate20((state, player, code, perm) => gate9Open(state, player, code, perm));

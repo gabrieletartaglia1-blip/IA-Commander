@@ -3523,4 +3523,20 @@ describe('ondata 19', () => {
     const e = obj(g, card({ name: 'Abilità', typeLine: 'Artifact', oracleText: '{1}, {T}, Sacrifice ~: Choose one —\n• You gain 2 life.\n• Draw a card.' }));
     expect(scriptFor(e.card).activated).toHaveLength(2);
   });
+
+  it('ondata 20: ritorno dal cimitero, mana che resta, inneschi con descrizione', () => {
+    const g = emptyGame();
+    const a = onField(g, card({ name: 'Fenice', typeLine: 'Creature — Bird', oracleText: "When Fenice dies, return it to the battlefield tapped under its owner's control.", power: '1', toughness: '1' }), 0);
+    const p = permOf(g, a);
+    p.damage = 5;
+    checkStateBased(g);
+    resolveAll(g);
+    const back = g.battlefield.find((x) => x.obj.card.name === 'Fenice');
+    expect(back?.tapped).toBe(true);
+    for (const t of ["Whenever a Goblin you control deals combat damage to a player, draw a card.", 'Whenever a creature you control with a +1/+1 counter on it dies, draw a card.', "Whenever a creature attacks, you gain 1 life."]) {
+      expect(scriptFor(card({ name: 'Osservatore', typeLine: 'Enchantment', oracleText: t })).unsupported).toEqual([]);
+    }
+    expect(scriptFor(card({ name: 'Ramo', typeLine: 'Creature — Elf', oracleText: "Whenever Ramo attacks, add {R}. Until end of turn, you don't lose this mana as steps and phases end.", power: '1', toughness: '1' })).unsupported).toEqual([]);
+    expect(scriptFor(card({ name: 'Pietra', typeLine: 'Artifact', oracleText: '{T}: Add {C}{C}. Activate only during an opponent\'s turn.' })).manaAbilities[0]?.gate20).toBe('notMyTurn18');
+  });
 });

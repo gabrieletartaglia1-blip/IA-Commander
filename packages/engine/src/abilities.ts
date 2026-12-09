@@ -78,6 +78,8 @@ export interface ManaAbility {
   tapAlso11?: string;
   /** Ondata 11: tre mana se ha un segnalino +1/+1 (Incubation Druid). */
   incubation11?: boolean;
+  /** Ondata 20: si attiva solo se la condizione (codice di cond18) è vera. */
+  gate20?: string;
 }
 
 /** Un'abilità attivata "costo: effetto" che non produce mana. */
@@ -1126,7 +1128,7 @@ export function parseEffectSentence(sentence: string): Effect[] | undefined {
       // Ondata 20: X anche fuori da "n" (+X/+X, X/X…): il numero si calcola alla risoluzione.
       const xa = base?.filter((e) => JSON.stringify(e).includes(String(X_N))) ?? [];
       if (base && self && xa.length && xa.every((e) => !JSON.stringify(withX([e], 7)).includes(String(X_N)))) {
-        return base.map((e) => (xa.includes(e) ? ({ ...e, x20: `c19:${JSON.stringify(self)}` } as Effect) : e));
+        return base.map((e) => (xa.includes(e) ? ({ ...e, x20: `c19:${JSON.stringify(self)}` } as unknown as Effect) : e));
       }
     }
   }
@@ -2652,6 +2654,15 @@ const COLOR_OF: Record<string, ManaSymbol> = { white: 'W', blue: 'U', black: 'B'
 function parseMana9(l: string): ManaAbility | undefined {
   let m: RegExpExecArray | null;
   const line = l.replace(/^(?:Metalcraft|Ferocious|Vivid) — /, '');
+  // Ondata 20: "… Activate only if <condizione> / during your turn / during an opponent's turn".
+  {
+    const g = /^(.+?)\. Activate only (if (.+)|during your turn|during an opponent's turn)$/.exec(line.replace(/^[A-Z][a-z]+ — /, ''));
+    if (g && !/^if you control /.test(g[2])) {
+      const code = g[3] ? cond18(g[3]) : g[2] === 'during your turn' ? 'myTurn18' : 'notMyTurn18';
+      const a = code ? parseManaAbility(`${g[1]}.`) ?? parseMana9(g[1]) : undefined;
+      if (a && code) return { ...a, gate20: code };
+    }
+  }
   if ((m = /^\{T\}: Add ((?:\{[WUBRGC]\})+)\. ~ deals ([2-9]) damage to you$/.exec(line))) return { genericCost: 0, produces: parseManaSymbols(m[1])!, selfDamage: Number(m[2]) };
   if ((m = /^\{T\}: Add (.+?)\. ~ deals ([2-9]) damage to you$/.exec(line))) {
     const a = parseManaWhat(m[1], 0);
@@ -3799,6 +3810,13 @@ function handleLine12(script: CardScript, l0: string, isSpell: boolean): boolean
   if (/^You may cast ~ as though it had flash\. If you cast it any time a sorcery couldn't have been cast, the controller of the permanent it becomes sacrifices it at the beginning of the next cleanup step$/.test(l0)) return F('flashSac');
   if ((m = /^As long as ~ is paired with another creature, (?:each of those creatures|both creatures) (?:has|have|gets?) (.+)$/.exec(l0))) {
     const r = m[1];
+    // Ondata 20: un'abilità tra virgolette per entrambe.
+    const q20 = /^"([^"]+?)\.?"$/.exec(r);
+    if (q20) {
+      if (!grantOk19(q20[1])) return false;
+      x().pairBonus = JSON.stringify({ p: 0, t: 0, kws: [], g: [q20[1]] });
+      return true;
+    }
     let pm: RegExpExecArray | null;
     let p = 0, t = 0;
     let kwText = r;
@@ -4315,6 +4333,9 @@ function sub16(text: string, isSpell: boolean): CardScript | undefined {
 /** Inneschi scritti in forme generali. */
 const HEADS16: [RegExp, (m: RegExpExecArray) => { events: TriggerEvent[]; filter?: TriggerFilter } | undefined][] = [
   [/^When ~ leaves the battlefield$/, () => ({ events: ['leaves16'] })],
+  // Ondata 20: altre forme con una descrizione.
+  [/^Whenever (a|an|another) (.+?) you control deals combat damage to a player$/, (m) => (spec16Ok(m[2]) && !/~/.test(m[2]) ? { events: ['creatureCombatDamage'], filter: { whose: 'you', ...(m[1] === 'another' && { other: true }), w16: { spec: m[2] } } } : undefined)],
+  [/^Whenever (a|an|another) (.+?) attacks$/, (m) => (spec16Ok(m[2]) && !/~|\b(?:you|opponent|player)\b/.test(m[2]) && /creature|^[A-Z]/.test(m[2]) ? { events: ['creatureAttacks'], filter: { whose: 'any', ...(m[1] === 'another' && { other: true }), w16: { spec: m[2] } } } : undefined)],
   [/^Whenever you commit a crime$/, () => ({ events: ['crime18'] })],
   [/^At the beginning of each player's draw step$/, () => ({ events: ['eachDrawStep'] })],
   [/^Whenever ~ deals combat damage to a player or planeswalker$/, () => ({ events: ['combatDamagePlayer', 'dmgPw18'] })],
@@ -4520,8 +4541,10 @@ function fallback16b(script: CardScript, line: string, isSpell: boolean): boolea
   }
   const m = /^((?:When|Whenever|At) [^,]+), (.+)$/.exec(l0);
   if (!m) return false;
+  // Ondata 20: "a creature you control with a +1/+1 counter on it dies" = "a creature with a +1/+1 counter on it you control dies".
+  const hn20 = m[1].replace(/^(When(?:ever)? (?:a|an|another|one or more) )(.+?) you control ((?:with|without) .+?) (dies|die|attacks|attack|enters|enter|deals combat damage to a player|deal combat damage to a player|becomes blocked|attacks alone|blocks)$/, '$1$2 $3 you control $4');
   for (const [re, mk] of HEADS16) {
-    const hm = re.exec(m[1]);
+    const hm = re.exec(m[1]) ?? (hn20 !== m[1] ? re.exec(hn20) : null);
     if (!hm) continue;
     const h = mk(hm);
     if (!h) continue;
@@ -4690,7 +4713,7 @@ function fallback17(script: CardScript, l0: string, isSpell: boolean): boolean {
   }
   // Parola d'abilità o nome dell'abilità davanti ("Smear Campaign — {1}, {T}: …"): conta solo il resto.
   if ((m = /^([A-Z][\w' ,!.-]{1,40}) — (.+)$/.exec(l0)) && !isSpell && !/^(Channel|Bloodrush|Renew|Forecast|Transmute|Ninjutsu|Reinforce|Craft|Waterbend|Firebending|Airbend|Earthbend|Disturb|Unearth|Scavenge|Outlast|Station|Prototype|Blitz|Spectacle|Dash|Embalm|Eternalize|Encore|Plot|Suspend|Foretell|Morph|Disguise|Cleave|Teamwork|Level up|Sneak|Warp|Offspring|Gift|Impending|Mobilize|Harmonize|Freerunning|Job select|Web-slinging|Mayhem|Paradigm|Specialize|Read ahead|Squad|Toxic|Ward|Escape|Flashback|Kicker|Overload|Miracle|Madness|Evoke|Emerge|Surge|Awaken|Entwine|Buyback|Retrace|Jump-start|Aftermath|Embalm|Afterlife|Backup|Bargain|Casualty|Cipher|Companion|Daybound|Exploit|Fabricate|Mentor|Mutate|Partner|Ravenous|Riot|Soulbond|Spree|Training|Undying|Persist)$/i.test(m[1])) {
-    const sub = sub16(m[2], false);
+    const sub = sub16(m[2], false) ?? (/\.$/.test(m[2]) ? undefined : sub16(`${m[2]}.`, false));
     if (sub && sub.activated.length + sub.triggers.length + sub.manaAbilities.length === 1 && !sub.anthems.length && !sub.spellEffects.length) {
       const nm17 = m[1];
       script.activated.push(...sub.activated.map((a) => ({ ...a, text: l0, ...(nm17 === 'Max speed' && { maxSpeed: true }), ...(nm17 === 'Exhaust' && { exhaust17: true }), ...(nm17 === 'Power-up' && { exhaust17: true, powerUp17: true }), ...(nm17 === 'Boast' && { oncePerTurn: true, boast17: true }) })));
@@ -5454,6 +5477,11 @@ function parse19b(s: string): Effect[] | undefined {
     if (inner && inner.filter(effectNeedsTarget).length === 1 && effectNeedsTarget(inner[0])) return [C9('eachP19', { s: m[1] === 'Each player' ? 'all' : 'opp', inner })];
   }
   if (/^Discard your hand$/.test(s)) return [C9('discHand19')];
+  if (/^Until end of turn, you don't lose this mana as steps and phases end$/.test(s)) return [C9('keepMana20')];
+  // Ondata 20: "Return it to the battlefield [tapped] under its owner's/your control [with a +1/+1 counter on it]" (dal cimitero).
+  if ((m = /^Return (?:it|~|that card) to the battlefield( tapped)? under (its owner's|your) control(?: with (a|two|three) \+1\/\+1 counters? on (?:it|~))?$/.exec(s))) {
+    return [C9('graveSelf20', { m: m[1] ? 1 : 0, n: m[3] ? num(m[3]) : 0, s: m[2] === 'your' ? 'you' : 'owner' })];
+  }
   // Ondata 20: "Look at the top card of your library. If it's a land card, you may put it onto the battlefield (tapped)."
   if ((m = /^(?:Look at|Reveal) the top card of your library\. If it's an? ([a-zA-Z ,]+?) card, you may (?:reveal it and )?put it (onto the battlefield(?: tapped)?|into your hand)(?:\. (?:If you don't put the card into your hand|Otherwise), you may put it (into your graveyard|on the bottom of your library))?$/.exec(s))) {
     const sp = m[1].replace(/,? or /g, ' or ');
@@ -5610,7 +5638,7 @@ function dig20(s0: string): Effect[] | undefined {
   if (wx) {
     const c = /^~'s power$/.test(wx[2]) ? { c: 'selfPow19', mul: 1, plus: 0 } : cnt19(wx[2]);
     const r = c ? dig20(`${wx[1]}.${wx[3]}`) : undefined;
-    return r?.length === 1 ? [{ ...r[0], x20: `c19:${JSON.stringify(c)}` } as Effect] : undefined;
+    return r?.length === 1 ? [{ ...r[0], x20: `c19:${JSON.stringify(c)}` } as unknown as Effect] : undefined;
   }
   const s = s0.replace(/, then put (?:the rest|them) /, '. Put the rest ').replace(/ and the (?:rest|other|others) (on the bottom|into your graveyard|into exile)/, '. Put the rest $1').replace(/, put (.+?) into your hand, and exile the rest$/, '. Put $1 into your hand. Exile the rest');
   const h = new RegExp(`^(?:Look at|Reveal) the top (?:${N} )?cards? of your library\\. (.+)$`).exec(s);
