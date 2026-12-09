@@ -1881,7 +1881,7 @@ export function legalTargets(state: GameState, player: PlayerId, e: Effect, sour
   } else if (e.kind === 'c9' && e.target) {
     const t = e.target;
     if (t === 'spell') {
-      for (const it of state.stack) if (it.kind === 'spell' && it.source !== source) out.push({ kind: 'stack', id: it.id });
+      for (const it of state.stack) if (it.kind === 'spell' && it.source !== source && (e.id !== 'copy20' || copy20Ok(it, player, String(e.s)))) out.push({ kind: 'stack', id: it.id });
       if (e.id === 'retarget' && e.n !== 1) for (const it of state.stack) if (it.kind === 'ability' && it.targets?.length && !it.choice) out.push({ kind: 'stack', id: it.id });
       if (e.id === 'bounceSpellOrPerm') for (const p of state.battlefield) if (p.controller !== player && !isLand(p.obj) && targetablePerm(p)) out.push({ kind: 'perm', id: p.obj.id });
     } else if (t === 'player' || t === 'opponent') {
@@ -14311,6 +14311,17 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       resolveEffects(state, player, source, withX(e.inner ?? [], item?.amount ?? 0), [], item);
       return true;
     }
+    case 'copy20': {
+      const it = target?.kind === 'stack' ? state.stack.find((x) => x.id === target.id) : undefined;
+      if (!it || it.kind !== 'spell' || !copy20Ok(it, player, String(e.s))) return true;
+      for (let i = 0; i < Number(d.n ?? 1); i++) {
+        const cp: StackItem = { ...it, id: state.nextId++, controller: player, copy: true, castFree: true, text: `Copia di ${it.source.card.name}`, ...(it.targets && { targets: [...it.targets] }) };
+        pushStack(state, cp);
+        log(state, `${state.players[player].name} copia ${it.source.card.name}.`, player);
+        newTargets13(state, player, source, cp);
+      }
+      return true;
+    }
     case 'last20': {
       const l = LAST16;
       if (!l || (l.kind === 'perm' && !findPerm(state, l.id)) || (l.kind === 'player' && state.players[l.id].lost)) return true;
@@ -14534,4 +14545,12 @@ function counter19Ok(state: GameState, player: PlayerId, it: StackItem, filter: 
     if (!ok) return false;
   }
   return true;
+}
+
+/** Ondata 20: la magia può essere copiata da questo effetto ("Copy target instant or sorcery spell you control")? */
+function copy20Ok(it: StackItem, player: PlayerId, s: string): boolean {
+  const f = JSON.parse(s) as { sp: string; you: boolean };
+  if (f.you && it.controller !== player) return false;
+  if (!isType(it.source, 'Instant') && !isType(it.source, 'Sorcery')) return false;
+  return !f.sp || f.sp.split(' or ').some((a) => castSpec16(it.source, a));
 }

@@ -1803,6 +1803,10 @@ export function parseEffects(text: string): Effect[] | undefined {
         continue;
       }
     }
+    if (/^You may choose new targets for the cop(?:y|ies)\.?$/.test(s) && out.some((x) => x.kind === 'c9' && /^copy/.test(x.id))) {
+      prevS = s;
+      continue;
+    }
     prevS = s;
     const it = /^(?:It|That creature) (gets|gains) (.+)$/.exec(s.replace(/\.$/, ''));
     if (it && hasTarget) {
@@ -5428,6 +5432,11 @@ function parse19b(s: string): Effect[] | undefined {
     if (inner && inner.filter(effectNeedsTarget).length === 1 && effectNeedsTarget(inner[0])) return [C9('eachP19', { s: m[1] === 'Each player' ? 'all' : 'opp', inner })];
   }
   if (/^Discard your hand$/.test(s)) return [C9('discHand19')];
+  // Ondata 20: copie di magie descritte.
+  if ((m = /^Copy target ([a-z ,]*?)spell(?: you control)?( twice)?(?:\. You may choose new targets for the cop(?:y|ies))?$/.exec(s))) {
+    const sp = m[1].trim().replace(/,? or /g, ' or ').replace(/, /g, ' or ');
+    if (!sp || spec16Ok(sp)) return [C9('copy20', { target: 'spell', s: JSON.stringify({ sp, you: / you control/.test(s), n: m[2] ? 2 : 1 }) })];
+  }
   // Ondata 20: "target creature an opponent controls" = "target creature you don't control" (in Commander non ci sono compagni).
   if (/\btarget [a-z ]+? an opponent controls\b/.test(s)) {
     const r = parseEffectSentence(s.replace(/\b(target [a-z ]+?) an opponent controls\b/g, "$1 you don't control"));
