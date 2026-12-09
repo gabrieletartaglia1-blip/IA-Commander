@@ -876,7 +876,8 @@ function evalCount(state: GameState, player: PlayerId, c: string): number {
     const d = JSON.parse(c.slice(4)) as { c: string; mul: number; plus: number };
     const me = SRC17 ? findPerm(state, SRC17.id) : undefined;
     const lki = SRC17 ? LKI18.get(SRC17.id) : undefined;
-    const n = d.c === 'died20' ? (st11(state).diedTurn16 === state.turn ? Number(st11(state).diedN20 ?? 0) : 0) : d.c === 'gpow20' ? Math.max(0, ...state.battlefield.filter((x) => x.controller === player && isCreature(x.obj)).map(power)) : d.c === 'selfPow19' ? (me ? power(me) : lki?.p ?? 0) : d.c === 'selfTgh19' ? (me ? toughness(me) : lki?.t ?? 0) : d.c === 'life19' ? Math.max(0, p.life) : d.c === 'hands19' ? state.players.reduce((t, q) => t + q.hand.length, 0) : evalCount17(state, player, d.c);
+    const mineCr = () => state.battlefield.filter((x) => x.controller === player && isCreature(x.obj));
+    const n = d.c === 'gtgh20' ? Math.max(0, ...mineCr().map(toughness)) : d.c === 'tpow20' ? mineCr().reduce((t, x) => t + Math.max(0, power(x)), 0) : d.c === 'ttgh20' ? mineCr().reduce((t, x) => t + Math.max(0, toughness(x)), 0) : d.c === 'dnl20' ? new Set(state.battlefield.filter((x) => x.controller === player && isLand(x.obj)).map((x) => x.obj.card.name)).size : d.c.startsWith('mv20|') ? mv20(state, player, d.c.slice(5)) : d.c === 'died20' ? (st11(state).diedTurn16 === state.turn ? Number(st11(state).diedN20 ?? 0) : 0) : d.c === 'gpow20' ? Math.max(0, ...state.battlefield.filter((x) => x.controller === player && isCreature(x.obj)).map(power)) : d.c === 'selfPow19' ? (me ? power(me) : lki?.p ?? 0) : d.c === 'selfTgh19' ? (me ? toughness(me) : lki?.t ?? 0) : d.c === 'life19' ? Math.max(0, p.life) : d.c === 'hands19' ? state.players.reduce((t, q) => t + q.hand.length, 0) : evalCount17(state, player, d.c);
     return Math.max(0, d.plus + d.mul * n);
   }
   m = /^(?:the number of )?(?:(green|white|blue|black|red) )?(\w+?)s? you control$/.exec(c);
@@ -6180,6 +6181,16 @@ function selfCost9(state: GameState, obj: CardObject): number {
     return gate9Open(state, obj.owner, g, { obj, controller: obj.owner }) ? Number(n) : 0;
   }
   if (s.startsWith('each19|')) return selfEach19(state, obj, s.split('|')[1]);
+  // Ondata 20: un numero qualsiasi ("for each …", "where X is …").
+  if (s.startsWith('c20|')) {
+    const prev = SRC17;
+    SRC17 = obj;
+    try {
+      return Math.max(0, evalCount(state, obj.owner, `c19:${s.slice(4)}`));
+    } finally {
+      SRC17 = prev;
+    }
+  }
   return selfCost15(state, obj, s);
 }
 
@@ -12019,6 +12030,13 @@ export function castSpec16(o: CardObject, spec: string): boolean {
         return !!x && ((x.counters ?? 0) !== 0 || Object.values(x.named ?? {}).some((v) => v > 0) || ST11!.battlefield.some((a) => a.attachedTo === x.obj.id && a.controller === x.controller && (isType(a.obj, 'Equipment') || isType(a.obj, 'Aura'))));
       }
       case 'outlaw': return ['Assassin', 'Mercenary', 'Pirate', 'Rogue', 'Warlock'].some((t) => hasSubtype(o, t));
+      // Ondata 20: stato del permanente.
+      case 'attacking': return !!ST11?.attacks.some((a) => a.attacker === o.id);
+      case 'blocking': return !!ST11?.blocks.some((b) => b.blocker === o.id);
+      case 'tapped': case 'untapped': {
+        const x = ST11 ? findPerm(ST11, o.id) : undefined;
+        return !!x && x.tapped === (w === 'tapped');
+      }
       default:
         if (/^[A-Z]/.test(w)) return hasSubtype(o, w) || isType(o, w);
         return isType(o, w.charAt(0).toUpperCase() + w.slice(1));
@@ -13453,7 +13471,8 @@ function resolveC18(state: GameState, player: PlayerId, source: CardObject, e: E
       return true;
     }
     case 'divDmg18': {
-      bag(source).dd18 = { left: e.n ?? 1, max: e.m ?? 2, hit: [] as number[] };
+      bag(source).dd18 = { left: e.n ?? 1, max: e.m ?? 2, hit: [] as number[], ...(e.s && { spec: e.s }) };
+      if ((e.n ?? 1) <= 0) return true;
       divAsk18(state, player, source);
       return true;
     }
@@ -14035,11 +14054,11 @@ function endure18(state: GameState, player: PlayerId, src: CardObject, pick: num
 
 /** Danno diviso: un punto alla volta su un bersaglio scelto (al massimo `max` bersagli diversi). */
 function divAsk18(state: GameState, player: PlayerId, src: CardObject) {
-  const dd = src.x11?.dd18 as { left: number; max: number; hit: number[] };
+  const dd = src.x11?.dd18 as { left: number; max: number; hit: number[]; spec?: string };
   const distinct = new Set(dd.hit);
   const opts: { id: number; label: string; foe: boolean }[] = [];
-  for (const q of alivePlayers(state)) opts.push({ id: -q.id - 1, label: q.name, foe: q.id !== player });
-  for (const x of state.battlefield) if ((isCreature(x.obj) || isType(x.obj, 'Planeswalker')) && !hasKw(x.obj, 'shroud') && !(hasKw(x.obj, 'hexproof') && x.controller !== player)) opts.push({ id: x.obj.id, label: `${x.obj.card.name}${x.controller !== player ? ` (${state.players[x.controller].name})` : ''}`, foe: x.controller !== player });
+  if (!dd.spec) for (const q of alivePlayers(state)) opts.push({ id: -q.id - 1, label: q.name, foe: q.id !== player });
+  for (const x of state.battlefield) if ((dd.spec ? castSpec16(x.obj, dd.spec) && (isCreature(x.obj) || isType(x.obj, 'Planeswalker')) : isCreature(x.obj) || isType(x.obj, 'Planeswalker')) && !hasKw(x.obj, 'shroud') && !(hasKw(x.obj, 'hexproof') && x.controller !== player)) opts.push({ id: x.obj.id, label: `${x.obj.card.name}${x.controller !== player ? ` (${state.players[x.controller].name})` : ''}`, foe: x.controller !== player });
   const ok = opts.filter((o) => distinct.size < dd.max || distinct.has(o.id));
   if (!ok.length) return;
   const ai = Math.max(0, ok.findIndex((o) => o.foe && o.id >= 0 && dd.hit.includes(o.id)) >= 0 ? ok.findIndex((o) => o.foe && dd.hit.includes(o.id)) : ok.findIndex((o) => o.foe));
@@ -14666,4 +14685,15 @@ setManaGate20((state, player, code, perm) => gate9Open(state, player, code, perm
 /** Ondata 20: "Whenever enchanted creature/land becomes tapped". */
 function tapped20(state: GameState, perm: Permanent) {
   fireTriggers(state, 'enchTapped20', state.battlefield.filter((a) => a.attachedTo === perm.obj.id && hasSubtype(a.obj, 'Aura')));
+}
+
+/** Ondata 20: valore di mana totale dei permanenti contati da una descrizione "perm|…". */
+function mv20(state: GameState, player: PlayerId, k: string): number {
+  const [, other, where, spec, kw] = k.split('|');
+  return state.battlefield.filter((x) => {
+    if (where === 'you control' && x.controller !== player) return false;
+    if (other && SRC17 && x.obj.id === SRC17.id) return false;
+    if (kw && !hasKw(x.obj, kw as Keyword)) return false;
+    return castSpec16(x.obj, spec);
+  }).reduce((t, x) => t + (x.obj.token ? 0 : x.obj.card.cmc), 0);
 }

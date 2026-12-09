@@ -4104,6 +4104,13 @@ function handleLine15(script: CardScript, l0: string, isSpell: boolean): boolean
     else if ((mm = /^(.+) card in your graveyard$/.exec(w))) { if (spec16Ok(mm[1])) k = `grave~${mm[1]}`; }
     if (k) { script.selfCost = `each19|${k}`; return true; }
   }
+  // Ondata 20: riduzione con un numero qualsiasi.
+  if (!script.selfCost && (m = /^(?:[A-Z][a-z]+(?: [a-z]+)? — )?~ costs \{(1|X)\} less to cast(?:, where X is| for each) (.+)$/.exec(l0)) && (m[1] === 'X') === /where X is/.test(l0)) {
+    const w = m[2];
+    const plural = w.replace(/^(\w+)( |$)/, (_x, a: string, b: string) => `${/s$/.test(a) ? a : a.replace(/y$/, 'ie').replace(/(ch|sh|x)$/, '$1e') + 's'}${b}`);
+    const c = m[1] === 'X' ? cnt19(w) : cnt19(`the number of ${plural}`) ?? cnt19(`the number of ${w}`);
+    if (c) { script.selfCost = `c20|${JSON.stringify(c)}`; return true; }
+  }
   if ((m = /^~ costs \{X\} less to cast, where X is your devotion to (white|blue|black|red|green)$/.exec(l0))) { script.selfCost = `each19|devotion~${({ white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' } as Record<string, string>)[m[1]]}`; return true; }
   if ((m = /^~ costs \{(\d+)\} less to cast if it targets an? (tapped creature|creature that was dealt damage this turn|attacking creature|blocking creature|legendary creature you control|black permanent|white permanent|red permanent|green permanent|blue permanent)$/.exec(l0)) && isSpell) return F('targetDiscount15', `${m[1]}|${m[2]}`);
   if ((m = /^Protection from (artifacts|creatures|enchantments|instants|sorceries|planeswalkers|lands|Dragons|Goblins|Zombies|Vampires|Demons|Elves|Wizards|Walls|Spirits|Slivers|multicolored|monocolored|colorless)$/.exec(l0))) return F('protFrom15', `${String(script.x11?.protFrom15 ?? '')}|${PROT15[m[1]]}`);
@@ -4311,7 +4318,7 @@ export interface Watch16 {
   myTurn18?: boolean;
 }
 
-const SPEC16_WORDS = new Set(['nonwhite', 'nonblue', 'nonblack', 'nonred', 'nongreen', 'white', 'blue', 'black', 'red', 'green', 'multicolored', 'monocolored', 'colorless', 'historic', 'creature', 'noncreature', 'instant', 'sorcery', 'artifact', 'nonartifact', 'enchantment', 'nonenchantment', 'planeswalker', 'land', 'nonland', 'legendary', 'nonlegendary', 'token', 'nontoken', 'permanent', 'kindred', 'battle', 'snow', 'outlaw', 'basic', 'modified']);
+const SPEC16_WORDS = new Set(['nonwhite', 'nonblue', 'nonblack', 'nonred', 'nongreen', 'white', 'blue', 'black', 'red', 'green', 'multicolored', 'monocolored', 'colorless', 'historic', 'creature', 'noncreature', 'instant', 'sorcery', 'artifact', 'nonartifact', 'enchantment', 'nonenchantment', 'planeswalker', 'land', 'nonland', 'legendary', 'nonlegendary', 'token', 'nontoken', 'permanent', 'kindred', 'battle', 'snow', 'outlaw', 'basic', 'modified', 'attacking', 'blocking', 'tapped', 'untapped']);
 
 /** La descrizione a parole è di quelle che il motore sa confrontare? */
 export const KW20 = 'flying|trample|deathtouch|defender|reach|first strike|haste|lifelink|menace|vigilance|shadow|horsemanship|fear|intimidate|double strike|indestructible|hexproof|infect|wither|flash|ward|toxic|prowess';
@@ -4667,7 +4674,8 @@ function sing17(w: string): string {
 
 /** Un conteggio a parole ("creature you control", "cards in your hand", "+1/+1 counter on ~"): la forma normalizzata, o undefined. */
 export function count17(c0: string): string | undefined {
-  const c = c0.trim().replace(/^the number of /, '');
+  // Ondata 20: "creatures you control with a +1/+1 counter on them" = "creatures with … you control".
+  const c = c0.trim().replace(/^the number of /, '').replace(/^(.+?) (you control|your opponents control|an opponent controls) ((?:with|without) .+)$/, '$1 $3 $2');
   let m: RegExpExecArray | null;
   if ((m = /^(other )?(.+?) (you control|on the battlefield|your opponents control|an opponent controls)$/.exec(c))) {
     const spec = m[2].split(' ').map(sing17).join(' ').replace(/ and\/or /g, ' or ').replace(/ and /g, ' or ');
@@ -4819,6 +4827,13 @@ export function parseEffect17(s: string): Effect[] | undefined {
   if ((m = /^(?:~|It) endures (\d+|X)$/.exec(s)) && m[1] !== 'X') return [C9('endure18', { n: Number(m[1]) })];
   if ((m = /^Target (.+?)'s owner puts it on their choice of the top or bottom of their library$/.exec(s)) && (f = filterFrom(m[1]))) return [C9('tuckChoice18', { target: f })];
   if ((m = /^(?:~|It) deals (\d+) damage divided as you choose among (one or two|one, two, or three|any number of) targets$/.exec(s))) return [C9('divDmg18', { n: Number(m[1]), m: m[2] === 'one or two' ? 2 : m[2] === 'any number of' ? 99 : 3 })];
+  // Ondata 20: X danni, o divisi tra creature di una descrizione.
+  if ((m = /^(?:~|It) deals (\d+|X) damage divided as you choose among (one or two|one, two, or three|any number of|up to two|up to three) (targets|target (.+))$/.exec(s))) {
+    const sp = m[4]?.replace(/\bcreatures\b/g, 'creature').replace(/\bplaneswalkers\b/g, 'planeswalker').replace(/ and\/or /g, ' or ');
+    if (sp && !spec16Ok(sp)) return undefined;
+    const mx = /one or two|up to two/.test(m[2]) ? 2 : m[2] === 'any number of' ? 99 : 3;
+    return [C9('divDmg18', { n: m[1] === 'X' ? X_N : Number(m[1]), m: mx, ...(sp && { s: sp }) })];
+  }
   if ((m = /^(?:~|It) deals (\d+) damage to each (.+)$/.exec(s))) {
     const parts: string[] = [];
     let ok = true;
@@ -5317,6 +5332,11 @@ export function cnt19(c0: string): { c: string; mul: number; plus: number } | un
   if (c === 'your life total') return { c: 'life19', mul, plus };
   if (/^(?:the number of )?creatures? that died this turn$/.test(c)) return { c: 'died20', mul, plus };
   if (c === 'the greatest power among creatures you control') return { c: 'gpow20', mul, plus };
+  if (c === 'the greatest toughness among creatures you control') return { c: 'gtgh20', mul, plus };
+  if (c === 'the total power of creatures you control') return { c: 'tpow20', mul, plus };
+  if (c === 'the total toughness of creatures you control') return { c: 'ttgh20', mul, plus };
+  if (c === 'the number of differently named lands you control') return { c: 'dnl20', mul, plus };
+  if ((m = /^the (?:total mana value|total mana values) of (.+?) you control$/.exec(c))) { const k = count17(`${m[1]} you control`); return k?.startsWith("perm|") ? { c: `mv20|${k}`, mul, plus } : undefined; }
   if (c === "the number of cards in all players' hands") return { c: 'hands19', mul, plus };
   if (c === 'the number of cards in all graveyards') return { c: 'zone|all graveyards|', mul, plus };
   if ((m = /^the number of (.+?) cards in all graveyards$/.exec(c))) { const k = count17(`${m[1]} cards in all graveyards`); return k ? { c: k, mul, plus } : undefined; }
