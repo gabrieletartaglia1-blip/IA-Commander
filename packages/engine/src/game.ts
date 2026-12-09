@@ -13419,6 +13419,7 @@ function costPerms17(state: GameState, player: PlayerId, perm: Permanent, ab: Ac
   const tp = /^tapped /.test(c.spec ?? '');
   const mine = state.battlefield.filter((x) => x.controller === player && !(c.other && x === perm) && (!tp || x.tapped) && castSpec16(x.obj, tp ? c.spec!.slice(7) : c.spec ?? ''));
   if (c.k === 'tap') return mine.filter((x) => !x.tapped && !(ab.tap && x === perm));
+  if (c.k === 'blight21') return mine.filter((x) => isCreature(x.obj));
   if (c.k === 'rmAmong') return mine.filter((x) => ctrOf17(x, c.ctr!) > 0);
   return mine;
 }
@@ -13442,7 +13443,7 @@ function costCards17(state: GameState, player: PlayerId, c: Cost17): CardObject[
   return [];
 }
 
-const PERM17 = new Set(['sac', 'tap', 'bounce', 'exileYou', 'rmAmong']);
+const PERM17 = new Set(['sac', 'tap', 'bounce', 'exileYou', 'rmAmong', 'blight21']);
 const CARD17 = new Set(['exileGrave', 'discard']);
 
 /** Si possono pagare i costi dell'ondata 17? */
@@ -13462,13 +13463,13 @@ function cost17Ok(state: GameState, player: PlayerId, perm: Permanent, ab: Activ
   return true;
 }
 
-const COST_NAME17: Record<string, string> = { sac: 'sacrificare', tap: 'TAPpare', bounce: 'far tornare in mano', exileYou: 'esiliare', rmAmong: 'da cui togliere un segnalino', exileGrave: 'esiliare dal cimitero', discard: 'scartare' };
+const COST_NAME17: Record<string, string> = { sac: 'sacrificare', tap: 'TAPpare', bounce: 'far tornare in mano', exileYou: 'esiliare', rmAmong: 'da cui togliere un segnalino', blight21: 'su cui mettere i segnalini -1/-1 (avvizzire)', exileGrave: 'esiliare dal cimitero', discard: 'scartare' };
 
 /** Le scelte che il giocatore deve fare per pagare i costi (una per parte di costo, in ordine). */
 export function costSteps17(state: GameState, player: PlayerId, perm: Permanent, ab: ActivatedAbility): CostStep17[] {
   const out: CostStep17[] = [];
   for (const c of ab.cost17 ?? []) {
-    const n = c.k === 'rmAmong' ? 1 : c.n;
+    const n = c.k === 'rmAmong' || c.k === 'blight21' ? 1 : c.n;
     const title = `${perm.obj.card.name}: scegli ${n === 1 ? '' : `${n} `}cosa ${COST_NAME17[c.k] ?? ''} per il costo`;
     if (PERM17.has(c.k)) out.push({ title, perms: costPerms17(state, player, perm, ab, c).map((x) => x.obj.id), n });
     else if (CARD17.has(c.k)) out.push({ title, cards: costCards17(state, player, c), n });
@@ -13495,7 +13496,7 @@ function payCost17(state: GameState, player: PlayerId, perm: Permanent, ab: Acti
     const pick = PERM17.has(c.k) || CARD17.has(c.k) ? picks?.[step++] : undefined;
     if (PERM17.has(c.k)) {
       const cands = costPerms17(state, player, perm, ab, c);
-      const n = c.k === 'rmAmong' ? 1 : c.n;
+      const n = c.k === 'rmAmong' || c.k === 'blight21' ? 1 : c.n;
       let chosen = pick ? pick.map((id) => cands.find((x) => x.obj.id === id)).filter((x): x is Permanent => !!x) : [];
       if (chosen.length < n) {
         const rest = [...cands].filter((x) => !chosen.includes(x));
@@ -13513,6 +13514,10 @@ function payCost17(state: GameState, player: PlayerId, perm: Permanent, ab: Acti
           log(state, `${p.name} sacrifica ${nm(state, x.obj)}.`, player);
           sacrifice(state, x);
         } else if (c.k === 'tap') x.tapped = true;
+        else if (c.k === 'blight21') {
+          x.counters = (x.counters ?? 0) - c.n;
+          log(state, `${p.name} mette ${c.n} segnalini -1/-1 su ${nm(state, x.obj)} (avvizzire).`, player);
+        }
         else if (c.k === 'bounce') removePermanent(state, x, 'hand');
         else if (c.k === 'exileYou') removePermanent(state, x, 'exile');
         else if (c.k === 'rmAmong') {
@@ -13770,6 +13775,12 @@ function names21(state: GameState, player: PlayerId, spec: string, act = false):
 
 /** Ondata 21: si sta risolvendo un oggetto della pila (per "a spell or ability an opponent controls causes you to discard"). */
 let IN_RES21 = false;
+
+function blight21(state: GameState, player: PlayerId, x: Permanent, n: number) {
+  x.counters = (x.counters ?? 0) - n;
+  log(state, `${state.players[player].name} mette ${n} segnalini -1/-1 su ${nm(state, x.obj)} (avvizzire).`, player);
+  checkStateBased(state);
+}
 
 function recover21(state: GameState, player: PlayerId, source: CardObject, payIt: boolean) {
   const q = state.players[source.owner];
@@ -15143,6 +15154,11 @@ function resolveOpt19(state: GameState, player: PlayerId, c: Choice & { kind: 'o
     if (os.length) log(state, `${q.name} mette ${os.length} carte dal cimitero in cima al grimorio.`, player);
     return true;
   }
+  if (c.why === 'blight21' && src) {
+    const x = picks.length ? findPerm(state, ids[picks[0]]) : undefined;
+    if (x) blight21(state, player, x, Number(src.x11?.bl21 ?? 1));
+    return true;
+  }
   if (c.why === 'ctlEach21') {
     const seen = new Set<PlayerId>();
     for (const id of picks.map((i) => ids[i])) {
@@ -15955,6 +15971,26 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       const cs = bestFirst(q.graveyard.filter((o) => castSpec16(o, String(e.s))));
       if (!cs.length) return true;
       pickCards11(state, player, source, 'gyTop21', cs, 'quali carte metti in cima al grimorio? (la prima scelta finisce in cima)', 0, cs.length, [...Array(Math.min(2, cs.length)).keys()]);
+      return true;
+    }
+    case 'blight21': {
+      // Avvizzire N: metti N segnalini -1/-1 su una creatura che controlli.
+      const who = target?.kind === 'player' ? target.id : player;
+      const cs = creaturesOf(state, who);
+      if (!cs.length) return true;
+      if (e.m && state.players[who].isHuman) {
+        pickPerms11(state, who, source, 'blight21', cs, `avvizzire ${e.n}: su quale creatura metti i segnalini -1/-1? (nessuna = non farlo)`, 0, 1, []);
+        bag(source).bl21 = e.n;
+        return true;
+      }
+      if (e.m) return true;
+      if (state.players[who].isHuman) {
+        pickPerms11(state, who, source, 'blight21', cs, `avvizzire ${e.n}: su quale creatura metti i segnalini -1/-1?`, 1, 1);
+        bag(source).bl21 = e.n;
+        return true;
+      }
+      const v = [...cs].sort((a, b) => toughness(b) - toughness(a) || permValue0(a) - permValue0(b))[0];
+      blight21(state, who, v, e.n ?? 1);
       return true;
     }
     case 'coin21': {

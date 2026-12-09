@@ -150,7 +150,7 @@ export interface ActivatedAbility {
 
 /** Ondata 17: una parte di costo di un'abilità attivata. */
 export interface Cost17 {
-  k: 'sacSelf' | 'sac' | 'tap' | 'bounce' | 'exileGrave' | 'exileYou' | 'discard' | 'discardRandom' | 'discardHand' | 'mill' | 'rmAny' | 'rmAmong' | 'selfBounce' | 'exert' | 'ctrSelf';
+  k: 'blight21' | 'sacSelf' | 'sac' | 'tap' | 'bounce' | 'exileGrave' | 'exileYou' | 'discard' | 'discardRandom' | 'discardHand' | 'mill' | 'rmAny' | 'rmAmong' | 'selfBounce' | 'exert' | 'ctrSelf';
   n: number;
   /** Descrizione a parole (castSpec16), vuota = qualsiasi. */
   spec?: string;
@@ -5563,6 +5563,7 @@ function specSing17(s: string): string | undefined {
 function cost17p(ab: ActivatedAbility, pt: string): boolean {
   const add = (c: Cost17) => ((ab.cost17 ??= []).push(c), true);
   let m: RegExpExecArray | null;
+  if ((m = /^Blight (\d+)$/.exec(pt))) return add({ k: 'blight21', n: Number(m[1]), spec: 'creature' });
   const n = (s: string) => (s === 'X' ? 1 : num(s));
   if (/^(?:\{(?:\d+|[WUBRGC]|[WUBRG]\/P|2\/[WUBRG]|[WUBRG]\/[WUBRG]|S)\})+$/.test(pt) && pt.includes('{S}')) { ab.mana += pt.replace(/\{S\}/g, '{1}'); return true; }
   if ((m = new RegExp(`^Pay ${W17} \\{E\\}$`).exec(pt))) { ab.energy = (ab.energy ?? 0) + n(m[1]); return true; }
@@ -6442,6 +6443,11 @@ function parse19b(s: string): Effect[] | undefined {
     if (!sp || spec16Ok(sp)) return [C9('copy20', { target: 'spell', s: JSON.stringify({ sp, you: / you control/.test(s), n: m[3] ? 2 : 1, ...(m[2] && { mv: Number(m[2]) }) }) })];
   }
   if (s === 'End the turn') return [C9('endTurn21')];
+  if ((m = /^(?:(You may|Target opponent|Each opponent) )?[Bb]lights? (\d+)$/.exec(s))) {
+    if (m[1] === 'Target opponent') return [C9('blight21', { target: 'opponent', n: Number(m[2]) })];
+    if (m[1] === 'Each opponent') return [C9('eachP19', { s: 'opp', inner: [C9('blight21', { target: 'player', n: Number(m[2]) })] })];
+    return [C9('blight21', { n: Number(m[2]), m: m[1] ? 1 : 0 })];
+  }
   if ((m = /^Put any number of target (creature|artifact) cards from your graveyard on top of your library$/.exec(s))) return [C9('gyTop21', { s: m[1] })];
   if (/^(?:That creature|It|~|Target creature|That player|You) also /.test(s)) { const r = parseEffects(s.replace(' also ', ' ')); if (r) return r; }
   if ((m = /^(?:(you may) )?[Ff]lip (?:it|~)$/.exec(s))) return [C9('flip21', { n: m[1] ? 1 : 0 })];

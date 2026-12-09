@@ -3820,5 +3820,13 @@ describe('ondata 19', () => {
     perform(g10, 0, { type: 'cast', card: dis.id, targets: [{ kind: 'player', id: 1 }] });
     resolveAll(g10);
     expect(findPerm(g10, bal.id)).toBeTruthy();
+    // Avvizzire 1 all'attacco: segnalino -1/-1 su una creatura che controlli.
+    const g11 = emptyGame();
+    const bl = onField(g11, card({ name: 'Avvizzito', typeLine: 'Creature — Elf', oracleText: 'Whenever ~ attacks, blight 1.', power: '3', toughness: '3' }), 0);
+    findPerm(g11, bl.id)!.enteredTurn = -1;
+    g11.step = 'attack';
+    perform(g11, 0, { type: 'declareAttackers', attacks: [{ attacker: bl.id, defender: 1 }] });
+    resolveAll(g11);
+    expect(findPerm(g11, bl.id)!.counters).toBe(-1);
   });
 });
