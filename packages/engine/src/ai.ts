@@ -6,7 +6,7 @@ import type { Effect } from './abilities.ts';
 import { X_N, effectNeedsTarget, scriptFor, withX } from './abilities.ts';
 import {
   extraCombats11, alt10Usable, additionalSacrifice, pitchCards10, canBlock, castView, casualtyCandidates, bargainCandidates, creatureTypesFor, ninjutsuOptions, canPayUpkeep, canTurnFaceUp, sacrificeCandidates, unearthable, suspendable, graveReturnable, castableCards, colorsOf, costOf, creaturesOf, crewPick, morphCastable, stationCrew, findPerm, hasKw, isCreature, isLand, isType, legalTargets,
-  MAX_HAND, faceOptions15, withFace15, activatableAbilities, maxX, modalEffects, modeCount, mulliganBottom, mustAttack, opponents, perform, planCast, playableLands,
+  MAX_HAND, maxHand20, faceOptions15, withFace15, activatableAbilities, maxX, modalEffects, modeCount, mulliganBottom, mustAttack, opponents, perform, planCast, playableLands,
   possibleAttackers, power, spellEffectsOf, stackTargetsNeeded, toughness,
 } from './game.ts';
 import { parseCost, planPayment } from './mana.ts';
@@ -478,7 +478,7 @@ function chooseBlocks(state: GameState, me: PlayerId): Block[] {
 
 function chooseDiscard(state: GameState, me: PlayerId): number[] {
   const p = state.players[me];
-  const n = p.hand.length - MAX_HAND;
+  const n = p.hand.length - maxHand20(state, p.id);
   const landsOnField = state.battlefield.filter((x) => x.controller === me && isLand(x.obj)).length;
   const sorted = [...p.hand].sort((a, b) => {
     const va = isLand(a) ? (landsOnField >= 6 ? 0 : 5) : 10 - a.card.cmc;

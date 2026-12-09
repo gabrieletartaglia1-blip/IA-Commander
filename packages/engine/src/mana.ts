@@ -143,6 +143,8 @@ export interface PaymentPlan {
   tap: Permanent[];
   /** Indici del mana della riserva usato. */
   pool: number[];
+  /** Ondata 20: mana speso (per "expend"). */
+  spent?: number;
 }
 
 /** Usa prima il mana già nella riserva; restituisce il costo che resta. */
@@ -222,7 +224,7 @@ export function planPayment(state: GameState, player: PlayerId, cost: ManaCost, 
   FOR_AB20 = opts.forAbil20;
   try {
     const plan = tryPlan(state, player, rest, false, exclude, opts) ?? tryPlan(state, player, rest, true, exclude, opts);
-    return plan && { tap: plan.tap, pool: used };
+    return plan && { tap: plan.tap, pool: used, spent: costValue(cost) };
   } finally {
     FOR_OBJ = prev;
     FOR_AB20 = prev20;

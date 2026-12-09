@@ -3592,4 +3592,24 @@ describe('ondata 19', () => {
     resolveAll(g);
     expect(g.battlefield.some((x) => x.obj === foe)).toBe(false);
   });
+
+  it('ondata 20: costo alternativo "fai tornare due Isole", spendere 4 mana', () => {
+    const g = emptyGame();
+    const isl = [onField(g, c('Island'), 0), onField(g, c('Island'), 0)];
+    const spell = { id: g.nextId++, card: card({ name: 'Getto', typeLine: 'Instant', manaCost: '{4}{U}', cmc: 5, oracleText: 'You may return two Islands you control to their owner\'s hand rather than pay this spell\'s mana cost.\nDraw two cards.' }), owner: 0, isCommander: false };
+    g.players[0].hand.push(spell);
+    for (let k = 0; k < 5; k++) g.players[0].library.push({ id: g.nextId++, card: c('Island'), owner: 0, isCommander: false });
+    perform(g, 0, { type: 'cast', card: spell.id, targets: [], alt10: true, cost20: [isl.map((x) => x.id)] });
+    expect(g.battlefield.filter((x) => x.controller === 0).length).toBe(0);
+    resolveAll(g);
+    expect(g.players[0].hand.length).toBe(4);
+    const g2 = emptyGame();
+    for (let k = 0; k < 4; k++) onField(g2, c('Mountain'), 0);
+    const duo = onField(g2, card({ name: 'Duo', typeLine: 'Creature — Raccoon', oracleText: 'Whenever you expend 4, Duo gets +1/+1 until end of turn.', power: '2', toughness: '2' }), 0);
+    const bolt = { id: g2.nextId++, card: card({ name: 'Colpo', typeLine: 'Sorcery', manaCost: '{3}{R}', cmc: 4, oracleText: 'You gain 1 life.' }), owner: 0, isCommander: false };
+    g2.players[0].hand.push(bolt);
+    perform(g2, 0, { type: 'cast', card: bolt.id, targets: [] });
+    resolveAll(g2);
+    expect(power(findPerm(g2, duo.id)!)).toBe(3);
+  });
 });

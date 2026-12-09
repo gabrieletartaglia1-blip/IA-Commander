@@ -15,9 +15,11 @@ import {
   isType,
   legalTargets,
   MAX_HAND,
+  maxHand20,
   perform,
   playableLands,
   alt10Usable,
+  altSteps20,
   impulseCards10,
   additionalSacrifice,
   pitchCards10,
@@ -228,6 +230,8 @@ interface CastOpts {
   bargain?: number;
   /** Ondata 10: costo alternativo. */
   alt10?: boolean;
+  /** Ondata 20: scelte per le parti del costo alternativo. */
+  cost20?: number[][];
   /** Ondata 11: quale costo aggiuntivo. */
   addCost11?: number;
   /** Ondata 12: quante volte il multikicker. */
@@ -240,6 +244,8 @@ interface CastOpts {
   askBargain?: boolean;
 }
 
+const PITCH20: Record<string, string> = { W: 'bianca', U: 'blu', B: 'nera', R: 'rossa', G: 'verde' };
+const COST20: Record<string, string> = { sac: 'sacrifica', tap: 'TAPpa', bounce: 'fai tornare in mano', exileGrave: 'esilia dal cimitero', discard: 'scarta', exileYou: 'esilia' };
 const ALT14: Record<string, string> = { freerun: 'Corsa libera', prowl: 'Aggirarsi', proto: 'Prototipo', awaken: 'Risveglio', surge15: 'Impeto', mutate15: 'Mutare' };
 const UNDERCITY = ['Entrata segreta', 'Forgia', 'Pozzo perduto', 'Trappola!', 'Arena', 'Nascondiglio', 'Archivi', 'Catacombe', 'Trono dei Tre Morti'];
 const ADD_COST11: Record<string, string> = { sacArtifact: 'sacrificando un artefatto', discard: 'scartando una carta', life5: 'pagando 5 punti vita', life3: 'pagando 3 punti vita', mana2: 'pagando {2} in più' };
@@ -255,6 +261,7 @@ function castFields(castMode: number | undefined, o: CastOpts) {
     ...(o.sacrifice !== undefined && { sacrifice: o.sacrifice }),
     ...(o.evoke && { evoke: true }),
     ...(o.alt10 && { alt10: true }),
+    ...(o.cost20 && { cost20: o.cost20 }),
     ...(o.addCost11 !== undefined && { addCost11: o.addCost11 }),
     ...(o.kicks11 && { kicks11: o.kicks11 }),
     ...(o.discard13?.length && { discard13: o.discard13 }),
@@ -1003,13 +1010,29 @@ function Controls({
             onClick={() => {
               const a = sc.alt10!;
               if (a.kind === 'overload') return act({ type: 'cast', card: mode.obj.id, targets: [], alt10: true });
-              if (a.pitch) return setMode({ kind: 'cardPick', title: `${mode.obj.card.name}: scegli la carta blu da esiliare dalla mano`, cards: pitchCards10(s, ME, mode.obj), n: 1, chosen: [], done: (ids) => castWith(mode.obj, undefined, { alt10: true, exile: ids }) });
+              const obj = mode.obj;
+              // Ondata 20: una scelta per ogni parte del costo (sacrificare, TAPpare, far tornare in mano…).
+              const go20 = (extra: CastOpts): void => {
+                const steps = altSteps20(s, ME, obj);
+                const run = (i: number, acc: number[][]): void => {
+                  if (i >= steps.length) return castWith(obj, undefined, { ...extra, alt10: true, ...(acc.length && { cost20: acc }) });
+                  const st = steps[i];
+                  const pool = st.perms ?? st.cards!.map((o) => o.id);
+                  if (pool.length <= st.n) return run(i + 1, [...acc, pool]);
+                  const done = (ids: number[]) => run(i + 1, [...acc, ids]);
+                  if (st.perms) return setMode({ kind: 'pick', title: st.title, cands: st.perms, chosen: [], count: st.n, done });
+                  return setMode({ kind: 'cardPick', title: st.title, cards: st.cards!, n: st.n, chosen: [], done });
+                };
+                run(0, []);
+              };
+              if (a.pitch) return setMode({ kind: 'cardPick', title: `${obj.card.name}: scegli la carta ${PITCH20[a.pitch] ?? ''} da esiliare dalla mano`, cards: pitchCards10(s, ME, obj), n: 1, chosen: [], done: (ids) => go20({ exile: ids }) });
+              if (a.cost20) return go20({});
               if (a.cond === 'sacWhite') return setMode({ kind: 'pick', title: `${mode.obj.card.name}: scegli la creatura bianca non pedina da sacrificare`, cands: s.battlefield.filter((p) => p.controller === ME && !p.obj.token && !p.obj.isToken && isCreature(p.obj) && colorsOf(p.obj).includes('W')).map((p) => p.obj.id), chosen: [], done: ([id]) => castWith(mode.obj, undefined, { alt10: true, sacrifice: id }) });
               castWith(mode.obj, undefined, { alt10: true });
             }}
             title="Costo alternativo"
           >
-            {sc.alt10.kind === 'overload' ? `Sovraccarico ${sc.alt10.mana}` : ALT14[sc.alt10.cond ?? ''] ? `${ALT14[sc.alt10.cond!]} ${sc.alt10.mana}` : sc.alt10.cond === 'sacWhite' ? 'Sacrifica una creatura bianca invece di pagare' : [sc.alt10.life && `Paga ${sc.alt10.life} punti vita`, sc.alt10.pitch && 'esilia una carta blu', sc.alt10.mana && `paga ${sc.alt10.mana}`].filter(Boolean).join(' e ') || 'Lancia gratis'}
+            {sc.alt10.kind === 'overload' ? `Sovraccarico ${sc.alt10.mana}` : ALT14[sc.alt10.cond ?? ''] ? `${ALT14[sc.alt10.cond!]} ${sc.alt10.mana}` : sc.alt10.cond === 'sacWhite' ? 'Sacrifica una creatura bianca invece di pagare' : [sc.alt10.life && `Paga ${sc.alt10.life} punti vita`, sc.alt10.pitch && `esilia una carta ${PITCH20[sc.alt10.pitch] ?? ''}`, sc.alt10.mana && `paga ${sc.alt10.mana}`, ...(sc.alt10.cost20 ?? []).map((c) => `${COST20[c.k] ?? c.k} ${c.n === 1 ? '' : `${c.n} `}${c.spec || 'permanente'}`)].filter(Boolean).join(' e ') || 'Lancia gratis'}
           </button>
         )}
         {mode.castable && sc.bestow && !!planCast(s, ME, mode.obj, { bestow: true }) && <button onClick={() => castWith(mode.obj, undefined, { ...opts, bestow: true })}>Conferisci {sc.bestow}</button>}
@@ -1265,7 +1288,7 @@ function Controls({
       );
     case 'discard': {
       if (mode.kind !== 'discard') return null;
-      const need = s.players[ME].hand.length - MAX_HAND;
+      const need = s.players[ME].hand.length - maxHand20(s, ME);
       return (
         <>
           <span>Hai troppe carte: scegline {need} da scartare.</span>

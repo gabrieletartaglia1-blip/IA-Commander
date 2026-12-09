@@ -315,6 +315,8 @@ export type Action =
       evoke?: boolean;
       /** Ondata 10: costo alternativo (Sovraccarico, Force of Will…). */
       alt10?: boolean;
+      /** Ondata 20: scelte per le parti non di mana del costo alternativo. */
+      cost20?: number[][];
       /** Ondata 11: quale costo aggiuntivo (0 o 1) e quante volte il multikicker. */
       addCost11?: number;
       kicks11?: number;

@@ -181,7 +181,7 @@ export interface EquipBonus {
   /** Ondata 19: tipi aggiunti ("is a Wizard in addition to its other types"). */
   add19?: string;
   /** Ondata 20: bonus solo se la creatura soddisfa la descrizione ("As long as equipped creature is a Human, …"). */
-  cond20?: { sp: string; power: number; toughness: number; keywords: Keyword[]; grant19?: string[] }[];
+  cond20?: { sp: string; g20?: string; power: number; toughness: number; keywords: Keyword[]; grant19?: string[] }[];
 }
 
 /** Regole statiche del permanente stesso. */
@@ -281,6 +281,8 @@ export interface Alt10 {
   cond?: string;
   /** Sovraccarico: gli effetti con "each" al posto di "target". */
   effects?: Effect[];
+  /** Ondata 20: parti del costo come i costi delle abilità (sacrificare, TAPpare…). */
+  cost20?: Cost17[];
 }
 
 export interface W9Flags {
@@ -325,7 +327,7 @@ export interface W9Flags {
   /** Gli avversari non possono pescare più di una carta per turno. */
   oppOneDraw?: boolean;
   /** Le creature degli avversari (e/o artefatti) entrano TAPpate. */
-  oppEnterTapped?: 'creatures' | 'artifactsCreatures';
+  oppEnterTapped?: 'creatures' | 'artifactsCreatures' | `spec20:${string}`;
   /** Le tue terre entrano STAPpate. */
   landsUntapped?: boolean;
   /** Le creature degli avversari possono attaccarti solo pagando {N} ciascuna (N<0: numero di incantesimi). */
@@ -547,7 +549,7 @@ export type Effect =
 /** Quando si innesca un'abilità. */
 export type TriggerEvent =
   /** Ondata 20: inizio di ogni combattimento, tua fase di acquisizione. */
-  | 'anyCombat20' | 'yourDraw20' | 'enchDmg20' | 'enchCDmg20' | 'enchTapped20' | 'unlock20' | 'fullUnlock20'
+  | 'anyCombat20' | 'yourDraw20' | 'enchDmg20' | 'enchCDmg20' | 'enchTapped20' | 'unlock20' | 'fullUnlock20' | 'expend20' | 'xform20'
   | 'etb' | 'dies' | 'attacks' | 'upkeep' | 'endStep' | 'combatDamagePlayer'
   /** Eventi su altri oggetti: una terra entra, lanci una magia, una creatura muore o entra. */
   | 'landfall' | 'cast' | 'creatureDies' | 'creatureEtb'
@@ -718,6 +720,10 @@ export interface CardScript {
   /** Combinazioni di modi ammesse (indici in `modes`). */
   modeChoices?: number[][];
   statics: SelfStatics;
+  /** Ondata 20: limite di carte in mano ridotto. */
+  handRed20?: { who: 'you' | 'opp'; n: number };
+  /** Ondata 20: punti vita da pagare in più col flashback. */
+  fbLife20?: number;
   /** Flashback: costo per lanciarla dal cimitero. */
   flashback?: string;
   /** Kicker: costo aggiuntivo facoltativo, ed effetti in più (o al posto) se pagato. */
@@ -2311,6 +2317,7 @@ export function scriptFor(card: Card): CardScript {
     }
     // Costi alternativi e aggiuntivi.
     if ((sm = /^Flashback ((?:\{(?:\d+|[WUBRGC]|[WUBRG]\/P|2\/[WUBRG]|[WUBRG]\/[WUBRG])\})+)$/.exec(l0))) { script.flashback = sm[1]; return; }
+    if ((sm = /^Flashback—((?:\{(?:\d+|[WUBRGC]|[WUBRG]\/P|2\/[WUBRG]|[WUBRG]\/[WUBRG])\})+), Pay (\d+) life$/.exec(l0))) { script.flashback = sm[1]; script.fbLife20 = Number(sm[2]); return; }
     if ((sm = /^Kicker ((?:\{(?:\d+|[WUBRGC]|[WUBRG]\/P|2\/[WUBRG]|[WUBRG]\/[WUBRG])\})+)$/.exec(l0))) { script.kicker = sm[1]; return; }
     if (l0 === 'Convoke') { script.convoke = true; return; }
     if (l0 === 'Affinity for artifacts') { script.affinityArtifacts = true; return; }
@@ -2870,6 +2877,13 @@ function handleLine9(script: CardScript, l0: string, isSpell: boolean): boolean 
   // Combattimento e campo.
   if (/^Creatures your opponents control enter tapped$/.test(l0)) { w9().oppEnterTapped = 'creatures'; return true; }
   if (/^Artifacts and creatures your opponents control enter tapped$/.test(l0)) { w9().oppEnterTapped = 'artifactsCreatures'; return true; }
+  if ((m = new RegExp(`^(Each opponent's|Your) maximum hand size is reduced by ${NUMW}$`).exec(l0))) { script.handRed20 = { who: m[1] === 'Your' ? 'you' : 'opp', n: num(m[2]) }; return true; }
+  if ((m = /^([A-Z][a-z, ]+?) your opponents control enter tapped$/.exec(l0))) {
+    // Ondata 20: "Artifacts, creatures, and lands your opponents control enter tapped", "Nonbasic lands …".
+    const alts = m[1].toLowerCase().split(/,? and |,? or |, /).map((w) => w.replace(/s$/, ''));
+    const spec = alts.join(' or ');
+    if (alts.every((a) => a && spec16Ok(a))) { w9().oppEnterTapped = `spec20:${spec}`; return true; }
+  }
   if ((m = /^Creatures can't attack you(?: or planeswalkers you control)? unless their controller pays \{(\d+|X)\} for each (?:creature they control that's attacking you|of those creatures)(?:, where X is the number of enchantments you control)?$/.exec(l0))) { w9().attackTax = m[1] === 'X' ? -1 : Number(m[1]); return true; }
   if (/^Other permanents you control have indestructible$/.test(l0)) { w9().othersIndestructible = true; return true; }
   if (/^Commander creatures you control get \+2\/\+2 and have indestructible$/.test(l0)) { w9().commanderBuff = true; return true; }
@@ -2980,6 +2994,7 @@ function parseEffect10(s: string): Effect[] | undefined {
   if (/^Destroy each nonland permanent with mana value 2 or less\. Add \{B\} or \{G\} for each permanent destroyed this way$/.test(s)) return [C9('culling')];
   if (/^Reveal the top five cards of your library\. An opponent separates those cards into two piles\. Put one pile into your hand and the other into your graveyard$/.test(s)) return [C9('factOrFiction')];
   if (/^You and target opponent each draw a card$/.test(s)) return [{ kind: 'draw', n: 1 }, C9('targetDraws', { target: 'opponent' })];
+  if ((m = new RegExp(`^You and target (opponent|player) each draw ${NUMW} cards$`).exec(s))) return [{ kind: 'draw', n: num(m[2]) }, C9('targetDraws', { target: m[1] === 'player' ? 'player' : 'opponent', n: num(m[2]) })];
   if (/^The next spell you cast this turn can't be countered$/.test(s)) return [C9('uncounterNext')];
   if (/^Copy target instant or sorcery spell\. You may choose new targets for the copy$/.test(s)) return [C9('copySpell', { target: 'spell' })];
   if (/^Copy target instant or sorcery spell, then return it to its owner's hand\. You may choose new targets for the copy$/.test(s)) return [C9('copySpell', { target: 'spell', n: 1 })];
@@ -3072,6 +3087,12 @@ function handleLine10(script: CardScript, l0: string, isSpell: boolean): boolean
   if (/^If you control a Swamp, you may pay 4 life rather than pay ~'s mana cost$/.test(l0)) { script.alt10 = { kind: 'alt', mana: '', life: 4, cond: 'swamp' }; return true; }
   if (/^You may pay \{B\} rather than pay ~'s mana cost if there are thirteen or more creatures on the battlefield$/.test(l0)) { script.alt10 = { kind: 'alt', mana: '{B}', cond: 'creatures13' }; return true; }
   if (/^If an opponent cast three or more spells this turn, you may pay \{0\} rather than pay ~'s mana cost$/.test(l0)) { script.alt10 = { kind: 'alt', mana: '', cond: 'opp3spells' }; return true; }
+  if ((m = /^(?:If (.+?), )?[Yy]ou may (.+?) rather than pay ~'s mana cost$/.exec(l0)) && !script.alt10) {
+    // Ondata 20: costo alternativo generico (mana, punti vita, sacrificare, TAPpare, far tornare in mano…).
+    const a = alt20(m[2]);
+    const cond = m[1] ? cond18(m[1]) : undefined;
+    if (a && (!m[1] || cond)) { script.alt10 = { ...a, ...(cond && { cond: `g18:${cond}` }) }; return true; }
+  }
   // Costi aggiuntivi.
   if (/^As an additional cost to cast ~, sacrifice a land$/.test(l0)) { script.sacrificeCreature = true; script.sacrificeFilter = 'land'; return true; }
   if (/^As an additional cost to cast ~, pay X life$/.test(l0)) { script.xLife = true; return true; }
@@ -3947,6 +3968,7 @@ function handleLine14(script: CardScript, l0: string, isSpell: boolean): boolean
     return true;
   }
   if (/^~ costs \{1\} less to cast for each creature in your party$/.test(l0)) return F('party14');
+  if (/^~ enters(?: the battlefield)? tapped unless you control a basic land$/.test(l0)) { script.entersTappedUnless = { kind: 'basicLandsAtLeast', n: 1 }; return true; }
   if (/^~ enters(?: the battlefield)? tapped unless you control a planeswalker$/.test(l0)) { script.entersTappedUnless = { kind: 'controlType14', type: 'Planeswalker' }; return true; }
   if (/^Whenever ~ deals damage, you gain that much life$/.test(l0)) { script.keywords.add('lifelink'); return true; }
   if (/^When ~ enters(?: the battlefield)?, tap target creature an opponent controls\. That creature doesn't untap during its controller's next untap step$/.test(l0))
@@ -4298,6 +4320,19 @@ function handleLine15(script: CardScript, l0: string, isSpell: boolean): boolean
         return true;
       }
     }
+    // Ondata 20: "During your turn, equipped creature has first strike", "As long as you control a Wizard, enchanted creature gets +1/+1".
+    const eqg = /^(During your turn|As long as (.+?)), (?:equipped|enchanted) creature (?:gets ([+-]\d+)\/([+-]\d+)(?:,? and (?:has |gains )?(.+?))?|has (.+?))$/.exec(l0);
+    if (eqg) {
+      const g = eqg[2] ? cond18(eqg[2]) : 'myTurn18';
+      const kw = eqg[5] ?? eqg[6];
+      const kws = kw ? parseKeywordList(kw) : [];
+      const kq = kw && !kws ? kwq19(kw) ?? kwq20(kw) : undefined;
+      if (g && (kws || kq)) {
+        const b = (script.equipBonus ??= { power: 0, toughness: 0, keywords: [] });
+        (b.cond20 ??= []).push({ sp: '', g20: g, power: Number(eqg[3] ?? 0), toughness: Number(eqg[4] ?? 0), keywords: kws ?? kq!.kws, ...(kq?.grants.length && { grant19: kq.grants }) });
+        return true;
+      }
+    }
     // Ondata 20: "As long as C, ~ gets +N/+N and can't block": la regola come testo concesso.
     const fr2 = !g && !t && !/can attack as though (?:it|he|she) didn't have defender$/.test(l0) ? /^(?:[A-Z][a-z]+(?: [a-z]+)? — )?As long as (.+?), (?:~|it) (?:gets ([+-]\d+)\/([+-]\d+)(?:,| and) )?(?:has ([a-z ,]+?),? and )?((?:can't|can|attacks|must|doesn't|blocks|assigns) .+)$/.exec(l0) : null;
     if (fr2) {
@@ -4421,6 +4456,7 @@ export interface Watch16 {
   /** Ondata 20: N-esima magia del turno; prima volta che guadagni punti vita nel turno. */
   nth20?: number;
   firstGain20?: boolean;
+  expend20?: number;
   /** Bersagliato: chi viene bersagliato, da chi, solo magie, solo la prima volta nel turno. */
   who18?: 'self' | 'ench' | 'yourCreature' | 'yourPerm' | 'anyCreature' | 'youOrPerm';
   by18?: 'opp' | 'you';
@@ -4432,7 +4468,7 @@ export interface Watch16 {
   myTurn18?: boolean;
 }
 
-const SPEC16_WORDS = new Set(['nonwhite', 'nonblue', 'nonblack', 'nonred', 'nongreen', 'white', 'blue', 'black', 'red', 'green', 'multicolored', 'monocolored', 'colorless', 'historic', 'creature', 'noncreature', 'instant', 'sorcery', 'artifact', 'nonartifact', 'enchantment', 'nonenchantment', 'planeswalker', 'land', 'nonland', 'legendary', 'nonlegendary', 'token', 'nontoken', 'permanent', 'kindred', 'battle', 'snow', 'outlaw', 'basic', 'modified', 'attacking', 'blocking', 'tapped', 'untapped', 'commander']);
+const SPEC16_WORDS = new Set(['nonwhite', 'nonblue', 'nonblack', 'nonred', 'nongreen', 'white', 'blue', 'black', 'red', 'green', 'multicolored', 'monocolored', 'colorless', 'historic', 'creature', 'noncreature', 'instant', 'sorcery', 'artifact', 'nonartifact', 'enchantment', 'nonenchantment', 'planeswalker', 'land', 'nonland', 'legendary', 'nonlegendary', 'token', 'nontoken', 'permanent', 'kindred', 'battle', 'snow', 'outlaw', 'basic', 'nonbasic', 'modified', 'attacking', 'blocking', 'tapped', 'untapped', 'commander']);
 
 /** La descrizione a parole è di quelle che il motore sa confrontare? */
 export const KW20 = 'flying|trample|deathtouch|defender|reach|first strike|haste|lifelink|menace|vigilance|shadow|horsemanship|fear|intimidate|double strike|indestructible|hexproof|infect|wither|flash|ward|toxic|prowess';
@@ -4445,6 +4481,23 @@ export function spec16Ok(s: string): boolean {
 
 const cap16 = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const eff16 = (s: string) => parseEffects(cap16(s));
+
+/** Ondata 20: "pay {1} and return a basic land you control to its owner's hand" come costo alternativo. */
+function alt20(txt: string): Alt10 | undefined {
+  const out: Alt10 = { kind: 'alt', mana: '' };
+  const t = { mana: '' } as unknown as ActivatedAbility;
+  for (const part of txt.split(/,? and |, /)) {
+    let m: RegExpExecArray | null;
+    if ((m = /^pay ((?:\{(?:\d+|[WUBRGC]|[WUBRG]\/[WUBRG])\})+)$/.exec(part))) out.mana += m[1];
+    else if ((m = /^pay (\d+) life$/.exec(part))) out.life = (out.life ?? 0) + Number(m[1]);
+    else if ((m = /^exile an? (white|blue|black|red|green) card from your hand$/.exec(part)) && !out.pitch) out.pitch = ({ white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' } as Record<string, string>)[m[1]];
+    else if (!cost17p(t, part.charAt(0).toUpperCase() + part.slice(1))) return undefined;
+  }
+  if (t.mana || t.energy) return undefined;
+  if (t.cost17?.some((c) => !['sac', 'tap', 'bounce', 'exileGrave', 'discard', 'exileYou'].includes(c.k))) return undefined;
+  if (t.cost17) out.cost20 = t.cost17;
+  return out;
+}
 
 /** Rilegge un testo come se fosse la carta in esame (stesso tipo): per togliere una coda e riusare il resto. */
 function sub16(text: string, isSpell: boolean): CardScript | undefined {
@@ -4461,6 +4514,8 @@ const HEADS16: [RegExp, (m: RegExpExecArray) => { events: TriggerEvent[]; filter
   // Ondata 20: altre forme con una descrizione.
   [/^At the beginning of each combat$/, () => ({ events: ['anyCombat20'] })],
   [/^When you unlock this door$/, () => ({ events: ['unlock20'] })],
+  [/^Whenever you expend (\d+)$/, (m) => ({ events: ['expend20'], filter: { whose: 'you', w16: { expend20: Number(m[1]) } } })],
+  [/^When(?:ever)? ~ enters or transforms into ~$/, () => ({ events: ['etb', 'xform20'] })],
   [/^Whenever ~ attacks a player$/, () => ({ events: ['attacks'] })],
   [/^Whenever ~ and at least (two|three) other creatures attack$/, (m) => ({ events: ['youAttack16'], filter: { whose: 'you', w16: { gate18: 'batt20', attackN: m[1] === 'two' ? 3 : 4 } } })],
   [/^Whenever (you cast your|a player casts their|an opponent casts their) (second|third|fourth|fifth) spell each turn$/, (m) => ({ events: ['cast'], filter: { whose: m[1] === 'you cast your' ? 'you' : m[1] === 'a player casts their' ? 'any' : 'opponent', w16: { nth20: { second: 2, third: 3, fourth: 4, fifth: 5 }[m[2]]! } } })],
@@ -4893,7 +4948,7 @@ function fallback17(script: CardScript, l0: string, isSpell: boolean): boolean {
       }
     }
     // Forza dinamica: "~ gets +1/+1 for each …", "Equipped creature gets +1/+1 for each …".
-    if ((m = /^(~|Equipped creature|Enchanted creature) gets \+(\d+)\/\+(\d+) for each (.+?)(?: and has (.+))?$/.exec(l0))) {
+    if ((m = /^(~|Equipped creature|Enchanted creature) gets ([+-]\d+)\/([+-]\d+) for each (.+?)(?: and has (.+))?$/.exec(l0))) {
       const cnt = count17(m[4]);
       const kws = m[5] ? parseKeywordList(m[5]) : [];
       if (cnt && kws) {
@@ -5296,6 +5351,7 @@ export function cond18(c: string): string | undefined {
     'you have no cards in hand': 'hand0',
     'you control your commander': 'cmdr18',
     'there are seven or more cards in your graveyard': 'grave7',
+    'seven or more cards are in your graveyard': 'grave7',
     "it's your turn": 'myTurn18',
     "it's not your turn": 'notMyTurn18',
     'no creatures are on the battlefield': 'noCr18',
@@ -5372,6 +5428,11 @@ export function cond18(c: string): string | undefined {
   if ((m = /^an opponent has (\w+) or more cards in their graveyard$/.exec(c))) return `oppGrave19:${n18(m[1])}`;
   if ((m = /^your devotion to (white|blue|black|red|green)(?: and (white|blue|black|red|green))? is less than (\w+)$/.exec(c))) return `devLt19:${n18(m[3])}:${m[1]}${m[2] ? `,${m[2]}` : ''}`;
   if ((m = /^you have (\d+) or more life$/.exec(c))) return `lifeGe18:${m[1]}`;
+  if ((m = /^defending player controls (.+)$/.exec(c))) {
+    // Ondata 20: per le creature che attaccano.
+    const k = cond18(`you control ${m[1]}`);
+    return k?.startsWith('ctrl18:') ? `dctl20:${k.slice(7)}` : undefined;
+  }
   if ((m = /^creatures you control have total power (\d+) or greater$/.exec(c))) return `pow18:${m[1]}`;
   if ((m = /^you control (a|an|one|two|three|four|five|six|seven|eight|nine|ten|\d+)(?: or more)? (other |tapped |untapped |other tapped |other untapped )?(.+?)$/.exec(c)) && m[2]) {
     const k = cond18(`you control ${m[1]}${/or more/.test(c) ? ' or more' : ''} ${m[3]}`);
@@ -5699,6 +5760,8 @@ function parse19b(s: string): Effect[] | undefined {
     return [C9('later20', { s: `${act}|${/combat/.test(m[3]) ? 'eoc' : 'end'}`, m: m[2] === '~' ? 1 : 2 })];
   }
   if (/^(?:It|That creature|~) gains haste(?: until your next turn)?$/.test(s)) return [C9('kwPerm20', { s: 'haste' })];
+  if ((m = /^Target (player|opponent) can't play lands this turn$/.exec(s))) return [C9('noLand20', { target: m[1] as 'player' | 'opponent' })];
+  if ((m = /^(~|It|That creature) loses defender( until end of turn)?$/.exec(s))) return [C9('noDef20', { m: m[1] === '~' ? 1 : 2, ...(m[2] && { s: 'eot' }) })];
   // Ondata 20: colore o tipo di creatura cambiati fino alla fine del turno.
   if ((m = /^(~|It|That creature|Target (creature|permanent|artifact|creature you control|land|spell or permanent)) becomes (the color of your choice|the color or colors of your choice|colorless|white|blue|black|red|green|the creature type of your choice) until end of turn$/.exec(s)) && m[2] !== 'spell or permanent') {
     const k = /creature type/.test(m[3]) ? 'sub' : /choice/.test(m[3]) ? 'col' : m[3];
