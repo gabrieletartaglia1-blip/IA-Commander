@@ -160,6 +160,8 @@ export interface Cost17 {
 export interface EquipBonus {
   /** Ondata 11: protezione da questi colori (lettere). */
   prot11?: string;
+  /** Ondata 21: le abilità attivate del permanente incantato non si possono attivare. */
+  noAct21?: boolean;
   /** Ondata 21: forza e costituzione base della creatura incantata. */
   base21?: [number, number];
   /** Ondata 10: protezione temporanea da questi colori. */
@@ -578,7 +580,7 @@ export type TriggerEvent =
   /** Ondata 17: per ogni creatura che blocca o da cui è bloccata (soggetto = l'altra creatura). */
   | 'blockedBy17' | 'blocksCr17' | 'dmgCreature17' | 'scry17' | 'surveil17'
   /** Ondata 18. */
-  | 'tempt21' | 'selfDisc21' | 'enchBlocked21' | 'evolves21' | 'energy21'
+  | 'tempt21' | 'anyAttack21' | 'selfDisc21' | 'enchBlocked21' | 'evolves21' | 'energy21'
   | 'crime18' | 'graveLeave18' | 'eachEnd18' | 'oppEnd18' | 'targeted18' | 'attacksYou18' | 'yourBlocked18' | 'unblocked18' | 'dungeonDone18' | 'dmgAnyCr18' | 'enchDealt18' | 'dmgPw18' | 'explores18' | 'anyBlocks18' | 'enchBlocks18' | 'anyFaceUp18';
 
 /** Per gli eventi su altri oggetti: di chi devono essere e se contano anche questo permanente. */
@@ -728,6 +730,8 @@ export interface CardScript {
   modes?: Effect[][];
   /** Combinazioni di modi ammesse (indici in `modes`). */
   modeChoices?: number[][];
+  /** Ondata 21: "Cast ~ only during combat / if …". */
+  castOnly21?: string;
   /** Ondata 21: Escalation, costo in più per ogni modo oltre il primo. */
   escalate21?: string;
   statics: SelfStatics;
@@ -739,6 +743,12 @@ export interface CardScript {
   entCtr21?: { k: string; n: number; hand?: boolean }[];
   /** Ondata 21: "~ doesn't untap during your untap step if it has a depletion counter on it". */
   noUntapCtr21?: string;
+  /** Ondata 21: "Activated abilities of artifacts can't be activated" (spec, solo avversari, anche mana). */
+  noAct21?: { spec: string; opp?: boolean; mana: boolean };
+  /** Ondata 21: "As ~ enters, choose a [nonland] card name". */
+  chooseName21?: string;
+  /** Ondata 21: le magie con il nome scelto non si possono lanciare ('all' o 'opp'). */
+  noCastName21?: string;
   /** Ondata 21: "Your opponents can't gain life". */
   oppNoGain21?: boolean;
   noMaxAll21?: boolean;
@@ -2071,6 +2081,8 @@ export function scriptFor(card: Card): CardScript {
     { const c3 = /^(Whenever (?:you cast|a player casts|an opponent casts) (?:a|an) )([a-zA-Z]+), ([a-zA-Z]+), or ([a-zA-Z]+) spell, (.+)$/.exec(l); if (c3) return [`${c3[1]}${c3[2]} or ${c3[3]} or ${c3[4]} spell, ${c3[5]}`]; }
  // Ondata 21: "During your turn, creatures you control get +1/+0" = "As long as it's your turn, …".
     { const dy = /^During your turn, (?!you may|prevent|spells|as long as|if )([^"]+)$/.exec(l); if (dy && !lineOk20(card, l)) return [`As long as it's your turn, ${dy[1]}`]; }
+ // Ondata 21: "When a creature … enters, …" (non "When ~") si legge come "Whenever …".
+    { const wn = /^When (a|an|another|one or more|an opponent|a player|you) (.+)$/.exec(l); if (wn && !lineOk20(card, l)) { const l2 = `Whenever ${wn[1]} ${wn[2]}`; if (lineOk20(card, l2)) return [l2]; } }
  // Ondata 21: "This effect doesn't remove ~." non cambia nulla (la protezione qui non fa cadere le Aure).
     if (/ This effect doesn't remove ~\.$/.test(l)) return [l.replace(/ This effect doesn't remove ~\.$/, '')];
  // Ondata 21: "Defender; reach" = "Defender, reach".
@@ -2970,6 +2982,15 @@ function handleLine9(script: CardScript, l0: string, isSpell: boolean): boolean 
   if (/^Each player can't cast more than one spell each turn$/.test(l0)) { script.oneSpell20 = true; return true; }
   if (/^If ~ would die, exile it instead$/.test(l0)) { script.dieEx21 = true; return true; }
   if (/^Your opponents can't gain life$/.test(l0)) { script.oppNoGain21 = true; return true; }
+  if ((m = /^As ~ enters(?: the battlefield)?, choose a (nonland |creature |noncreature |nonartifact, nonland )?card name$/.exec(l0))) { script.chooseName21 = (m[1] ?? '').trim().replace(/,/, ''); return true; }
+  if ((m = /^Activated abilities of sources with the chosen name can't be activated( unless they're mana abilities)?$/.exec(l0))) { script.noAct21 = { spec: 'name21', mana: !m[1] }; return true; }
+  if (/^Spells with the chosen name can't be cast$/.test(l0)) { script.noCastName21 = 'all'; return true; }
+  if (/^Your opponents can't cast spells with the chosen name$/.test(l0)) { script.noCastName21 = 'opp'; return true; }
+  if ((m = /^Activated abilities of (artifacts|creatures|lands|artifacts, creatures, and planeswalkers|artifacts and creatures)( your opponents control)? can't be activated( unless they're mana abilities)?$/.exec(l0))) { script.noAct21 = { spec: m[1].replace(/, and |, | and /g, ' or ').replace(/s\b/g, ''), ...(m[2] && { opp: true }), mana: !m[3] }; return true; }
+  if (/^Enchanted (?:creature|permanent)'s activated abilities can't be activated$/.test(l0) || /^Enchanted creature can't attack or block, and its activated abilities can't be activated$/.test(l0) || /^Enchanted permanent doesn't untap during its controller's untap step and its activated abilities can't be activated$/.test(l0)) {
+    script.equipBonus = { ...(script.equipBonus ?? { power: 0, toughness: 0, keywords: [] }), noAct21: true, ...(/can't attack or block/.test(l0) && { cantAttackOrBlock: true }), ...(/doesn't untap/.test(l0) && { noUntap: true }) };
+    return true;
+  }
   if ((m = /^Enchanted creature (?:gets ([+-]\d+)\/([+-]\d+) and )?loses all abilities$/.exec(l0)) && !script.equipBonus && !script.x11?.becomes) {
     (script.x11 ??= {}).becomes = 'blank21';
     if (m[1]) script.equipBonus = { power: Number(m[1]), toughness: Number(m[2]), keywords: [] };
@@ -4090,6 +4111,13 @@ function handleLine14(script: CardScript, l0: string, isSpell: boolean): boolean
   // Regole che in una partita non fanno nulla (draft, posta).
   if (/^Draft ~ face up$/.test(l0) || /^Remove ~ from your deck before playing if you're not playing for ante$/.test(l0)) return true;
   if (/^Cast ~ only during the declare attackers step and only if you've been attacked this step$/.test(l0)) return F('ambush14');
+  {
+    const co = ({ 'during combat': 'combat', 'during combat before blockers are declared': 'preBlk', 'during the declare blockers step': 'blk', 'during combat after blockers are declared': 'blk', 'during the declare attackers step': 'atk', 'during combat on an opponent\'s turn': 'oppCombat', 'before the combat damage step': 'combat', 'after combat': 'after', 'during your turn': 'myTurn', 'if you\'ve cast another spell this turn': 'another', 'during an opponent\'s turn': 'oppTurn' } as Record<string, string>)[l0.replace(/^Cast ~ only /, '')];
+    if (co && /^Cast ~ only /.test(l0)) { script.castOnly21 = co; return true; }
+    const ci = /^Cast ~ only if (.+)$/.exec(l0);
+    const g = ci && !/\bthis spell\b/.test(ci[1]) ? cond18(ci[1]) : undefined;
+    if (g) { script.castOnly21 = `g18:${g}`; return true; }
+  }
   if ((m = re(`^Squad ${COST14}$`).exec(l0)) && !script.kicker) { script.kicker = m[1]; F('multikicker'); return F('squad14'); }
   if ((m = /^Gain control of target creature until end of turn\. Untap that creature\. It gets \+(\d+)\/\+0 and gains haste until end of turn$/.exec(l0)) && isSpell)
     return S({ kind: 'threaten', target: 'creature' }, { kind: 'pump', power: Number(m[1]), toughness: 0, keywords: [], same: true });
@@ -4584,6 +4612,9 @@ export interface Watch16 {
   spec?: string;
   /** "Whenever you attack with N or more creatures". */
   attackN?: number;
+  atkYou21?: boolean;
+  atkEp21?: boolean;
+  atkOpp21?: boolean;
   /** Magia che bersaglia questo permanente. */
   targetsMe?: boolean;
   /** Ondata 21: magia con {X}, con una parola chiave, con un'Avventura, che bersaglia un tuo permanente. */
@@ -4824,6 +4855,10 @@ const HEADS16: [RegExp, (m: RegExpExecArray) => { events: TriggerEvent[]; filter
   [/^At the beginning of each upkeep$/, () => ({ events: ['eachUpkeep'] })],
   [/^At the beginning of combat on your turn$/, () => ({ events: ['beginCombat'] })],
   [/^Whenever you attack$/, () => ({ events: ['youAttack16'], filter: { whose: 'you', w16: {} } })],
+  [/^Whenever (?:one|two|three|four) or more (creatures|[A-Z][a-z]+s) attack( you)?$/, (m) => ({ events: ['anyAttack21'], filter: { whose: 'any', w16: { attackN: NUM[m[0].split(' ')[1]] ?? 1, ...(m[1] !== 'creatures' && { spec: m[1].slice(0, -1) }), ...(m[2] && { atkYou21: true }) } } })],
+  [/^Whenever enchanted player is attacked$/, () => ({ events: ['anyAttack21'], filter: { whose: 'any', w16: { atkEp21: true } } })],
+  [/^Whenever a player attacks enchanted player with (one|two|three) or more creatures$/, (m) => ({ events: ['anyAttack21'], filter: { whose: 'any', w16: { atkEp21: true, attackN: NUM[m[1]] } } })],
+  [/^Whenever (?:a player|an opponent) attacks$/, (m) => ({ events: ['anyAttack21'], filter: { whose: 'any', w16: { ...(/opponent/.test(m[0]) && { atkOpp21: true }) } } })],
   [new RegExp(`^Whenever you attack with ${NUM_RE} or more creatures$`), (m) => ({ events: ['youAttack16'], filter: { whose: 'you', w16: { attackN: num(m[1]) } } })],
   [new RegExp(`^Whenever ${NUM_RE} or more creatures you control attack$`), (m) => ({ events: ['youAttack16'], filter: { whose: 'you', w16: { attackN: num(m[1]) } } })],
   [/^Whenever a creature you control attacks alone$/, () => ({ events: ['alone16'], filter: { whose: 'you', w16: {} } })],

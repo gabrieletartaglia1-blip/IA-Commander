@@ -124,6 +124,7 @@ export function manaSources(state: GameState, player: PlayerId, exclude?: Perman
 function manaSources0(state: GameState, player: PlayerId, exclude: Permanent | undefined, out: Source[]) {
   for (const perm of state.battlefield) {
     if (perm.controller !== player || perm === exclude || !canTapForMana(state, perm)) continue;
+    if (NO_ACT21?.(state, perm)) continue;
     // Una sola abilità per permanente (serve un solo {T}): la più flessibile.
     const options = manaAbilitiesOf(state, perm)
       .filter((a) => gateOpenFor(perm.obj, a.gate) && (!a.spendOnly || spendOk10(state, FOR_OBJ, a.spendOnly, perm)))
@@ -513,6 +514,12 @@ function granted11(state: GameState, perm: Permanent): ManaAbility[] {
     if (f.urzaArt && /\bArtifact\b/.test(t)) out.push({ genericCost: 0, produces: [['U']] });
   }
   return out;
+}
+
+/** Ondata 21: abilità di mana bloccate (Null Rod, Collector Ouphe…). */
+let NO_ACT21: ((state: GameState, perm: Permanent) => boolean) | undefined;
+export function setNoAct21(f: (state: GameState, perm: Permanent) => boolean): void {
+  NO_ACT21 = f;
 }
 
 /** Ondata 20: il controllo delle condizioni ("Activate only if …") arriva dal motore. */

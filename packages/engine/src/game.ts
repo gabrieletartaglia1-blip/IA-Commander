@@ -2,7 +2,7 @@ import type { Card, Color } from '@iac/cards';
 import { COLORS, frontTypeLine, printingImage } from '@iac/cards';
 import type { ActivatedAbility, Cost17, MayCost17, Prev19, Effect, EquipBonus, Face15, FilterSpec, Gate, Keyword, ManaSymbol, Modal, PermanentFilter, SpellFilter, Trigger, TriggerEvent } from './abilities.ts';
 import { KWLINE20, X_N, SUF20, CUSTOM_TARGETS, NAMED_TOKENS16, parseEffects, effectNeedsTarget, faceSpell, faceCards15, filterSpec, gateOpenFor, isPlayable, scriptFor, tierValueOf, withX } from './abilities.ts';
-import { setLandType21, setManaGate20, abilityProduces, availableMana, canTapForMana, manaAbilitiesOf, parseCost, planPayment, spendOk10, type ManaCost, type PaymentPlan } from './mana.ts';
+import { setLandType21, setManaGate20, setNoAct21, abilityProduces, availableMana, canTapForMana, manaAbilitiesOf, parseCost, planPayment, spendOk10, type ManaCost, type PaymentPlan } from './mana.ts';
 import { Rng } from './rng.ts';
 import type { Action, Attack, Bag11, Block, CardObject, Choice, GameState, Permanent, PlayerId, PlayerState, StackItem, TargetRef } from './types.ts';
 
@@ -2579,6 +2579,10 @@ function enterBattlefield(state: GameState, obj: CardObject, controller: PlayerI
       log(state, `${state.players[controller].name} sceglie il tipo ${perm.chosenType} per ${obj.card.name}.`, controller);
     }
   }
+  if (!obj.token && s.chooseName21 !== undefined) {
+    const names = names21(state, controller, s.chooseName21, !!s.noAct21);
+    if (names.length) askOpt10(state, controller, obj, { why: 'name21', options: names, min: 1, max: 1, ai: [0] }, 'scegli un nome di carta.');
+  }
   if (!obj.token && s.chooseColor) {
     if (human) askChoice(state, controller, obj, { kind: 'color', perm: obj.id }, `${obj.card.name}: scegli un colore.`);
     else {
@@ -3056,6 +3060,7 @@ export function activatableAbilities(state: GameState, player: PlayerId, perm: P
   if ((other18 && !scriptFor(perm.obj.card).activated.some((a) => a.anyPlayer18)) || perm.obj.token) return [];
   if (state.waitingFor !== player || state.step === 'mulligan' || state.step === 'gameOver') return [];
   if (detained18(state, perm)) return [];
+  if (noAct21(state, perm, false)) return [];
   const sorceryOk = state.active === player && (state.step === 'main1' || state.step === 'main2') && state.stack.length === 0;
   return scriptFor(perm.obj.card).activated
     .map((ability, index) => ({ ability, index }))
@@ -11371,6 +11376,10 @@ function oppLands15(state: GameState, controller: PlayerId, n: number): boolean 
 
 /** Requisiti per lanciare: esiliare una carta creatura dal cimitero. */
 function castReq15(state: GameState, player: PlayerId, o: CardObject): boolean {
+  const co = scriptFor(o.card).castOnly21;
+  if (co && !castOnly21(state, player, co)) return false;
+  const on = o.card.faces?.[0]?.name ?? o.card.name;
+  if (state.battlefield.some((w) => { const k = scriptFor(w.obj.card).noCastName21; return !!k && w.obj.x11?.name21 === on && (k === 'all' || w.controller !== player); })) return false;
   if (F15(o)?.exileGraveCreature15 && !state.players[player].graveyard.some((c) => c !== o && isCreature(c))) return false;
   const ac = F15(o)?.addCost19;
   if (ac) {
@@ -12486,6 +12495,18 @@ function attack16(state: GameState, attacks: Attack[]) {
   const pl = state.active;
   st11(state)[`raid18:${pl}`] = state.turn;
   attacksYou18(state, attacks);
+  // Ondata 21: inneschi su qualsiasi attacco ("Whenever one or more creatures attack [you]", "enchanted player is attacked").
+  for (const w of state.battlefield.filter((x) => !x.obj.token)) {
+    for (const t of scriptFor(w.obj.card).triggers) {
+      if (t.event !== 'anyAttack21') continue;
+      const f = t.filter?.w16 ?? {};
+      const mine = attacks.filter((a) => (f.atkYou21 ? a.defender === w.controller && !a.planeswalker : f.atkEp21 ? a.defender === w.enchantedPlayer : true) && (!f.spec || castSpec16(findPerm(state, a.attacker)?.obj ?? ({} as CardObject), f.spec)));
+      if (f.atkOpp21 && pl === w.controller) continue;
+      if (!mine.length || mine.length < (f.attackN ?? 1) || !once16(state, w.obj, t)) continue;
+      if (t.gate9 && !gate9Open(state, w.controller, t.gate9, w)) continue;
+      pushStack(state, { id: state.nextId++, kind: 'trigger', source: w.obj, controller: w.controller, effects: t.effects, text: t.text, subjectPlayer: pl, ...(t.modal && { modal: t.modal }), ...(!t.supported && { unsupported: true }) });
+    }
+  }
   const ws = state.battlefield.filter((x) => x.controller === pl && !x.obj.token);
   for (const w of ws) {
     for (const t of scriptFor(w.obj.card).triggers) {
@@ -13665,6 +13686,64 @@ function flip21(state: GameState, x: Permanent) {
   x.obj.card = { ...c, id: `${c.id}-flip21`, name: f.name, typeLine: f.typeLine, oracleText: f.oracleText, power: f.power, toughness: f.toughness, faces: undefined, layout: 'normal' } as Card;
   log(state, `${was} si capovolge: ora è ${f.name}.`, x.controller);
   refreshAttachments(state);
+}
+
+/** Ondata 21: i momenti in cui una magia "Cast ~ only …" si può lanciare. */
+function castOnly21(state: GameState, player: PlayerId, co: string): boolean {
+  const combat = state.step === 'attack' || state.step === 'block';
+  switch (co) {
+    case 'combat': return combat;
+    case 'preBlk': return state.step === 'attack';
+    case 'atk': return state.step === 'attack' && state.attacks.length > 0;
+    case 'blk': return state.step === 'block' && !!state.blockersWindowDone;
+    case 'oppCombat': return combat && state.active !== player;
+    case 'after': return state.step === 'main2';
+    case 'myTurn': return state.active === player;
+    case 'oppTurn': return state.active !== player;
+    case 'another': return (state.castsThisTurn?.[player] ?? 0) > 0;
+  }
+  if (co.startsWith('g18:')) return gate9Open(state, player, co.slice(4));
+  return true;
+}
+
+/** Ondata 21: le abilità attivate di questo permanente sono bloccate? (mana = abilità di mana) */
+function noAct21(state: GameState, perm: Permanent, mana: boolean): boolean {
+  for (const w of state.battlefield) {
+    if (w.obj.faceDown) continue;
+    const sc = scriptFor(w.obj.card);
+    if (w.attachedTo === perm.obj.id && sc.equipBonus?.noAct21) return true;
+    const n = sc.noAct21;
+    if (!n || (mana && !n.mana)) continue;
+    if (n.opp && w.controller === perm.controller) continue;
+    if (n.spec === 'name21') {
+      if (w.obj.x11?.name21 && w.obj.x11.name21 === (perm.obj.card.faces?.[0]?.name ?? perm.obj.card.name)) return true;
+      continue;
+    }
+    if (n.spec.split(' or ').some((t) => isType(perm.obj, t.charAt(0).toUpperCase() + t.slice(1)))) return true;
+  }
+  return false;
+}
+
+/** Ondata 21: i nomi che si possono scegliere (carte visibili); per l'IA prima le carte avversarie più pericolose. */
+function names21(state: GameState, player: PlayerId, spec: string, act = false): string[] {
+  const ok = (o: CardObject) => !spec || spec.split(' ').every((w) => castSpec16(o, w));
+  const nm0 = (o: CardObject) => o.card.faces?.[0]?.name ?? o.card.name;
+  const opp: CardObject[] = [];
+  for (const q of state.players) {
+    if (q.id === player) continue;
+    const bf = state.battlefield.filter((x) => x.controller === q.id && !x.obj.token && !x.obj.isToken && !x.obj.faceDown && (!act || scriptFor(x.obj.card).activated.length > 0)).map((x) => x.obj).sort((a, b) => scriptFor(b.card).activated.length - scriptFor(a.card).activated.length || cmcOf(b) - cmcOf(a));
+    opp.push(...(act ? [...bf, ...q.commandZone] : [...q.commandZone, ...bf]));
+  }
+  const rest: CardObject[] = [];
+  for (const q of state.players) rest.push(...q.graveyard, ...q.exile, ...(q.id === player ? [...q.hand, ...q.library, ...q.commandZone] : []));
+  rest.push(...state.battlefield.filter((x) => x.controller === player && !x.obj.token && !x.obj.isToken).map((x) => x.obj));
+  const out: string[] = [];
+  for (const o of [...opp, ...rest]) {
+    if (o.token || o.isToken || !ok(o)) continue;
+    const n = nm0(o);
+    if (!out.includes(n)) out.push(n);
+  }
+  return out;
 }
 
 function recover21(state: GameState, player: PlayerId, source: CardObject, payIt: boolean) {
@@ -15018,6 +15097,14 @@ function resolveOpt19(state: GameState, player: PlayerId, c: Choice & { kind: 'o
   if (c.why === 'flip21' && src) {
     const x = findPerm(state, src.id);
     if (x && picks[0] === 1) flip21(state, x);
+    return true;
+  }
+  if (c.why === 'name21' && src) {
+    const n = c.options[picks[0] ?? 0];
+    if (n) {
+      bag(src).name21 = n;
+      log(state, `${state.players[player].name} sceglie il nome ${n} per ${src.card.name}.`, player);
+    }
     return true;
   }
   if (c.why === 'ctlEach21') {
@@ -16442,6 +16529,7 @@ function resolveDig20(state: GameState, player: number, src: CardObject, chosenI
 
 // Ondata 20: le abilità di mana con "Activate only if …" usano le stesse condizioni degli inneschi.
 setManaGate20((state, player, code, perm) => gate9Open(state, player, code, perm));
+setNoAct21((state, perm) => noAct21(state, perm, true));
 setLandType21((state, perm) => landType21(state, perm));
 
 /** Ondata 20: "Whenever enchanted creature/land becomes tapped". */

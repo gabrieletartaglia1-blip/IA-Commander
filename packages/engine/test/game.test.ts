@@ -3783,5 +3783,21 @@ describe('ondata 19', () => {
     resolveAll(g6);
     expect(findPerm(g6, fl.id)!.obj.card.name).toBe('Vulcanico');
     expect(power(findPerm(g6, fl.id)!)).toBe(2);
+    // Null Rod e Pithing Needle: abilità attivate bloccate.
+    const g7 = emptyGame();
+    const rock = onField(g7, card({ name: 'Pietra', typeLine: 'Artifact', oracleText: '{1}, {T}: Draw a card.' }), 1);
+    for (let k = 0; k < 2; k++) onField(g7, c('Forest'), 1);
+    g7.waitingFor = 1; g7.active = 1;
+    expect(activatableAbilities(g7, 1, findPerm(g7, rock.id)!)).toHaveLength(1);
+    onField(g7, card({ name: 'Verga', typeLine: 'Artifact', oracleText: "Activated abilities of artifacts can't be activated." }), 0);
+    expect(activatableAbilities(g7, 1, findPerm(g7, rock.id)!)).toHaveLength(0);
+    const g8 = emptyGame();
+    const rock2 = onField(g8, card({ name: 'Pietra', typeLine: 'Artifact', oracleText: '{T}: Draw a card.' }), 1);
+    const nd = { id: g8.nextId++, card: card({ name: 'Ago', typeLine: 'Artifact', manaCost: '{0}', cmc: 0, oracleText: "As ~ enters, choose a card name.\nActivated abilities of sources with the chosen name can't be activated unless they're mana abilities." }), owner: 0, isCommander: false };
+    g8.players[0].hand.push(nd);
+    perform(g8, 0, { type: 'cast', card: nd.id, targets: [] });
+    resolveAll(g8);
+    g8.waitingFor = 1; g8.active = 1;
+    expect(activatableAbilities(g8, 1, findPerm(g8, rock2.id)!)).toHaveLength(0);
   });
 });
