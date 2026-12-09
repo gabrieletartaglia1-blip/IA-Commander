@@ -874,6 +874,7 @@ function evalCount(state: GameState, player: PlayerId, c: string): number {
   if (c.startsWith('c17:')) return evalCount17(state, player, c.slice(4));
   if (c.startsWith('c19:')) {
     const d = JSON.parse(c.slice(4)) as { c: string; mul: number; plus: number };
+    if (d.c.startsWith('thp20|')) return evalCount(state, THP20 ?? player, `c19:${JSON.stringify({ ...d, c: d.c.slice(6) })}`);
     const me = SRC17 ? findPerm(state, SRC17.id) : undefined;
     const lki = SRC17 ? LKI18.get(SRC17.id) : undefined;
     const mineCr = () => state.battlefield.filter((x) => x.controller === player && isCreature(x.obj));
@@ -3228,6 +3229,8 @@ function resolveEffects(state: GameState, player: PlayerId, source: CardObject, 
   let last: TargetRef | undefined;
   // Numeri variabili ("per ogni creatura che controlli").
   SRC17 = source;
+  // Ondata 20: "quel giocatore" per i numeri ("cards in their hand"): il giocatore dell'innesco o il primo bersaglio giocatore.
+  THP20 = item?.subjectPlayer ?? (targets.find((t) => t.kind === 'player')?.id as PlayerId | undefined);
   const effects = effects0.map((e) => ('count' in e && e.count ? ({ ...e, n: e.n * evalCount(state, player, e.count) } as Effect) : e)).map((e) => {
     // Ondata 20: "…+X/+X…, where X is …": la X calcolata adesso.
     const x20 = (e as { x20?: string }).x20;
@@ -14477,6 +14480,13 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       askOpt10(state, player, source, { why: 'sacUnl20', options: [...opts, `Sacrifica ${source.card.name}`], min: 1, max: 1, ai: [0], ids: [...ids, -1] }, `${source.card.name}: paghi il costo o lo sacrifichi?`);
       return true;
     }
+    case 'dmgEachCrP20': {
+      const t = LAST16;
+      const pid = t?.kind === 'player' ? (t.id as PlayerId) : t?.kind === 'perm' ? findPerm(state, t.id)?.controller : undefined;
+      if (pid === undefined) return true;
+      for (const x of state.battlefield.filter((y) => y.controller === pid && isCreature(y.obj))) dealDamage(state, source, { kind: 'perm', id: x.obj.id }, e.n ?? 0);
+      return true;
+    }
     case 'noCd20': {
       const x = findPerm(state, source.id);
       if (x) (x.x11 ??= {}).noCombatDmg = state.turn;
@@ -14794,3 +14804,5 @@ function mv20(state: GameState, player: PlayerId, k: string): number {
     return castSpec16(x.obj, spec);
   }).reduce((t, x) => t + (x.obj.token ? 0 : x.obj.card.cmc), 0);
 }
+
+let THP20: PlayerId | undefined;

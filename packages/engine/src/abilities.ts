@@ -5389,6 +5389,16 @@ export function cnt19(c0: string): { c: string; mul: number; plus: number } | un
   if ((m = /^twice (.+)$/.exec(c))) { mul = 2; c = m[1]; }
   c = c.replace(/^the total number of /, 'the number of ');
   if (c === 'your life total') return { c: 'life19', mul, plus };
+  // Ondata 20: numeri riferiti a "quel giocatore" ("lands they control", "cards in their hand").
+  {
+    const t = c.replace(/\b(?:they control|that player controls|target player controls|target opponent controls)$/, 'you control').replace(/\b(?:in their hand|in that player's hand|in target player's hand|in target opponent's hand)$/, 'in your hand').replace(/\b(?:in their graveyard|in that player's graveyard)$/, 'in your graveyard');
+    if (t !== c) {
+      const k = cnt19(t);
+      if (k && !k.c.startsWith('thp20|')) return { c: `thp20|${k.c}`, mul: k.mul * mul, plus: k.plus * mul + plus };
+      return undefined;
+    }
+    if (c === 'that player\'s life total' || c === 'their life total') return { c: 'thp20|life19', mul, plus };
+  }
   if (/^(?:the number of )?creatures? that died this turn$/.test(c)) return { c: 'died20', mul, plus };
   if (c === 'the greatest power among creatures you control') return { c: 'gpow20', mul, plus };
   if (c === 'the greatest toughness among creatures you control') return { c: 'gtgh20', mul, plus };
@@ -5579,6 +5589,16 @@ function parse19b(s: string): Effect[] | undefined {
   if (/^Discard your hand$/.test(s)) return [C9('discHand19')];
   if (/^Until end of turn, you don't lose this mana as steps and phases end$/.test(s)) return [C9('keepMana20')];
   if (/^(?:~|It) assigns no combat damage this turn$/.test(s)) return [C9('noCd20')];
+  if ((m = /^(~|It) deals (\d+|X) damage to target (player|opponent|player or planeswalker|opponent or planeswalker) and (\d+|X) damage to each creature (?:that player|that player or that planeswalker's controller|that opponent|that opponent or that planeswalker's controller) controls$/.exec(s))) {
+    const a2 = parseEffectSentence(`${m[1]} deals ${m[2]} damage to target ${m[3]}`);
+    if (a2?.length === 1) return [...a2, C9('dmgEachCrP20', { n: m[4] === 'X' ? X_N : Number(m[4]) })];
+  }
+  // "~ deals 3 damage to target creature and 2 damage to that creature's controller" = due frasi.
+  if ((m = /^(~|It) deals (\d+|X) damage to (.+?) and (\d+|X) damage to (.+)$/.exec(s)) && !/ and /.test(m[3])) {
+    const a2 = parseEffectSentence(`${m[1]} deals ${m[2]} damage to ${m[3]}`);
+    const b2 = parseEffectSentence(`${m[1]} deals ${m[4]} damage to ${m[5].replace(/^any other target$/, 'any target').replace(/^(?:another|any other) target /, 'target ')}`);
+    if (a2?.length && b2?.length) return [...a2, ...b2];
+  }
   if ((m = /^Create a number of (.+?) tokens? (with .+? )?equal to (.+)$/.exec(s)) && EACH19 === 0) {
     const r = parseEffectSentence(`Create X ${m[1]} tokens${m[2] ? ` ${m[2].trim()}` : ''}, where X is ${m[3]}`);
     if (r?.length) return r;
