@@ -1421,7 +1421,7 @@ function resolveTop(state: GameState, player: PlayerId, targets: TargetRef[] | u
     const choice = item.modal.choices[mode ?? 0] ? (mode ?? 0) : 0;
     resolveEffects(state, player, obj, modalEffects(item.modal, choice), targets ?? []);
   } else resolveEffects(state, player, obj, item.effects, item.kind === 'ability' ? item.targets ?? [] : targets ?? [], item);
-  if (item.castFree && !item.copy && !state.players[obj.owner].lost) state.players[obj.owner].graveyard.push(obj);
+  if (item.castFree && !item.copy && !state.players[obj.owner].lost) (obj.x11?.exSelf20 === state.turn ? state.players[obj.owner].exile : state.players[obj.owner].graveyard).push(obj);
   void p;
 }
 
@@ -1652,7 +1652,7 @@ export interface CastChoices {
 
 /** Lanciata dal cimitero con flashback? */
 export function isFlashbackCast(state: GameState, obj: CardObject): boolean {
-  return (!!scriptFor(obj.card).flashback || !!X11OF(obj)?.jumpstart || !!X11OF(obj)?.beam15) && state.players[obj.owner].graveyard.includes(obj);
+  return (!!scriptFor(obj.card).flashback || !!X11OF(obj)?.jumpstart || !!X11OF(obj)?.beam15 || obj.x11?.fb21 === state.turn) && state.players[obj.owner].graveyard.includes(obj);
 }
 
 export function costOf(state: GameState, obj: CardObject, ch: CastChoices = {}, noDelve = false): ManaCost {
@@ -2046,7 +2046,7 @@ const statics = (p: Permanent) => (p.obj.token ? {} : scriptFor(p.obj.card).stat
 
 /** Può `blocker` bloccare `attacker`? Con `state` controlla anche i passaterra. */
 export function canBlock(blocker: Permanent, attacker: Permanent, state?: GameState): boolean {
-  if (blocker.tapped || !isCreature(blocker.obj) || blocker.bonus?.cantAttackOrBlock || blocker.bonus?.cantBlock || statics(blocker).cantBlock || blocker.obj.x11?.decayed19) return false;
+  if (blocker.tapped || !isCreature(blocker.obj) || blocker.bonus?.cantAttackOrBlock || blocker.bonus?.cantBlock || statics(blocker).cantBlock || blocker.obj.x11?.decayed19 || blocker.x11?.susp21) return false;
   if (attacker.bonus?.unblockable || statics(attacker).unblockable) return false;
   if (state && !canBlock11(state, blocker, attacker)) return false;
   if (state && statics(blocker).blkIf20 && !gate9Open(state, blocker.controller, statics(blocker).blkIf20!, blocker)) return false;
@@ -4757,8 +4757,8 @@ function combatDamageStep0(state: GameState, strikes: (p: Permanent) => boolean)
   // Chi blocca più creature divide il suo danno tra loro (letale al primo, poi al successivo).
   const left = new Map<number, number>();
   const blockDmg = (bl: Permanent, atk: Permanent): number => {
-    if (state.blocks.filter((b) => b.blocker === bl.obj.id).length < 2) return power(bl);
-    const have = left.get(bl.obj.id) ?? power(bl);
+    if (state.blocks.filter((b) => b.blocker === bl.obj.id).length < 2) return cdPow21(state, bl);
+    const have = left.get(bl.obj.id) ?? cdPow21(state, bl);
     const rest = state.blocks.filter((b) => b.blocker === bl.obj.id).map((b) => b.attacker);
     const last = rest[rest.length - 1] === atk.obj.id;
     const need = hasKw(bl.obj, 'deathtouch') ? 1 : Math.max(0, toughness(atk) - atk.damage);
@@ -4776,7 +4776,7 @@ function combatDamageStep0(state: GameState, strikes: (p: Permanent) => boolean)
     }
     if (!atk || !strikes(atk)) continue;
     if (atk.x11?.noCombatDmg === state.turn) continue;
-    let dmg = power(atk);
+    let dmg = cdPow21(state, atk);
     const dt = hasKw(atk.obj, 'deathtouch');
     const ll = hasKw(atk.obj, 'lifelink') ? atk.controller : undefined;
     // Attacco a un planeswalker: il danno va a lui (se c'è ancora).
@@ -9665,7 +9665,7 @@ function statics11(state: GameState, add: (id: number, b: EquipBonus) => void) {
     if (e.attachedTo === undefined || e.obj.token) continue;
     const pr = scriptFor(e.obj.card).equipBonus?.prot11;
     const h = pr ? findPerm(state, e.attachedTo) : undefined;
-    if (h) bag(h.obj).prot = `${h.obj.x11?.prot ?? ''}${pr}`;
+    if (h) bag(h.obj).prot = `${h.obj.x11?.prot ?? ''}${pr === '*' ? e.chosenColor ?? '' : pr}`;
   }
   // Shadowspear: i permanenti degli avversari perdono anti-malocchio e indistruttibile.
   const sp = st11(state).shadowspear as { turn: number; player: PlayerId } | undefined;
@@ -10001,6 +10001,7 @@ function graveAlt11(state: GameState, obj: CardObject): 'retrace' | 'grave11' | 
   if (state.active === obj.owner && !isLand(obj) && /\b(Creature|Artifact|Enchantment|Planeswalker|Battle)\b/.test(frontTypeLine(obj.card)) && x11Perms(state, 'six', obj.owner).length) return 'retrace';
   const f = X11OF(obj);
   if (f?.jumpstart && p.hand.length > 0) return 'grave11';
+  if (obj.x11?.fb21 === state.turn && !isLand(obj)) return 'grave11';
   if (f?.mayhem14 && obj.x11?.discTurn === state.turn) return 'grave11';
   if (f?.beam15 && creaturesOf(state, obj.owner).length > 0) return 'grave11';
   if (f?.mutateGrave15 && mutateHosts15(state, obj.owner).length > 0) return 'grave11';
@@ -12555,6 +12556,7 @@ function resolveC16(state: GameState, player: PlayerId, source: CardObject, e: E
       if (i >= 0) {
         owner.hand.splice(i, 1);
         if (e.s === 'top') owner.library.unshift(x.obj);
+        else if (e.s === 'second') owner.library.splice(Math.min(1, owner.library.length), 0, x.obj);
         else owner.library.push(x.obj);
         log(state, `${x.obj.card.name} finisce ${e.s === 'top' ? 'in cima al' : 'in fondo al'} grimorio.`, player);
       }
@@ -12868,6 +12870,7 @@ function evalCount17(state: GameState, player: PlayerId, c: string): number {
     return state.battlefield.filter((a) => a.attachedTo === x.obj.id && (parts[1].includes('Aura') && isType(a.obj, 'Aura') || parts[1].includes('Equipment') && hasSubtype(a.obj, 'Equipment'))).length;
   }
   if (parts[0] === 'opps') return opponents(state, player).length;
+  if (parts[0] === 'exp21') return Number((st11(state).exp21 as Record<string, number> | undefined)?.[player] ?? 0);
   return 0;
 }
 
@@ -14509,6 +14512,33 @@ function resolveOpt19(state: GameState, player: PlayerId, c: Choice & { kind: 'o
     if (o && o.id === ids[0]) top21Do(state, player, o, opts[picks[0] ?? 1] ?? 'none');
     return true;
   }
+  if (c.why === 'gyCast21') {
+    const p = state.players[player];
+    const o = p.graveyard.find((x) => x.id === ids[picks[0] ?? -1]);
+    if (!o) return true;
+    p.graveyard.splice(p.graveyard.indexOf(o), 1);
+    bag(o).exSelf20 = state.turn;
+    if (!castFreeAsAbility(state, player, o, src?.card.name ?? 'Cimitero')) p.graveyard.push(o);
+    return true;
+  }
+  if (c.why === 'oppExHand21') {
+    const p = state.players[player];
+    const o = p.hand.find((x) => x.id === ids[picks[0] ?? -1]);
+    if (o) {
+      p.hand.splice(p.hand.indexOf(o), 1);
+      p.exile.push(o);
+      log(state, `${p.name} esilia ${o.card.name} dalla mano.`, player);
+    }
+    return true;
+  }
+  if (c.why === 'fb21') {
+    const o = state.players[player].graveyard.find((x) => x.id === ids[picks[0] ?? -1]);
+    if (o) {
+      (o.x11 ??= {}).fb21 = state.turn;
+      log(state, `${o.card.name} ha flashback fino alla fine del turno.`, player);
+    }
+    return true;
+  }
   if (c.why === 'revU21') {
     const q = state.players[ids[1] ?? player];
     const o = q?.exile.find((x) => x.id === ids[0]);
@@ -14873,6 +14903,64 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       const opts = [first, alt === 'none' || alt === first ? 'none' : alt];
       askOpt10(state, player, source, { why: 'topIf21', options: opts.map(lab), min: 1, max: 1, ai: [0], ids: [o.id] }, `${o.card.name}: cosa fai?`);
       bag(source).top21 = opts.join(',') as never;
+      return true;
+    }
+    case 'fb21': {
+      const cs = state.players[player].graveyard.filter((o) => castSpec16(o, String(e.s)));
+      if (!cs.length) return true;
+      if (e.n === 1) {
+        for (const o of cs) (o.x11 ??= {}).fb21 = state.turn;
+        log(state, `Le carte istantaneo e stregoneria nel cimitero di ${state.players[player].name} hanno flashback fino alla fine del turno.`, player);
+        return true;
+      }
+      pickCards11(state, player, source, 'fb21', bestFirst(cs), 'quale carta del cimitero ottiene flashback fino alla fine del turno?', 1, 1);
+      return true;
+    }
+    case 'exp21': {
+      const b = ((st11(state).exp21 ??= {}) as Record<string, number>);
+      b[player] = (b[player] ?? 0) + (e.n ?? 1);
+      log(state, `${state.players[player].name} ottiene ${e.n ?? 1} segnalino esperienza (totale ${b[player]}).`, player);
+      return true;
+    }
+    case 'die21': {
+      const r = rng(state);
+      const v = 1 + Math.floor(r.next() * (e.n ?? 20));
+      saveRng(state, r);
+      log(state, `${state.players[player].name} tira un d${e.n ?? 20}: ${v}.`, player);
+      const rows = JSON.parse(e.s ?? '[]') as { lo: number; hi: number; eff: Effect[] }[];
+      const row = rows.find((x) => v >= x.lo && v <= x.hi);
+      if (row) resolveEffects(state, player, source, row.eff, [], item);
+      return true;
+    }
+    case 'gyCast21': {
+      const cs = state.players[player].graveyard.filter((o) => castSpec16(o, String(e.s)));
+      if (!cs.length) return true;
+      pickCards11(state, player, source, e.n === 1 ? 'gyCast21' : 'fb21', bestFirst(cs), e.n === 1 ? 'quale carta del cimitero lanci gratis (poi va in esilio)?' : 'quale carta del cimitero puoi lanciare in questo turno (poi va in esilio)?', 0, 1);
+      return true;
+    }
+    case 'oppExHand21': {
+      if (target?.kind !== 'player') return true;
+      const q = state.players[target.id];
+      if (!q.hand.length) return true;
+      pickCards11(state, target.id, source, 'oppExHand21', [...q.hand].sort((a, b) => a.card.cmc - b.card.cmc), 'quale carta della tua mano esili?', 1, 1);
+      return true;
+    }
+    case 'excess21': {
+      const x = target?.kind === 'perm' ? findPerm(state, target.id) : undefined;
+      if (!x) return true;
+      const ctl = x.controller;
+      const lethal = Math.max(0, hasKw(source, 'deathtouch') ? 1 : toughness(x) - x.damage);
+      const n = e.n ?? 0;
+      dealDamage(state, source, { kind: 'perm', id: x.obj.id }, Math.min(n, lethal));
+      if (n > lethal) dealDamage(state, source, { kind: 'player', id: ctl }, n - lethal);
+      return true;
+    }
+    case 'suspect21': {
+      const x = target?.kind === 'perm' ? findPerm(state, target.id) : subj17(state, source, item, false);
+      if (!x) return true;
+      bag(x).susp21 = true;
+      x.permKw = [...(x.permKw ?? []), 'menace'];
+      log(state, `${nm(state, x.obj)} diventa sospettata (minaccia, non può bloccare).`, player);
       return true;
     }
     case 'coin21': {
@@ -15571,4 +15659,23 @@ function top21Do(state: GameState, player: PlayerId, o: CardObject, k: string) {
     if (k === 'bfT') x.tapped = true;
   }
   log(state, `${o.card.name}: ${({ hand: 'in mano', grave: 'nel cimitero', bottom: 'in fondo al grimorio', bf: 'sul campo', bfT: 'sul campo TAPpata' } as Record<string, string>)[k] ?? k}.`, player);
+}
+
+/** Ondata 21: il danno da combattimento che assegna (forza, o costituzione se un effetto lo dice). */
+function cdPow21(state: GameState, x: Permanent): number {
+  for (const w of state.battlefield) {
+    if (w.obj.token && !w.obj.card.oracleText) continue;
+    const k = scriptFor(w.obj.card).tDmg21;
+    if (!k) continue;
+    const ok =
+      k === 'all' ||
+      (k === 'you' && w.controller === x.controller) ||
+      (k === 'yourTurn' && state.active === w.controller) ||
+      (k === 'tgp' && w.controller === x.controller && toughness(x) > power(x)) ||
+      (k === 'def' && w.controller === x.controller && hasKw(x.obj, 'defender')) ||
+      (k === 'self' && w === x) ||
+      (k === 'ench' && w.attachedTo === x.obj.id);
+    if (ok) return Math.max(0, toughness(x));
+  }
+  return power(x);
 }

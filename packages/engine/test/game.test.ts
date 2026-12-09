@@ -3629,6 +3629,41 @@ describe('ondata 19', () => {
     expect(maxHand20(g2, 1)).toBe(7);
   });
 
+  it('ondata 21: danno pari alla costituzione, rivela finché trovi, tabella del d20, lancio di moneta', () => {
+    const g = emptyGame();
+    onField(g, card({ name: 'Muro', typeLine: 'Creature — Treefolk', oracleText: 'Each creature you control assigns combat damage equal to its toughness rather than its power.', power: '0', toughness: '5' }), 0);
+    const atk = onField(g, card({ name: 'Muretto', typeLine: 'Creature — Wall', oracleText: '', power: '1', toughness: '4' }), 0);
+    findPerm(g, atk.id)!.enteredTurn = -1;
+    perform(g, 0, { type: 'goToCombat' });
+    perform(g, 0, { type: 'declareAttackers', attacks: [{ attacker: atk.id, defender: 1 }] });
+    perform(g, 1, { type: 'declareBlockers', blocks: [] });
+    expect(g.players[1].life).toBe(36);
+    // Rivela finché trovi una creatura: in mano, il resto in fondo.
+    const g2 = emptyGame();
+    const p = g2.players[0];
+    p.library = [card({ name: 'T1', typeLine: 'Land', oracleText: '' }), card({ name: 'T2', typeLine: 'Instant', oracleText: '' }), card({ name: 'Orso', typeLine: 'Creature — Bear', oracleText: '', power: '2', toughness: '2' }), card({ name: 'Dopo', typeLine: 'Land', oracleText: '' })].map((cd) => ({ id: g2.nextId++, card: cd, owner: 0, isCommander: false }));
+    const sp = { id: g2.nextId++, card: card({ name: 'Rivela', typeLine: 'Sorcery', manaCost: '{0}', cmc: 0, oracleText: 'Reveal cards from the top of your library until you reveal a creature card. Put that card into your hand and the rest on the bottom of your library in a random order.' }), owner: 0, isCommander: false };
+    p.hand.push(sp);
+    perform(g2, 0, { type: 'cast', card: sp.id, targets: [] });
+    resolveAll(g2);
+    expect(p.hand.map((o) => o.card.name)).toEqual(['Orso']);
+    expect(p.library[0].card.name).toBe('Dopo');
+    expect(p.library.length).toBe(3);
+    // Tabella del d20: ogni riga pesca.
+    const d20 = { id: g2.nextId++, card: card({ name: 'Dado', typeLine: 'Sorcery', manaCost: '{0}', cmc: 0, oracleText: 'Roll a d20.\n1—9 | Draw a card.\n10—20 | Draw two cards.' }), owner: 0, isCommander: false };
+    p.hand.push(d20);
+    const h = p.hand.length;
+    perform(g2, 0, { type: 'cast', card: d20.id, targets: [] });
+    resolveAll(g2);
+    expect([h, h + 1]).toContain(p.hand.length);
+    // Moneta: vinci = 6 vita, perdi = nulla.
+    const coin = { id: g2.nextId++, card: card({ name: 'Moneta', typeLine: 'Sorcery', manaCost: '{0}', cmc: 0, oracleText: 'Flip a coin. If you win the flip, you gain 6 life.' }), owner: 0, isCommander: false };
+    p.hand.push(coin);
+    const life = p.life;
+    perform(g2, 0, { type: 'cast', card: coin.id, targets: [] });
+    resolveAll(g2);
+    expect([life, life + 6]).toContain(p.life);
+  });
   it('ondata 21: Blood Moon, Spreading Seas, Torpor Orb, una magia per turno', () => {
     const g = emptyGame();
     const dual = onField(g, card({ name: 'Doppia', typeLine: 'Land — Forest Plains', oracleText: '({T}: Add {G} or {W}.)' }), 0);
