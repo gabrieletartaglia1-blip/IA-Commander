@@ -782,6 +782,8 @@ export interface CardScript {
   bargain?: boolean;
   /** Ondata 21: cosa si sacrifica per il kicker ("Kicker—Sacrifice a land"). */
   bargainSpec21?: string;
+  /** Ondata 21: costo aggiuntivo facoltativo "reveal a Dragon card from your hand" / "behold a Dragon" (non si sacrifica nulla). */
+  bargainKind21?: 'reveal' | 'behold';
   /** Conferire: si lancia come Aura su una creatura. */
   bestow?: string;
   /** Curvatura: costo alternativo, va in esilio a fine turno e si rilancia più avanti. */
@@ -2093,6 +2095,9 @@ export function scriptFor(card: Card): CardScript {
     { const dy = /^During your turn, (?!you may|prevent|spells|as long as|if )([^"]+)$/.exec(l); if (dy && !lineOk20(card, l)) return [`As long as it's your turn, ${dy[1]}`]; }
  // Ondata 21: "When a creature … enters, …" (non "When ~") si legge come "Whenever …".
     { const wn = /^When (a|an|another|one or more|an opponent|a player|you) (.+)$/.exec(l); if (wn && !lineOk20(card, l)) { const l2 = `Whenever ${wn[1]} ${wn[2]}`; if (lineOk20(card, l2)) return [l2]; } }
+ // Ondata 21: "If you revealed a Dragon card or controlled a Dragon as you cast ~" / "If a Dragon was beheld" = come "if kicked".
+    { const rv = l.replace(/\b(if )?you revealed an? [A-Z][a-z]+ card or (?:controlled|chose) an? [A-Z][a-z]+ as you cast ~/i, (x, f) => (f ? (f[0] === 'I' ? 'If ~ was kicked' : 'if it was kicked') : 'it was kicked')).replace(/\bIf an? [A-Z][a-z]+ (?:creature )?was beheld\b/, 'If ~ was kicked').replace(/\bIf ~'s additional cost was paid\b/, 'If ~ was kicked');
+      if (rv !== l) { const r2 = rv.replace(/^If it was kicked, /, 'If ~ was kicked, ').replace(/^(.+?) if it was kicked\.$/, 'If ~ was kicked, $1.'); return [r2]; } }
  // Ondata 21: "This effect doesn't remove ~." non cambia nulla (la protezione qui non fa cadere le Aure).
     if (/ This effect doesn't remove ~\.$/.test(l)) return [l.replace(/ This effect doesn't remove ~\.$/, '')];
  // Ondata 21: "Defender; reach" = "Defender, reach".
@@ -4304,6 +4309,12 @@ function handleLine15(script: CardScript, l0: string, isSpell: boolean): boolean
   if (l0 === 'Bargain') { script.bargain = true; return true; }
   // Ondata 21: "Kicker—Sacrifice an artifact or creature." funziona come Patteggiare (sacrificio facoltativo che conta come kicker).
   if ((m = /^Kicker—Sacrifice (?:a|an) (.+?)$/.exec(l0)) && !script.kicker && !script.bargain && spec16Ok(m[1])) { script.bargain = true; script.bargainSpec21 = m[1]; return true; }
+  if ((m = /^As an additional cost to cast ~, you may (reveal an? ([A-Z][a-z]+) card from your hand(?: or choose an? \2 you control)?|behold an? ([A-Z][a-z]+)(?: creature)?)$/.exec(l0)) && !script.kicker && !script.bargain) {
+    script.bargain = true;
+    script.bargainSpec21 = m[2] ?? m[3];
+    script.bargainKind21 = m[2] && !/choose/.test(m[1]) ? 'reveal' : 'behold';
+    return true;
+  }
   if (l0 === 'Fuse' && isSpell) return F('fuse15');
   if (l0 === 'Aftermath' && isSpell) return F('aftermath15');
   if ((m = /^(.+?\.) If ~ was (?:bargained|kicked), (?:that creature|it) (?:also )?(gets|gains) (.+)$/.exec(l0)) && isSpell && !script.kickedEffects) {

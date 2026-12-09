@@ -2784,6 +2784,10 @@ function castSpell(state: GameState, player: PlayerId, obj: CardObject, targets:
   }
   for (const v of [casualtyVictim, bargainVictim]) {
     if (!v) continue;
+    if (v === bargainVictim && s0.bargainKind21) {
+      log(state, `${p.name} ${state.battlefield.includes(v) ? 'sceglie' : 'rivela'} ${nm(state, v.obj)}.`, player);
+      continue;
+    }
     log(state, `${p.name} sacrifica ${nm(state, v.obj)} (${v === casualtyVictim ? 'vittima' : 'patteggiare'}).`, player);
     sacrifice(state, v);
   }
@@ -2843,7 +2847,7 @@ function castSpell(state: GameState, player: PlayerId, obj: CardObject, targets:
   obj.blitzed = blitz || undefined;
   obj.offspringPaid = offspring || undefined;
   obj.colorsSpent = sunColors || undefined;
-  obj.kicked = kicked || !!bargainVictim;
+  obj.kicked = kicked || !!bargainVictim || (s0.bargainKind21 === 'reveal' && /\bcontrolled an? /.test(obj.card.oracleText ?? '') && state.battlefield.some((x) => x.controller === player && permSpec18(x, s0.bargainSpec21 ?? '')));
   obj.xPaid = x;
   obj.evoked = evoke || undefined;
   obj.disturbed = alt === 'disturb' || undefined;
@@ -5048,6 +5052,11 @@ export function additionalSacrifice(state: GameState, player: PlayerId, obj: Car
 /** Patteggiare: un tuo artefatto, incantesimo o pedina. */
 export function bargainCandidates(state: GameState, player: PlayerId, obj?: CardObject): Permanent[] {
   const sp = obj ? scriptFor(obj.card).bargainSpec21 : undefined;
+  const bk = obj ? scriptFor(obj.card).bargainKind21 : undefined;
+  if (bk && sp) {
+    const hand = state.players[player].hand.filter((o) => o !== obj && castSpec16(o, sp)).map((o) => ({ obj: o, controller: player }) as Permanent);
+    return bk === 'reveal' ? hand : [...state.battlefield.filter((x) => x.controller === player && permSpec18(x, sp)), ...hand];
+  }
   if (sp) return state.battlefield.filter((x) => x.controller === player && permSpec18(x, sp));
   return state.battlefield.filter((x) => x.controller === player && (isType(x.obj, 'Artifact') || isType(x.obj, 'Enchantment') || !!x.obj.token || !!x.obj.isToken));
 }
