@@ -1775,6 +1775,22 @@ export function parseEffects(text: string): Effect[] | undefined {
         continue;
       }
     }
+    // Ondata 20: "You may X. If you do, Y": Y solo se hai fatto X.
+    const ido = /^If you do, (.+?)\.?$/.exec(s);
+    if (ido && /^You may /.test(prevS) && out.length) {
+      const y = parseEffectSentence(cap(ido[1])) ?? parseEffects(`${cap(ido[1])}.`);
+      const last = out[out.length - 1];
+      if (y && last.kind === 'c9' && last.id === 'may' && !y.some(effectNeedsTarget)) {
+        out[out.length - 1] = { ...last, inner: [...(last.inner ?? []), ...y] };
+        prevS = s;
+        continue;
+      }
+      if (y && out.some(effectNeedsTarget) && !(last.kind === 'c9' && last.id === 'may')) {
+        out.push(...y);
+        prevS = s;
+        continue;
+      }
+    }
     prevS = s;
     const it = /^(?:It|That creature) (gets|gains) (.+)$/.exec(s.replace(/\.$/, ''));
     if (it && hasTarget) {
@@ -1894,7 +1910,18 @@ export function scriptFor(card: Card): CardScript {
   const face = card.faces?.[0];
   const typeLine = frontTypeLine(card);
   const text = face ? face.oracleText : card.oracleText;
-  const lines = mergeModes(normalizeText(card, text, face?.name));
+  const lines = mergeModes(normalizeText(card, text, face?.name)).flatMap((l) => {
+    // Ondata 20: "Effetto. If ~ was kicked, altro effetto" diventa due righe, come se il kicker fosse a parte.
+    const k = /^(?!When|Whenever|At )(.+?\.) If (?:~|it) was kicked, (.+)$/.exec(l);
+    if (!k || /\n/.test(l) || parseEffects(l)) return [l];
+    const rest = k[2].replace(/^instead (.+?)\.?$/, '$1 instead').replace(/^it (deals|gets|gains)\b/, '~ $1');
+    const dt = /deals \d+ damage to (.+?)\.$/.exec(k[1]);
+    if (dt) {
+      const r2 = rest.replace(/^~ deals (\d+) damage instead\.?$/, `~ deals $1 damage to ${dt[1]} instead`);
+      return [k[1], `If ~ was kicked, ${r2}`];
+    }
+    return [k[1], `If ~ was kicked, ${rest}`];
+  });
   const script: CardScript = {
     keywords: new Set(),
     manaAbilities: [],
@@ -2165,7 +2192,8 @@ export function scriptFor(card: Card): CardScript {
     if (l0 === 'Convoke') { script.convoke = true; return; }
     if (l0 === 'Affinity for artifacts') { script.affinityArtifacts = true; return; }
     if (/^As an additional cost to cast ~, sacrifice a creature$/.test(l0)) { script.sacrificeCreature = true; return; }
-    if ((sm = /^If ~ was kicked, (.+?)( instead)?$/.exec(l0)) && isSpell) {
+    if ((sm = /^If ~ was kicked, (?:instead )?(.+?)( instead)?$/.exec(l0)) && isSpell) {
+      if (/^If ~ was kicked, instead /.test(l0)) sm[2] = ' instead';
       const eff = parseEffects(sm[1].charAt(0).toUpperCase() + sm[1].slice(1));
       if (eff) {
         script.kickedEffects = eff;
