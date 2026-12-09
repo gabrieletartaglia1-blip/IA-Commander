@@ -3467,4 +3467,17 @@ describe('ondata 19', () => {
     for (const t of ['Kicker {4}\nDestroy target creature with mana value 2 or less. If ~ was kicked, instead destroy target creature.', 'Kicker {4}\n~ deals 2 damage to any target. If ~ was kicked, it deals 4 damage instead.']) expect(scriptFor(card({ name: 'Fulmine', typeLine: 'Instant', oracleText: t.replace(/~/g, 'Fulmine') })).unsupported).toEqual([]);
     expect(scriptFor(card({ name: 'Imp', typeLine: 'Creature — Imp', oracleText: 'When Imp enters, you may exile target creature card from a graveyard. If you do, you gain 2 life.', power: '2', toughness: '2' })).unsupported).toEqual([]);
   });
+
+  it('ondata 20: secondo verbo sullo stesso bersaglio', () => {
+    const g = emptyGame();
+    const v = g.players[1];
+    for (let i = 0; i < 4; i++) v.hand.push(obj(g, card({ name: `C${i}`, typeLine: 'Instant', oracleText: '' }), 1));
+    const c = obj(g, card({ name: 'Rito', manaCost: '', cmc: 0, typeLine: 'Sorcery', oracleText: 'Target player draws two cards, then discards three cards.' }));
+    expect(scriptFor(c.card).unsupported).toEqual([]);
+    g.players[0].hand.push(c);
+    const before = v.hand.length;
+    perform(g, 0, { type: 'cast', card: c.id, targets: [{ kind: 'player', id: 1 }] });
+    resolveAll(g);
+    expect(v.hand.length).toBe(before - 1);
+  });
 });

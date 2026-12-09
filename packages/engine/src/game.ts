@@ -14290,6 +14290,16 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       askOpt10(state, player, source, { why: 'cop20', options: objs.map((o) => nm(state, o)), min: 1, max: 1, ai: [ai], ids: objs.map((o) => o.id), n: d.who === 'you' ? 1 : 0 }, 'da quale fonte preveni il prossimo danno?');
       return true;
     }
+    case 'last20': {
+      const l = LAST16;
+      if (!l || (l.kind === 'perm' && !findPerm(state, l.id)) || (l.kind === 'player' && state.players[l.id].lost)) return true;
+      resolveEffects(state, player, source, e.inner ?? [], [l], item);
+      return true;
+    }
+    case 'shufLib20': {
+      if (target?.kind === 'player') shuffle16(state, state.players[target.id].library);
+      return true;
+    }
     case 'discHand19': {
       const p = state.players[player];
       for (const o of [...p.hand]) discardObj(state, player, o);

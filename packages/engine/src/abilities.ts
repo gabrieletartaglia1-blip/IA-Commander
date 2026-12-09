@@ -5388,6 +5388,19 @@ function parse19b(s: string): Effect[] | undefined {
     if (inner && inner.filter(effectNeedsTarget).length === 1 && effectNeedsTarget(inner[0])) return [C9('eachP19', { s: m[1] === 'Each player' ? 'all' : 'opp', inner })];
   }
   if (/^Discard your hand$/.test(s)) return [C9('discHand19')];
+  // Ondata 20: "Target player draws two cards, then discards a card" / "Target creature gets +2/+2 and must be blocked": il secondo verbo sullo stesso bersaglio.
+  if ((m = /^(Target (?:player|opponent|creature|permanent|artifact|land|creature you control|creature an opponent controls|creature you don't control)) (.+?)(?:, then | and )(gets|gains|draws|discards|loses|mills|must|can't|deals|attacks|blocks|becomes|sacrifices|shuffles|reveals|exiles|fights|explores|phases|doesn't)\b(.*)$/.exec(s))) {
+    const a = parseEffectSentence(`${m[1]} ${m[2]}`);
+    const b = parseEffectSentence(`${m[1]} ${m[3]}${m[4]}`);
+    if (a && b && a.filter(effectNeedsTarget).length === 1 && effectNeedsTarget(a[0]) && b.length === 1 && effectNeedsTarget(b[0])) return [...a, C9('last20', { inner: b })];
+  }
+  if ((m = new RegExp(`^Draw (${N}) additional cards?$`).exec(s))) return [{ kind: 'draw', n: num(m[1]) }];
+  if ((m = /^Target (player|opponent) shuffles their library$/.exec(s))) return [C9('shufLib20', { target: m[1] as 'player' | 'opponent' })];
+  if ((m = /^(Destroy|Exile|Tap|Untap) (target [a-z ]+?) and (target [a-z ]+)$/.exec(s))) {
+    const a = parseEffectSentence(`${m[1]} ${m[2]}`);
+    const b = parseEffectSentence(`${m[1]} ${m[3]}`);
+    if (a?.length === 1 && b?.length === 1) return [...a, ...b];
+  }
   // Ondata 20: "The next time a (red) source of your choice would deal damage to you this turn, prevent that damage".
   if ((m = /^The next time (?:an? )?((?:[a-z]+ )*)source of your choice would deal damage to (you|any target) this turn, prevent that damage$/.exec(s))) {
     const sp = m[1].trim();
