@@ -624,7 +624,7 @@ export function decide(state: GameState, me: PlayerId): Action {
   if (top?.upkeep) {
     // Costi di mantenimento: paga se può e se il permanente vale qualcosa.
     const perm = findPerm(state, top.upkeep.perm);
-    return { type: 'resolve', pay: !!perm && canPayUpkeep(state, top) && permValue(perm) >= 1 };
+    return { type: 'resolve', pay: !!perm && canPayUpkeep(state, top) && permValue(perm) >= 1 && (!top.upkeep.life || state.players[top.controller].life - top.upkeep.life > 5) };
   }
   if (top) {
     // Abilità modali: sceglie il modo che vale di più.

@@ -356,7 +356,7 @@ export interface W9Flags {
   /** Creature con forza minore di questa non possono bloccare le tue. */
   lambholt?: boolean;
   /** Puoi lanciare magie creatura del tipo scelto / artefatti dalla cima. */
-  castFromTop?: 'chosenTypeCreature' | 'artifactColorless' | 'citadel';
+  castFromTop?: 'chosenTypeCreature' | 'artifactColorless' | 'citadel' | 'all21' | `spec21:${string}`;
   /** Guarda la cima del grimorio quando vuoi. */
   lookTop?: boolean;
   /** Ondata 10: +P/+T per ogni oggetto contato (Storm-Kiln Artist, Faeburrow Elder). */
@@ -720,6 +720,12 @@ export interface CardScript {
   /** Combinazioni di modi ammesse (indici in `modes`). */
   modeChoices?: number[][];
   statics: SelfStatics;
+  /** Ondata 21: "Enchanted land is an Island". */
+  encLand21?: string;
+  /** Ondata 21: "Nonbasic lands are Mountains", "All Mountains are Plains". */
+  ltAll21?: { spec: string; t: string };
+  /** Ondata 21: Torpor Orb. */
+  torpor21?: boolean;
   /** Ondata 21: "If ~ would die, exile it instead". */
   dieEx21?: boolean;
   /** Ondata 20: ogni giocatore non può lanciare più di una magia per turno. */
@@ -842,6 +848,8 @@ export interface CardScript {
   morph?: { mana: string; mega?: boolean };
   echo?: string;
   cumulativeUpkeep?: string;
+  /** Ondata 21: "Cumulative upkeep—Pay N life". */
+  cumLife21?: number;
   /** "All'inizio del tuo mantenimento, sacrifica ~ a meno che non paghi {…}." */
   upkeepUnless?: string;
   buyback?: string;
@@ -2289,6 +2297,7 @@ export function scriptFor(card: Card): CardScript {
     if ((sm = /^(Morph|Megamorph|Disguise) ((?:\{(?:\d+|[WUBRGC]|[WUBRG]\/P|2\/[WUBRG]|[WUBRG]\/[WUBRG])\})+)$/.exec(l0))) { script.morph = { mana: sm[2], ...(sm[1] === 'Megamorph' && { mega: true }) }; return; }
     if ((sm = /^Echo ((?:\{(?:\d+|[WUBRGC]|[WUBRG]\/P|2\/[WUBRG]|[WUBRG]\/[WUBRG])\})+)$/.exec(l0))) { script.echo = sm[1]; return; }
     if ((sm = /^Cumulative upkeep ((?:\{(?:\d+|[WUBRGC]|[WUBRG]\/P|2\/[WUBRG]|[WUBRG]\/[WUBRG])\})+)$/.exec(l0))) { script.cumulativeUpkeep = sm[1]; return; }
+    if ((sm = /^Cumulative upkeep—Pay (\d+) life$/.exec(l0))) { script.cumLife21 = Number(sm[1]); return; }
     if ((sm = /^At the beginning of your upkeep, sacrifice ~ unless you pay ((?:\{(?:\d+|[WUBRGC]|[WUBRG]\/P|2\/[WUBRG]|[WUBRG]\/[WUBRG])\})+)$/.exec(l0))) { script.upkeepUnless = sm[1]; return; }
     if ((sm = /^Buyback ((?:\{(?:\d+|[WUBRGC]|[WUBRG]\/P|2\/[WUBRG]|[WUBRG]\/[WUBRG])\})+)$/.exec(l0))) { script.buyback = sm[1]; return; }
     if (l0 === 'Improvise') { script.improvise = true; return; }
@@ -2888,6 +2897,13 @@ function handleLine9(script: CardScript, l0: string, isSpell: boolean): boolean 
   if (/^Artifacts and creatures your opponents control enter tapped$/.test(l0)) { w9().oppEnterTapped = 'artifactsCreatures'; return true; }
   if (/^Each player can't cast more than one spell each turn$/.test(l0)) { script.oneSpell20 = true; return true; }
   if (/^If ~ would die, exile it instead$/.test(l0)) { script.dieEx21 = true; return true; }
+  if ((m = /^Enchanted land is (?:a|an) (Plains|Island|Swamp|Mountain|Forest)$/.exec(l0))) { script.encLand21 = m[1]; return true; }
+  if ((m = /^(Nonbasic lands|All (?:Plains|Islands|Swamps|Mountains|Forests)) are (Plains|Islands|Swamps|Mountains|Forests)$/.exec(l0))) {
+    const sp = m[1] === 'Nonbasic lands' ? 'nonbasic land' : m[1].slice(4).replace(/s$/, '');
+    script.ltAll21 = { spec: sp === 'Plain' ? 'Plains' : sp, t: m[2] === 'Plains' ? 'Plains' : m[2].replace(/s$/, '') };
+    return true;
+  }
+  if (/^Creatures entering(?: the battlefield)? don't cause abilities to trigger$/.test(l0)) { script.torpor21 = true; return true; }
   if ((m = new RegExp(`^(Each opponent's|Your) maximum hand size is reduced by ${NUMW}$`).exec(l0))) { script.handRed20 = { who: m[1] === 'Your' ? 'you' : 'opp', n: num(m[2]) }; return true; }
   if ((m = /^([A-Z][a-z, ]+?) your opponents control enter tapped$/.exec(l0))) {
     // Ondata 20: "Artifacts, creatures, and lands your opponents control enter tapped", "Nonbasic lands …".
@@ -3233,6 +3249,8 @@ function handleLine10(script: CardScript, l0: string, isSpell: boolean): boolean
   if (/^You may play lands from the top of your library$/.test(l0)) { w9().landsFromTop = true; return true; }
   if (/^You may cast creature spells of the chosen type from the top of your library$/.test(l0)) { w9().castFromTop = 'chosenTypeCreature'; script.chooseType = true; return true; }
   if (/^You may cast artifact spells and colorless spells from the top of your library$/.test(l0)) { w9().castFromTop = 'artifactColorless'; return true; }
+  if (/^You may play lands and cast spells from the top of your library$/.test(l0) || /^You may play the top card of your library$/.test(l0)) { w9().castFromTop = 'all21'; return true; }
+  if ((m = /^You may cast (.+?) spells from the top of your library$/.exec(l0)) && spec16Ok(m[1].replace(/ and /g, ' or '))) { w9().castFromTop = `spec21:${m[1].replace(/ and /g, ' or ')}`; return true; }
   if (/^You may play lands and cast spells from the top of your library\. If you cast a spell this way, pay life equal to its mana value rather than pay its mana cost$/.test(l0)) { w9().castFromTop = 'citadel'; return true; }
   if (/^At the beginning of your draw step, if ~ is tapped, it deals 1 damage to you$/.test(l0)) { script.triggers.push({ event: 'eachDrawStep', effects: [C9('vaultDmg')], text: l0, supported: true }); return true; }
   if (/^Counter target noncreature spell\. If that spell is countered this way, exile it instead of putting it into its owner's graveyard$/.test(l0) && isSpell) {
@@ -5890,12 +5908,15 @@ function parse19b(s: string): Effect[] | undefined {
     if (f && /creature|[A-Z][a-z]+$/.test(m[2])) return [C9('unblockable', { target: f })];
   }
   if (/^Exile each opponent's graveyard$/.test(s)) return [C9('exOppGy21')];
+  if ((m = new RegExp(`^Incubate ${NUMW}$`).exec(s)) && m[1] !== 'X') return [C9('incubate14', { n: num(m[1]) })];
+  if (/^Tap enchanted (?:permanent|creature|artifact|land)$/.test(s)) return [C9('tapEnch21')];
   if ((m = /^(Return .+? to the battlefield(?: tapped)?(?: under your control)?) with a finality counter on it$/.exec(s))) {
     const base = parseEffectSentence(m[1]);
     if (base) return [...base, C9('final21', { m: /^Return ~ /.test(m[1]) ? 1 : 2 })];
   }
   if ((m = /^Target (player|opponent) mills half their library, rounded (down|up)$/.exec(s))) return [C9('millHalf21', { target: m[1] as 'player' | 'opponent', m: m[2] === 'up' ? 1 : 0 })];
   if (/^Double target creature's power until end of turn$/.test(s)) return [C9('dblPow21', { target: 'creature' })];
+  if ((m = /^Target (land|land you control|nonbasic land|land an opponent controls) becomes (?:a |an |the )(Plains|Island|Swamp|Mountain|Forest|basic land type of your choice)( until end of turn)?$/.exec(s))) return [C9('lt21', { target: m[1] as PermanentFilter, s: m[2].startsWith('basic') ? 'choice' : m[2], m: m[3] ? 1 : 0 })];
   if (/^(?:~|It) becomes an artifact creature until end of turn$/.test(s)) return [C9('crewSelf20')];
   if ((m = /^Target (player|opponent) skips their next turn$/.exec(s))) return [C9('skip20', { target: m[1] as 'player' | 'opponent' })];
   if ((m = /^Exile ~\. Return (?:it|~) to the battlefield under (its owner's|your) control at the beginning of the next end step$/.exec(s))) return [C9('exSelf20'), C9('retSelf20', { m: m[1] === 'your' ? 1 : 0 })];

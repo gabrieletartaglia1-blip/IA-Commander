@@ -1182,7 +1182,7 @@ function Controls({
     return (
       <>
         <span>
-          <b>{top.source.card.name}</b> — {top.upkeep.what}: paghi <ManaCost cost={top.upkeep.cost} /> o lo sacrifichi?
+          <b>{top.source.card.name}</b> — {top.upkeep.what}: paghi {top.upkeep.life ? `${top.upkeep.life} punti vita` : <ManaCost cost={top.upkeep.cost} />} o lo sacrifichi?
         </span>
         <button className="primary" disabled={!canPay} onClick={() => act({ type: 'resolve', pay: true })} title={canPay ? '' : 'Non hai abbastanza mana'}>
           Paga

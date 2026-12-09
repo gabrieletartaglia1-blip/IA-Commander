@@ -486,7 +486,16 @@ function granted9(state: GameState, perm: Permanent): ManaAbility[] {
 }
 
 /** Tutte le abilità di mana di un permanente, comprese quelle concesse. */
+/** Ondata 21: tipo di terra base imposto (Blood Moon, Spreading Seas…). */
+let LAND_TYPE21: ((state: GameState, perm: Permanent) => string | undefined) | undefined;
+export function setLandType21(f: (state: GameState, perm: Permanent) => string | undefined): void {
+  LAND_TYPE21 = f;
+}
+const BASIC21: Record<string, ManaSymbol> = { Plains: 'W', Island: 'U', Swamp: 'B', Mountain: 'R', Forest: 'G' };
+
 export function manaAbilitiesOf(state: GameState, perm: Permanent): ManaAbility[] {
+  const lt = LAND_TYPE21?.(state, perm);
+  if (lt && BASIC21[lt]) return [{ genericCost: 0, produces: [[BASIC21[lt]]] } as ManaAbility];
   const own = scriptFor(perm.obj.card).manaAbilities;
   const g = [...granted9(state, perm), ...granted11(state, perm)];
   return g.length ? [...own, ...g] : own;

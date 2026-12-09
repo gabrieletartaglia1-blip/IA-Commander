@@ -3628,4 +3628,24 @@ describe('ondata 19', () => {
     expect(maxHand20(g2, 0)).toBe(5);
     expect(maxHand20(g2, 1)).toBe(7);
   });
+
+  it('ondata 21: Blood Moon, Spreading Seas, Torpor Orb, una magia per turno', () => {
+    const g = emptyGame();
+    const dual = onField(g, card({ name: 'Doppia', typeLine: 'Land — Forest Plains', oracleText: '({T}: Add {G} or {W}.)' }), 0);
+    const pm = () => findPerm(g, dual.id)!;
+    expect(manaChoices(g, 0, pm()).sort()).toEqual(['G', 'W']);
+    onField(g, card({ name: 'Luna', typeLine: 'Enchantment', oracleText: 'Nonbasic lands are Mountains.' }), 1);
+    expect(manaChoices(g, 0, pm())).toEqual(['R']);
+    const orb = onField(g, card({ name: 'Sfera', typeLine: 'Artifact', oracleText: "Creatures entering don't cause abilities to trigger.\nEach player can't cast more than one spell each turn." }), 1);
+    for (let k = 0; k < 3; k++) onField(g, c('Swamp'), 0);
+    const cr = { id: g.nextId++, card: card({ name: 'Ingresso', typeLine: 'Creature — Elf', manaCost: '{1}', cmc: 1, oracleText: 'When Ingresso enters, you gain 5 life.', power: '1', toughness: '1' }), owner: 0, isCommander: false };
+    const cr2 = { id: g.nextId++, card: card({ name: 'Secondo', typeLine: 'Creature — Elf', manaCost: '{1}', cmc: 1, oracleText: '', power: '1', toughness: '1' }), owner: 0, isCommander: false };
+    g.players[0].hand.push(cr, cr2);
+    const life = g.players[0].life;
+    perform(g, 0, { type: 'cast', card: cr.id, targets: [] });
+    resolveAll(g);
+    expect(g.players[0].life).toBe(life);
+    expect(castableCards(g, 0).some((o) => o.id === cr2.id)).toBe(false);
+    expect(orb).toBeTruthy();
+  });
 });

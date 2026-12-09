@@ -2,7 +2,7 @@ import type { Card, Color } from '@iac/cards';
 import { COLORS, frontTypeLine, printingImage } from '@iac/cards';
 import type { ActivatedAbility, Cost17, MayCost17, Prev19, Effect, EquipBonus, Face15, FilterSpec, Gate, Keyword, ManaSymbol, Modal, PermanentFilter, SpellFilter, Trigger, TriggerEvent } from './abilities.ts';
 import { KWLINE20, X_N, SUF20, CUSTOM_TARGETS, NAMED_TOKENS16, parseEffects, effectNeedsTarget, faceSpell, faceCards15, filterSpec, gateOpenFor, isPlayable, scriptFor, tierValueOf, withX } from './abilities.ts';
-import { setManaGate20, abilityProduces, availableMana, canTapForMana, manaAbilitiesOf, parseCost, planPayment, spendOk10, type ManaCost, type PaymentPlan } from './mana.ts';
+import { setLandType21, setManaGate20, abilityProduces, availableMana, canTapForMana, manaAbilitiesOf, parseCost, planPayment, spendOk10, type ManaCost, type PaymentPlan } from './mana.ts';
 import { Rng } from './rng.ts';
 import type { Action, Attack, Bag11, Block, CardObject, Choice, GameState, Permanent, PlayerId, PlayerState, StackItem, TargetRef } from './types.ts';
 
@@ -287,7 +287,7 @@ function startTurn(state: GameState, player: PlayerId, draw = true) {
 function upkeepCosts(state: GameState, player: PlayerId) {
   for (const perm of state.battlefield.filter((x) => x.controller === player && !x.obj.token)) {
     const s = scriptFor(perm.obj.card);
-    const items: { cost: string; what: string }[] = [];
+    const items: { cost: string; what: string; life?: number }[] = [];
     if (perm.echoDue && s.echo) {
       items.push({ cost: s.echo, what: 'Eco' });
       perm.echoDue = false;
@@ -295,6 +295,10 @@ function upkeepCosts(state: GameState, player: PlayerId) {
     if (s.cumulativeUpkeep) {
       perm.age = (perm.age ?? 0) + 1;
       items.push({ cost: s.cumulativeUpkeep.repeat(perm.age), what: `Mantenimento cumulativo (${perm.age})` });
+    }
+    if (s.cumLife21) {
+      perm.age = (perm.age ?? 0) + 1;
+      items.push({ cost: '', life: s.cumLife21 * perm.age, what: `Mantenimento cumulativo (${perm.age})` });
     }
     if (s.upkeepUnless) items.push({ cost: s.upkeepUnless, what: 'Mantenimento' });
     for (const it of items) {
@@ -304,8 +308,8 @@ function upkeepCosts(state: GameState, player: PlayerId) {
         source: perm.obj,
         controller: player,
         effects: [],
-        text: `${it.what}: paga ${it.cost} o sacrifica ${perm.obj.card.name}.`,
-        upkeep: { perm: perm.obj.id, cost: it.cost, what: it.what },
+        text: `${it.what}: paga ${it.life ? `${it.life} punti vita` : it.cost} o sacrifica ${perm.obj.card.name}.`,
+        upkeep: { perm: perm.obj.id, cost: it.cost, what: it.what, ...(it.life && { life: it.life }) },
       });
     }
   }
@@ -313,6 +317,7 @@ function upkeepCosts(state: GameState, player: PlayerId) {
 
 /** Si può pagare adesso il costo di mantenimento in cima alla pila? */
 export function canPayUpkeep(state: GameState, item: StackItem): boolean {
+  if (item.upkeep?.life) return state.players[item.controller].life >= item.upkeep.life;
   return !!item.upkeep && !!planPayment(state, item.controller, parseCost(item.upkeep.cost));
 }
 
@@ -321,6 +326,17 @@ function resolveUpkeep(state: GameState, player: PlayerId, item: StackItem, payI
   const perm = findPerm(state, u.perm);
   if (!perm) return;
   const p = state.players[player];
+  if (u.life) {
+    if (payIt && p.life < u.life) throw new IllegalAction('Punti vita insufficienti.');
+    if (payIt) {
+      p.life -= u.life;
+      log(state, `${p.name} paga ${u.what} (${u.life} punti vita) per ${nm(state, perm.obj)}.`, player);
+    } else {
+      log(state, `${p.name} non paga ${u.what}: sacrifica ${nm(state, perm.obj)}.`, player);
+      sacrifice(state, perm);
+    }
+    return;
+  }
   const plan = payIt ? planPayment(state, player, parseCost(u.cost)) : undefined;
   if (payIt && !plan) throw new IllegalAction('Mana insufficiente: non puoi pagare.');
   if (plan) {
@@ -791,6 +807,11 @@ function syncDayNight(state: GameState) {
 /** I tipi di creatura di una carta (dopo il trattino); cangiante = tutti. */
 export function hasSubtype(o: CardObject, t?: string): boolean {
   if (!t) return false;
+  if (ST11 && LT_BUSY21 === 0 && isLand(o)) {
+    const x = findPerm(ST11, o.id);
+    const lt = x ? landType21(ST11, x) : undefined;
+    if (lt) return t === lt;
+  }
   if (hasKw(o, 'changeling')) return true;
   if (o.x11?.everyType && /\bCreature\b/.test(typeLine(o))) return true;
   if (t === 'Phyrexian' && o.x11?.phyrexian) return true;
@@ -2564,18 +2585,21 @@ function enterBattlefield(state: GameState, obj: CardObject, controller: PlayerI
       if (victim) exploitWith(state, controller, obj.id, victim);
     }
   }
+  // Ondata 21: "Creatures entering don't cause abilities to trigger".
+  const torp21 = isCreature(obj) && state.battlefield.some((x) => !x.obj.faceDown && !!scriptFor(x.obj.card).torpor21);
+  if (obj.evoked && torp21) obj.evoked = undefined;
   if (obj.evoked) {
     obj.evoked = undefined;
     pushStack(state, { id: state.nextId++, kind: 'trigger', source: obj, controller, effects: [{ kind: 'sacrificeSelf' }], text: 'Evocare: sacrifica questa creatura.' });
   }
   enter11(state, perm, human);
   if (state.battlefield.some((x) => F15(x.obj)?.anthG19)) refreshAttachments(state);
-  fireTriggers(state, 'etb', [perm]);
+  if (!torp21) fireTriggers(state, 'etb', [perm]);
   if (!obj.token && scriptFor(obj.card).sagaFinal && !perm.x11?.readAhead14) addLore(state, perm);
   if (isLand(obj)) fireWatchers(state, 'landfall', perm);
   if (isLand(obj)) for (const g of state.players[controller].graveyard.filter((o) => X11OF(o)?.bloodghast)) pushStack(state, { id: state.nextId++, kind: 'trigger', source: g, controller, effects: [{ kind: 'c9', id: 'may', inner: [C11('ghostform11', g.id)] } as Effect], text: `${g.card.name}: puoi riportarlo sul campo dal cimitero.` });
-  if (isCreature(obj)) fireWatchers(state, 'creatureEtb', perm);
-  fireWatchers(state, 'permEtb', perm);
+  if (isCreature(obj) && !torp21) fireWatchers(state, 'creatureEtb', perm);
+  if (!torp21) fireWatchers(state, 'permEtb', perm);
   return perm;
 }
 
@@ -7015,7 +7039,8 @@ export function topRule10(state: GameState, player: PlayerId, obj: CardObject): 
   const land = isLand(obj);
   const tl = obj.card.faces?.[0]?.typeLine ?? obj.card.typeLine;
   const perm = w9Perms(state, player, (f) => {
-    if (land) return f.landsFromTop || f.castFromTop === 'citadel';
+    if (land) return f.landsFromTop || f.castFromTop === 'citadel' || f.castFromTop === 'all21';
+    if (f.castFromTop === 'all21' || (f.castFromTop?.startsWith('spec21:') && castSpec16(obj, f.castFromTop.slice(7)))) return true;
     return f.castFromTop === 'citadel' || (f.castFromTop === 'artifactColorless' && (/\bArtifact\b/.test(tl) || !obj.card.colors.length));
   })[0] ?? (!land ? w9Perms(state, player, (f) => f.castFromTop === 'chosenTypeCreature').find((x) => /\bCreature\b/.test(tl) && !!x.chosenType && new RegExp(`\\b${x.chosenType}\\b`).test(tl)) : undefined);
   return perm?.obj;
@@ -14451,6 +14476,15 @@ function addCost19(state: GameState, player: PlayerId, obj: CardObject, chosen20
 }
 
 function resolveOpt19(state: GameState, player: PlayerId, c: Choice & { kind: 'opt' }, picks: number[], ids: number[], src?: CardObject): boolean {
+  if (c.why === 'lt21') {
+    const x = state.battlefield.find((y) => y.obj.id === ids[0]);
+    const opt = c.options[picks[0] ?? -1];
+    if (x && opt) {
+      (x.obj.x11 ??= {}).lt21 = JSON.stringify({ t: opt, turn: ids[1] === 1 ? state.turn : -1 });
+      log(state, `${nm(state, x.obj)} diventa ${opt}${ids[1] === 1 ? ' fino alla fine del turno' : ''}.`, player);
+    }
+    return true;
+  }
   if ((c.why === 'col20' || c.why === 'sub20') && src) {
     const x = state.battlefield.find((y) => y.obj.id === ids[0]);
     const opt = c.options[picks[0] ?? -1];
@@ -14679,6 +14713,26 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
         bag(source).exSelf20 = state.turn;
         if (e.n) bag(source).time20 = e.n;
       }
+      return true;
+    }
+    case 'tapEnch21': {
+      const a = findPerm(state, source.id);
+      const x = a?.attachedTo !== undefined ? findPerm(state, a.attachedTo) : undefined;
+      if (x && !x.tapped) {
+        x.tapped = true;
+        log(state, `${nm(state, x.obj)} viene TAPpato.`, player);
+      }
+      return true;
+    }
+    case 'lt21': {
+      const x = target?.kind === 'perm' ? findPerm(state, target.id) : undefined;
+      if (!x) return true;
+      if (e.s === 'choice') {
+        askOpt10(state, player, source, { why: 'lt21', options: ['Plains', 'Island', 'Swamp', 'Mountain', 'Forest'], min: 1, max: 1, ai: [1], ids: [x.obj.id, e.m ?? 0] }, `che tipo di terra base diventa ${x.obj.card.name}?`);
+        return true;
+      }
+      (x.obj.x11 ??= {}).lt21 = JSON.stringify({ t: e.s, turn: e.m === 1 ? state.turn : -1 });
+      log(state, `${nm(state, x.obj)} diventa ${e.s === 'Island' ? 'un\'' : 'un '}${e.s}${e.m === 1 ? ' fino alla fine del turno' : ''}.`, player);
       return true;
     }
     case 'final21': {
@@ -15220,6 +15274,7 @@ function resolveDig20(state: GameState, player: number, src: CardObject, chosenI
 
 // Ondata 20: le abilità di mana con "Activate only if …" usano le stesse condizioni degli inneschi.
 setManaGate20((state, player, code, perm) => gate9Open(state, player, code, perm));
+setLandType21((state, perm) => landType21(state, perm));
 
 /** Ondata 20: "Whenever enchanted creature/land becomes tapped". */
 function tapped20(state: GameState, perm: Permanent) {
@@ -15238,3 +15293,28 @@ function mv20(state: GameState, player: PlayerId, k: string): number {
 }
 
 let THP20: PlayerId | undefined;
+
+// ————— Ondata 21: tipi di terra base imposti —————
+let LT_BUSY21 = 0;
+/** Il tipo di terra base imposto a una terra (Spreading Seas, Blood Moon, Dream Thrush…), o undefined. */
+export function landType21(state: GameState, perm: Permanent): string | undefined {
+  if (!isLand(perm.obj)) return undefined;
+  LT_BUSY21++;
+  try {
+    const own = perm.obj.x11?.lt21 ? (JSON.parse(String(perm.obj.x11.lt21)) as { t: string; turn: number }) : undefined;
+    if (own && (own.turn === -1 || own.turn === state.turn)) return own.t;
+    for (const a of state.battlefield) {
+      if (a.attachedTo !== perm.obj.id || a.obj.faceDown) continue;
+      const t = scriptFor(a.obj.card).encLand21;
+      if (t) return t;
+    }
+    for (const w of state.battlefield) {
+      if (w.obj.faceDown) continue;
+      const r = scriptFor(w.obj.card).ltAll21;
+      if (r && permSpec18(perm, r.spec)) return r.t;
+    }
+    return undefined;
+  } finally {
+    LT_BUSY21--;
+  }
+}
