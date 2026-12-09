@@ -2,7 +2,7 @@ import type { Card, Color } from '@iac/cards';
 import { COLORS, frontTypeLine, printingImage } from '@iac/cards';
 import type { ActivatedAbility, Cost17, MayCost17, Prev19, Effect, EquipBonus, Face15, FilterSpec, Gate, Keyword, ManaSymbol, Modal, PermanentFilter, SpellFilter, Trigger, TriggerEvent } from './abilities.ts';
 import { KWLINE20, X_N, SUF20, CUSTOM_TARGETS, NAMED_TOKENS16, parseEffects, effectNeedsTarget, faceSpell, faceCards15, filterSpec, gateOpenFor, isPlayable, scriptFor, tierValueOf, withX } from './abilities.ts';
-import { setLandType21, setManaGate20, setNoAct21, abilityProduces, availableMana, canTapForMana, manaAbilitiesOf, parseCost, planPayment, spendOk10, type ManaCost, type PaymentPlan } from './mana.ts';
+import { setLandType21, setManaGate20, setNoAct21, abilityProduces, costValue, availableMana, canTapForMana, manaAbilitiesOf, parseCost, planPayment, spendOk10, type ManaCost, type PaymentPlan } from './mana.ts';
 import { Rng } from './rng.ts';
 import type { Action, Attack, Bag11, Block, CardObject, Choice, GameState, Permanent, PlayerId, PlayerState, StackItem, TargetRef } from './types.ts';
 
@@ -1894,9 +1894,16 @@ function matchesFilter(perm: Permanent, f: PermanentFilter, player: PlayerId): b
     case 'creature or planeswalker':
       return isCreature(o) || isType(o, 'Planeswalker');
     default:
+      if (/ that player controls$/.test(f)) {
+        // Ondata 21: "target X that player controls" = il giocatore dell'innesco.
+        const top = state0_21?.stack[state0_21.stack.length - 1];
+        const who = IN_RES21 ? THP20 : top?.kind === 'trigger' ? top.subjectPlayer : undefined;
+        return who !== undefined && perm.controller === who && matchesFilter(perm, f.replace(/ that player controls$/, '') as PermanentFilter, player);
+      }
       return specMatches(perm, filterSpec(f), player, LT_SRC17);
   }
 }
+let state0_21: GameState | undefined;
 /** Ondata 17: la fonte dei bersagli in esame (per "another target …"). */
 let LT_SRC17: CardObject | undefined;
 
@@ -1961,6 +1968,7 @@ export function protectedFrom(o: CardObject, source?: CardObject): boolean {
 
 /** Bersagli legali per un effetto di `player` (con la fonte, per protezione). */
 export function legalTargets(state: GameState, player: PlayerId, e: Effect, source?: CardObject): TargetRef[] {
+  state0_21 = state;
   LT_SRC17 = source;
   const out: TargetRef[] = [];
   const targetablePerm = (p: Permanent) =>
@@ -2715,6 +2723,7 @@ function castSpell(state: GameState, player: PlayerId, obj: CardObject, targets:
   const bargainVictim = ch.bargain !== undefined && s0.bargain ? bargainCandidates(state, player, obj).find((c) => c.obj.id === ch.bargain) : undefined;
   if (ch.bargain !== undefined && !bargainVictim) throw new IllegalAction('Patteggiare: scegli un tuo artefatto, incantesimo o pedina.');
   const sunColors = s0.statics.sunburst ? colorsInPlan(state, player, plan) : 0;
+  bag(obj).spent21 = costValue(costOf(state, obj, { x: s0.xLife ? 0 : x, kicked, buyback, evoke, dash, entwine, bestow, warp, blitz, offspring, alt10, addCost11: ch.addCost11, kicks11: ch.kicks11, ...(mode !== undefined && { mode }) }));
   obj.bestowed = bestow || undefined;
   let escapeExile: CardObject[] = [];
   if (alt === 'escape') {
@@ -6276,6 +6285,7 @@ function watch9(state: GameState, w: { obj: CardObject; controller: PlayerId }, 
   }
   if (f.color && !colorsOf(subject.obj).includes(f.color as Color)) return false;
   if (f.second && (state.castsThisTurn?.[subject.controller] ?? 0) !== 2) return false;
+  if (f.first21 && (state.castsThisTurn?.[subject.controller] ?? 0) !== 1) return false;
   if (!watch11(state, w, t, event, subject)) return false;
   if (f.once) {
     const once = (w9st(state).once ??= {});
@@ -13221,6 +13231,7 @@ function resolveC17(state: GameState, player: PlayerId, source: CardObject, e: E
       bag(source).dig17 = { top: top.map((o) => o.id), d: d.d, rest: d.rest, ...((d as { each?: string[] }).each && { each: (d as { each?: string[] }).each }) } as never;
       const where = d.d === 'hand' ? 'in mano' : d.d === 'grave' ? 'nel cimitero' : d.d === 'exile' ? 'in esilio' : 'sul campo';
       log(state, `${p.name} guarda le prime ${top.length} carte del grimorio.`, player);
+      DIG21 = 0;
       if (d.min === -2) {
         // "Put all X cards revealed this way…": nessuna scelta.
         resolveDig20(state, player, source, cands.map((o) => o.id));
@@ -13388,6 +13399,7 @@ function resolveOpt17(state: GameState, player: PlayerId, c: Choice & { kind: 'o
     return;
   }
   if (c.why === 'dig17' && src) {
+    DIG21 = picks.length;
     resolveDig20(state, player, src, picks.map((i) => ids[i]));
     return;
   }
@@ -13859,6 +13871,21 @@ function graveEnter21(state: GameState) {
   }
 }
 
+/** Ondata 21: Scontro. Ognuno rivela la prima carta; vinci se il tuo valore di mana è maggiore. Poi ognuno sceglie cima o fondo. */
+function clash21(state: GameState, player: PlayerId, source: CardObject, opp: PlayerId) {
+  const a = state.players[player].library[0];
+  const b = state.players[opp].library[0];
+  COIN21 = (a ? cmcOf(a) : -1) > (b ? cmcOf(b) : -1) ? 1 : 0;
+  log(state, `Scontro: ${state.players[player].name} rivela ${a?.card.name ?? 'niente'}, ${state.players[opp].name} rivela ${b?.card.name ?? 'niente'}. ${state.players[player].name} ${COIN21 ? 'vince' : 'non vince'}.`, player);
+  bag(source).clashW21 = COIN21;
+  for (const [pid, o] of [[player, a], [opp, b]] as [PlayerId, CardObject | undefined][]) {
+    if (!o) continue;
+    const lands = state.battlefield.filter((x) => x.controller === pid && isLand(x.obj)).length;
+    const bottom = isLand(o) ? lands >= 6 : cmcOf(o) > lands + 2;
+    askOpt10(state, pid, source, { why: 'clashBot21', options: [`Lascia ${o.card.name} in cima`, `Metti ${o.card.name} in fondo`], min: 1, max: 1, ai: [bottom ? 1 : 0], ids: [o.id] }, `scontro: dove metti ${o.card.name}?`);
+  }
+}
+
 function recover21(state: GameState, player: PlayerId, source: CardObject, payIt: boolean) {
   const q = state.players[source.owner];
   const i = q.graveyard.indexOf(source);
@@ -14061,13 +14088,15 @@ function resolveC18(state: GameState, player: PlayerId, source: CardObject, e: E
       if (d.n === -7777) d.n = X11OF(source)?.strive21 ? 1 + Number(source.x11?.kicks ?? 0) : 99;
       if (!d.n) return true;
       const harm = d.v !== 'untap' && d.v !== 'ctr' && !(d.v === 'pump' && d.p >= 0);
+      if (d.v === 'ctl21') d.f = d.f.replace(/^creature$/, "creature you don't control");
       const cs = state.battlefield.filter((x) => matchesFilter(x, d.f, player) && !hasKw(x.obj, 'shroud') && !(hasKw(x.obj, 'hexproof') && x.controller !== player) && ((d.v !== 'tap' && d.v !== 'tapStun') || !x.tapped) && (d.v !== 'untap' || x.tapped));
       if (!cs.length) return true;
       const order = [...cs].sort((a, b) => (harm ? Number(a.controller === player) - Number(b.controller === player) : Number(b.controller === player) - Number(a.controller === player)) || permValue0(b) - permValue0(a));
       const good = order.filter((x) => (x.controller === player) !== harm).length;
       const max = Math.min(d.n, order.length);
-      pickPerms11(state, player, source, 'multiT18', order, `${d.v === 'detain' ? 'quali trattieni' : d.v === 'tap' || d.v === 'tapStun' ? 'quali TAPpi' : d.v === 'untap' ? 'quali STAPpi' : d.v === 'destroy' ? 'quali distruggi' : d.v === 'exile' ? 'quali esili' : d.v === 'ctr' ? 'su quali metti i segnalini' : d.v === 'dmg' ? 'a quali infliggi danno' : 'quali fai tornare in mano'}? (${d.upTo ? 'fino a ' : ''}${d.n})`, d.upTo ? 0 : max, max, [...Array(d.upTo ? Math.min(max, good) : max).keys()]);
+      pickPerms11(state, player, source, 'multiT18', order, `${d.v === 'detain' ? 'quali trattieni' : d.v === 'tap' || d.v === 'tapStun' ? 'quali TAPpi' : d.v === 'untap' ? 'quali STAPpi' : d.v === 'destroy' ? 'quali distruggi' : d.v === 'exile' ? 'quali esili' : d.v === 'ctr' ? 'su quali metti i segnalini' : d.v === 'dmg' ? 'a quali infliggi danno' : d.v === 'noBlock21' ? 'quali non possono bloccare' : d.v === 'noAtk21' ? 'quali non possono attaccare' : d.v === 'ctl21' ? 'di quali prendi il controllo' : 'quali fai tornare in mano'}? (${d.upTo ? 'fino a ' : ''}${d.n})`, d.upTo ? 0 : max, max, [...Array(d.upTo ? Math.min(max, good) : max).keys()]);
       bag(source).mt18 = d.v;
+      bag(source).mun21 = d.un21 ? 1 : 0;
       if (d.v === 'ctr' || d.v === 'dmg') bag(source).mtp18 = d.p;
       if (d.v === 'pump') {
         bag(source).mtp18 = d.p;
@@ -14287,6 +14316,7 @@ function resolveOpt18(state: GameState, player: PlayerId, c: Choice & { kind: 'o
       if (!x) continue;
       if (v === 'pump') {
         addTemp(x, Number(src.x11?.mtp18 ?? 0), Number(src.x11?.mtt18 ?? 0), String(src.x11?.mtk20 ?? '').split(',').filter(Boolean) as Keyword[]);
+        if (src.x11?.mun21) x.tapped = false;
         refreshAttachments(state);
         continue;
       }
@@ -14297,6 +14327,15 @@ function resolveOpt18(state: GameState, player: PlayerId, c: Choice & { kind: 'o
       }
       if (v === 'dmg') {
         dealDamage(state, src, { kind: 'perm', id: x.obj.id }, Number(src.x11?.mtp18 ?? 1));
+        continue;
+      }
+      if (v === 'noBlock21' || v === 'noAtk21') {
+        restrict16(state, x, v === 'noBlock21' ? 'block' : 'attack');
+        log(state, `${nm(state, x.obj)} non può ${v === 'noBlock21' ? 'bloccare' : 'attaccare'} in questo turno.`, player);
+        continue;
+      }
+      if (v === 'ctl21') {
+        threaten21(state, player, x);
         continue;
       }
       if (v === 'detain') {
@@ -14505,6 +14544,10 @@ function gate18(state: GameState, player: PlayerId, g: string, perm?: { obj: Car
     case 'isCast21': {
       const v = s[`is21:${player}`] as { t: number; n: number } | undefined;
       return !!v && v.t === state.turn && v.n >= Number(a);
+    }
+    case 'spent21': {
+      const sp = [...state.stack].reverse().find((i) => i.kind === 'spell' && i.controller === player);
+      return Number(sp?.source.x11?.spent21 ?? 0) >= Number(a);
     }
     case 'casts21': return (state.castsThisTurn?.[player] ?? 0) >= Number(a);
     case 'and21': return state.active === player && !!gate18(state, player, g.slice(6), perm);
@@ -15264,6 +15307,22 @@ function resolveOpt19(state: GameState, player: PlayerId, c: Choice & { kind: 'o
       else y.counters = (y.counters ?? 0) + d.x;
     }
     refreshAttachments(state);
+    return true;
+  }
+  if (c.why === 'protAll21') {
+    const col = (['W', 'U', 'B', 'R', 'G'] as Color[])[picks[0] ?? 0];
+    for (const id of ids) { const x = findPerm(state, id); if (x) bag(x.obj).prot17 = col; }
+    log(state, `${ids.length} permanenti hanno protezione dal ${['bianco', 'blu', 'nero', 'rosso', 'verde'][picks[0] ?? 0]} fino a fine turno.`, player);
+    return true;
+  }
+  if (c.why === 'clash21' && src) {
+    clash21(state, player, src, ids[picks[0] ?? 0] as PlayerId);
+    return true;
+  }
+  if (c.why === 'clashBot21') {
+    const lib = state.players[player].library;
+    const i = lib.findIndex((o) => o.id === ids[0]);
+    if (i >= 0 && picks[0] === 1) lib.push(...lib.splice(i, 1));
     return true;
   }
   if (c.why === 'ctlEach21') {
@@ -16155,6 +16214,16 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       askOpt10(state, player, source, { why: 'kickMulti21', options: names, min: max, max, ai: [...Array(max).keys()], ids }, `scegli ${max} bersagli (${dmg ? `${x} danni` : `${x} segnalini +1/+1`} a ciascuno).`);
       return true;
     }
+    case 'clash21': {
+      // Scontro: il controllore sceglie l'avversario (o il giocatore in difesa).
+      const def = e.n === 1 ? (state.attacks.find((a) => a.attacker === source.id)?.defender as PlayerId | undefined) : undefined;
+      const opps = def !== undefined && typeof def === 'number' ? [state.players[def]] : alivePlayers(state).filter((q) => q.id !== player);
+      COIN21 = 0;
+      if (!opps.length) return true;
+      if (opps.length === 1) { clash21(state, player, source, opps[0].id); return true; }
+      askOpt10(state, player, source, { why: 'clash21', options: opps.map((q) => q.name), min: 1, max: 1, ai: [0], ids: opps.map((q) => q.id) }, 'con quale avversario fai lo scontro?');
+      return true;
+    }
     case 'coin21': {
       const r = rng(state);
       COIN21 = r.next() < 0.5 ? 1 : 0;
@@ -16162,6 +16231,24 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       log(state, `${state.players[player].name} lancia una moneta e ${COIN21 ? 'vince' : 'perde'} il lancio.`, player);
       return true;
     }
+    case 'impOpp21': {
+      const pid = target?.kind === 'player' ? target.id : undefined;
+      if (pid === undefined) return true;
+      impulse10(state, player, state.players[pid].library.slice(0, e.n ?? 1), false, e.m === 1);
+      return true;
+    }
+    case 'protAll21': {
+      const sp = filterSpec(String(e.s));
+      const xs = state.battlefield.filter((x) => specMatches(x, sp, player, source));
+      if (!xs.length) return true;
+      const cols = ['W', 'U', 'B', 'R', 'G'] as Color[];
+      const freq = cols.map((c) => state.battlefield.filter((y) => y.controller !== player && colorsOf(y.obj).includes(c)).length);
+      askOpt10(state, player, source, { why: 'protAll21', options: ['Bianco', 'Blu', 'Nero', 'Rosso', 'Verde'], min: 1, max: 1, ai: [freq.indexOf(Math.max(...freq))], ids: xs.map((x) => x.obj.id) }, 'protezione da quale colore?');
+      return true;
+    }
+    case 'digNone21':
+      if (DIG21 > 0) SKIP19 = Number(e.m);
+      return true;
     case 'coinIf21':
       if (COIN21 !== e.n) SKIP19 = Number(e.m);
       return true;
@@ -16854,6 +16941,7 @@ function main2_21(state: GameState) {
 
 const UNT21: Permanent[] = [];
 let COIN21 = 0;
+let DIG21 = 0;
 
 /** Ondata 21: sposta la carta in cima al grimorio dove dice top21. */
 function top21Do(state: GameState, player: PlayerId, o: CardObject, k: string) {
@@ -16912,6 +17000,10 @@ function count21(state: GameState, player: PlayerId, c: string): number {
   const tid = tg?.kind === 'stack' ? state.stack.find((i) => i.id === tg.id)?.source.id : tg?.id;
   const id = ITEM21?.subject !== undefined && ITEM21.subject !== ITEM21.source.id ? ITEM21.subject : tid ?? (LAST16?.kind === 'perm' ? LAST16.id : undefined);
   if (id === undefined) return 0;
+  if (k === 'spent') {
+    const so = state.stack.find((i) => i.source.id === id)?.source ?? findPerm(state, id)?.obj;
+    return Number(so?.x11?.spent21 ?? 0);
+  }
   const x = findPerm(state, id);
   if (x) return k === 'pow' ? Math.max(0, power(x)) : k === 'tgh' ? Math.max(0, toughness(x)) : cmcOf(x.obj);
   const l = LKI18.get(id);

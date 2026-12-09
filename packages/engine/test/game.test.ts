@@ -3858,5 +3858,27 @@ describe('ondata 19', () => {
     resolveAll(g14);
     expect(findPerm(g14, t1.id)).toBeUndefined();
     expect(findPerm(g14, t2.id)).toBeUndefined();
+    // Scontro: vince chi rivela il valore di mana più alto.
+    const g15 = emptyGame();
+    g15.players[0].library.unshift({ id: g15.nextId++, card: card({ name: 'Grosso', typeLine: 'Creature — Giant', manaCost: '{5}', cmc: 5, oracleText: '', power: '5', toughness: '5' }), owner: 0, isCommander: false });
+    g15.players[1].library.unshift({ id: g15.nextId++, card: card({ name: 'Piccolo', typeLine: 'Instant', manaCost: '{1}', cmc: 1, oracleText: '' }), owner: 1, isCommander: false });
+    const cl = { id: g15.nextId++, card: card({ name: 'Sfida', typeLine: 'Sorcery', manaCost: '{0}', cmc: 0, oracleText: 'Clash with an opponent. If you win, you gain 5 life. Otherwise, you lose 1 life.' }), owner: 0, isCommander: false };
+    expect(scriptFor(cl.card).unsupported).toEqual([]);
+    g15.players[0].hand.push(cl);
+    const l15 = g15.players[0].life;
+    perform(g15, 0, { type: 'cast', card: cl.id, targets: [] });
+    resolveAll(g15);
+    expect(g15.players[0].life).toBe(l15 + 5);
+    // "target artifact that player controls": solo i permanenti del giocatore colpito.
+    const g16 = emptyGame();
+    const rog = onField(g16, card({ name: 'Ladro', typeLine: 'Creature — Rogue', oracleText: 'Whenever ~ deals combat damage to a player, you may destroy target artifact that player controls.', power: '2', toughness: '2' }), 0);
+    const a1 = onField(g16, card({ name: 'Arnese1', typeLine: 'Artifact', oracleText: '' }), 1);
+    const a2 = onField(g16, card({ name: 'Arnese2', typeLine: 'Artifact', oracleText: '' }), 2);
+    const tr = scriptFor(rog.card).triggers[0];
+    expect(scriptFor(rog.card).unsupported).toEqual([]);
+    g16.stack.push({ id: g16.nextId++, kind: 'trigger', source: rog, controller: 0, effects: tr.effects, text: tr.text, subjectPlayer: 2 });
+    const lt = legalTargets(g16, 0, tr.effects.find((e) => 'target' in e)!, rog).map((t) => t.id);
+    expect(lt).toContain(a2.id);
+    expect(lt).not.toContain(a1.id);
   });
 });
