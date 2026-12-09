@@ -5144,6 +5144,7 @@ function noteTarget(state: GameState, t: TargetRef | undefined) {
 /** Filtro di carta con limite di valore di mana o forza ("creature card with mana value X or less"). */
 function searchMatch(o: CardObject, filter: string, x: number): boolean {
   if (filter === 'any') return true;
+  if (filter.startsWith('named ')) return filter.slice(6).split(/,? or |, /).includes(o.card.name);
   const m = / with (mana value|power) (X|\d+) or less$/.exec(filter);
   const base = m ? filter.slice(0, m.index) : filter;
   if (m) {
@@ -13490,6 +13491,7 @@ function resolveC18(state: GameState, player: PlayerId, source: CardObject, e: E
       return true;
     }
     case 'dmgMass18': {
+      if (d.n === -1) d.n = e.n ?? 0;
       const parts = d.parts as string[];
       for (const q of alivePlayers(state)) if (parts.includes('player') || (parts.includes('opponent') && q.id !== player)) dealDamage(state, source, { kind: 'player', id: q.id }, d.n);
       const specs = parts.filter((x) => x.startsWith('perm:')).map((x) => filterSpec(x.slice(5)));
@@ -14371,6 +14373,19 @@ function resolveOpt19(state: GameState, player: PlayerId, c: Choice & { kind: 'o
     }
     return true;
   }
+  if (c.why === 'srchLG20') {
+    const p = state.players[player];
+    const id = ids[picks[0] ?? -1];
+    const o = [...p.library, ...p.graveyard].find((x) => x.id === id);
+    const fromLib = !!o && p.library.includes(o);
+    if (o) {
+      fromZones(state, o);
+      p.hand.push(o);
+      log(state, `${p.name} rivela ${o.card.name} e lo prende in mano.`, player);
+    }
+    if (fromLib) shuffle16(state, p.library);
+    return true;
+  }
   if (c.why === 'disc2x20') {
     const p = state.players[player];
     for (const id of picks.map((i) => ids[i])) {
@@ -14581,6 +14596,18 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
     case 'prep20': {
       const x = e.target ? (target?.kind === 'perm' ? findPerm(state, target.id) : undefined) : findPerm(state, source.id);
       if (x && !x.prepared) prepare(state, x);
+      return true;
+    }
+    case 'none20':
+      return true;
+    case 'srchLG20': {
+      const p = state.players[player];
+      const cs = [...p.library, ...p.graveyard].filter((o) => o.card.name === e.s);
+      if (!cs.length) {
+        shuffle16(state, p.library);
+        return true;
+      }
+      pickCards11(state, player, source, 'srchLG20', cs, `cerchi ${e.s} nel grimorio o nel cimitero?`, 0, 1, [0]);
       return true;
     }
     case 'later20': {

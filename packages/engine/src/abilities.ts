@@ -2567,6 +2567,10 @@ function parseEffect9(s: string): Effect[] | undefined {
     const dest = m[5] === 'into your hand' ? 'hand' : m[5] === 'into your graveyard' ? 'graveyard' : 'battlefield';
     return [{ kind: 'search', n, filter, dest, tapped: !!m[6], upTo: n > 1 }];
   }
+  if ((m = new RegExp(`^Search your library for (a|up to ${NUMW}|any number of) cards? named ([^~]+?), (?:reveal (?:it|them|that card|those cards), )?put (?:it|them|that card|those cards) (into your hand|onto the battlefield)( tapped)?, then shuffle$`).exec(s))) {
+    const n = m[1] === 'a' ? 1 : m[1] === 'any number of' ? 99 : num(m[2]);
+    return [{ kind: 'search', n, filter: `named ${m[3]}`, dest: m[4] === 'into your hand' ? 'hand' : 'battlefield', tapped: !!m[5], upTo: n > 1 }];
+  }
   if ((m = /^Search your library for (?:a|an) (.+?) card, reveal (?:it|that card), then shuffle and put (?:that card|the card|it) on top(?: of it)?$/.exec(s))) {
     return [{ kind: 'search', n: 1, filter: m[1], dest: 'top' }];
   }
@@ -4937,7 +4941,7 @@ export function parseEffect17(s: string): Effect[] | undefined {
     const mx = /one or two|up to two/.test(m[2]) ? 2 : m[2] === 'any number of' ? 99 : 3;
     return [C9('divDmg18', { n: m[1] === 'X' ? X_N : Number(m[1]), m: mx, ...(sp && { s: sp }) })];
   }
-  if ((m = /^(?:~|It) deals (\d+) damage to each (.+)$/.exec(s))) {
+  if ((m = /^(?:~|It) deals (\d+|X) damage to each (.+)$/.exec(s))) {
     const parts: string[] = [];
     let ok = true;
     for (const p0 of m[2].split(/,? and each |, each /)) {
@@ -4950,7 +4954,7 @@ export function parseEffect17(s: string): Effect[] | undefined {
         else ok = false;
       }
     }
-    if (ok && parts.length > 1) return [C9('dmgMass18', { s: JSON.stringify({ n: Number(m[1]), parts }) })];
+    if (ok && parts.length > 1) return [C9('dmgMass18', { s: JSON.stringify({ n: m[1] === 'X' ? -1 : Number(m[1]), parts }), ...(m[1] === 'X' && { n: X_N }) })];
   }
   if ((m = /^(Regenerate|Tap|Untap) (?:each|all) (.+)$/.exec(s))) {
     const sp = single16(m[2]);
@@ -5642,6 +5646,9 @@ function parse19b(s: string): Effect[] | undefined {
   // Ondata 20: "~ becomes prepared" (la magia della carta si può lanciare dall'esilio).
   if (/^(?:If ~ isn't prepared, )?(?:~|it|It) becomes prepared$/.test(s)) return [C9('prep20', { m: 1 })];
   if ((m = /^Target (creature(?: you control)?(?: that attacked this turn)?) becomes prepared$/.exec(s)) && !/attacked/.test(m[1])) return [C9('prep20', { target: m[1] as PermanentFilter })];
+  // Ondata 20: cercare una carta con un nome nel grimorio e/o nel cimitero.
+  if ((m = /^(?:You may )?[Ss]earch your library and\/or graveyard for a card named (.+?), reveal it, and put it into your hand$/.exec(s)) && !/~/.test(m[1])) return [C9('srchLG20', { s: m[1] })];
+  if (/^If you search your library this way, shuffle$/.test(s)) return [C9('none20')];
   // Ondata 20: sacrifica/distruggi/esilia/fai tornare più tardi.
   if ((m = /^(Sacrifice|Destroy|Exile|Return) (it|~|that creature|that token|the token|that permanent)(?: to its owner's hand)? (at end of combat|at the beginning of the next end step)$/.exec(s)) && (m[1] !== 'Return' || / to its owner's hand /.test(s))) {
     const act = { Sacrifice: 'sac', Destroy: 'destroy', Exile: 'exile', Return: 'bounce' }[m[1]]!;
@@ -5663,6 +5670,10 @@ function parse19b(s: string): Effect[] | undefined {
       return f ? [C9('ctr20', { n, s: m[2], target: f as PermanentFilter })] : undefined;
     }
     return [C9('ctr20', { n, s: m[2], m: m[3] === 'that creature' ? 2 : 1 })];
+  }
+  if ((m = /^(~|It) deals (\d+|X) damage to target (player|opponent|player or planeswalker|opponent or planeswalker) and each creature (?:that player|that player or that planeswalker's controller|that opponent|they) controls$/.exec(s))) {
+    const a2 = parseEffectSentence(`${m[1]} deals ${m[2]} damage to target ${m[3]}`);
+    if (a2?.length === 1) return [...a2, C9('dmgEachCrP20', { n: m[2] === 'X' ? X_N : Number(m[2]) })];
   }
   if ((m = /^(~|It) deals (\d+|X) damage to target (player|opponent|player or planeswalker|opponent or planeswalker) and (\d+|X) damage to each creature (?:that player|that player or that planeswalker's controller|that opponent|that opponent or that planeswalker's controller) controls$/.exec(s))) {
     const a2 = parseEffectSentence(`${m[1]} deals ${m[2]} damage to target ${m[3]}`);
