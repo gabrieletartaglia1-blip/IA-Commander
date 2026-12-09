@@ -5432,6 +5432,14 @@ function parse19b(s: string): Effect[] | undefined {
     if (inner && inner.filter(effectNeedsTarget).length === 1 && effectNeedsTarget(inner[0])) return [C9('eachP19', { s: m[1] === 'Each player' ? 'all' : 'opp', inner })];
   }
   if (/^Discard your hand$/.test(s)) return [C9('discHand19')];
+  // Ondata 20: "Look at the top card of your library. If it's a land card, you may put it onto the battlefield (tapped)."
+  if ((m = /^(?:Look at|Reveal) the top card of your library\. If it's an? ([a-zA-Z ,]+?) card, you may (?:reveal it and )?put it (onto the battlefield(?: tapped)?|into your hand)(?:\. (?:If you don't put the card into your hand|Otherwise), you may put it (into your graveyard|on the bottom of your library))?$/.exec(s))) {
+    const sp = m[1].replace(/,? or /g, ' or ');
+    if (spec16Ok(sp)) return [C9('top20', { s: JSON.stringify({ sp, dest: m[2].startsWith('onto') ? (/tapped/.test(m[2]) ? 'bfT' : 'bf') : 'hand', else: m[3] ? (m[3].includes('graveyard') ? 'grave' : 'bottom') : '' }) })];
+  }
+  if ((m = /^Look at the top (?:card|(\w+) cards) of target (player|opponent)'s library$/.exec(s))) return [C9('peek20', { target: m[2] as 'player' | 'opponent', n: m[1] ? num(m[1]) : 1 })];
+  if (/^(?:Then shuffle|If you search your library this way, shuffle|Shuffle your library|Then shuffle your library)$/.test(s)) return [C9('shufMe20')];
+  if (/^Then (?:that player|they) shuffles?(?: their library)?$/.test(s)) return [C9('last20', { inner: [C9('shufLib20', { target: 'player' })] })];
   // Ondata 20: "Exile ~" come effetto (e il ritorno alla fine del turno o subito).
   if (/^Exile ~$/.test(s)) return [C9('exSelf20')];
   if ((m = /^Exile ~\. Return (?:it|~) to the battlefield under (its owner's|your) control at the beginning of the next end step$/.exec(s))) return [C9('exSelf20'), C9('retSelf20', { m: m[1] === 'your' ? 1 : 0 })];

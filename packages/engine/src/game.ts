@@ -14206,6 +14206,29 @@ function addCost19(state: GameState, player: PlayerId, obj: CardObject) {
 }
 
 function resolveOpt19(state: GameState, player: PlayerId, c: Choice & { kind: 'opt' }, picks: number[], ids: number[], src?: CardObject): boolean {
+  if (c.why === 'top20' && src) {
+    const p = state.players[player];
+    const o = p.library[0];
+    const opt = c.options[picks[0] ?? -1];
+    if (!o || o.id !== ids[0] || !opt) return true;
+    if (opt === 'Prendila in mano') {
+      p.library.shift();
+      p.hand.push(o);
+      log(state, `${p.name} prende ${o.card.name} in mano.`, player);
+    } else if (opt === 'Mettila sul campo') {
+      p.library.shift();
+      const x = enterBattlefield(state, o, player);
+      if (c.n === 1) x.tapped = true;
+      log(state, `${p.name} mette ${o.card.name} sul campo.`, player);
+    } else if (opt === 'Mettila nel cimitero') {
+      p.library.shift();
+      p.graveyard.push(o);
+    } else if (opt === 'Mettila in fondo al grimorio') {
+      p.library.shift();
+      p.library.push(o);
+    }
+    return true;
+  }
   if (c.why === 'cop20') {
     const id = ids[picks[0] ?? 0];
     if (id !== undefined) (st11(state).prev19 ??= []).push({ who: c.n ? 'you' : 'any', by: `#${id}`, kind: 'all', once20: true, turn: state.turn, ctl: player, self: src?.id ?? -1 });
@@ -14338,6 +14361,26 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
     case 'flkSelf20': {
       const x = findPerm(state, source.id);
       if (x) flickerPerm(state, player, x, 0);
+      return true;
+    }
+    case 'shufMe20':
+      shuffle16(state, state.players[player].library);
+      return true;
+    case 'top20': {
+      const p = state.players[player];
+      const o = p.library[0];
+      if (!o) return true;
+      const ok = castSpec16(o, String(d.sp));
+      if (p.isHuman) log(state, `${p.name} guarda la prima carta del grimorio: ${o.card.name}.`, player);
+      const opts = [ok ? (d.dest === 'hand' ? 'Prendila in mano' : 'Mettila sul campo') : '', d.else ? (d.else === 'grave' ? 'Mettila nel cimitero' : 'Mettila in fondo al grimorio') : '', 'Lasciala in cima'].filter(Boolean);
+      if (opts.length === 1) return true;
+      askOpt10(state, player, source, { why: 'top20', options: opts, min: 1, max: 1, ai: [0], ids: [o.id], n: d.dest === 'bfT' ? 1 : 0 }, `cosa fai con ${o.card.name}?`);
+      return true;
+    }
+    case 'peek20': {
+      if (target?.kind !== 'player') return true;
+      const top = state.players[target.id].library.slice(0, e.n ?? 1);
+      if (state.players[player].isHuman && top.length) log(state, `${state.players[player].name} guarda: ${top.map((o) => o.card.name).join(', ')}.`, player);
       return true;
     }
     case 'last20': {
