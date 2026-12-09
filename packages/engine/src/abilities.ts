@@ -4227,11 +4227,13 @@ export interface Watch16 {
   myTurn18?: boolean;
 }
 
-const SPEC16_WORDS = new Set(['nonwhite', 'nonblue', 'nonblack', 'nonred', 'nongreen', 'white', 'blue', 'black', 'red', 'green', 'multicolored', 'monocolored', 'colorless', 'historic', 'creature', 'noncreature', 'instant', 'sorcery', 'artifact', 'nonartifact', 'enchantment', 'nonenchantment', 'planeswalker', 'land', 'nonland', 'legendary', 'nonlegendary', 'token', 'nontoken', 'permanent', 'kindred', 'battle', 'snow', 'outlaw', 'basic']);
+const SPEC16_WORDS = new Set(['nonwhite', 'nonblue', 'nonblack', 'nonred', 'nongreen', 'white', 'blue', 'black', 'red', 'green', 'multicolored', 'monocolored', 'colorless', 'historic', 'creature', 'noncreature', 'instant', 'sorcery', 'artifact', 'nonartifact', 'enchantment', 'nonenchantment', 'planeswalker', 'land', 'nonland', 'legendary', 'nonlegendary', 'token', 'nontoken', 'permanent', 'kindred', 'battle', 'snow', 'outlaw', 'basic', 'modified']);
 
 /** La descrizione a parole è di quelle che il motore sa confrontare? */
+export const KW20 = 'flying|trample|deathtouch|defender|reach|first strike|haste|lifelink|menace|vigilance|shadow|horsemanship|fear|intimidate|double strike|indestructible|hexproof|infect|wither|flash|ward|toxic|prowess';
+export const SUF20 = new RegExp(` (?:with(?:out)? (?:${KW20})|with (?:a|one or more) (?:\\+1/\\+1 |-1/-1 )?counters? on (?:it|them))$`);
 export function spec16Ok(s: string): boolean {
-  const body = s.replace(/ with (?:mana value|power|toughness) \d+ or (?:greater|less)$/, '').trim();
+  const body = s.replace(/ with (?:mana value|power|toughness) \d+ or (?:greater|less)$/, '').replace(SUF20, '').trim();
   if (!body) return true;
   return body.split(/,? or |, |,? and\/or /).every((alt) => alt.trim().split(' ').every((w) => SPEC16_WORDS.has(w) || /^[A-Z][a-z]+$/.test(w)));
 }

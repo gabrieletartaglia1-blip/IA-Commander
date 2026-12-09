@@ -1,7 +1,7 @@
 import type { Card, Color } from '@iac/cards';
 import { COLORS, frontTypeLine, printingImage } from '@iac/cards';
 import type { ActivatedAbility, Cost17, MayCost17, Prev19, Effect, EquipBonus, Face15, FilterSpec, Gate, Keyword, ManaSymbol, Modal, PermanentFilter, SpellFilter, Trigger, TriggerEvent } from './abilities.ts';
-import { X_N, CUSTOM_TARGETS, NAMED_TOKENS16, parseEffects, effectNeedsTarget, faceSpell, faceCards15, filterSpec, gateOpenFor, isPlayable, scriptFor, tierValueOf, withX } from './abilities.ts';
+import { X_N, SUF20, CUSTOM_TARGETS, NAMED_TOKENS16, parseEffects, effectNeedsTarget, faceSpell, faceCards15, filterSpec, gateOpenFor, isPlayable, scriptFor, tierValueOf, withX } from './abilities.ts';
 import { abilityProduces, availableMana, canTapForMana, manaAbilitiesOf, parseCost, planPayment, spendOk10, type ManaCost, type PaymentPlan } from './mana.ts';
 import { Rng } from './rng.ts';
 import type { Action, Attack, Bag11, Block, CardObject, Choice, GameState, Permanent, PlayerId, PlayerState, StackItem, TargetRef } from './types.ts';
@@ -11958,6 +11958,21 @@ const COLOR16: Record<string, Color> = { white: 'W', blue: 'U', black: 'B', red:
 /** Confronta una carta con una descrizione a parole ("red", "historic", "Spirit or Arcane", "creature with mana value 4 or greater"). */
 export function castSpec16(o: CardObject, spec: string): boolean {
   let s = spec.trim();
+  // Ondata 20: "with deathtouch", "without flying", "with a +1/+1 counter on it".
+  const sf = SUF20.exec(` ${s}`);
+  if (sf) {
+    s = s.slice(0, s.length - sf[0].length + 1).trim();
+    const t = sf[0].trim();
+    const kw = /^with(out)? (.+)$/.exec(t);
+    if (!/counters? on/.test(t) && kw) {
+      if (hasKw(o, kw[2] as Keyword) === !!kw[1]) return false;
+    } else {
+      const x = ST11 ? findPerm(ST11, o.id) : undefined;
+      const c = x?.counters ?? 0;
+      const ok = /\+1\/\+1/.test(t) ? c > 0 : /-1\/-1/.test(t) ? c < 0 : c !== 0 || Object.values(x?.named ?? {}).some((v) => v > 0) || (x?.loyalty ?? 0) > 0;
+      if (!ok) return false;
+    }
+  }
   const mv = / with (mana value|power|toughness) (\d+) or (greater|less)$/.exec(` ${s}`);
   if (mv) {
     s = s.slice(0, Math.max(0, s.length - mv[0].length + 1)).trim();
@@ -11984,6 +11999,10 @@ export function castSpec16(o: CardObject, spec: string): boolean {
       case 'token': return !!(o.token || o.isToken);
       case 'nontoken': return !(o.token || o.isToken);
       case 'kindred': return isType(o, 'Kindred') || isType(o, 'Tribal');
+      case 'modified': {
+        const x = ST11 ? findPerm(ST11, o.id) : undefined;
+        return !!x && ((x.counters ?? 0) !== 0 || Object.values(x.named ?? {}).some((v) => v > 0) || ST11!.battlefield.some((a) => a.attachedTo === x.obj.id && a.controller === x.controller && (isType(a.obj, 'Equipment') || isType(a.obj, 'Aura'))));
+      }
       case 'outlaw': return ['Assassin', 'Mercenary', 'Pirate', 'Rogue', 'Warlock'].some((t) => hasSubtype(o, t));
       default:
         if (/^[A-Z]/.test(w)) return hasSubtype(o, w) || isType(o, w);
