@@ -5349,6 +5349,20 @@ function parse19b(s: string): Effect[] | undefined {
     if (inner && inner.filter(effectNeedsTarget).length === 1 && effectNeedsTarget(inner[0])) return [C9('eachP19', { s: m[1] === 'Each player' ? 'all' : 'opp', inner })];
   }
   if (/^Discard your hand$/.test(s)) return [C9('discHand19')];
+  // Pedine con tipi in più, decomposte, con un nome o TAPpate e attaccanti.
+  if (/^Create .+ tokens?\b/.test(s)) {
+    let t = s;
+    const o: Record<string, string | boolean> = {};
+    t = t.replace(/ (?:that's|that are) tapped and attacking$/, () => ((o.atk = true), ''));
+    t = t.replace(/ (?:with|and) decayed$/, () => ((o.dec = true), ''));
+    t = t.replace(/ named ([A-Z][\w',-]*(?: [A-Z][\w',-]*)*)(?= with|$)/, (_x, n: string) => ((o.nm = n), ''));
+    t = t.replace(/ enchantment (creature tokens?)\b/, (_x, c: string) => ((o.pre = 'Enchantment'), ` ${c}`));
+    t = t.replace(/ artifact (creature tokens?)\b/, (_x, c: string) => ((o.pre = 'Artifact'), ` ${c}`));
+    if (t !== s && (o.atk || o.dec || o.pre || o.nm)) {
+      const r = parseEffectSentence(t);
+      if (r?.length === 1 && (r[0].kind === 'token' || (r[0].kind === 'c9' && r[0].id === 'tappedTok16'))) return [C9('tok19', { s: JSON.stringify(o), inner: r })];
+    }
+  }
   // Contromagie su abilità e su magie descritte.
   if ((m = /^Counter target (activated ability|triggered ability|activated or triggered ability|spell, activated ability, or triggered ability)$/.exec(s))) {
     return [{ kind: 'counterSpecial', filter: `ab19:${m[1].startsWith('spell') ? 'all' : m[1] === 'activated ability' ? 'act' : m[1] === 'triggered ability' ? 'trig' : 'both'}` }];

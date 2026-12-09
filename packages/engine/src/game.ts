@@ -1419,6 +1419,10 @@ function settle(state: GameState) {
         state.step = 'main2';
         resolveCombat(state);
         for (const t of state.battlefield.filter((x) => x.obj.myriad)) removePermanent(state, t, 'exile');
+        for (const t of state.battlefield.filter((x) => x.obj.x11?.decAtk19 === state.turn)) {
+          log(state, `${nm(state, t.obj)} (decomposta) viene sacrificata.`, t.controller);
+          sacrifice(state, t);
+        }
         state.attacks = [];
         state.blocks = [];
         checkStateBased(state);
@@ -1944,7 +1948,7 @@ const statics = (p: Permanent) => (p.obj.token ? {} : scriptFor(p.obj.card).stat
 
 /** Può `blocker` bloccare `attacker`? Con `state` controlla anche i passaterra. */
 export function canBlock(blocker: Permanent, attacker: Permanent, state?: GameState): boolean {
-  if (blocker.tapped || !isCreature(blocker.obj) || blocker.bonus?.cantAttackOrBlock || blocker.bonus?.cantBlock || statics(blocker).cantBlock) return false;
+  if (blocker.tapped || !isCreature(blocker.obj) || blocker.bonus?.cantAttackOrBlock || blocker.bonus?.cantBlock || statics(blocker).cantBlock || blocker.obj.x11?.decayed19) return false;
   if (attacker.bonus?.unblockable || statics(attacker).unblockable) return false;
   if (state && !canBlock11(state, blocker, attacker)) return false;
   if (!blocker.obj.token && scriptFor(blocker.obj.card).unleash && (blocker.counters ?? 0) > 0) return false;
@@ -12082,6 +12086,7 @@ function attack16(state: GameState, attacks: Attack[]) {
   for (const a of attacks) {
     const x = findPerm(state, a.attacker);
     if (x) bag(x).att17 = state.turn;
+    if (x?.obj.x11?.decayed19) bag(x.obj).decAtk19 = state.turn;
   }
   const pl = state.active;
   st11(state)[`raid18:${pl}`] = state.turn;
@@ -14172,6 +14177,12 @@ function addCost19(state: GameState, player: PlayerId, obj: CardObject) {
 }
 
 function resolveOpt19(state: GameState, player: PlayerId, c: Choice & { kind: 'opt' }, picks: number[], ids: number[], src?: CardObject): boolean {
+  if (c.why === 'tapAtk19') {
+    const sep = ids.indexOf(-1);
+    const who = ids[picks[0] ?? 0];
+    for (const id of ids.slice(sep + 1)) if (findPerm(state, id) && !state.attacks.some((a) => a.attacker === id)) state.attacks.push({ attacker: id, defender: who as PlayerId });
+    return true;
+  }
   if (c.why === 'addCost19' && src) {
     const ac = F15(src)?.addCost19;
     if (ac) payMay17(state, player, src, JSON.parse(String(ac)) as MayCost17, [picks.map((i) => ids[i])]);
@@ -14225,6 +14236,27 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
     }
     case 'dmgSelf19': {
       if (findPerm(state, source.id)) dealDamage(state, source, { kind: 'perm', id: source.id }, e.n ?? 0);
+      return true;
+    }
+    case 'tok19': {
+      const mark = state.nextId;
+      resolveEffects(state, player, source, e.inner ?? [], []);
+      const xs = state.battlefield.filter((x) => x.obj.id >= mark && x.controller === player && (x.obj.token || x.obj.isToken));
+      for (const x of xs) {
+        if (d.pre) bag(x.obj).tl = x.obj.token ? `Token ${d.pre} Creature — ${x.obj.card.name.replace(/ \(pedina\)$/, '')}` : typeLine(x.obj).replace(/^Token Creature/, `Token ${d.pre} Creature`);
+        if (d.dec) bag(x.obj).decayed19 = true;
+        if (typeof d.nm === 'string') x.obj.card = { ...x.obj.card, name: `${d.nm} (pedina)` };
+      }
+      if (d.atk && xs.length) {
+        for (const x of xs) x.tapped = true;
+        const inCombat = state.step === 'attack' || state.step === 'block' || state.attacks.length > 0;
+        if (!inCombat) return true;
+        const opps = opponents(state, player).filter((q) => !q.lost);
+        if (!opps.length) return true;
+        const mine = state.attacks.find((a) => a.attacker === source.id);
+        const ai = mine ? Math.max(0, opps.findIndex((q) => q.id === mine.defender)) : opps.indexOf([...opps].sort((a, b) => a.life - b.life)[0]);
+        askOpt10(state, player, source, { why: 'tapAtk19', options: opps.map((q) => q.name), min: 1, max: 1, ai: [ai], ids: [...opps.map((q) => q.id), -1, ...xs.map((x) => x.obj.id)] }, 'quale giocatore attaccano le nuove pedine?');
+      }
       return true;
     }
     case 'discHand19': {

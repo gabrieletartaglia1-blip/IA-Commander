@@ -3424,4 +3424,26 @@ describe('ondata 19', () => {
     const e = scriptFor(st.card).spellEffects[0];
     expect(legalTargets(g, 0, e, st).length).toBe(1);
   });
+
+  it('pedine decomposte, incantesimo e TAPpate e attaccanti (sceglie il giocatore umano)', () => {
+    const g = emptyGame();
+    g.players[0].isHuman = true;
+    const k = onField(g, card({ name: 'Lupo', typeLine: 'Creature — Wolf', oracleText: '', power: '2', toughness: '2' }), 0);
+    g.attacks = [{ attacker: k.id, defender: 1 }];
+    const c = obj(g, card({ name: 'Orda', manaCost: '', cmc: 0, typeLine: 'Instant', oracleText: 'Create two 1/1 red Goblin creature tokens that are tapped and attacking. Create a 2/2 black Zombie enchantment creature token with decayed.' }));
+    expect(scriptFor(c.card).unsupported).toEqual([]);
+    g.players[0].hand.push(c);
+    perform(g, 0, { type: 'cast', card: c.id });
+    resolveAll(g);
+    const ch = g.stack.at(-1)?.choice;
+    expect(ch?.kind).toBe('opt');
+    perform(g, 0, { type: 'resolve', pick: [2] });
+    resolveAll(g);
+    const gob = g.battlefield.filter((x) => x.obj.card.name.startsWith('Goblin'));
+    expect(gob.length).toBe(2);
+    expect(gob.every((x) => x.tapped && g.attacks.some((a) => a.attacker === x.obj.id && a.defender === 3))).toBe(true);
+    const z = g.battlefield.find((x) => x.obj.card.name.startsWith('Zombie'))!;
+    expect(isType(z.obj, 'Enchantment')).toBe(true);
+    expect(canBlock(z, permOf(g, k), g)).toBe(false);
+  });
 });
