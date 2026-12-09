@@ -5930,6 +5930,30 @@ function parse19b(s: string): Effect[] | undefined {
   }
   if ((m = /^Target (player|opponent) mills half their library, rounded (down|up)$/.exec(s))) return [C9('millHalf21', { target: m[1] as 'player' | 'opponent', m: m[2] === 'up' ? 1 : 0 })];
   if (/^Double target creature's power until end of turn$/.test(s)) return [C9('dblPow21', { target: 'creature' })];
+  if ((m = /^(Create .+? creature tokens?) with (toxic|bushido) (\d+)(?: and "([^"]+)")?$/.exec(s))) {
+    const r = parseEffectSentence(m[1]);
+    if (r?.length === 1 && r[0].kind === 'token' && !r[0].text) {
+      const t: Effect = { ...r[0], text: [`${m[2] === 'toxic' ? 'Toxic' : 'Bushido'} ${m[3]}`, m[4]].filter(Boolean).join('\n') };
+      return / artifact creature tokens?$/.test(m[1]) ? [C9('tok19', { s: JSON.stringify({ pre: 'Artifact' }), inner: [t] })] : [t];
+    }
+  }
+  if ((m = /^You (create|draw|gain|mill|scry|surveil|investigate|proliferate) (.+)$/.exec(s))) {
+    const r = parseEffectSentence(`${m[1].charAt(0).toUpperCase()}${m[1].slice(1)} ${m[2]}`);
+    if (r) return r;
+  }
+  if ((m = /^One or (two|three) target (.+)$/.exec(s))) {
+    const r = parseEffectSentence(`Up to ${m[1]} target ${m[2]}`);
+    if (r) return r;
+  }
+  if ((m = /^Target (creature you control|[A-Z][a-z]+ you control) fights (another )?target (.+)$/.exec(s))) {
+    const f1 = filterFrom(m[1]);
+    const f2 = filterFrom(m[2] ? `another ${m[3]}` : m[3]);
+    if (f1 && f2) return [{ kind: 'pump', power: 0, toughness: 0, keywords: [], target: f1 }, { kind: 'fight', target: f2 }];
+  }
+  if ((m = /^You lose half your life, rounded (up|down)$/.exec(s))) return [C9('halfLife21', { m: m[1] === 'up' ? 1 : 0 })];
+  if ((m = /^Target (player|opponent) takes an extra turn after this one$/.exec(s))) return [C9('xturn21', { target: m[1] as 'player' | 'opponent' })];
+  if (/^Put a \+1\/\+1 counter on each creature you control with a \+1\/\+1 counter on it$/.test(s)) return [C9('ctrEachMod21')];
+  if (/^Remove all -1\/-1 counters from (?:it|~|that creature)$/.test(s)) return [C9('rmMinus21', { m: /~/.test(s) ? 1 : 2 })];
   if ((m = /^Target (land|land you control|nonbasic land|land an opponent controls) becomes (?:a |an |the )(Plains|Island|Swamp|Mountain|Forest|basic land type of your choice)( until end of turn)?$/.exec(s))) return [C9('lt21', { target: m[1] as PermanentFilter, s: m[2].startsWith('basic') ? 'choice' : m[2], m: m[3] ? 1 : 0 })];
   if (/^(?:~|It) becomes an artifact creature until end of turn$/.test(s)) return [C9('crewSelf20')];
   if ((m = /^Target (player|opponent) skips their next turn$/.exec(s))) return [C9('skip20', { target: m[1] as 'player' | 'opponent' })];

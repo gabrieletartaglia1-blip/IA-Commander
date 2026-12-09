@@ -14756,6 +14756,30 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       log(state, `${state.players[player].name} crea ${n} ${d.nm}.`, player);
       return true;
     }
+    case 'halfLife21': {
+      const q = state.players[player];
+      const n = e.m === 1 ? Math.ceil(q.life / 2) : Math.floor(q.life / 2);
+      q.life -= n;
+      log(state, `${q.name} perde ${n} punti vita (metà).`, player);
+      return true;
+    }
+    case 'xturn21':
+      if (target?.kind === 'player') {
+        (state.extraTurns ??= []).unshift(target.id);
+        log(state, `${state.players[target.id].name} giocherà un turno extra.`, player);
+      }
+      return true;
+    case 'ctrEachMod21':
+      for (const x of state.battlefield) if (x.controller === player && isCreature(x.obj) && (x.counters ?? 0) > 0) addPlusCounters(state, x, 1);
+      return true;
+    case 'rmMinus21': {
+      const x = e.m === 1 ? findPerm(state, source.id) : subj17(state, source, item, true);
+      if (x && (x.counters ?? 0) < 0) {
+        x.counters = 0;
+        log(state, `${nm(state, x.obj)} perde tutti i segnalini -1/-1.`, player);
+      }
+      return true;
+    }
     case 'lock21': {
       const x = subj17(state, source, item, false);
       const me = findPerm(state, source.id);
