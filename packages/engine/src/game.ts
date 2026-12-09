@@ -11387,6 +11387,7 @@ function castReq15(state: GameState, player: PlayerId, o: CardObject): boolean {
   const co = scriptFor(o.card).castOnly21;
   if (co && !castOnly21(state, player, co)) return false;
   const on = o.card.faces?.[0]?.name ?? o.card.name;
+  if (state.battlefield.some((w) => w.controller === player && !w.obj.faceDown && !!scriptFor(w.obj.card).noCast21 && castSpec16(o, scriptFor(w.obj.card).noCast21!))) return false;
   if (state.battlefield.some((w) => { const k = scriptFor(w.obj.card).noCastName21; return !!k && w.obj.x11?.name21 === on && (k === 'all' || w.controller !== player); })) return false;
   if (F15(o)?.exileGraveCreature15 && !state.players[player].graveyard.some((c) => c !== o && isCreature(c))) return false;
   const ac = F15(o)?.addCost19;
@@ -13811,6 +13812,44 @@ function unlessDo21(state: GameState, ctl: PlayerId, q: PlayerId, source: CardOb
   void ctl;
 }
 
+/** Ondata 21: carte messe in un cimitero da qualsiasi zona ("is put into a graveyard from anywhere"). */
+function graveEnter21(state: GameState) {
+  const s = st11(state);
+  const prev = s.ge21 as number[][] | undefined;
+  const cur = state.players.map((q) => q.graveyard.map((o) => o.id));
+  s.ge21 = cur;
+  if (!prev) return;
+  for (const q of state.players) {
+    const before = new Set(prev[q.id] ?? []);
+    const added = q.graveyard.filter((o) => !before.has(o.id));
+    if (!added.length) continue;
+    // La carta stessa ("When ~ is put into a graveyard from anywhere").
+    for (const o of added) {
+      for (const t of scriptFor(o.card).triggers) {
+        if (t.event !== 'gyEnter21' || !t.filter?.w16?.self21) continue;
+        pushStack(state, { id: state.nextId++, kind: 'trigger', source: o, controller: q.id, effects: t.effects, text: t.text, ...(!t.supported && { unsupported: true }) });
+      }
+    }
+    for (const w of state.battlefield.filter((x) => !x.obj.token && !x.obj.faceDown)) {
+      for (const t of scriptFor(w.obj.card).triggers) {
+        if (t.event !== 'gyEnter21') continue;
+        const f = t.filter?.w16 ?? {};
+        if (f.self21) continue;
+        if (f.gyWho21 === 'you' && q.id !== w.controller) continue;
+        if (f.gyWho21 === 'opp' && q.id === w.controller) continue;
+        const objs = added.filter((o) => !f.spec || castSpec16(o, f.spec));
+        if (!objs.length) continue;
+        const each = !f.oneOrMore21;
+        for (const o of each ? objs : [objs[0]]) {
+          if (t.gate9 && !gate9Open(state, w.controller, t.gate9, w)) continue;
+          if (!once16(state, w.obj, t)) continue;
+          pushStack(state, { id: state.nextId++, kind: 'trigger', source: w.obj, controller: w.controller, effects: t.effects, text: t.text, subject: o.id, subjectPlayer: q.id, ...(t.modal && { modal: t.modal }), ...(!t.supported && { unsupported: true }) });
+        }
+      }
+    }
+  }
+}
+
 function recover21(state: GameState, player: PlayerId, source: CardObject, payIt: boolean) {
   const q = state.players[source.owner];
   const i = q.graveyard.indexOf(source);
@@ -14618,6 +14657,7 @@ function threaten21(state: GameState, player: PlayerId, x: Permanent) {
 
 /** Ondata 18: "whenever one or more cards leave your graveyard" (confronto con l'ultima volta). */
 function graveLeave18(state: GameState) {
+  graveEnter21(state);
   const s = st11(state);
   const prev = s.gs18 as number[][] | undefined;
   const cur = state.players.map((q) => q.graveyard.map((o) => o.id));
@@ -16064,6 +16104,13 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       const lands = q.hand.filter(isLand).length;
       const order = [...drawn].sort((a, b) => (lands >= 3 ? Number(isLand(b)) - Number(isLand(a)) : 0) || cmcOf(b) - cmcOf(a));
       for (const o of order.slice(0, k)) discardObj(state, player, o);
+      return true;
+    }
+    case 'gyShuf21': {
+      const owner = state.players[source.owner];
+      owner.library.push(...owner.graveyard.splice(0).filter((o) => !o.token && !o.isToken));
+      shuffle16(state, owner.library);
+      log(state, `${owner.name} rimescola il cimitero nel grimorio.`, owner.id);
       return true;
     }
     case 'coin21': {

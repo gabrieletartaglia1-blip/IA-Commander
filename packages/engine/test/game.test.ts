@@ -3836,5 +3836,15 @@ describe('ondata 19', () => {
     perform(g12, 0, { type: 'cast', card: pn.id, targets: [] });
     resolveAll(g12);
     expect(findPerm(g12, vic.id)).toBeUndefined();
+    // "When ~ is put into a graveyard from anywhere, shuffle it into its owner's library."
+    const g13 = emptyGame();
+    const ti = { id: g13.nextId++, card: card({ name: 'Titano', typeLine: 'Creature — Eldrazi', oracleText: "When ~ is put into a graveyard from anywhere, shuffle it into its owner's library.", power: '10', toughness: '10' }), owner: 0, isCommander: false };
+    g13.players[0].hand.push(ti);
+    const mind = { id: g13.nextId++, card: card({ name: 'Pensiero', typeLine: 'Sorcery', manaCost: '{0}', cmc: 0, oracleText: 'Target player discards a card.' }), owner: 1, isCommander: false };
+    g13.players[1].hand.push(mind);
+    g13.active = 1; g13.waitingFor = 1;
+    perform(g13, 1, { type: 'cast', card: mind.id, targets: [{ kind: 'player', id: 0 }] });
+    resolveAll(g13);
+    expect(g13.players[0].library).toContain(ti);
   });
 });

@@ -584,7 +584,7 @@ export type TriggerEvent =
   /** Ondata 17: per ogni creatura che blocca o da cui è bloccata (soggetto = l'altra creatura). */
   | 'blockedBy17' | 'blocksCr17' | 'dmgCreature17' | 'scry17' | 'surveil17'
   /** Ondata 18. */
-  | 'tempt21' | 'anyAttack21' | 'ctrOn21' | 'oppDisc21' | 'selfDisc21' | 'enchBlocked21' | 'evolves21' | 'energy21'
+  | 'tempt21' | 'anyAttack21' | 'ctrOn21' | 'gyEnter21' | 'oppDisc21' | 'selfDisc21' | 'enchBlocked21' | 'evolves21' | 'energy21'
   | 'crime18' | 'graveLeave18' | 'eachEnd18' | 'oppEnd18' | 'targeted18' | 'attacksYou18' | 'yourBlocked18' | 'unblocked18' | 'dungeonDone18' | 'dmgAnyCr18' | 'enchDealt18' | 'dmgPw18' | 'explores18' | 'anyBlocks18' | 'enchBlocks18' | 'anyFaceUp18';
 
 /** Per gli eventi su altri oggetti: di chi devono essere e se contano anche questo permanente. */
@@ -768,6 +768,8 @@ export interface CardScript {
   oneSpell20?: boolean;
   /** Ondata 20: limite di carte in mano ridotto. */
   handRed20?: { who: 'you' | 'opp'; n: number };
+  /** Ondata 21: "You can't cast creature spells". */
+  noCast21?: string;
   /** Ondata 20: punti vita da pagare in più col flashback. */
   fbLife20?: number;
   /** Flashback: costo per lanciarla dal cimitero. */
@@ -3034,6 +3036,8 @@ function handleLine9(script: CardScript, l0: string, isSpell: boolean): boolean 
     return true;
   }
   if ((m = new RegExp(`^(Each opponent's|Your) maximum hand size is reduced by ${NUMW}$`).exec(l0))) { script.handRed20 = { who: m[1] === 'Your' ? 'you' : 'opp', n: num(m[2]) }; return true; }
+  if ((m = new RegExp(`^Your maximum hand size is increased by ${NUMW}$`).exec(l0))) { script.handRed20 = { who: 'you', n: -num(m[1]) }; return true; }
+  if ((m = /^You can't cast (creature|noncreature|instant|sorcery|artifact|enchantment) spells$/.exec(l0))) { script.noCast21 = m[1]; return true; }
   if ((m = /^([A-Z][a-z, ]+?) your opponents control enter tapped$/.exec(l0))) {
     // Ondata 20: "Artifacts, creatures, and lands your opponents control enter tapped", "Nonbasic lands …".
     const alts = m[1].toLowerCase().split(/,? and |,? or |, /).map((w) => w.replace(/s$/, ''));
@@ -4627,6 +4631,9 @@ export interface Watch16 {
   /** "Whenever you attack with N or more creatures". */
   attackN?: number;
   atkYou21?: boolean;
+  self21?: boolean;
+  gyWho21?: 'you' | 'opp' | 'any';
+  oneOrMore21?: boolean;
   atkEp21?: boolean;
   atkOpp21?: boolean;
   /** Magia che bersaglia questo permanente. */
@@ -4841,6 +4848,12 @@ const HEADS16: [RegExp, (m: RegExpExecArray) => { events: TriggerEvent[]; filter
   [/^When you cycle ~$/, () => ({ events: ['cycled16'] })],
   [/^When you cycle or discard ~$/, () => ({ events: ['cycled16', 'selfDisc21'] })],
   [/^When you discard ~$/, () => ({ events: ['selfDisc21'] })],
+  [/^When(?:ever)? ~ is put into a graveyard from anywhere$/, () => ({ events: ['gyEnter21'], filter: { whose: 'any', w16: { self21: true } } })],
+  [/^Whenever (a|an|one or more) (.+?) (?:is|are) put into (your|an opponent's|a) graveyard from anywhere$/, (m) => {
+    const sp = m[2].replace(/ cards?$/, '').replace(/s$/, '');
+    if (sp !== 'card' && sp !== '' && !spec16Ok(sp)) return undefined;
+    return { events: ['gyEnter21'], filter: { whose: 'any', w16: { ...(sp && sp !== 'card' && { spec: sp }), gyWho21: m[3] === 'your' ? 'you' : m[3] === 'a' ? 'any' : 'opp', ...(m[1] === 'one or more' && { oneOrMore21: true }) } } };
+  }],
   [/^When a spell or ability an opponent controls causes you to discard ~$/, () => ({ events: ['oppDisc21'] })],
   [/^Whenever ~ evolves$/, () => ({ events: ['evolves21'] })],
   [/^Whenever you get one or more \{E\}$/, () => ({ events: ['energy21'] })],
@@ -6449,6 +6462,7 @@ function parse19b(s: string): Effect[] | undefined {
     if (!sp || spec16Ok(sp)) return [C9('copy20', { target: 'spell', s: JSON.stringify({ sp, you: / you control/.test(s), n: m[3] ? 2 : 1, ...(m[2] && { mv: Number(m[2]) }) }) })];
   }
   if (s === 'End the turn') return [C9('endTurn21')];
+  if (/^Its owner shuffles their graveyard into their library$/.test(s)) return [C9('gyShuf21')];
   if ((m = /^Draw (two|three|four|five) cards, then discard (a card|one|two|three) of them$/.exec(s))) return [C9('drawDiscOf21', { n: NUM[m[1]], m: m[2] === 'a card' ? 1 : NUM[m[2]] })];
   if ((m = /^(?:(You may|Target opponent|Each opponent) )?[Bb]lights? (\d+)$/.exec(s))) {
     if (m[1] === 'Target opponent') return [C9('blight21', { target: 'opponent', n: Number(m[2]) })];
