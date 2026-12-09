@@ -246,7 +246,7 @@ function castOptions(state: GameState, me: PlayerId): Option[] {
       if (v) base.casualty = v.obj.id;
     }
     if (s.bargain) {
-      const v = tokenVictim(bargainCandidates(state, me));
+      const v = tokenVictim(bargainCandidates(state, me, obj));
       if (v) base.bargain = v.obj.id;
     }
     if (planCast(state, me, obj)) {

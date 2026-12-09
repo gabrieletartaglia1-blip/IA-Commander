@@ -574,7 +574,7 @@ export type TriggerEvent =
   /** Ondata 17: per ogni creatura che blocca o da cui è bloccata (soggetto = l'altra creatura). */
   | 'blockedBy17' | 'blocksCr17' | 'dmgCreature17' | 'scry17' | 'surveil17'
   /** Ondata 18. */
-  | 'tempt21'
+  | 'tempt21' | 'selfDisc21' | 'enchBlocked21' | 'evolves21' | 'energy21'
   | 'crime18' | 'graveLeave18' | 'eachEnd18' | 'oppEnd18' | 'targeted18' | 'attacksYou18' | 'yourBlocked18' | 'unblocked18' | 'dungeonDone18' | 'dmgAnyCr18' | 'enchDealt18' | 'dmgPw18' | 'explores18' | 'anyBlocks18' | 'enchBlocks18' | 'anyFaceUp18';
 
 /** Per gli eventi su altri oggetti: di chi devono essere e se contano anche questo permanente. */
@@ -756,6 +756,8 @@ export interface CardScript {
   kickedReplaces?: boolean;
   /** Patteggiare: sacrificare un artefatto, un incantesimo o una pedina (vale come "kicker"). */
   bargain?: boolean;
+  /** Ondata 21: cosa si sacrifica per il kicker ("Kicker—Sacrifice a land"). */
+  bargainSpec21?: string;
   /** Conferire: si lancia come Aura su una creatura. */
   bestow?: string;
   /** Curvatura: costo alternativo, va in esilio a fine turno e si rilancia più avanti. */
@@ -4232,6 +4234,8 @@ function handleLine15(script: CardScript, l0: string, isSpell: boolean): boolean
   // Parole chiave che non fanno nulla da sole o che sono note al motore come regole.
   if ((m = /^Teamwork (\d+)$/.exec(l0)) && isSpell && !script.kicker) { script.kicker = '{0}'; return F('teamwork15', Number(m[1])); }
   if (l0 === 'Bargain') { script.bargain = true; return true; }
+  // Ondata 21: "Kicker—Sacrifice an artifact or creature." funziona come Patteggiare (sacrificio facoltativo che conta come kicker).
+  if ((m = /^Kicker—Sacrifice (?:a|an) (.+?)$/.exec(l0)) && !script.kicker && !script.bargain && spec16Ok(m[1])) { script.bargain = true; script.bargainSpec21 = m[1]; return true; }
   if (l0 === 'Fuse' && isSpell) return F('fuse15');
   if (l0 === 'Aftermath' && isSpell) return F('aftermath15');
   if ((m = /^(.+?\.) If ~ was (?:bargained|kicked), (?:that creature|it) (?:also )?(gets|gains) (.+)$/.exec(l0)) && isSpell && !script.kickedEffects) {
@@ -4564,6 +4568,7 @@ export interface Watch16 {
   /** Ondata 21: magia con {X}, con una parola chiave, con un'Avventura, che bersaglia un tuo permanente. */
   x21?: boolean;
   kw21?: string;
+  eq21?: boolean;
   /** "your first/second instant or sorcery spell each turn". */
   firstIS21?: number;
   adv21?: boolean;
@@ -4768,7 +4773,14 @@ const HEADS16: [RegExp, (m: RegExpExecArray) => { events: TriggerEvent[]; filter
   [/^Whenever ~ becomes tapped$/, () => ({ events: ['becomesTapped'] })],
   [/^(?:Inspired — )?Whenever ~ becomes untapped$/, () => ({ events: ['untapSelf21'] })],
   [/^When you cycle ~$/, () => ({ events: ['cycled16'] })],
-  [/^When you cycle or discard ~$/, () => ({ events: ['cycled16'] })],
+  [/^When you cycle or discard ~$/, () => ({ events: ['cycled16', 'selfDisc21'] })],
+  [/^When you discard ~$/, () => ({ events: ['selfDisc21'] })],
+  [/^Whenever ~ evolves$/, () => ({ events: ['evolves21'] })],
+  [/^Whenever you get one or more \{E\}$/, () => ({ events: ['energy21'] })],
+  [/^When ~ dies and when you discard ~$/, () => ({ events: ['dies', 'selfDisc21'] })],
+  [/^Whenever enchanted creature becomes blocked$/, () => ({ events: ['enchBlocked21'] })],
+  [/^Whenever enchanted creature blocks or becomes blocked$/, () => ({ events: ['enchBlocks18', 'enchBlocked21'] })],
+  [/^Whenever equipped creature attacks alone$/, () => ({ events: ['alone16'], filter: { whose: 'you', w16: { eq21: true } } })],
   [/^Whenever one or more \+1\/\+1 counters are put on ~$/, () => ({ events: ['counters16'] })],
   [/^Whenever a \+1\/\+1 counter is put on ~$/, () => ({ events: ['counters16'] })],
   [/^When ~ is turned face up$/, () => ({ events: ['faceUp16'] })],

@@ -2554,6 +2554,7 @@ function enterBattlefield(state: GameState, obj: CardObject, controller: PlayerI
       if (power(perm) > power(ev) || toughness(perm) > toughness(ev)) {
         ev.counters = (ev.counters ?? 0) + 1;
         log(state, `${nm(state, ev.obj)} evolve (+1/+1).`, controller);
+        fireTriggers(state, 'evolves21', [ev]);
       }
     }
   }
@@ -2689,7 +2690,7 @@ function castSpell(state: GameState, player: PlayerId, obj: CardObject, targets:
   // Vittima e Patteggiare: il permanente da sacrificare deve essere valido.
   const casualtyVictim = ch.casualty !== undefined && s0.casualty ? creaturesOf(state, player).find((c) => c.obj.id === ch.casualty && power(c) >= s0.casualty!) : undefined;
   if (ch.casualty !== undefined && !casualtyVictim) throw new IllegalAction(`Vittima: scegli una tua creatura con forza ${s0.casualty} o più.`);
-  const bargainVictim = ch.bargain !== undefined && s0.bargain ? bargainCandidates(state, player).find((c) => c.obj.id === ch.bargain) : undefined;
+  const bargainVictim = ch.bargain !== undefined && s0.bargain ? bargainCandidates(state, player, obj).find((c) => c.obj.id === ch.bargain) : undefined;
   if (ch.bargain !== undefined && !bargainVictim) throw new IllegalAction('Patteggiare: scegli un tuo artefatto, incantesimo o pedina.');
   const sunColors = s0.statics.sunburst ? colorsInPlan(state, player, plan) : 0;
   obj.bestowed = bestow || undefined;
@@ -3779,6 +3780,7 @@ function resolveEffects(state: GameState, player: PlayerId, source: CardObject, 
       case 'energy':
         p.energy = (p.energy ?? 0) + e.n;
         log(state, `${p.name} ottiene ${e.n} energia (totale ${p.energy}).`, player);
+        if (e.n > 0) fireTriggers(state, 'energy21', state.battlefield.filter((x) => x.controller === player));
         break;
       case 'tapEnchanted': {
         const aura = findPerm(state, source.id);
@@ -5011,7 +5013,9 @@ export function additionalSacrifice(state: GameState, player: PlayerId, obj: Car
 }
 
 /** Patteggiare: un tuo artefatto, incantesimo o pedina. */
-export function bargainCandidates(state: GameState, player: PlayerId): Permanent[] {
+export function bargainCandidates(state: GameState, player: PlayerId, obj?: CardObject): Permanent[] {
+  const sp = obj ? scriptFor(obj.card).bargainSpec21 : undefined;
+  if (sp) return state.battlefield.filter((x) => x.controller === player && permSpec18(x, sp));
   return state.battlefield.filter((x) => x.controller === player && (isType(x.obj, 'Artifact') || isType(x.obj, 'Enchantment') || !!x.obj.token || !!x.obj.isToken));
 }
 
@@ -11554,6 +11558,7 @@ function blocked15(state: GameState, blocks: Block[]) {
   fireTriggers(state, 'blocked15', attackers);
   for (const b of blockers) fireWatchers(state, 'anyBlocks18', b);
   fireTriggers(state, 'enchBlocks18', state.battlefield.filter((a) => a.attachedTo !== undefined && blockers.some((b) => b.obj.id === a.attachedTo) && hasSubtype(a.obj, 'Aura')));
+  fireTriggers(state, 'enchBlocked21', state.battlefield.filter((a) => a.attachedTo !== undefined && attackers.some((b) => b.obj.id === a.attachedTo) && hasSubtype(a.obj, 'Aura')));
   for (const a of attackers) {
     for (const w of state.battlefield) {
       if (w.obj.token || w.controller !== a.controller) continue;
@@ -12447,6 +12452,7 @@ function cycled16(state: GameState, player: PlayerId, o: CardObject) {
 }
 function discard16(state: GameState, player: PlayerId, o: CardObject) {
   fireWatchers(state, 'discard16', { obj: o, controller: player });
+  fireTriggers(state, 'selfDisc21', [{ obj: o, controller: player } as Permanent]);
 }
 
 /** Attacchi: "quando attacchi", "attacca da sola". */
@@ -12472,6 +12478,7 @@ function attack16(state: GameState, attacks: Attack[]) {
         const a = findPerm(state, attacks[0].attacker);
         if (!a || a.controller !== pl) continue;
         if (t.filter?.w16?.self18 && a.obj !== w.obj) continue;
+        if (t.filter?.w16?.eq21 && w.attachedTo !== a.obj.id) continue;
         if (t.filter?.w16?.spec && !castSpec16(a.obj, t.filter.w16.spec)) continue;
         if (t.gate9 && !gate9Open(state, pl, t.gate9, w)) continue;
         pushStack(state, { id: state.nextId++, kind: 'trigger', source: w.obj, controller: pl, effects: t.effects, text: t.text, ...(t.modal && { modal: t.modal }), subject: a.obj.id });

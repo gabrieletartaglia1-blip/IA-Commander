@@ -398,7 +398,7 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
       return setMode({ kind: 'pick', title: `${o.card.name}: vittima ${scriptFor(o.card).casualty}, scegli la creatura da sacrificare per copiarla`, cands, chosen: [], done: ([id]) => castWith(o, castMode, { ...opts, askCasualty: false, casualty: id }), skip: () => castWith(o, castMode, { ...opts, askCasualty: false }) });
     }
     if (opts.askBargain) {
-      const cands = bargainCandidates(s, ME).map((p) => p.obj.id);
+      const cands = bargainCandidates(s, ME, o).map((p) => p.obj.id);
       return setMode({ kind: 'pick', title: `${o.card.name}: patteggiare, scegli un artefatto, un incantesimo o una pedina da sacrificare`, cands, chosen: [], done: ([id]) => castWith(o, castMode, { ...opts, askBargain: false, bargain: id }), skip: () => castWith(o, castMode, { ...opts, askBargain: false }) });
     }
     if (opts.bestow) return setMode({ kind: 'target', obj: o, effects: [{ kind: 'attach', target: 'creature' }], chosen: [], castMode, cast: opts });
@@ -992,7 +992,7 @@ function Controls({
             <input type="checkbox" checked={!!mode.casualty} onChange={(e) => setMode({ ...mode, casualty: e.target.checked })} /> Vittima {sc.casualty} (copia)
           </label>
         )}
-        {mode.castable && sc.bargain && bargainCandidates(s, ME).length > 0 && (
+        {mode.castable && sc.bargain && bargainCandidates(s, ME, mode.obj).length > 0 && (
           <label className="x-pick">
             <input type="checkbox" checked={!!mode.bargain} onChange={(e) => setMode({ ...mode, bargain: e.target.checked })} /> Patteggiare
           </label>
