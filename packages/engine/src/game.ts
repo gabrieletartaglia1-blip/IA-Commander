@@ -1940,7 +1940,7 @@ function hasAllTargets(state: GameState, player: PlayerId, obj: CardObject): boo
 
 export function possibleAttackers(state: GameState, player: PlayerId): Permanent[] {
   return creaturesOf(state, player).filter(
-    (p) => !p.tapped && !hasKw(p.obj, 'defender') && !p.bonus?.cantAttackOrBlock && !p.bonus?.cantAttack15 && (p.enteredTurn < state.turn || hasKw(p.obj, 'haste')),
+    (p) => !p.tapped && !hasKw(p.obj, 'defender') && !p.bonus?.cantAttackOrBlock && !p.bonus?.cantAttack15 && (p.enteredTurn < state.turn || hasKw(p.obj, 'haste')) && (!statics(p).atkIf20 || gate9Open(state, player, statics(p).atkIf20!, p)),
   );
 }
 
@@ -1953,6 +1953,7 @@ export function canBlock(blocker: Permanent, attacker: Permanent, state?: GameSt
   if (blocker.tapped || !isCreature(blocker.obj) || blocker.bonus?.cantAttackOrBlock || blocker.bonus?.cantBlock || statics(blocker).cantBlock || blocker.obj.x11?.decayed19) return false;
   if (attacker.bonus?.unblockable || statics(attacker).unblockable) return false;
   if (state && !canBlock11(state, blocker, attacker)) return false;
+  if (state && statics(blocker).blkIf20 && !gate9Open(state, blocker.controller, statics(blocker).blkIf20!, blocker)) return false;
   if (!blocker.obj.token && scriptFor(blocker.obj.card).unleash && (blocker.counters ?? 0) > 0) return false;
   const a = attacker.obj;
   const b = blocker.obj;

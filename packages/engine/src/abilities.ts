@@ -194,6 +194,9 @@ export interface SelfStatics {
   entersWithCounters?: number;
   /** Ondata 20: segnalini +1/+1 in entrata contati ("N|c19:{…}"). */
   ewc20?: string;
+  /** Ondata 20: può attaccare / bloccare solo se la condizione (codice di cond18) è vera. */
+  atkIf20?: string;
+  blkIf20?: string;
   /** "Non può essere bloccata da creature con forza N o meno." */
   evadePowerAtMost?: number;
   /** "Può bloccare solo creature con volare." */
@@ -2251,6 +2254,15 @@ export function scriptFor(card: Card): CardScript {
       if (sm[1] === 'Bushido') st.bushido = Number(sm[2]);
       else st.toxic = Number(sm[2]);
       return;
+    }
+    // Ondata 20: "~ can't attack [or block] unless <condizione>".
+    if ((sm = /^~ can't (attack|block|attack or block) unless (.+)$/.exec(l0)) && !st.atkIf20) {
+      const c = cond18(sm[2]);
+      if (c) {
+        if (sm[1] !== 'block') st.atkIf20 = c;
+        if (sm[1] !== 'attack') st.blkIf20 = c;
+        return;
+      }
     }
     if ((sm = new RegExp(`^~ enters(?: the battlefield)? with (?:X \\+1/\\+1 counters? on (?:it|him|her|them), where X is (.+)|${NUM_RE} \\+1/\\+1 counters? on (?:it|him|her|them) for each (.+))$`).exec(l0))) {
       const k = cnt19(sm[1] ?? sm[3]);
@@ -5557,6 +5569,14 @@ function parse19b(s: string): Effect[] | undefined {
   if (/^Discard your hand$/.test(s)) return [C9('discHand19')];
   if (/^Until end of turn, you don't lose this mana as steps and phases end$/.test(s)) return [C9('keepMana20')];
   if (/^(?:~|It) assigns no combat damage this turn$/.test(s)) return [C9('noCd20')];
+  if ((m = /^Create a number of (.+?) tokens? (with .+? )?equal to (.+)$/.exec(s)) && EACH19 === 0) {
+    const r = parseEffectSentence(`Create X ${m[1]} tokens${m[2] ? ` ${m[2].trim()}` : ''}, where X is ${m[3]}`);
+    if (r?.length) return r;
+  }
+  if ((m = /^(?:It|~) gets ([+-]X\/[+-](?:X|\d+)|[+-]\d+\/[+-]X) until end of turn$/.exec(s))) {
+    const r = parseEffectSentence(`Target creature gets ${m[1]} until end of turn`);
+    if (r?.length === 1 && r[0].kind === 'pump') return [{ ...r[0], target: undefined, self: true } as Effect];
+  }
   // "Sacrifice it unless you discard a land card / return a land you control to its owner's hand / sacrifice a Forest / …".
   if ((m = /^Sacrifice (?:it|~) unless you (discard a card at random|discard (?:a|an) (.+?) card|discard a card|discard two cards|return (?:a|an|another) (.+?) you control to its owner's hand|sacrifice (?:a|an|another) (.+?)|exile a card from your graveyard)$/.exec(s))) {
     const k = /at random/.test(m[1]) ? 'rnd' : /^discard two/.test(m[1]) ? 'disc2' : /^discard/.test(m[1]) ? 'disc' : /^return/.test(m[1]) ? 'ret' : /^sacrifice/.test(m[1]) ? 'sac' : 'exg';
