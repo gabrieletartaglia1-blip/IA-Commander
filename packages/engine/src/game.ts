@@ -884,7 +884,7 @@ function evalCount(state: GameState, player: PlayerId, c: string): number {
     const me = SRC17 ? findPerm(state, SRC17.id) : undefined;
     const lki = SRC17 ? LKI18.get(SRC17.id) : undefined;
     const mineCr = () => state.battlefield.filter((x) => x.controller === player && isCreature(x.obj));
-    const n = d.c.startsWith('atk20|') ? state.battlefield.filter((x) => isCreature(x.obj) && castSpec16(x.obj, d.c.slice(6))).length : d.c === 'gtgh20' ? Math.max(0, ...mineCr().map(toughness)) : d.c === 'tpow20' ? mineCr().reduce((t, x) => t + Math.max(0, power(x)), 0) : d.c === 'ttgh20' ? mineCr().reduce((t, x) => t + Math.max(0, toughness(x)), 0) : d.c === 'dnl20' ? new Set(state.battlefield.filter((x) => x.controller === player && isLand(x.obj)).map((x) => x.obj.card.name)).size : d.c.startsWith('mv20|') ? mv20(state, player, d.c.slice(5)) : d.c === 'died20' ? (st11(state).diedTurn16 === state.turn ? Number(st11(state).diedN20 ?? 0) : 0) : d.c === 'gpow20' ? Math.max(0, ...state.battlefield.filter((x) => x.controller === player && isCreature(x.obj)).map(power)) : d.c === 'selfPow19' ? (me ? power(me) : lki?.p ?? 0) : d.c === 'selfTgh19' ? (me ? toughness(me) : lki?.t ?? 0) : d.c === 'life19' ? Math.max(0, p.life) : d.c === 'hands19' ? state.players.reduce((t, q) => t + q.hand.length, 0) : evalCount17(state, player, d.c);
+    const n = d.c.startsWith('dev20|') ? d.c.slice(6).split(',').reduce((t: number, k: string) => t + devotionTo(state, player, k), 0) : d.c.startsWith('atk20|') ? state.battlefield.filter((x) => isCreature(x.obj) && castSpec16(x.obj, d.c.slice(6))).length : d.c === 'gtgh20' ? Math.max(0, ...mineCr().map(toughness)) : d.c === 'tpow20' ? mineCr().reduce((t, x) => t + Math.max(0, power(x)), 0) : d.c === 'ttgh20' ? mineCr().reduce((t, x) => t + Math.max(0, toughness(x)), 0) : d.c === 'dnl20' ? new Set(state.battlefield.filter((x) => x.controller === player && isLand(x.obj)).map((x) => x.obj.card.name)).size : d.c.startsWith('mv20|') ? mv20(state, player, d.c.slice(5)) : d.c === 'died20' ? (st11(state).diedTurn16 === state.turn ? Number(st11(state).diedN20 ?? 0) : 0) : d.c === 'gpow20' ? Math.max(0, ...state.battlefield.filter((x) => x.controller === player && isCreature(x.obj)).map(power)) : d.c === 'selfPow19' ? (me ? power(me) : lki?.p ?? 0) : d.c === 'selfTgh19' ? (me ? toughness(me) : lki?.t ?? 0) : d.c === 'life19' ? Math.max(0, p.life) : d.c === 'hands19' ? state.players.reduce((t, q) => t + q.hand.length, 0) : evalCount17(state, player, d.c);
     return Math.max(0, d.plus + d.mul * n);
   }
   m = /^(?:the number of )?(?:(green|white|blue|black|red) )?(\w+?)s? you control$/.exec(c);
@@ -1823,6 +1823,7 @@ export function specMatches(perm: Permanent, spec: FilterSpec | undefined, playe
   if (!spec.types.some((t) => (t === 'creature' && spec.flyingCreature ? isCreature(o) && hasKw(o, 'flying') : typeOk(t)))) return false;
   if (spec.notTypes.some((t) => (t === 'creature' ? isCreature(o) : isType(o, t.charAt(0).toUpperCase() + t.slice(1))))) return false;
   if (spec.subtype && !hasSubtype(o, spec.subtype)) return false;
+  if (spec.commander20 && !o.isCommander) return false;
   if (spec.nonbasic10 && isLand(o) && /\bBasic\b/.test(frontTypeLine(o.card))) return false;
   if (spec.notSubtype && hasSubtype(o, spec.notSubtype)) return false;
   if (spec.notColor && colorsOf(o).includes(spec.notColor as Color)) return false;
@@ -14316,7 +14317,7 @@ function blockSpec18(b: Permanent, a: Permanent, spec: string): boolean {
   return spec.split(/ and\/or | or /).some((alt) => {
     let t = alt.trim().replace(/^creatures? /, '').replace(/ creatures?$/, '');
     if (t === 'with greater power') return power(b) > power(a);
-    const kw = /^(?:creatures )?with (flying|reach|defender|horsemanship)$/.exec(alt.trim()) ?? /^with (flying|reach|defender|horsemanship)$/.exec(t);
+    const kw = /^(?:creatures )?with (flying|reach|defender|horsemanship)$/.exec(alt.trim()) ?? /^with (flying|reach|defender|horsemanship)$/.exec(t) ?? /^(reach|defender|horsemanship)$/.exec(t);
     if (kw) return hasKw(b.obj, kw[1] as Keyword);
     if (t === 'tokens' || t === 'token') return !!(b.obj.token || b.obj.isToken);
     t = t.replace(/s$/, '');

@@ -944,6 +944,8 @@ export interface FilterSpec {
   nontoken?: boolean;
   /** Solo pedine. */
   token?: boolean;
+  /** Ondata 20: solo i comandanti. */
+  commander20?: boolean;
   /** "noncreature artifact or noncreature enchantment". */
   noncreature?: boolean;
   /** Ondata 15: attaccante / bloccante; con o senza un'abilità; STAPpato. */
@@ -995,6 +997,7 @@ export function filterSpec(f: string): FilterSpec | undefined {
   }
   take(/^another /, () => (spec.other = true));
   take(/^other /, () => (spec.other = true));
+  take(/^commander /, () => (spec.commander20 = true));
   take(/^legendary /, () => (spec.legendary = true));
   take(/^nontoken /, () => (spec.nontoken = true));
   take(/^token /, () => (spec.token = true));
@@ -1991,6 +1994,9 @@ export function scriptFor(card: Card): CardScript {
       const c = al[4].replace(/^it's\b/, al[1] === '~' ? '~ is' : `${al[1].toLowerCase()} is`).replace(/^it\b/, al[1] === '~' ? '~' : al[1].toLowerCase());
       return [`As long as ${c}, ${al[1]} ${al[2]} ${al[3]}.`];
     }
+    // Ondata 20: "Each creature you control <regola>" = "Creatures you control have "~ <regola>."".
+    const ec = /^Each creature you control( with [^,"]+?)? (can't be blocked by more than one creature|can block an additional creature each combat)\.?$/.exec(l);
+    if (ec && !lineOk20(card, l)) return [`Creatures you control${ec[1] ?? ''} have "~ ${ec[2]}."`];
     // Ondata 20: "Effetto. If ~ was kicked, altro effetto" diventa due righe, come se il kicker fosse a parte.
     const k = /^(?!When|Whenever|At )(.+?\.) If (?:~|it) was kicked, (.+)$/.exec(l);
     if (!k || /\n/.test(l) || parseEffects(l)) return [l];
@@ -3977,7 +3983,7 @@ function handleLine14(script: CardScript, l0: string, isSpell: boolean): boolean
   if ((m = /^~ can block (an|two|three) additional creatures? each combat$/.exec(l0))) return F('blockExtra14', m[1] === 'an' ? 1 : m[1] === 'two' ? 2 : 3);
   if (/^~ can block any number of creatures$/.test(l0)) return F('blockExtra14', 99);
   if ((m = /^~ can't be blocked (by|except by) (.+)$/.exec(l0)) && !/ as long as | this turn|more than|power \d/.test(m[2])) {
-    const ok = m[2].split(/ and\/or | or /).every((alt) => /^(?:creatures )?with (flying|reach|defender|horsemanship)$/.test(alt.trim()) || alt.trim() === 'creatures with greater power' || /^tokens?$/.test(alt.trim()) || spec16Ok(alt.trim().replace(/ creatures?$/, '').replace(/s$/, '')));
+    const ok = m[2].split(/ and\/or | or /).every((alt) => /^(?:creatures )?with (flying|reach|defender|horsemanship)$/.test(alt.trim()) || /^(?:reach|defender|horsemanship)$/.test(alt.trim()) || alt.trim() === 'creatures with greater power' || /^tokens?$/.test(alt.trim()) || spec16Ok(alt.trim().replace(/ creatures?$/, '').replace(/s$/, '')));
     if (ok) return F(m[1] === 'by' ? 'evade18' : 'evadeEx18', m[2]);
   }
   if (/^If it's neither day nor night, it becomes day as ~ enters(?: the battlefield)?$/.test(l0)) return F('dayEnter14');
@@ -4035,7 +4041,7 @@ function parseEffect15(s: string): Effect[] | undefined {
   if (/^(?:~|It) connives$/.test(s)) return [C9('connive11')];
   if (/^The Ring tempts you$/i.test(s)) return [C9('tempt11')];
   if ((m = /^Earthbend (\d+)$/i.exec(s))) return [C9('earthbend15', { n: Number(m[1]), target: 'land you control' })];
-  if (/^~ can't be blocked this turn$/.test(s)) return [C9('unblockSelf15')];
+  if (/^~ can't be blocked this (?:turn|combat)$/.test(s)) return [C9('unblockSelf15')];
   if ((m = /^Tap target (creature|permanent|artifact or creature)(?: an opponent controls)?\. (?:It|That (?:creature|permanent)) doesn't untap during its controller's next untap step$/.exec(s)))
     return [C9('tapFreeze14', { target: /an opponent controls/.test(s) ? `${m[1]} an opponent controls` : m[1] })];
   if ((m = /^Tap up to (two|three) target creatures\. Those creatures don't untap during their controller's next untap step$/.exec(s)))
@@ -4241,7 +4247,7 @@ function handleLine15(script: CardScript, l0: string, isSpell: boolean): boolean
   {
     // Ondata 18: "<descrizione> get +N/+N (and have …)" per creature descritte a parole, anche con "as long as …".
     const an = /^(?:[A-Z][a-z]+(?: [a-z]+)? — )?(?:As long as (.+?), )?(.+?) (?:get ([+-]\d+)\/([+-]\d+)(?: and (?:have|gain) (.+?))?|have (.+?))(?: as long as (.+))?$/.exec(l0.replace(/^Commander creatures you own /, 'Commander creatures you control '));
-    if (an && !/\b(target|~|enchanted|equipped|this turn|until)\b/.test(an[2]) && !/^(?:Other )?Creatures you control$/.test(an[2]) && !/power|toughness/.test(an[2])) {
+    if (an && !/\b(target|~|enchanted|equipped|this turn|until)\b/.test(an[2]) && (!/^(?:Other )?Creatures you control$/.test(an[2]) || (/ have "~ [^"]+"$/.test(l0) && !an[3])) && !/power|toughness/.test(an[2].replace(/ with (?:power|toughness) \d+ or (?:greater|less)$/, ''))) {
       const sp = single16(an[2].replace(/^All (?:other )?/, (x) => (/other/.test(x) ? 'other ' : '')).replace(/^Other /, 'other ').replace(/^(\w+) tokens\b/, (_x: string, w: string) => `token ${w.toLowerCase()}s`).replace(/^(Creatures?|Artifacts?|Enchantments?|Lands?|Nontoken|Tokens?|Legendary|White|Blue|Black|Red|Green|Attacking|Blocking|Tapped|Untapped|Multicolored|Monocolored|Colorless|Noncreature|Nonland|Nonartifact)\b/, (c) => c.toLowerCase()));
       const kw = an[5] ?? an[6];
       const kws = kw ? parseKeywordList(kw) : [];
@@ -5471,6 +5477,12 @@ export function cnt19(c0: string): { c: string; mul: number; plus: number } | un
     }
     if (c === 'that player\'s life total' || c === 'their life total') return { c: 'thp20|life19', mul, plus };
   }
+  if ((m = /^your devotion to (white|blue|black|red|green)(?: and (white|blue|black|red|green))?$/.exec(c))) {
+    const L: Record<string, string> = { white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' };
+    return { c: `dev20|${[m[1], m[2]].filter(Boolean).map((x) => L[x!]).join(',')}`, mul, plus };
+  }
+  if (c === "~'s power") return { c: 'selfPow19', mul, plus };
+  if (c === "~'s toughness") return { c: 'selfTgh19', mul, plus };
   if (/^(?:the number of )?creatures? that died this turn$/.test(c)) return { c: 'died20', mul, plus };
   if (c === 'the greatest power among creatures you control') return { c: 'gpow20', mul, plus };
   if (c === 'the greatest toughness among creatures you control') return { c: 'gtgh20', mul, plus };
