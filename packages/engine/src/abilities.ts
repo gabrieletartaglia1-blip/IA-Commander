@@ -160,6 +160,8 @@ export interface Cost17 {
 export interface EquipBonus {
   /** Ondata 11: protezione da questi colori (lettere). */
   prot11?: string;
+  /** Ondata 21: forza e costituzione base della creatura incantata. */
+  base21?: [number, number];
   /** Ondata 10: protezione temporanea da questi colori. */
   prot10?: Color[];
   power: number;
@@ -2975,6 +2977,7 @@ function handleLine9(script: CardScript, l0: string, isSpell: boolean): boolean 
   }
   if ((m = /^~ can't block or be blocked by non-([A-Z][a-z]+) creatures$/.exec(l0))) { (script.x11 ??= {}).blkNon21 = m[1]; return true; }
   if ((m = /^~ can't block creatures with power (\d+) or (greater|less)$/.exec(l0))) { (script.x11 ??= {}).blkPow21 = `${m[1]}|${m[2]}`; return true; }
+  if ((m = /^Enchanted creature has base power and toughness (\d+)\/(\d+)$/.exec(l0))) { script.equipBonus = { ...(script.equipBonus ?? { power: 0, toughness: 0, keywords: [] }), base21: [Number(m[1]), Number(m[2])] }; return true; }
   if (/^(?:Enchanted|Equipped) creature has protection from the chosen color$/.test(l0) && !script.equipBonus) { script.equipBonus = { power: 0, toughness: 0, keywords: [], prot11: '*' }; return true; }
   {
     const td = /^(Each creature you control|Each creature|During your turn, each creature|Each creature you control with toughness greater than its power|~|Each creature you control with defender) assigns combat damage equal to its toughness rather than its power$/.exec(l0);
@@ -5325,12 +5328,12 @@ export function parseEffect17(s: string): Effect[] | undefined {
     if (sp) return [C9('massDo18', { s: JSON.stringify({ v: m[2] === 'block' ? 'noBlock' : 'noAttack', spec: sp }) })];
   }
   if ((m = /^Double target (.+?)'s power and toughness until end of turn$/.exec(s)) && (f = filterFrom(m[1]))) return [C9('doublePT18', { target: f })];
-  if ((m = new RegExp(`^(Tap|Untap|Destroy|Exile|Return) (up to )?(?:${NUM_RE}|(one|two|three) or (two|three|four)) (?:other )?target (.+?)( to (?:their|its) owners?'s? hands?)?$`).exec(s))) {
-    const v = m[1] === 'Return' ? (m[7] ? 'bounce' : '') : m[1].toLowerCase();
-    const n = m[3] ? num(m[3]) : num(m[5]);
-    const sp = m[6].replace(/\b(creatures|artifacts|enchantments|lands|planeswalkers|permanents)\b/g, (x) => x.slice(0, -1)).replace(/ and\/or /g, ' or ');
+  if ((m = new RegExp(`^(Tap|Untap|Destroy|Exile|Return) (up to )?(?:${NUM_RE}|(one|two|three) or (two|three|four)|(X)) (?:other )?target (.+?)( to (?:their|its) owners?'s? hands?)?$`).exec(s))) {
+    const v = m[1] === 'Return' ? (m[8] ? 'bounce' : '') : m[1].toLowerCase();
+    const n = m[6] ? X_N : m[3] ? num(m[3]) : num(m[5]);
+    const sp = m[7].replace(/\b(creatures|artifacts|enchantments|lands|planeswalkers|permanents)\b/g, (x) => x.slice(0, -1)).replace(/ and\/or /g, ' or ');
     const f = filterFrom(sp);
-    if (v && f && n > 1 && (m[1] !== 'Return' || m[7])) return [C9('multiT18', { s: JSON.stringify({ v, n, f, upTo: !!m[2] || !!m[4] }) })];
+    if (v && f && (n > 1 || n === X_N) && (m[1] !== 'Return' || m[8])) return [C9('multiT18', { s: JSON.stringify({ v, n, f, upTo: !!m[2] || !!m[4] }) })];
   }
   if ((m = /^(?:~|It) deals damage equal to its power to (any target|target (.+)|that creature)$/.exec(s))) {
     if (m[1] === 'that creature') return [C9('powDmg18')];
@@ -6373,6 +6376,12 @@ function parse19b(s: string): Effect[] | undefined {
     if (!sp || spec16Ok(sp)) return [C9('copy20', { target: 'spell', s: JSON.stringify({ sp, you: / you control/.test(s), n: m[3] ? 2 : 1, ...(m[2] && { mv: Number(m[2]) }) }) })];
   }
   if (s === 'End the turn') return [C9('endTurn21')];
+  if ((m = /^(?:(you may) )?[Ff]lip (?:it|~)$/.exec(s))) return [C9('flip21', { n: m[1] ? 1 : 0 })];
+  if (/^(?:You may )?[Rr]eturn ~ from your graveyard to the battlefield attached to that creature$/.test(s)) return [C9('graveSelf17', { m: 3 })];
+  if ((m = /^Create an? (Cursed|Monster|Royal|Sorcerer|Wicked|Young Hero|Virtuous) Role token attached to (?:(up to one|another) )?target (.+)$/.exec(s))) {
+    const f = filterFrom(m[2] === 'another' ? `another ${m[3]}` : m[3]);
+    if (f) return [C9('role21', { target: f, s: m[1], ...(m[2] === 'up to one' && { optional: true }) })];
+  }
   if ((m = /^[Cc]ounter that spell or ability(?: unless its controller pays \{(\d+)\})?$/.exec(s))) return [C9('ward21', { n: m[1] ? Number(m[1]) : 0, m: m[1] ? 1 : 0 })];
   // Ondata 21: "Copy target activated or triggered ability you control [from a creature source]."
   if ((m = /^Copy target (activated or triggered|triggered|activated) ability you control(?: from an? (colorless|creature|artifact) source)?(?:\. You may choose new targets for the copy)?$/.exec(s))) {

@@ -75,15 +75,17 @@ export function toughness(p: Permanent): number {
 }
 function powerRaw17(p: Permanent): number {
   const a = p.obj.x11?.anim17 as Anim17 | undefined;
-  if (a && !p.x11?.base17) return (p.counters ?? 0) + (p.bonus?.power ?? 0) + a.p;
-  if (p.x11?.base17) return (p.counters ?? 0) + (p.bonus?.power ?? 0) + p.x11.base17.p;
+  const b17 = p.x11?.base17 ?? p.x11?.base21;
+  if (a && !b17) return (p.counters ?? 0) + (p.bonus?.power ?? 0) + a.p;
+  if (b17) return (p.counters ?? 0) + (p.bonus?.power ?? 0) + b17.p;
   const base = p.obj.token ? p.obj.token.power : p.dyn?.power ?? activeTierPT(p.obj)?.power ?? pt(p.obj.card.faces?.[0]?.power ?? p.obj.card.power);
   return (p.counters ?? 0) + (p.bonus?.power ?? 0) + base;
 }
 function toughRaw17(p: Permanent): number {
   const a = p.obj.x11?.anim17 as Anim17 | undefined;
-  if (a && !p.x11?.base17) return (p.counters ?? 0) + (p.bonus?.toughness ?? 0) + a.t;
-  if (p.x11?.base17) return (p.counters ?? 0) + (p.bonus?.toughness ?? 0) + p.x11.base17.t;
+  const b17 = p.x11?.base17 ?? p.x11?.base21;
+  if (a && !b17) return (p.counters ?? 0) + (p.bonus?.toughness ?? 0) + a.t;
+  if (b17) return (p.counters ?? 0) + (p.bonus?.toughness ?? 0) + b17.t;
   const base = p.obj.token ? p.obj.token.toughness : p.dyn?.toughness ?? activeTierPT(p.obj)?.toughness ?? pt(p.obj.card.faces?.[0]?.toughness ?? p.obj.card.toughness);
   return (p.counters ?? 0) + (p.bonus?.toughness ?? 0) + base;
 }
@@ -3244,6 +3246,13 @@ export function refreshAttachments(state: GameState) {
       perm.controller = perm.stolenFrom;
       perm.stolenFrom = undefined;
     }
+  }
+  // Ondata 21: aure che fissano forza e costituzione base (Ruolo Maledetto).
+  for (const perm of state.battlefield) if (perm.x11?.base21) delete perm.x11.base21;
+  for (const a of state.battlefield) {
+    const b21 = a.attachedTo !== undefined ? scriptFor(a.obj.card).equipBonus?.base21 : undefined;
+    const host = b21 ? findPerm(state, a.attachedTo!) : undefined;
+    if (host && b21) (host.x11 ??= {}).base21 = { p: b21[0], t: b21[1] };
   }
   const bonus = new Map<number, EquipBonus>();
   const add = (id: number, b: EquipBonus) => {
@@ -13264,6 +13273,17 @@ function resolveC17(state: GameState, player: PlayerId, source: CardObject, e: E
       const owner = state.players[source.owner];
       const i = owner.graveyard.indexOf(source);
       if (i < 0) return true;
+      if (e.m === 3) {
+        // Ondata 21: torna attaccata alla creatura dell'innesco.
+        const host = item?.subject !== undefined ? findPerm(state, item.subject) : undefined;
+        if (!host) return true;
+        if (state.players[player].isHuman) {
+          askOpt10(state, player, source, { why: 'attachBack21', options: ['No', `Sì, su ${nm(state, host.obj)}`], min: 1, max: 1, ai: [1], ids: [host.obj.id] }, `riporti ${source.card.name} sul campo attaccata a ${nm(state, host.obj)}?`);
+          return true;
+        }
+        if (host.controller === player) attachBack21(state, player, source, host.obj.id);
+        return true;
+      }
       owner.graveyard.splice(i, 1);
       if (e.m === 0) {
         owner.hand.push(source);
@@ -13614,6 +13634,39 @@ function ward21Do(state: GameState, it: StackItem, payIt: boolean, n: number) {
   counterItem(state, it);
 }
 
+const ROLES21: Record<string, [string, string]> = {
+  Cursed: ['Maledetto', 'Enchanted creature has base power and toughness 1/1.'],
+  Monster: ['Mostro', 'Enchanted creature gets +1/+1 and has trample.'],
+  Royal: ['Regale', 'Enchanted creature gets +1/+1 and has ward {1}.'],
+  Sorcerer: ['Stregone', 'Enchanted creature gets +1/+1 and has "Whenever this creature attacks, scry 1."'],
+  Wicked: ['Malvagio', 'Enchanted creature gets +1/+1.\nWhen this Aura is put into a graveyard from the battlefield, each opponent loses 1 life.'],
+  'Young Hero': ['Giovane Eroe', 'Enchanted creature has "Whenever this creature attacks, if its toughness is 3 or less, put a +1/+1 counter on it."'],
+  Virtuous: ['Virtuoso', 'Enchanted creature gets +1/+1 for each enchantment you control.'],
+};
+
+function attachBack21(state: GameState, player: PlayerId, source: CardObject, hostId: number) {
+  const owner = state.players[source.owner];
+  const host = findPerm(state, hostId);
+  const i = owner.graveyard.indexOf(source);
+  if (!host || i < 0) return;
+  owner.graveyard.splice(i, 1);
+  const x = enterBattlefield(state, source, player);
+  x.attachedTo = host.obj.id;
+  refreshAttachments(state);
+  log(state, `${source.card.name} torna sul campo attaccata a ${nm(state, host.obj)}.`, player);
+}
+
+function flip21(state: GameState, x: Permanent) {
+  const c = x.obj.card;
+  const f = c.faces?.[1];
+  if (!f || x.obj.front) return;
+  const was = c.name;
+  x.obj.front = c;
+  x.obj.card = { ...c, id: `${c.id}-flip21`, name: f.name, typeLine: f.typeLine, oracleText: f.oracleText, power: f.power, toughness: f.toughness, faces: undefined, layout: 'normal' } as Card;
+  log(state, `${was} si capovolge: ora è ${f.name}.`, x.controller);
+  refreshAttachments(state);
+}
+
 function recover21(state: GameState, player: PlayerId, source: CardObject, payIt: boolean) {
   const q = state.players[source.owner];
   const i = q.graveyard.indexOf(source);
@@ -13811,6 +13864,8 @@ function resolveC18(state: GameState, player: PlayerId, source: CardObject, e: E
       return true;
     }
     case 'multiT18': {
+      if (d.n === X_N) d.n = source.xPaid ?? 0;
+      if (!d.n) return true;
       const harm = d.v !== 'untap' && d.v !== 'ctr' && !(d.v === 'pump' && d.p >= 0);
       const cs = state.battlefield.filter((x) => matchesFilter(x, d.f, player) && !hasKw(x.obj, 'shroud') && !(hasKw(x.obj, 'hexproof') && x.controller !== player) && ((d.v !== 'tap' && d.v !== 'tapStun') || !x.tapped) && (d.v !== 'untap' || x.tapped));
       if (!cs.length) return true;
@@ -14469,7 +14524,7 @@ function targeted18(state: GameState, item: StackItem, targets: TargetRef[]) {
     if (x.kind !== 'perm') continue;
     const y = findPerm(state, x.id);
     if (!y || y.controller === item.controller || y.obj.faceDown) continue;
-    const w = ward21(y.obj);
+    const w = ward21(y.obj) ?? state.battlefield.filter((a) => a.attachedTo === y.obj.id).map((a) => /has ward \{(\d+)\}/.exec(a.obj.card.oracleText ?? '')).filter(Boolean).map((m) => ({ n: Number(m![1]) }) as { n: number; life?: boolean })[0];
     if (!w) continue;
     state.stack.push({ id: state.nextId++, kind: 'trigger', source: y.obj, controller: y.controller, effects: [{ kind: 'c9', id: 'ward21', n: w.n, m: w.life ? 2 : 1 } as Effect], text: 'Ward', subject: y.obj.id, subjectPlayer: item.controller, tgtItem21: item.id });
     log(state, `Si innesca Ward di ${nm(state, y.obj)}.`, y.controller);
@@ -14954,6 +15009,15 @@ function resolveOpt19(state: GameState, player: PlayerId, c: Choice & { kind: 'o
   if (c.why === 'ward21') {
     const it = state.stack.find((x) => x.id === ids[0]);
     if (it) ward21Do(state, it, picks[0] === 1, Number(c.n ?? 0));
+    return true;
+  }
+  if (c.why === 'attachBack21' && src) {
+    if (picks[0] === 1) attachBack21(state, player, src, ids[0]);
+    return true;
+  }
+  if (c.why === 'flip21' && src) {
+    const x = findPerm(state, src.id);
+    if (x && picks[0] === 1) flip21(state, x);
     return true;
   }
   if (c.why === 'ctlEach21') {
@@ -15736,6 +15800,31 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
         return true;
       }
       ward21Do(state, it, can, e.m === 2 ? -n : n);
+      return true;
+    }
+    case 'role21': {
+      // Pedina Ruolo: Aura attaccata alla creatura bersaglio; i Ruoli più vecchi dello stesso giocatore su quella creatura vanno nel cimitero.
+      const host = target?.kind === 'perm' ? findPerm(state, target.id) : undefined;
+      if (!host) return true;
+      const r = ROLES21[String(e.s)];
+      if (!r) return true;
+      const card = { id: `token-role-${e.s}`, name: `Ruolo ${r[0]}`, manaCost: '', cmc: 0, typeLine: 'Token Enchantment — Aura Role', oracleText: `Enchant creature\n${r[1]}`, colors: [], colorIdentity: [], keywords: [], layout: 'token', legality: 'legal', firstReleased: '' } as Card;
+      for (const old of state.battlefield.filter((x) => x.attachedTo === host.obj.id && x.controller === player && /\bRole\b/.test(typeLine(x.obj)))) removePermanent(state, old, 'graveyard');
+      const x = enterBattlefield(state, { id: state.nextId++, card, owner: player, isCommander: false, isToken: true }, player);
+      x.attachedTo = host.obj.id;
+      refreshAttachments(state);
+      log(state, `${state.players[player].name} crea un Ruolo ${r[0]} su ${nm(state, host.obj)}.`, player);
+      return true;
+    }
+    case 'flip21': {
+      // Carte "flip" di Kamigawa: la carta si capovolge sulla seconda metà.
+      const x = findPerm(state, source.id);
+      if (!x || x.obj.front || x.obj.card.layout !== 'flip' || !x.obj.card.faces?.[1]) return true;
+      if (e.n && state.players[player].isHuman) {
+        askOpt10(state, player, source, { why: 'flip21', options: ['No', 'Sì, capovolgila'], min: 1, max: 1, ai: [1] }, `capovolgi ${nm(state, source)}?`);
+        return true;
+      }
+      flip21(state, x);
       return true;
     }
     case 'coin21': {

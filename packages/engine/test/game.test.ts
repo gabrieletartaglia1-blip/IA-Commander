@@ -3763,5 +3763,25 @@ describe('ondata 19', () => {
     resolveAll(g4);
     expect(findPerm(g4, wd.id)).toBeTruthy();
     expect(g4.players[0].graveyard).toContain(bolt);
+    // Ruoli: il nuovo sostituisce il vecchio; Maledetto fissa 1/1.
+    const g5 = emptyGame();
+    const ogre = onField(g5, card({ name: 'Ogre', typeLine: 'Creature — Ogre', oracleText: '', power: '4', toughness: '4' }), 0);
+    for (const txt of ['Create a Monster Role token attached to target creature.', 'Create a Cursed Role token attached to target creature.']) {
+      const sp = { id: g5.nextId++, card: card({ name: `Ruolo ${txt.length}`, typeLine: 'Sorcery', manaCost: '{0}', cmc: 0, oracleText: txt }), owner: 0, isCommander: false };
+      g5.players[0].hand.push(sp);
+      perform(g5, 0, { type: 'cast', card: sp.id, targets: [{ kind: 'perm', id: ogre.id }] });
+      resolveAll(g5);
+    }
+    expect(g5.battlefield.filter((x) => x.attachedTo === ogre.id)).toHaveLength(1);
+    expect(power(findPerm(g5, ogre.id)!)).toBe(1);
+    // Carte flip: si capovolge quando infligge danno a un avversario.
+    const g6 = emptyGame();
+    const f0 = { name: 'Corridore', manaCost: '{1}{R}', typeLine: 'Creature — Goblin', oracleText: 'Whenever ~ deals damage to an opponent, flip it.', power: '1', toughness: '1' };
+    const f1 = { name: 'Vulcanico', manaCost: '', typeLine: 'Legendary Creature — Goblin', oracleText: 'Protection from red', power: '2', toughness: '1' };
+    const fl = onField(g6, card({ ...f0, name: 'Corridore // Vulcanico', layout: 'flip', faces: [f0, f1] as never }), 0);
+    dealDamage(g6, fl, { kind: 'player', id: 1 }, 1);
+    resolveAll(g6);
+    expect(findPerm(g6, fl.id)!.obj.card.name).toBe('Vulcanico');
+    expect(power(findPerm(g6, fl.id)!)).toBe(2);
   });
 });
