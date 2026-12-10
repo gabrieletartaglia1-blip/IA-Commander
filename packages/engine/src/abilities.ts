@@ -1025,6 +1025,8 @@ export interface FilterSpec {
   powLe22?: string;
   /** Ondata 22: descrizione per castSpec16 quando i campi non bastano. */
   cs22?: string;
+  /** Ondata 22: "you own". */
+  own22?: boolean;
   toughMin17?: number;
   toughMax17?: number;
   mvMin?: number;
@@ -1081,6 +1083,7 @@ function filterSpec0(f: string): FilterSpec | undefined {
   take(/ other than ~$/, () => (spec.other = true));
   take(/ that was dealt damage this turn$/, () => (spec.damaged17 = true));
   take(/ defending player controls$/, () => (spec.who = 'defending17'));
+  take(/ you own$/, () => (spec.own22 = true));
   take(/ (an opponent controls|your opponents control|you control|you don't control)$/, (x) => (spec.who = x[1] === 'you control' ? 'you' : x[1] === "you don't control" ? 'notYou' : 'opponent'));
   take(/,? or creature with flying$/, () => (spec.flyingCreature = true));
   take(/^(?:another|other) (?=(?:tapped|untapped|attacking|blocking) )/, () => (spec.other = true));
@@ -6127,6 +6130,8 @@ export function cnt19(c0: string): { c: string; mul: number; plus: number } | un
   if (/^(?:the number of )?creatures? that died this turn$/.test(c)) return { c: 'died20', mul, plus };
   if (c === 'the greatest power among creatures you control') return { c: 'gpow20', mul, plus };
   if (c === 'the greatest toughness among creatures you control') return { c: 'gtgh20', mul, plus };
+  if (c === 'the greatest toughness among other creatures you control') return { c: 'gtghO22', mul, plus };
+  if (c === 'the greatest power among other creatures you control') return { c: 'gpowO22', mul, plus };
   if (c === 'the total power of creatures you control') return { c: 'tpow20', mul, plus };
   if (c === 'the total toughness of creatures you control') return { c: 'ttgh20', mul, plus };
   if (c === 'the number of differently named lands you control') return { c: 'dnl20', mul, plus };
@@ -6688,6 +6693,15 @@ function parse19b(s: string): Effect[] | undefined {
   }
   if (s === 'End the turn') return [C9('endTurn21')];
   if (/^You may choose new targets for the cop(?:y|ies)$/.test(s)) return [C9('none20')];
+  if ((m = /^All creatures gain (.+?) until end of turn$/.exec(s)) && kwList(m[1])) return [{ kind: 'pump', power: 0, toughness: 0, keywords: kwList(m[1])!, all: true } as Effect];
+  if (/^Destroy that (?:planeswalker|artifact|enchantment|land|permanent|token)$/.test(s)) return [C9('subj17', { s: 'destroy', m: 0 })];
+  if (/^Destroy all (?:Equipment|Auras) attached to (?:that creature|it|~)$/.test(s)) return [C9('dAtt22', { s: /Aura/.test(s) ? 'Aura' : 'Equipment', m: /~$/.test(s) ? 1 : 0 })];
+  if ((m = /^Tap ~ unless you pay (?:(\d+) life|\{(\d+)\})$/.exec(s))) return [C9('pun22', { s: m[1] ? `life:${m[1]}` : `mana:${m[2]}`, inner: [C9('tapSelf22')], m: 3 })];
+  if ((m = /^(?:Sacrifice ~|Return ~ to its owner's hand|Exile ~) unless you pay (?:(\d+) life|\{(\d+)\})$/.exec(s))) { const inner = parseEffectSentence(s.split(' unless ')[0]); if (inner) return [C9('pun22', { s: m[1] ? `life:${m[1]}` : `mana:${m[2]}`, inner, m: 3 })]; }
+  if ((m = /^Tap all (lands|creatures|permanents|artifacts|nonland permanents) target (player|opponent) controls$/.exec(s))) return [C9('tapAllT22', { s: m[1].replace(/s$/, ''), target: m[2] as 'player' })];
+  if ((m = /^Remove target (attacking or blocking|attacking|blocking) creature from combat$/.exec(s))) return [C9('unCombat22', { m: 1, target: `${m[1]} creature` as PermanentFilter })];
+  if ((m = /^Each creature you control named ~ gets ([+-]\d+)\/([+-]\d+) until end of turn$/.exec(s))) return [C9('named22', { n: Number(m[1]), m: Number(m[2]) })];
+  if ((m = /^(Its controller|Defending player|That player|Target player) may draw (a|two|three) cards?$/.exec(s))) return [C9('mayDraw22', { n: num(m[2]), m: m[1] === 'Target player' ? 0 : 1, ...(m[1] === 'Target player' && { target: 'player' }) })];
   // Ondata 22: più pedine diverse ("Create a 1/1 … token and a 2/2 … token", "Create a Food token or a Treasure token").
   if (/^Create .+ tokens?(?: with .+)?$/.test(s) && / (?:and|or) (?:a|an|one|two|three|four|five|X|\d+) /.test(s)) {
     const body = s.slice(7);

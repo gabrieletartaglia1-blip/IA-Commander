@@ -942,7 +942,7 @@ function evalCount(state: GameState, player: PlayerId, c: string): number {
     const me = SRC17 ? findPerm(state, SRC17.id) : undefined;
     const lki = SRC17 ? LKI18.get(SRC17.id) : undefined;
     const mineCr = () => state.battlefield.filter((x) => x.controller === player && isCreature(x.obj));
-    const n = d.c.startsWith('dev20|') ? d.c.slice(6).split(',').reduce((t: number, k: string) => t + devotionTo(state, player, k), 0) : d.c.startsWith('atk20|') ? state.battlefield.filter((x) => isCreature(x.obj) && castSpec16(x.obj, d.c.slice(6))).length : d.c === 'gtgh20' ? Math.max(0, ...mineCr().map(toughness)) : d.c === 'tpow20' ? mineCr().reduce((t, x) => t + Math.max(0, power(x)), 0) : d.c === 'ttgh20' ? mineCr().reduce((t, x) => t + Math.max(0, toughness(x)), 0) : d.c === 'dnl20' ? new Set(state.battlefield.filter((x) => x.controller === player && isLand(x.obj)).map((x) => x.obj.card.name)).size : d.c.startsWith('mv20|') ? mv20(state, player, d.c.slice(5)) : d.c === 'died20' ? (st11(state).diedTurn16 === state.turn ? Number(st11(state).diedN20 ?? 0) : 0) : d.c === 'gpow20' ? Math.max(0, ...state.battlefield.filter((x) => x.controller === player && isCreature(x.obj)).map(power)) : d.c === 'selfPow19' ? (me ? power(me) : lki?.p ?? 0) : d.c === 'selfTgh19' ? (me ? toughness(me) : lki?.t ?? 0) : d.c === 'life19' ? Math.max(0, p.life) : d.c === 'hands19' ? state.players.reduce((t, q) => t + q.hand.length, 0) : /^(?:nply22|start22|gmv22|selfCtr22|cmdCast22|gyTypes22|drawn22)$/.test(d.c) ? count22(state, player, d.c, me) : d.c.startsWith('obj21|') || d.c.startsWith('sac21|') || /^(?:gain21|dom21|party21|cols21|desc21)$/.test(d.c) ? count21(state, player, d.c) : evalCount17(state, player, d.c);
+    const n = d.c.startsWith('dev20|') ? d.c.slice(6).split(',').reduce((t: number, k: string) => t + devotionTo(state, player, k), 0) : d.c.startsWith('atk20|') ? state.battlefield.filter((x) => isCreature(x.obj) && castSpec16(x.obj, d.c.slice(6))).length : d.c === 'gtgh20' ? Math.max(0, ...mineCr().map(toughness)) : d.c === 'tpow20' ? mineCr().reduce((t, x) => t + Math.max(0, power(x)), 0) : d.c === 'ttgh20' ? mineCr().reduce((t, x) => t + Math.max(0, toughness(x)), 0) : d.c === 'dnl20' ? new Set(state.battlefield.filter((x) => x.controller === player && isLand(x.obj)).map((x) => x.obj.card.name)).size : d.c.startsWith('mv20|') ? mv20(state, player, d.c.slice(5)) : d.c === 'died20' ? (st11(state).diedTurn16 === state.turn ? Number(st11(state).diedN20 ?? 0) : 0) : d.c === 'gpow20' ? Math.max(0, ...state.battlefield.filter((x) => x.controller === player && isCreature(x.obj)).map(power)) : d.c === 'selfPow19' ? (me ? power(me) : lki?.p ?? 0) : d.c === 'selfTgh19' ? (me ? toughness(me) : lki?.t ?? 0) : d.c === 'life19' ? Math.max(0, p.life) : d.c === 'hands19' ? state.players.reduce((t, q) => t + q.hand.length, 0) : /^(?:nply22|start22|gmv22|selfCtr22|cmdCast22|gyTypes22|drawn22|gtghO22|gpowO22)$/.test(d.c) ? count22(state, player, d.c, me) : d.c.startsWith('obj21|') || d.c.startsWith('sac21|') || /^(?:gain21|dom21|party21|cols21|desc21)$/.test(d.c) ? count21(state, player, d.c) : evalCount17(state, player, d.c);
     return Math.max(0, d.plus + d.mul * n);
   }
   m = /^(?:the number of )?(?:(green|white|blue|black|red) )?(\w+?)s? you control$/.exec(c);
@@ -1940,6 +1940,7 @@ export function specMatches(perm: Permanent, spec: FilterSpec | undefined, playe
   if (spec.colors19 && !spec.colors19.some((c) => colorsOf(o).includes(c as Color))) return false;
   if (spec.colored && !colorsOf(o).length) return false;
   if (spec.who === 'you' && perm.controller !== player) return false;
+  if (spec.own22 && o.owner !== player) return false;
   if ((spec.who === 'opponent' || spec.who === 'notYou') && perm.controller === player) return false;
   if (spec.who === 'defending17') {
     const a = source && ST11 ? ST11.attacks.find((y) => y.attacker === source.id) : undefined;
@@ -13984,7 +13985,8 @@ function pun22Next(state: GameState, ctl: PlayerId, source: CardObject, q: Playe
   }
   // L'IA paga se il costo è piccolo rispetto alla sua situazione (e non è lei a subire la scelta di sé stessa).
   const pl = state.players[q];
-  const worth = q === ctl ? false : a === 'mana' ? Number(b) <= 3 : a === 'life' ? pl.life > Number(b) * 3 + 5 : a === 'disc' ? pl.hand.length > 2 : state.battlefield.filter((x) => x.controller === q).length > 4;
+  const self = !!(JSON.parse(String(bag(source).pun22 ?? '{}')) as { self?: boolean }).self;
+  const worth = self ? (a === 'mana' ? Number(b) <= 3 : a === 'life' ? pl.life > Number(b) * 3 + 5 : false) : q === ctl ? false : a === 'mana' ? Number(b) <= 3 : a === 'life' ? pl.life > Number(b) * 3 + 5 : a === 'disc' ? pl.hand.length > 2 : state.battlefield.filter((x) => x.controller === q).length > 4;
   pun22Pay(state, ctl, q, source, worth);
 }
 function pun22Pay(state: GameState, ctl: PlayerId, q: PlayerId, source: CardObject, payIt: boolean) {
@@ -15687,6 +15689,10 @@ function resolveOpt19(state: GameState, player: PlayerId, c: Choice & { kind: 'o
     if (o) impulse10(state, player, [o]);
     return true;
   }
+  if (c.why === 'mayDraw22') {
+    if (picks[0] === 1) drawCards(state, player, Number(c.n ?? 1));
+    return true;
+  }
   if (c.why === 'chTok22' && src) {
     const inner = JSON.parse(String(src.x11?.chTok22 ?? '[]')) as Effect[];
     const e = inner[picks[0] ?? 0];
@@ -16736,12 +16742,41 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       askOpt10(state, player, source, { why: 'chTok22', options: parts.map((x) => x.replace(/^(?:a|an) /, '')), min: 1, max: 1, ai: [parts.findIndex((x) => /Treasure/.test(x)) >= 0 ? parts.findIndex((x) => /Treasure/.test(x)) : 0] }, 'quale pedina crei?');
       return true;
     }
+    case 'tapSelf22': { const me = findPerm(state, source.id); if (me) me.tapped = true; return true; }
+    case 'dAtt22': {
+      const me = findPerm(state, source.id);
+      const host = e.m === 1 ? me : target?.kind === 'perm' ? findPerm(state, target.id) : subj17(state, source, item, false);
+      if (!host) return true;
+      for (const x of state.battlefield.filter((y) => y.attachedTo === host.obj.id && hasSubtype(y.obj, String(e.s)))) destroy(state, x);
+      return true;
+    }
+    case 'twoDraw22': {
+      const ts = (item?.targets ?? []).filter((t) => t.kind === 'player');
+      for (const t of ts.length ? ts : target ? [target] : []) if (t.kind === 'player') drawCards(state, t.id, e.n ?? 1);
+      return true;
+    }
+    case 'tapAllT22': {
+      if (target?.kind !== 'player') return true;
+      for (const x of state.battlefield) if (x.controller === target.id && castSpec16(x.obj, String(e.s))) x.tapped = true;
+      log(state, `${state.players[player].name} TAPpa i permanenti di ${state.players[target.id].name}.`, player);
+      return true;
+    }
+    case 'named22': {
+      for (const x of state.battlefield) if (x.controller === player && isCreature(x.obj) && x.obj.card.name === source.card.name) addTemp(x, e.n ?? 0, e.m ?? 0, []);
+      return true;
+    }
+    case 'mayDraw22': {
+      const q = e.m === 0 ? (target?.kind === 'player' ? target.id : undefined) : item?.subjectPlayer ?? (LAST16?.kind === 'player' ? LAST16.id : target?.kind === 'perm' ? findPerm(state, target.id)?.controller : undefined);
+      if (q === undefined || state.players[q].lost) return true;
+      askOpt10(state, q, source, { why: 'mayDraw22', options: ['No', 'Pesca'], min: 1, max: 1, ai: [1], ids: [q], n: e.n ?? 1 }, `vuoi pescare ${(e.n ?? 1) === 1 ? 'una carta' : `${e.n} carte`}?`);
+      return true;
+    }
     case 'pun22': {
       // Chi può pagare: il bersaglio (o il suo controllore), il giocatore dell'evento, oppure (any player) ciascuno a turno.
       const tp = target?.kind === 'player' ? target.id : target?.kind === 'perm' ? findPerm(state, target.id)?.controller : target?.kind === 'stack' ? state.stack.find((i) => i.id === target.id)?.controller : undefined;
       const q0 = tp ?? item?.subjectPlayer ?? (LAST16?.kind === 'player' ? LAST16.id : undefined);
-      const payers: PlayerId[] = e.m === 1 ? [player, ...opponents(state, player).map((x) => x.id)] : q0 !== undefined ? [q0] : [];
-      bag(source).pun22 = JSON.stringify({ inner: e.inner ?? [], t: target ?? null, s: e.s, rest: payers.slice(1) });
+      const payers: PlayerId[] = e.m === 3 ? [player] : e.m === 1 ? [player, ...opponents(state, player).map((x) => x.id)] : q0 !== undefined ? [q0] : [];
+      bag(source).pun22 = JSON.stringify({ inner: e.inner ?? [], t: target ?? null, s: e.s, rest: payers.slice(1), self: e.m === 3 });
       pun22Next(state, player, source, payers[0]);
       return true;
     }
@@ -17660,6 +17695,7 @@ function count22(state: GameState, player: PlayerId, c: string, me: Permanent | 
   const p = state.players[player];
   if (c === 'nply22') return state.players.filter((q) => !q.lost).length;
   if (c === 'start22') return 40;
+  if (c === 'gtghO22' || c === 'gpowO22') return Math.max(0, ...state.battlefield.filter((x) => x.controller === player && isCreature(x.obj) && x !== me).map(c === 'gtghO22' ? toughness : power));
   if (c === 'gmv22') return Math.max(0, ...state.battlefield.filter((x) => x.controller === player).map((x) => cmcOf(x.obj)));
   if (c === 'selfCtr22') return me ? Math.abs(me.counters ?? 0) + (me.loyalty ?? 0) + (me.obj.charge ?? 0) + (me.age ?? 0) + (me.fade ?? 0) + (me.oil ?? 0) + Object.values(me.named ?? {}).reduce((t: number, n) => t + Math.max(0, Number(n) || 0), 0) : 0;
   if (c === 'cmdCast22') return Object.values(p.commanderCasts).reduce((t: number, n) => t + n, 0);
