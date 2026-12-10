@@ -562,7 +562,7 @@ export type Effect =
   /** Perdi punti vita pari al valore di mana dell'ultimo bersaglio. */
   | { kind: 'loseLifeMv' }
   /** Neutralizza una magia con filtro speciale (colore, valore di mana). */
-  | { kind: 'counterSpecial'; filter: string }
+  | { kind: 'counterSpecial'; filter: string; un22?: number }
   /** Effetto scritto per una carta (ondata 9): `id` + parametri numerici. */
   | { kind: 'c9'; id: string; n?: number; m?: number; target?: PermanentFilter | 'player' | 'opponent' | 'spell' | 'graveCard' | 'any'; s?: string; inner?: Effect[]; same?: boolean };
 
@@ -2138,7 +2138,7 @@ export function scriptFor(card: Card): CardScript {
     const al = /^(~|Equipped creature|Enchanted creature) (has|gets|can't|can|is|assigns) (.+?) as long as (.+?)\.?$/.exec(l);
     if (al && !/\bas long as\b/.test(al[3]) && !/,/.test(al[4]) && !lineOk20(card, l)) {
       const c = al[4].replace(/^it's\b/, al[1] === '~' ? '~ is' : `${al[1].toLowerCase()} is`).replace(/^it\b/, al[1] === '~' ? '~' : al[1].toLowerCase());
-      return [`As long as ${c}, ${al[1]} ${al[2]} ${al[3]}.`];
+      return [`As long as ${c}, ${al[1] === '~' ? '~' : al[1].toLowerCase()} ${al[2]} ${al[3]}.`];
     }
  // Ondata 21: "Whenever you cast an instant, sorcery, or Wizard spell," = "… an instant or sorcery or Wizard spell,".
     { const c3 = /^(Whenever (?:you cast|a player casts|an opponent casts) (?:a|an) )([a-zA-Z]+), ([a-zA-Z]+), or ([a-zA-Z]+) spell, (.+)$/.exec(l); if (c3) return [`${c3[1]}${c3[2]} or ${c3[3]} or ${c3[4]} spell, ${c3[5]}`]; }
@@ -6627,6 +6627,17 @@ function parse19b(s: string): Effect[] | undefined {
   }
   if (s === 'End the turn') return [C9('endTurn21')];
   if (/^You may choose new targets for the cop(?:y|ies)$/.test(s)) return [C9('none20')];
+  // Ondata 22: punitori generici ("~ deals 5 damage to target opponent unless that player sacrifices a creature of their choice").
+  if ((m = /^(.+?) unless (they|that player|its controller|any player) (?:pays? \{(\d+)\}|pays? (\d+) life|discards? (a|two) cards?|sacrifices? (?:a|an) (.+?)(?: of their choice)?)$/.exec(s)) && !/\bunless\b/.test(m[1]) && !/^Counter /.test(m[1])) {
+    const inner = parseEffectSentence(m[1].charAt(0).toUpperCase() + m[1].slice(1));
+    const sp = m[6] ? m[6].replace(/ or /g, ' or ') : undefined;
+    const ok = inner?.length && inner.filter((x) => (x as { target?: unknown }).target).length <= 1 && !inner.some((x) => x.kind === 'c9' && /unless|pun22/.test(String(x.id))) && (!sp || sp === 'creature' || sp === 'permanent' || spec16Ok(sp));
+    if (ok) {
+      const cost = m[3] ? `mana:${m[3]}` : m[4] ? `life:${m[4]}` : m[5] ? `disc:${m[5] === 'two' ? 2 : 1}` : `sac:${sp}`;
+      const tg = inner!.find((x) => (x as { target?: unknown }).target) as { target?: string } | undefined;
+      return [C9('pun22', { s: cost, inner: inner!, m: m[2] === 'any player' ? 1 : m[2] === 'its controller' ? 2 : 0, ...(tg?.target && { target: tg.target }) })];
+    }
+  }
   if (/^[Cc]ounter (?:that spell|the spell)$/.test(s)) return [C9('ctrCast22')];
   // Ondata 22.
   if ((m = /^(?:Then )?[Ii]f (?:it|~) has (two|three|four|five) or more \+1\/\+1 counters on (?:it|~), sacrifice ~$/.exec(s))) return [C9('ordeal22', { n: NUM[m[1]] })];
@@ -6841,9 +6852,9 @@ function parse19b(s: string): Effect[] | undefined {
   if ((m = /^Counter target (activated ability|triggered ability|activated or triggered ability|spell, activated ability, or triggered ability)$/.exec(s))) {
     return [{ kind: 'counterSpecial', filter: `ab19:${m[1].startsWith('spell') ? 'all' : m[1] === 'activated ability' ? 'act' : m[1] === 'triggered ability' ? 'trig' : 'both'}` }];
   }
-  if ((m = /^Counter target (?:([a-z, -]+?) )?spell(?: with mana value (\d+) or (less|greater))?(?: that targets (you|a player|you or a (?:creature|permanent) you control|a (?:creature|permanent|planeswalker|creature or planeswalker)(?: you control)?|(?:a )?(?:creature|permanent)s? you control))?( you don't control| cast from a graveyard| if it was kicked| if no mana was spent to cast it)?$/.exec(s)) && (m[1] || m[2] || m[4] || m[5])) {
+  if ((m = /^Counter target (?:([a-z, -]+?) )?spell(?: with mana value (\d+) or (less|greater))?(?: that targets (you|a player|you or a (?:creature|permanent) you control|a (?:creature|permanent|planeswalker|creature or planeswalker)(?: you control)?|(?:a )?(?:creature|permanent)s? you control))?( you don't control| cast from a graveyard| if it was kicked| if no mana was spent to cast it)?(?: unless its controller pays \{(\d+)\})?$/.exec(s)) && (m[1] || m[2] || m[4] || m[5])) {
     const sp = (m[1] ?? '').replace(/,? or /g, ' or ').replace(/, /g, ' or ');
-    if (!sp || spec16Ok(sp)) return [{ kind: 'counterSpecial', filter: `sp19:${JSON.stringify({ sp, mv: m[2] ? Number(m[2]) : undefined, cmp: m[3], tg: m[4]?.replace(/^a (?!player)/, ''), ...(m[5] && { x21: m[5].trim() }) })}` }];
+    if (!sp || spec16Ok(sp)) return [{ kind: 'counterSpecial', filter: `sp19:${JSON.stringify({ sp, mv: m[2] ? Number(m[2]) : undefined, cmp: m[3], tg: m[4]?.replace(/^a (?!player)/, ''), ...(m[5] && { x21: m[5].trim() }) })}`, ...(m[6] && { un22: Number(m[6]) }) } as Effect];
   }
   // Una X sola in "X damage / X life / X cards": il numero scelto al lancio.
   if ((m = /^(.*?)\bX( damage| life| cards?| \+1\/\+1 counters?)\b(.*)$/.exec(s)) && !/\bX\b/.test(m[1] + m[3])) {

@@ -3935,6 +3935,10 @@ function resolveEffects(state: GameState, player: PlayerId, source: CardObject, 
         if (isCreature(it.source) && state.uncounterable?.some((u) => u.player === it.controller && u.turn === state.turn)) break;
         if (e.unless) {
           const plan = planPayment(state, it.controller, { generic: e.unless, pips: [] });
+          if (plan && state.players[it.controller].isHuman) {
+            askOpt10(state, it.controller, source, { why: 'un22', options: ['Non pagare', `Paga {${e.unless}}`], min: 1, max: 1, ai: [1], ids: [it.id], n: e.unless }, `paghi {${e.unless}}? Altrimenti ${nm(state, it.source)} viene neutralizzata.`);
+            break;
+          }
           if (plan) {
             pay(state, it.controller, plan);
             log(state, `${state.players[it.controller].name} paga {${e.unless}}: ${nm(state, it.source)} non viene neutralizzata.`, it.controller);
@@ -5561,7 +5565,22 @@ function resolve9(state: GameState, player: PlayerId, source: CardObject, e: Eff
     case 'counterSpecial': {
       if (!legal()) return true;
       const it = state.stack.find((x) => x.id === (target as { id: number }).id);
-      if (it && !cantBeCountered(state, it)) counterItem(state, it);
+      if (it && !cantBeCountered(state, it)) {
+        if (e.un22) {
+          const q = state.players[it.controller];
+          const plan = planPayment(state, it.controller, { generic: e.un22, pips: [] });
+          if (plan && q.isHuman) {
+            askOpt10(state, it.controller, source, { why: 'un22', options: ['Non pagare', `Paga {${e.un22}}`], min: 1, max: 1, ai: [1], ids: [it.id], n: e.un22 }, `paghi {${e.un22}}? Altrimenti ${nm(state, it.source)} viene neutralizzata.`);
+            return true;
+          }
+          if (plan) {
+            pay(state, it.controller, plan);
+            log(state, `${q.name} paga {${e.un22}}: ${nm(state, it.source)} non viene neutralizzata.`, it.controller);
+            return true;
+          }
+        }
+        counterItem(state, it);
+      }
       return true;
     }
     case 'c9':
@@ -13938,6 +13957,48 @@ function unlessTxt21(k: string): string {
   const [a, b] = k.split(':');
   return a === 'sac' ? `sacrifichi un ${b === 'creature' ? 'creatura' : b === 'land' ? 'terra' : 'permanente'}` : a === 'life' ? `perdi ${b} punti vita` : a === 'dmg' ? `subisci ${b} danni` : 'scarti una carta';
 }
+/** Ondata 22: il punitore generico. q può pagare il costo; se nessuno paga, l'effetto avviene. */
+function pun22Can(state: GameState, q: PlayerId, k: string): boolean {
+  const pl = state.players[q];
+  if (!pl || pl.lost) return false;
+  const [a, b] = k.split(':');
+  if (a === 'mana') return !!planPayment(state, q, { generic: Number(b), pips: [] });
+  if (a === 'life') return pl.life >= Number(b);
+  if (a === 'disc') return pl.hand.length >= Number(b);
+  return state.battlefield.some((x) => x.controller === q && (b === 'permanent' || (b === 'creature' ? isCreature(x.obj) : castSpec16(x.obj, b))));
+}
+function pun22Next(state: GameState, ctl: PlayerId, source: CardObject, q: PlayerId | undefined) {
+  const d = JSON.parse(String(bag(source).pun22 ?? '{}')) as { inner: Effect[]; t: TargetRef | null; s: string; rest: PlayerId[] };
+  if (q === undefined || !pun22Can(state, q, d.s)) {
+    const nx = d.rest.shift();
+    bag(source).pun22 = JSON.stringify(d);
+    if (nx !== undefined) return pun22Next(state, ctl, source, nx);
+    resolveEffects(state, ctl, source, d.inner, d.t ? [d.t] : []);
+    return;
+  }
+  const [a, b] = d.s.split(':');
+  const txt = a === 'mana' ? `paga {${b}}` : a === 'life' ? `paga ${b} punti vita` : a === 'disc' ? `scarta ${b === '2' ? 'due carte' : 'una carta'}` : `sacrifica un permanente (${b})`;
+  if (state.players[q].isHuman) {
+    askOpt10(state, q, source, { why: 'pun22', options: ['Non pagare', txt.charAt(0).toUpperCase() + txt.slice(1)], min: 1, max: 1, ai: [1], ids: [ctl] }, `vuoi ${txt}? Altrimenti l'effetto avviene.`);
+    return;
+  }
+  // L'IA paga se il costo è piccolo rispetto alla sua situazione (e non è lei a subire la scelta di sé stessa).
+  const pl = state.players[q];
+  const worth = q === ctl ? false : a === 'mana' ? Number(b) <= 3 : a === 'life' ? pl.life > Number(b) * 3 + 5 : a === 'disc' ? pl.hand.length > 2 : state.battlefield.filter((x) => x.controller === q).length > 4;
+  pun22Pay(state, ctl, q, source, worth);
+}
+function pun22Pay(state: GameState, ctl: PlayerId, q: PlayerId, source: CardObject, payIt: boolean) {
+  const d = JSON.parse(String(bag(source).pun22 ?? '{}')) as { inner: Effect[]; t: TargetRef | null; s: string; rest: PlayerId[] };
+  if (!payIt) return pun22Next(state, ctl, source, undefined);
+  const pl = state.players[q];
+  const [a, b] = d.s.split(':');
+  if (a === 'mana') { const plan = planPayment(state, q, { generic: Number(b), pips: [] }); if (plan) pay(state, q, plan); log(state, `${pl.name} paga {${b}}.`, q); }
+  else if (a === 'life') { pl.life -= Number(b); log(state, `${pl.name} paga ${b} punti vita.`, q); lifeLost(state, q); }
+  else if (a === 'disc') {
+    if (pl.isHuman && pl.hand.length > Number(b)) pickCards11(state, q, source, 'discard18', [...pl.hand], `quali carte scarti? (${b})`, Number(b), Number(b));
+    else for (const o of [...pl.hand].sort((x, y) => cmcOf(x) - cmcOf(y)).slice(0, Number(b))) discardObj(state, q, o);
+  } else edictFor(state, q, 1, b, source);
+}
 /** Ondata 21: "… unless they pay {N}": q paga oppure subisce l'effetto. */
 function unlessDo21(state: GameState, ctl: PlayerId, q: PlayerId, source: CardObject, k: string, payIt: boolean, n: number) {
   const pl = state.players[q];
@@ -15606,6 +15667,18 @@ function resolveOpt19(state: GameState, player: PlayerId, c: Choice & { kind: 'o
     if (o) impulse10(state, player, [o]);
     return true;
   }
+  if (c.why === 'pun22' && src) {
+    pun22Pay(state, ids[0] ?? player, player, src, picks[0] === 1);
+    return true;
+  }
+  if (c.why === 'un22') {
+    const it = state.stack.find((x) => x.id === ids[0]);
+    if (!it) return true;
+    const plan = picks[0] === 1 ? planPayment(state, player, { generic: Number(c.n ?? 0), pips: [] }) : undefined;
+    if (plan) { pay(state, player, plan); log(state, `${state.players[player].name} paga {${c.n}}: ${nm(state, it.source)} non viene neutralizzata.`, player); }
+    else counterItem(state, it);
+    return true;
+  }
   if (c.why === 'twoDiff22') {
     const cols = ['W', 'U', 'B', 'R', 'G'] as Color[];
     const pairs: [Color, Color][] = [];
@@ -16625,6 +16698,15 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
         log(state, `${q.name} non può scartare e perde ${e.n ?? 1} punti vita.`, player);
       }
       return true;
+    case 'pun22': {
+      // Chi può pagare: il bersaglio (o il suo controllore), il giocatore dell'evento, oppure (any player) ciascuno a turno.
+      const tp = target?.kind === 'player' ? target.id : target?.kind === 'perm' ? findPerm(state, target.id)?.controller : target?.kind === 'stack' ? state.stack.find((i) => i.id === target.id)?.controller : undefined;
+      const q0 = tp ?? item?.subjectPlayer ?? (LAST16?.kind === 'player' ? LAST16.id : undefined);
+      const payers: PlayerId[] = e.m === 1 ? [player, ...opponents(state, player).map((x) => x.id)] : q0 !== undefined ? [q0] : [];
+      bag(source).pun22 = JSON.stringify({ inner: e.inner ?? [], t: target ?? null, s: e.s, rest: payers.slice(1) });
+      pun22Next(state, player, source, payers[0]);
+      return true;
+    }
     case 'repEmpty22': {
       const n = Number(bag(source).ce22 ?? 0);
       for (let i = 0; i < n; i++) resolveEffects(state, player, source, e.inner ?? [], target ? [target] : [], item);

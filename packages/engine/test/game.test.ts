@@ -3963,4 +3963,34 @@ describe('ondata 19', () => {
     expect(g5.battlefield.some((x) => x.obj.card.name === 'Orsone')).toBe(true);
     expect(g5.players[0].library.length).toBe(libN - 1);
   });
+
+  it('ondata 22: punitori, sconti per tipo, neutralizza quella magia', () => {
+    // Punitore: 5 danni all'avversario a meno che sacrifichi una creatura (l'IA senza creature subisce).
+    const g = emptyGame();
+    const pu = { id: g.nextId++, card: card({ name: 'Punitore', typeLine: 'Sorcery', manaCost: '{0}', cmc: 0, oracleText: '~ deals 5 damage to target opponent unless that player sacrifices a creature of their choice.' }), owner: 0, isCommander: false };
+    expect(scriptFor(pu.card).unsupported).toEqual([]);
+    g.players[0].hand.push(pu);
+    const life = g.players[1].life;
+    perform(g, 0, { type: 'cast', card: pu.id, targets: [{ kind: 'player', id: 1 }] });
+    resolveAll(g);
+    expect(g.players[1].life).toBe(life - 5);
+    // Sconto sulle magie Dinosauro.
+    const g2 = emptyGame();
+    onField(g2, card({ name: 'Richiamo', typeLine: 'Creature — Human', oracleText: 'Dinosaur spells you cast cost {1} less to cast.', power: '1', toughness: '1' }), 0);
+    onField(g2, c('Forest'), 0);
+    const dino = { id: g2.nextId++, card: card({ name: 'Dino', typeLine: 'Creature — Dinosaur', manaCost: '{1}{G}', cmc: 2, oracleText: '', power: '3', toughness: '3' }), owner: 0, isCommander: false };
+    g2.players[0].hand.push(dino);
+    perform(g2, 0, { type: 'cast', card: dino.id, targets: [] });
+    resolveAll(g2);
+    expect(findPerm(g2, dino.id)).toBeDefined();
+    // "Whenever an opponent casts a creature spell, counter that spell."
+    const g3 = emptyGame();
+    onField(g3, card({ name: 'Guardiano', typeLine: 'Enchantment', oracleText: 'Whenever an opponent casts a creature spell, counter that spell.' }), 1);
+    const bear = { id: g3.nextId++, card: card({ name: 'Orsetto', typeLine: 'Creature — Bear', manaCost: '{0}', cmc: 0, oracleText: '', power: '2', toughness: '2' }), owner: 0, isCommander: false };
+    g3.players[0].hand.push(bear);
+    perform(g3, 0, { type: 'cast', card: bear.id, targets: [] });
+    resolveAll(g3);
+    expect(findPerm(g3, bear.id)).toBeUndefined();
+    expect(g3.players[0].graveyard.some((o) => o.id === bear.id)).toBe(true);
+  });
 });
