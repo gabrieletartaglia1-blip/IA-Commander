@@ -1946,6 +1946,7 @@ export function specMatches(perm: Permanent, spec: FilterSpec | undefined, playe
     if (a ? perm.controller !== a.defender : perm.controller === player) return false;
   }
   if (spec.damaged17 && !(perm.damage > 0)) return false;
+  if (spec.cs22 && !castSpec16(o, spec.cs22)) return false;
   if (spec.powLe22 && ST11 && (!isCreature(o) || power(perm) > evalCount(ST11, player, spec.powLe22))) return false;
   const mv = cmcOf(o);
   if (spec.mvMin !== undefined && mv < spec.mvMin) return false;

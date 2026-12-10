@@ -1014,6 +1014,8 @@ export interface FilterSpec {
   damaged17?: boolean;
   /** Ondata 22: "with power less than or equal to <quantità>" (c19:…). */
   powLe22?: string;
+  /** Ondata 22: descrizione per castSpec16 quando i campi non bastano. */
+  cs22?: string;
   toughMin17?: number;
   toughMax17?: number;
   mvMin?: number;
@@ -1049,6 +1051,9 @@ const PERM_TYPES = ['creature', 'artifact', 'enchantment', 'planeswalker', 'land
 export function filterSpec(f: string): FilterSpec | undefined {
   const hit = SPEC_CACHE.get(f);
   if (hit !== undefined) return hit ?? undefined;
+  return filterSpec0(f);
+}
+function filterSpec0(f: string): FilterSpec | undefined {
   const spec: FilterSpec = { types: [], notTypes: [] };
   let s = f.trim();
   let m: RegExpExecArray | null;
@@ -1132,8 +1137,11 @@ export function filterSpec(f: string): FilterSpec | undefined {
       spec.types = ['permanent'];
       spec.alts19 = parts;
     } else {
-      if (!parts.length || !parts.every((p) => PERM_TYPES.includes(p))) return SPEC_CACHE.set(f, null), undefined;
-      spec.types = parts;
+      if (!parts.length || !parts.every((p) => PERM_TYPES.includes(p))) {
+        // Ondata 22: aggettivi che il confronto a parole conosce ("nonlegendary creature", "multicolored permanent", "basic land").
+        if (!/\b(card|spell|cards|spells)\b/.test(s) && parts.every((p) => /\b(creature|artifact|enchantment|land|planeswalker|permanent|battle)\b/.test(p)) && spec16Ok(s)) { spec.types = ['permanent']; spec.cs22 = s; }
+        else return SPEC_CACHE.set(f, null), undefined;
+      } else spec.types = parts;
     }
   }
   if (spec.flyingCreature) spec.types.push('creature');
@@ -6675,7 +6683,7 @@ function parse19b(s: string): Effect[] | undefined {
     if (r?.length) return r;
   }
   // Ondata 21: "target X that player controls" (giocatore dell'innesco).
-  if ((m = /^(.*?\btarget )([a-z][a-z ,]*?) that player controls\b(.*)$/.exec(s)) && !/that player controls/.test(m[1] + m[3])) {
+  if ((m = /^(.*?\b[Tt]arget )([a-z][a-z ,]*?) that player controls\b(.*)$/.exec(s)) && !/that player controls/.test(m[1] + m[3])) {
     const f = filterFrom(m[2]);
     const r = f ? parseEffectSentence(`${m[1]}${m[2]}${m[3]}`) : undefined;
     const tg = r?.filter(effectNeedsTarget) ?? [];
