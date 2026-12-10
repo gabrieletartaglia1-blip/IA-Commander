@@ -25,7 +25,18 @@ export interface PlayerSetup {
 export const typeLine = (o: CardObject) =>
   o.x11?.tl ? (o.x11.tl as string) : o.token ? 'Token Creature' : o.glimmer ? 'Enchantment' : o.bestowed ? 'Enchantment — Aura' : o.reconfigured ? frontTypeLine(o.card).replace(/\bCreature /, '') : frontTypeLine(o.card);
 export const isType = (o: CardObject, t: string) => new RegExp(`\\b${t}\\b`).test(typeLine(o)) || (t === 'Artifact' && !!(o.x11?.anim17 as Anim17 | undefined)?.art);
-export const isCreature = (o: CardObject) => isType(o, 'Creature') || !!o.crewed || stationed(o) || !!o.x11?.anim17;
+export const isCreature = (o: CardObject) => (isType(o, 'Creature') && !godOff22(o)) || !!o.crewed || stationed(o) || !!o.x11?.anim17;
+/** Ondata 22: un dio di Theros senza abbastanza devozione non è una creatura (solo sul campo). */
+function godOff22(o: CardObject): boolean {
+  if (!ST11 || !o.card.typeLine.includes('God')) return false;
+  const g = scriptFor(o.card).statics.notCr22;
+  if (!g) return false;
+  const x = ST11.battlefield.find((p) => p.obj === o);
+  if (!x) return false;
+  const re = new RegExp(`\\{[^}]*[${g.c}][^}]*\\}`, 'g');
+  const dev = ST11.battlefield.filter((p) => p.controller === x.controller && !p.obj.token).reduce((n, p) => n + (p.obj.card.manaCost.match(re) ?? []).length, 0);
+  return dev < g.n;
+}
 
 /** Il valore che sblocca le sezioni a soglia: segnalini carica, segnalini livello o livello della Classe. */
 export const tierValue = (o: CardObject) => tierValueOf(o);
@@ -14671,6 +14682,12 @@ function gate18(state: GameState, player: PlayerId, g: string, perm?: { obj: Car
       return !!x && (x.named?.[b] ?? (b === 'charge' ? x.obj.charge ?? 0 : 0)) >= Number(a);
     }
     case 'atkStep22': return state.step === 'attack' && state.attacks.length > 0;
+    case 'untapped22': { const me = perm ? findPerm(state, perm.obj.id) : undefined; return !!me && !me.tapped; }
+    case 'tapped22': { const me = perm ? findPerm(state, perm.obj.id) : undefined; return !!me && me.tapped; }
+    case 'monarch22': return state.monarch === player;
+    case 'attached22': { const me = perm ? findPerm(state, perm.obj.id) : undefined; const h = me?.attachedTo !== undefined ? findPerm(state, me.attachedTo) : undefined; return !!h && isCreature(h.obj); }
+    case 'enchanted22': return !!perm && state.battlefield.some((x) => x.attachedTo === perm.obj.id && hasSubtype(x.obj, 'Aura'));
+    case 'attacking22': return !!perm && state.attacks.some((a) => a.attacker === perm.obj.id);
     case 'blkStep22': return state.step === 'block';
     case 'blocked21': return !!perm && state.blocks.some((bl) => bl.attacker === perm.obj.id);
     case 'combat21': return state.step === 'attack' || state.step === 'block';
@@ -15457,6 +15474,12 @@ function resolveOpt19(state: GameState, player: PlayerId, c: Choice & { kind: 'o
     const same = top.filter((o) => o.card.name === src.card.name);
     p.library.push(...top.filter((o) => !same.includes(o)));
     for (const o of same) if (!castFreeAsAbility(state, player, o, 'Increspatura')) p.library.push(o);
+    return true;
+  }
+  if (c.why === 'millPick22' && src) {
+    const q = state.players[player];
+    for (const i of picks) { const o = q.graveyard.find((x) => x.id === ids[i]); if (o) { q.graveyard.splice(q.graveyard.indexOf(o), 1); q.hand.push(o); log(state, `${q.name} prende in mano ${o.card.name}.`, player); } }
+    if (!picks.length && bag(src).mp22) { const me = findPerm(state, src.id); if (me) addPlusCounters(state, me, 1); }
     return true;
   }
   if (c.why === 'grDisc22' && src) {
@@ -16501,6 +16524,43 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       const o = state.players[player].library[0];
       COIN21 = o && castSpec16(o, String(e.s)) ? 1 : 0;
       log(state, `${state.players[player].name} rivela ${o?.card.name ?? 'niente'} dalla cima del grimorio.`, player);
+      return true;
+    }
+    case 'exSelfGy22': {
+      const q = state.players[source.owner];
+      if (!q.graveyard.includes(source)) { SKIP19 = Number(e.m ?? 0); return true; }
+      q.graveyard.splice(q.graveyard.indexOf(source), 1);
+      q.exile.push(source);
+      log(state, `${source.card.name} viene esiliata dal cimitero.`, player);
+      return true;
+    }
+    case 'cntEmpty22':
+      bag(source).ce22 = opponents(state, player).filter((q) => !q.hand.length).length;
+      bag(source).ce22l = opponents(state, player).filter((q) => !q.hand.length).map((q) => q.id).join(',');
+      return true;
+    case 'emptyLose22':
+      for (const id of String(bag(source).ce22l ?? '').split(',').filter(Boolean).map(Number)) {
+        const q = state.players[id];
+        if (q.lost) continue;
+        loseLife11(state, id, e.n ?? 1);
+        log(state, `${q.name} non può scartare e perde ${e.n ?? 1} punti vita.`, player);
+      }
+      return true;
+    case 'repEmpty22': {
+      const n = Number(bag(source).ce22 ?? 0);
+      for (let i = 0; i < n; i++) resolveEffects(state, player, source, e.inner ?? [], target ? [target] : [], item);
+      return true;
+    }
+    case 'millPick22': {
+      const q = state.players[player];
+      const milled = q.library.splice(0, e.n ?? 3);
+      q.graveyard.push(...milled);
+      log(state, `${q.name} macina ${milled.length} carte.`, player);
+      const d = JSON.parse(String(e.s)) as { sp: string; ctr: boolean; must: boolean };
+      const cs = bestFirst(milled.filter((o) => castSpec16(o, d.sp)));
+      bag(source).mp22 = d.ctr ? 1 : 0;
+      if (!cs.length) { if (d.ctr) { const me = findPerm(state, source.id); if (me) addPlusCounters(state, me, 1); } return true; }
+      pickCards11(state, player, source, 'millPick22', cs, `quale carta macinata prendi in mano?${d.ctr ? ' (nessuna = segnalino +1/+1)' : ''}`, d.must ? 1 : 0, e.m ?? 1);
       return true;
     }
     case 'becArtCr22': {

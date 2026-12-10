@@ -215,6 +215,8 @@ export interface SelfStatics {
   allDef22?: string;
   /** Ondata 22: "~ is also a Cleric, Rogue, Warrior, and Wizard". */
   alsoSub22?: string[];
+  /** Ondata 22: dèi di Theros: "As long as your devotion to X [and Y] is less than N, ~ isn't a creature". */
+  notCr22?: { c: string; n: number };
   /** "Non può essere bloccata da creature con forza N o meno." */
   evadePowerAtMost?: number;
   /** "Può bloccare solo creature con volare." */
@@ -2430,6 +2432,7 @@ export function scriptFor(card: Card): CardScript {
       return;
     }
     // Ondata 20: "[As long as C, ](~|it) can attack as though it didn't have defender".
+    if ((sm = /^As long as your devotion to (white|blue|black|red|green)(?: and (white|blue|black|red|green))? is less than (five|seven), ~ isn't a creature$/.exec(l0))) { const K: Record<string, string> = { white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' }; st.notCr22 = { c: K[sm[1]] + (sm[2] ? K[sm[2]] : ''), n: sm[3] === 'five' ? 5 : 7 }; return; }
     if ((sm = /^~ is also an? ((?:[A-Z][a-z]+, )+(?:and )?[A-Z][a-z]+)$/.exec(l0))) { st.alsoSub22 = sm[1].replace(/\band /, '').split(', '); return; }
     if ((sm = /^(?:([A-Z][a-z]+) )?[Cc]reatures you control can attack as though they didn't have defender$/.exec(l0)) && (!sm[1] || (sm[1] !== 'Modified' && spec16Ok(sm[1])))) { st.allDef22 = sm[1] ?? ''; return; }
     if ((sm = /^(?:As long as (.+?), )?(?:~|it) can attack (?:this turn )?as though (?:it|he|she|they) didn't have defender$/.exec(l0)) && !/this turn/.test(l0)) {
@@ -5786,6 +5789,12 @@ export function cond18(c: string): string | undefined {
   if (c === '~ is blocked') return 'blocked21';
   // Ondata 22.
   if (c === "it's the declare attackers step") return 'atkStep22';
+  if (c === '~ is untapped') return 'untapped22';
+  if (c === '~ is tapped') return 'tapped22';
+  if (c === "you're the monarch") return 'monarch22';
+  if (c === '~ is attached to a creature') return 'attached22';
+  if (c === '~ is enchanted') return 'enchanted22';
+  if (c === '~ is attacking') return 'attacking22';
   if (c === "it's the declare blockers step") return 'blkStep22';
   if (c === 'you descended this turn') return 'desc21';
   if ((m = /^there are (two|three|four|five|six|seven) or more mana values among cards in your graveyard$/.exec(c))) return `mvs21:${W18N[m[1]]}`;
@@ -6203,6 +6212,11 @@ function each19(s: string): Effect[] | undefined {
 // ————— Ondata 19: altre forme generali —————
 function parse19b(s: string): Effect[] | undefined {
   let m: RegExpExecArray | null;
+  if ((m = /^Each opponent discards a card\. (For each opponent who can't,|Each opponent who can't) (.+)$/.exec(s))) {
+    if (m[1].startsWith('Each')) { const lz = /^loses (\d+) life$/.exec(m[2]); if (lz) return [C9('cntEmpty22'), { kind: 'playerDiscard', n: 1, who: 'eachOpponent' } as Effect, C9('emptyLose22', { n: Number(lz[1]) })]; }
+    const body = m[1].startsWith('Each') ? undefined : m[2];
+    if (body) { const r = parseEffectSentence(body.charAt(0).toUpperCase() + body.slice(1).replace(/^You /, 'You ')); if (r) return [C9('cntEmpty22'), { kind: 'playerDiscard', n: 1, who: 'eachOpponent' } as Effect, C9('repEmpty22', { inner: r })]; }
+  }
   const N = NUM_RE.slice(1, -1);
   // Ondata 21: "Each opponent sacrifices a permanent of their choice unless they pay {3}", "that player loses 2 life unless they pay {2}".
   if ((m = /^(Each opponent|That player|Target opponent|Target player) (sacrifices a (permanent|creature|land|nonland permanent)(?: of their choice)?|loses (\d+) life|discards a card) unless they pay \{(\d+)\}$/.exec(s))) {
@@ -6600,6 +6614,14 @@ function parse19b(s: string): Effect[] | undefined {
   }
   if (/^Sacrifice that (?:permanent|creature)$/.test(s)) return [C9('subj17', { s: 'sac', m: 0 })];
   if (/^~ becomes an artifact creature$/.test(s)) return [C9('becArtCr22')];
+  if ((m = /^Mill (two|three|four|five|six) cards\. (You may put|Put) (up to two|up to one|an?) (.+?) cards? (?:milled this way |from among (?:them|the cards milled this way|the milled cards) )?into your hand(\. If you don't, put a \+1\/\+1 counter on ~)?$/.exec(s))) {
+    const sp = / or /.test(m[4]) ? m[4].replace(/,? or /g, ' or ').replace(/, /g, ' or ') : m[4];
+    if (spec16Ok(sp)) return [C9('millPick22', { n: NUM[m[1]], m: m[3] === 'up to two' ? 2 : 1, s: JSON.stringify({ sp, ctr: !!m[5], must: m[2] === 'Put' && !/up to/.test(m[3]) }) })];
+  }
+  if ((m = /^You may exile (?:it|~)\. (?:If|When) you do, (.+)$/s.exec(s))) {
+    const r = parseEffects(m[1].charAt(0).toUpperCase() + m[1].slice(1));
+    if (r) return [C9('may', { inner: [C9('exSelfGy22', { m: r.length }), ...r] })];
+  }
   if (s === 'Target player discards their hand') return [C9('discHand22', { target: 'player' as never })];
   if ((m = /^(you may )?[Pp]ut (?:it|~) on (top|the bottom) of its owner's library$/.exec(s))) return [C9('selfTuck22', { m: m[2] === 'top' ? 1 : 0, ...(m[1] && { n: 1 }) })];
   // "Target creature gets +1/+1 [and has trample] for as long as ~ remains tapped".

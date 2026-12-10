@@ -3942,5 +3942,14 @@ describe('ondata 19', () => {
     findPerm(g3, eq.id)!.tapped = false;
     checkStateBased(g3);
     expect(power(findPerm(g3, bb.id)!)).toBe(2);
+    // Dio di Theros: senza devozione non è una creatura.
+    const g4 = emptyGame();
+    const god = onField(g4, card({ name: 'Dio', typeLine: 'Legendary Enchantment Creature — God', manaCost: '{3}{W}', cmc: 4, oracleText: "Indestructible\nAs long as your devotion to white is less than five, ~ isn't a creature.", power: '5', toughness: '6' }), 0);
+    expect(scriptFor(god.card).unsupported).toEqual([]);
+    checkStateBased(g4);
+    expect(isCreature(god)).toBe(false);
+    for (let k = 0; k < 2; k++) onField(g4, card({ name: `Bianco${k}`, typeLine: 'Enchantment', manaCost: '{W}{W}', cmc: 2, oracleText: '' }), 0);
+    checkStateBased(g4);
+    expect(isCreature(god)).toBe(true);
   });
 });
