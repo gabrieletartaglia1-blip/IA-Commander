@@ -236,7 +236,7 @@ export interface SelfStatics {
   /** Dissolvenza N. */
   fading?: number;
   /** "Instant and sorcery spells you cast cost {1} less to cast." */
-  costReduction?: { kind: string; n: number }[];
+  costReduction?: { kind: string; n: number; cnt22?: string }[];
   /** Ondata 20: le creature perdono un'abilità e non possono averla ("lose flying and can't have or gain flying"). */
   loseKw20?: { kws: Keyword[]; who: string }[];
   /** Ondata 20: tasse sulle magie ("Noncreature spells cost {1} more to cast"). who: all|opp|you; tgt: self|yours|<spec> you control. */
@@ -938,6 +938,15 @@ export function normalizeText(card: Card, text: string, faceName?: string): stri
     const fw = card.name.split(' // ')[0].split(/[ ,]/)[0];
     const subs = (card.typeLine.split(' — ')[1] ?? '').split(' ');
     if (fw.length >= 3 && /^[A-Z][a-zà-ÿ'-]+$/.test(fw) && fw !== card.name && !subs.includes(fw) && !subs.includes(fw.replace(/s$/, '')) && !/^(The|General|King|Queen|Captain|Lady|Lord|Sir|Old|Grand|High|Elder|Ancient|Dark|Black|White|Red|Green|Blue|Mother|Father|Doctor|Professor|Agent|Commander|Prince|Princess|Saint|Mister|Master|Baron|Count|Duke|Emperor|Empress|Admiral|Chief|Sister|Brother|Uncle|Aunt|Grandmother|Grandfather|Avatar|God|Death|Time|War|Fire|Water|Night|Day|Iron|Stone|Golden|Silver|Great|Little|Big|First|Last|Young|Wise|Mad|Lost|Kind|Blind)$/.test(fw)) t = t.replace(new RegExp(`\\b${fw}\\b(?!['’]s? [A-Z])`, 'g'), '~');
+  }
+  // Ondata 22: i pronomi delle leggende ("He deals 2 damage", "put a +1/+1 counter on her", "his power").
+  if (legend && /\bCreature\b|\bPlaneswalker\b/.test(card.typeLine) && /\b(?:[Hh]e|[Ss]he|him|his|her)\b/.test(t)) {
+    t = t.replace(/\b([Hh])e's\b|\b([Ss])he's\b/g, (_x, a, b2) => ((a ?? b2) === (a ?? b2).toUpperCase() ? "It's" : "it's"))
+      .replace(/\b(?:his|her) (owner|controller|other)\b/g, 'its $1')
+      .replace(/\b(?:His|Her) (owner|controller|other)\b/g, 'Its $1')
+      .replace(/\b(?:him|her)(?=[.,;:"]|$| (?:to|from|and|until|this|with|on|in|into|under|transformed|onto|at|if|for|as|unless|instead|or)\b)/gm, '~')
+      .replace(/\b(?:his|her)\b(?= [a-z+{0-9])/g, "~'s")
+      .replace(/\b(?:He|She|he|she)\b(?= [a-z])/g, '~');
   }
   t = t.replace(/\bthis (creature|artifact|enchantment|land|permanent|spell|planeswalker|card|aura|equipment|vehicle|class|spacecraft|saga|battle|siege|room|case|background|role|token|food|clue|treasure|attraction|contraption|fortification|curse|shrine|mount|ship|plan|sphere|shard|rune|cartouche|trap|lesson|adventure|omen|emblem)\b/gi, '~');
   // Spazi prima della punteggiatura lasciati dal testo di richiamo tolto ("you get {E}{E} (…).").
@@ -2354,6 +2363,14 @@ export function scriptFor(card: Card): CardScript {
     if ((sm = /^(Instant and sorcery|Creature|Artifact|Enchantment|Noncreature|Instant|Sorcery|Legendary|Dragon|Elf|Goblin|Zombie|Wizard|Knight|Vampire|Angel|Merfolk|)\s?spells you cast cost \{(\d+)\} less to cast$/i.exec(l0))) {
       (st.costReduction ??= []).push({ kind: sm[1].toLowerCase() || 'spell', n: Number(sm[2]) });
       return;
+    }
+    // Ondata 22: riduzioni con un filtro qualsiasi ("Dinosaur spells you cast cost {1} less to cast").
+    if ((sm = /^(.+?) spells you cast cost \{(\d+|X)\} less to cast(?:,? (?:for each|where X is) (.+))?$/.exec(l0)) && (sm[2] === 'X') === /, where X is/.test(l0)) {
+      const cn = sm[3] ? cnt19(/where X is/.test(l0) || /^(?:the number of|twice)/.test(sm[3]) ? sm[3] : `the number of ${sm[3]}`) : undefined;
+      if (sm[3] && !cn) return;
+      const sp0 = sm[1].replace(/ spells and /g, ' or ').replace(/ and /g, ' or ').replace(/, /g, ' or ');
+      const sp = /^(Creature|Artifact|Enchantment|Instant|Sorcery|Land|Planeswalker|Noncreature|Nonartifact|Multicolored|Colorless|Monocolored|Legendary|Historic|White|Blue|Black|Red|Green|Battle|Kindred)\b/.test(sp0) ? sp0.replace(/^(\w)/, (c) => c.toLowerCase()) : sp0;
+      if (spec16Ok(sp)) { (st.costReduction ??= []).push({ kind: `cs22:${sp}`, n: sm[2] === 'X' ? 1 : Number(sm[2]), ...(cn && { cnt22: `c19:${JSON.stringify(cn)}` }) }); return; }
     }
     {
       const cm = /^~'s (power and toughness are each|power is|toughness is) equal to (.+?)(?: and its toughness is equal to (.+))?$/.exec(l0);
@@ -6036,6 +6053,15 @@ export function cnt19(c0: string): { c: string; mul: number; plus: number } | un
     return { c: `dev20|${[m[1], m[2]].filter(Boolean).map((x) => L[x!]).join(',')}`, mul, plus };
   }
   if (c === "~'s power") return { c: 'selfPow19', mul, plus };
+  // Ondata 22: conteggi semplici ("for each opponent", "your starting life total", …).
+  if (/^(?:the number of )?opponents?(?: you have)?$/.test(c)) return { c: 'opps', mul, plus };
+  if (/^(?:the number of )?players?(?: in the game)?$/.test(c)) return { c: 'nply22', mul, plus };
+  if (c === 'your starting life total') return { c: 'start22', mul, plus };
+  if (c === 'the greatest mana value among permanents you control') return { c: 'gmv22', mul, plus };
+  if (/^the number of counters on ~$/.test(c)) return { c: 'selfCtr22', mul, plus };
+  if (/^the number of times? you've cast your commander from the command zone this game$/.test(c)) return { c: 'cmdCast22', mul, plus };
+  if (/^the number of card types among cards in your graveyard$/.test(c)) return { c: 'gyTypes22', mul, plus };
+  if (/^the number of cards you've drawn this turn$/.test(c)) return { c: 'drawn22', mul, plus };
   if (/^the amount of mana spent to cast (?:that spell|it)$/.test(c)) return { c: 'obj21|spent', mul, plus };
   if (c === 'the number of times you descended this turn') return { c: 'desc21', mul, plus };
   if ((m = /^(?:its|that creature's|that permanent's|that card's|the exiled card's|that spell's|the revealed card's|the returned creature's|the destroyed creature's|that artifact's) (power|toughness|mana value)$/.exec(c))) return { c: `obj21|${m[1] === 'power' ? 'pow' : m[1] === 'toughness' ? 'tgh' : 'mv'}`, mul, plus };
@@ -6600,6 +6626,8 @@ function parse19b(s: string): Effect[] | undefined {
     if (!sp || spec16Ok(sp)) return [C9('copy20', { target: 'spell', s: JSON.stringify({ sp, you: / you control/.test(s), n: m[3] ? 2 : 1, ...(m[2] && { mv: Number(m[2]) }) }) })];
   }
   if (s === 'End the turn') return [C9('endTurn21')];
+  if (/^You may choose new targets for the cop(?:y|ies)$/.test(s)) return [C9('none20')];
+  if (/^[Cc]ounter (?:that spell|the spell)$/.test(s)) return [C9('ctrCast22')];
   // Ondata 22.
   if ((m = /^(?:Then )?[Ii]f (?:it|~) has (two|three|four|five) or more \+1\/\+1 counters on (?:it|~), sacrifice ~$/.exec(s))) return [C9('ordeal22', { n: NUM[m[1]] })];
   if ((m = /^(~ deals \d+ damage to each of (?:up to )?(?:two|three) target creatures)\. Those creatures can't block this turn$/.exec(s))) {
