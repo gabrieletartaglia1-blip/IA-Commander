@@ -3951,5 +3951,16 @@ describe('ondata 19', () => {
     for (let k = 0; k < 2; k++) onField(g4, card({ name: `Bianco${k}`, typeLine: 'Enchantment', manaCost: '{W}{W}', cmc: 2, oracleText: '' }), 0);
     checkStateBased(g4);
     expect(isCreature(god)).toBe(true);
+    // Guarda le prime carte e lancia gratis una magia.
+    const g5 = emptyGame();
+    g5.players[0].library.unshift({ id: g5.nextId++, card: card({ name: 'Orsone', typeLine: 'Creature — Bear', manaCost: '{4}', cmc: 4, oracleText: '', power: '4', toughness: '4' }), owner: 0, isCommander: false });
+    const dc = { id: g5.nextId++, card: card({ name: 'Visione', typeLine: 'Sorcery', manaCost: '{0}', cmc: 0, oracleText: 'Look at the top four cards of your library. You may cast a spell from among them without paying its mana cost. Put the rest on the bottom of your library in a random order.' }), owner: 0, isCommander: false };
+    expect(scriptFor(dc.card).unsupported).toEqual([]);
+    const libN = g5.players[0].library.length;
+    g5.players[0].hand.push(dc);
+    perform(g5, 0, { type: 'cast', card: dc.id, targets: [] });
+    resolveAll(g5);
+    expect(g5.battlefield.some((x) => x.obj.card.name === 'Orsone')).toBe(true);
+    expect(g5.players[0].library.length).toBe(libN - 1);
   });
 });

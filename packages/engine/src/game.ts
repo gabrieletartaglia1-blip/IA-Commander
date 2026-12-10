@@ -12479,6 +12479,23 @@ export function castSpec16(o: CardObject, spec: string): boolean {
         return !!x && ((x.counters ?? 0) !== 0 || Object.values(x.named ?? {}).some((v) => v > 0) || ST11!.battlefield.some((a) => a.attachedTo === x.obj.id && a.controller === x.controller && (isType(a.obj, 'Equipment') || isType(a.obj, 'Aura'))));
       }
       case 'commander': return !!o.isCommander;
+      // Ondata 22.
+      case 'face-down': return !!o.faceDown;
+      case 'double-faced': return !!(o.card.faces && o.card.faces.length > 1);
+      case 'transformed': return !!o.front;
+      case 'nonbattle': return !isType(o, 'Battle');
+      case 'colorles': return cs.length === 0;
+      case 'stickered': return false;
+      case 'goaded': case 'equipped': case 'enchanted': case 'blocked': case 'unblocked': case 'suspected': {
+        const x = ST11 ? findPerm(ST11, o.id) : undefined;
+        if (!x || !ST11) return false;
+        if (w === 'goaded') return !!x.x11?.goad;
+        if (w === 'suspected') return !!x.x11?.susp21;
+        if (w === 'equipped' || w === 'enchanted') return ST11.battlefield.some((a) => a.attachedTo === x.obj.id && (w === 'equipped' ? isType(a.obj, 'Equipment') : hasSubtype(a.obj, 'Aura')));
+        const atk = ST11.attacks.some((a) => a.attacker === x.obj.id);
+        const bl = ST11.blocks.some((b) => b.attacker === x.obj.id);
+        return w === 'blocked' ? atk && bl : atk && !bl;
+      }
       case 'outlaw': return ['Assassin', 'Mercenary', 'Pirate', 'Rogue', 'Warlock'].some((t) => hasSubtype(o, t));
       // Ondata 20: stato del permanente.
       case 'attacking': return !!ST11?.attacks.some((a) => a.attacker === o.id);
@@ -12488,6 +12505,7 @@ export function castSpec16(o: CardObject, spec: string): boolean {
         return !!x && x.tapped === (w === 'tapped');
       }
       default:
+        if (/^non-[A-Z][a-z]+$/.test(w)) return !hasSubtype(o, w.slice(4));
         if (/^[A-Z]/.test(w)) return hasSubtype(o, w) || isType(o, w);
         return isType(o, w.charAt(0).toUpperCase() + w.slice(1));
     }
@@ -15478,6 +15496,27 @@ function resolveOpt19(state: GameState, player: PlayerId, c: Choice & { kind: 'o
     for (const o of same) if (!castFreeAsAbility(state, player, o, 'Increspatura')) p.library.push(o);
     return true;
   }
+  if (c.why === 'digCast22' && src) {
+    const q = state.players[player];
+    const all = String(bag(src).dc22 ?? '').split(',').filter(Boolean).map(Number);
+    const pick = picks.length ? ids[picks[0]] : undefined;
+    const rest: CardObject[] = [];
+    for (const id of all) {
+      const o = q.exile.find((x) => x.id === id);
+      if (!o) continue;
+      if (id === pick) continue;
+      q.exile.splice(q.exile.indexOf(o), 1);
+      rest.push(o);
+    }
+    const chosen = pick !== undefined ? q.exile.find((x) => x.id === pick) : undefined;
+    if (chosen) {
+      q.exile.splice(q.exile.indexOf(chosen), 1);
+      if (!castFreeAsAbility(state, player, chosen, src.card.name)) rest.push(chosen);
+    }
+    rng(state).shuffle(rest);
+    q.library.push(...rest);
+    return true;
+  }
   if (c.why === 'stackTop22') {
     const q = state.players[player];
     const chosen = picks.map((i) => q.library.find((x) => x.id === ids[i])).filter((o): o is CardObject => !!o);
@@ -16535,6 +16574,18 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       const o = state.players[player].library[0];
       COIN21 = o && castSpec16(o, String(e.s)) ? 1 : 0;
       log(state, `${state.players[player].name} rivela ${o?.card.name ?? 'niente'} dalla cima del grimorio.`, player);
+      return true;
+    }
+    case 'digCast22': {
+      const q = state.players[player];
+      const top = q.library.slice(0, e.n ?? 4);
+      if (!top.length) return true;
+      for (const o of top) q.library.splice(q.library.indexOf(o), 1);
+      q.exile.push(...top);
+      bag(source).dc22 = top.map((o) => o.id).join(',');
+      log(state, `${q.name} guarda ${top.map((o) => o.card.name).join(', ')}.`, player);
+      const cs = bestFirst(top.filter((o) => !isLand(o)));
+      pickCards11(state, player, source, 'digCast22', cs, 'quale magia lanci senza pagarne il costo? (nessuna = tutte in fondo)', 0, 1);
       return true;
     }
     case 'stackTop22': {
