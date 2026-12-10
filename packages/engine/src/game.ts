@@ -15687,6 +15687,12 @@ function resolveOpt19(state: GameState, player: PlayerId, c: Choice & { kind: 'o
     if (o) impulse10(state, player, [o]);
     return true;
   }
+  if (c.why === 'chTok22' && src) {
+    const inner = JSON.parse(String(src.x11?.chTok22 ?? '[]')) as Effect[];
+    const e = inner[picks[0] ?? 0];
+    if (e) resolveEffects(state, player, src, [e], []);
+    return true;
+  }
   if (c.why === 'pun22' && src) {
     pun22Pay(state, ids[0] ?? player, player, src, picks[0] === 1);
     return true;
@@ -16187,11 +16193,17 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       return true;
     }
     case 'cpTok21': {
-      const x = target?.kind === 'perm' ? findPerm(state, target.id) : subj17(state, source, item, false);
-      const o = x?.obj;
+      const me3 = e.m === 3 ? findPerm(state, source.id) : undefined;
+      const x = e.m === 3 ? (me3?.attachedTo !== undefined ? findPerm(state, me3.attachedTo) : undefined) : target?.kind === 'perm' ? findPerm(state, target.id) : subj17(state, source, item, false);
+      let o = x?.obj;
       if (!o) return true;
+      const fl = String(e.s ?? '').split(',');
+      if (fl.includes('nl')) { const base = o.front ?? o.card; o = { ...o, card: { ...base, typeLine: base.typeLine.replace(/^Legendary /, '') }, front: undefined }; }
       const n = tokenMultiplier(state, player);
-      for (let i = 0; i < n; i++) tokenCopy(state, player, o);
+      for (let i = 0; i < n; i++) {
+        const t = tokenCopy(state, player, o);
+        for (const k of ['haste', 'flying'] as Keyword[]) if (fl.includes(k)) t.permKw = [...(t.permKw ?? []), k];
+      }
       log(state, `${state.players[player].name} crea una copia di ${nm(state, o)}.`, player);
       return true;
     }
@@ -16718,6 +16730,12 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
         log(state, `${q.name} non può scartare e perde ${e.n ?? 1} punti vita.`, player);
       }
       return true;
+    case 'chTok22': {
+      const parts = JSON.parse(String(e.s)) as string[];
+      bag(source).chTok22 = JSON.stringify(e.inner ?? []);
+      askOpt10(state, player, source, { why: 'chTok22', options: parts.map((x) => x.replace(/^(?:a|an) /, '')), min: 1, max: 1, ai: [parts.findIndex((x) => /Treasure/.test(x)) >= 0 ? parts.findIndex((x) => /Treasure/.test(x)) : 0] }, 'quale pedina crei?');
+      return true;
+    }
     case 'pun22': {
       // Chi può pagare: il bersaglio (o il suo controllore), il giocatore dell'evento, oppure (any player) ciascuno a turno.
       const tp = target?.kind === 'player' ? target.id : target?.kind === 'perm' ? findPerm(state, target.id)?.controller : target?.kind === 'stack' ? state.stack.find((i) => i.id === target.id)?.controller : undefined;

@@ -1514,13 +1514,14 @@ function parseEffectMore(s: string): Effect[] | undefined {
     return [{ kind: 'chooseDiscard', filter: 'any', spec: m[2].trim(), ...(m[1] === 'opponent' && { to: 'opponent' as const }) }];
   }
   // Pedine con più colori o "per ogni…" / "dove X è…".
-  const tok = new RegExp(`^Create (${NUM_RE.slice(1, -1)}|X) (\\d+)/(\\d+) ([a-z ,]+?) ((?:[A-Z][a-z]+ ?)+) (?:artifact )?creature tokens?(?: with ([a-z ,]+?))?(?: for each (.+?)|, where X is (.+?))?$`).exec(s);
+  const tok = new RegExp(`^Create (${NUM_RE.slice(1, -1)}|X) (\\d+|X)/(\\d+|X) ([a-z ,]+?) ((?:[A-Z][a-z]+ ?)+) (?:artifact )?creature tokens?(?: with ([a-z ,]+?))?(?: for each (.+?)|, where X is (.+?))?$`).exec(s);
   if (tok) {
     const colors = tokenColors(tok[4]);
     const kws = (tok[6] ?? '').split(/,? and |, /).map((k) => k.trim()).filter(Boolean);
     const count = tok[7] ?? tok[8];
-    if (colors && kws.every((k) => (KNOWN_KEYWORDS as readonly string[]).includes(k)) && (!count || countSpecOk(count)) && (tok[1] !== 'X' || tok[8])) {
-      return [{ kind: 'token', n: tok[1] === 'X' ? 1 : num(tok[1]), power: Number(tok[2]), toughness: Number(tok[3]), colors, name: tok[5].trim(), keywords: kws as Keyword[], ...(count && { count }) }];
+    const xpt = tok[2] === 'X' || tok[3] === 'X';
+    if (colors && kws.every((k) => (KNOWN_KEYWORDS as readonly string[]).includes(k)) && (!count || countSpecOk(count)) && (tok[1] !== 'X' || tok[8]) && !(xpt && (tok[1] === 'X' || count))) {
+      return [{ kind: 'token', n: tok[1] === 'X' ? 1 : num(tok[1]), power: tok[2] === 'X' ? X_N : Number(tok[2]), toughness: tok[3] === 'X' ? X_N : Number(tok[3]), colors, name: tok[5].trim(), keywords: kws as Keyword[], ...(count && { count }) }];
     }
   }
   if ((m = /^Draw a card for each (.+)$/.exec(s)) && countSpecOk(m[1].replace(/(\w+) (you control)$/, '$1s $2'))) return [{ kind: 'draw', n: 1, count: m[1].replace(/(\w+) (you control)$/, '$1s $2') }];
@@ -2115,6 +2116,7 @@ export function withX(effects: Effect[], x: number): Effect[] {
     if (r.kind === 'counter' && r.unless === X_N) r = { ...r, unless: x };
     if ('maxCmc' in r && r.maxCmc === X_N) r = { ...r, maxCmc: x } as Effect;
     if (r.kind === 'destroyAllFilter') r = { ...r, x };
+    if (r.kind === 'token' && (r.power === X_N || r.toughness === X_N)) r = { ...r, power: r.power === X_N ? x : r.power, toughness: r.toughness === X_N ? x : r.toughness };
     if (r.kind === 'pump' && (Math.abs(r.power) === -X_N || Math.abs(r.toughness) === -X_N)) {
       const v = (k: number) => (k === X_N ? x : k === -X_N ? -x : k);
       r = { ...r, power: v(r.power), toughness: v(r.toughness) };
@@ -2123,7 +2125,7 @@ export function withX(effects: Effect[], x: number): Effect[] {
   });
 }
 
-const usesX = (effects: Effect[]) => effects.some((e) => !(e as { x20?: string }).x20 && (('n' in e && e.n === X_N) || (e.kind === 'counter' && e.unless === X_N) || (e.kind === 'pump' && (Math.abs(e.power) === -X_N || Math.abs(e.toughness) === -X_N))));
+const usesX = (effects: Effect[]) => effects.some((e) => !(e as { x20?: string }).x20 && (('n' in e && e.n === X_N) || (e.kind === 'token' && (e.power === X_N || e.toughness === X_N)) || (e.kind === 'counter' && e.unless === X_N) || (e.kind === 'pump' && (Math.abs(e.power) === -X_N || Math.abs(e.toughness) === -X_N))));
 
 const cache = new WeakMap<Card, CardScript>();
 
@@ -6536,11 +6538,20 @@ function parse19b(s: string): Effect[] | undefined {
   if ((m = /^~ deals (\d+) damage to target creature\. Excess damage is dealt to that creature's controller instead$/.exec(s))) return [C9('excess21', { n: Number(m[1]), target: 'creature' })];
   if (/^Suspect (?:it|that creature)$/.test(s)) return [C9('suspect21')];
   if ((m = /^Suspect (?:up to one )?target (.+)$/.exec(s)) && filterFrom(m[1])) return [C9('suspect21', { target: filterFrom(m[1])! })];
-  if ((m = /^Create a token that's a copy of (?:(target|another target|up to one target|up to one other target) (.+)|that creature|it|that permanent|that artifact)$/.exec(s))) {
-    if (!m[1]) return [C9('cpTok21')];
-    const f = filterFrom(/another|other/.test(m[1]) ? `another ${m[2]}` : m[2]) ?? filterFrom(m[2]);
-    if (f) return [C9('cpTok21', { target: f })];
+  // Ondata 22: le eccezioni della copia ("except it isn't legendary", "except it has haste").
+  let ex22 = '';
+  {
+    const ex = /^(Create a token that's a copy of .+?), except (?:it|the token) (isn't legendary|has haste|has haste and (?:it )?isn't legendary|isn't legendary and has haste|has flying and (?:it )?isn't legendary)$/.exec(s);
+    if (ex) { ex22 = ex[2]; s = ex[1]; }
   }
+  if ((m = /^Create a token that's a copy of (?:(target|another target|up to one target|up to one other target) (.+)|that creature|it|that permanent|that artifact|enchanted creature|equipped creature)$/.exec(s))) {
+    const flags = { ...(ex22 && { s: [/legendary/.test(ex22) ? 'nl' : '', /haste/.test(ex22) ? 'haste' : '', /flying/.test(ex22) ? 'flying' : ''].filter(Boolean).join(',') }) };
+    if (/ (?:enchanted|equipped) creature$/.test(s)) return [C9('cpTok21', { ...flags, m: 3 })];
+    if (!m[1]) return [C9('cpTok21', flags)];
+    const f = filterFrom(/another|other/.test(m[1]) ? `another ${m[2]}` : m[2]) ?? filterFrom(m[2]);
+    if (f) return [C9('cpTok21', { target: f, ...flags })];
+  }
+  if (ex22) return undefined;
   if (/^After this (?:main )?phase, there is an additional combat phase(?: followed by an additional main phase)?$/.test(s)) return [C9('extraCombat11')];
   if (/^Untap all (?:attacking creatures|creatures that attacked this turn|creatures you control|each creature you control)$/.test(s.replace('Untap each creature you control', 'Untap all creatures you control'))) return [C9(/attack/.test(s) ? 'untapAtk21' : 'untapAllCreatures11')];
   if (/^Move a \+1\/\+1 counter from ~ onto (?:another )?target creature$/.test(s)) return [C9('moveCtr21', { target: /another/.test(s) ? 'another creature' as PermanentFilter : 'creature' })];
@@ -6666,6 +6677,25 @@ function parse19b(s: string): Effect[] | undefined {
   }
   if (s === 'End the turn') return [C9('endTurn21')];
   if (/^You may choose new targets for the cop(?:y|ies)$/.test(s)) return [C9('none20')];
+  // Ondata 22: più pedine diverse ("Create a 1/1 … token and a 2/2 … token", "Create a Food token or a Treasure token").
+  if (/^Create .+ tokens?(?: with .+)?$/.test(s) && / (?:and|or) (?:a|an|one|two|three|four|five|X|\d+) /.test(s)) {
+    const body = s.slice(7);
+    const re = /(?:,? and |,? or |, )(?=(?:a|an|one|two|three|four|five|X|\d+) )/g;
+    const cuts = [...body.matchAll(re)];
+    const isOr = / or (?:a|an|one|two|three|four|five|X|\d+) /.test(body) && !/ and (?:a|an|one|two|three|four|five|X|\d+) /.test(body);
+    if (cuts.length >= 1 && cuts.length <= 3) {
+      const parts: string[] = [];
+      let last = 0;
+      for (const c of cuts) { parts.push(body.slice(last, c.index)); last = c.index! + c[0].length; }
+      parts.push(body.slice(last));
+      const effs = parts.map((p) => parseEffectSentence(`Create ${p}`));
+      if (effs.every((x) => x?.length)) {
+        if (!isOr) return effs.flatMap((x) => x!);
+        if (effs.some((x) => x!.length !== 1)) return undefined;
+        return [C9('chTok22', { s: JSON.stringify(parts), inner: effs.flatMap((x) => x!) , n: effs[0]!.length })];
+      }
+    }
+  }
   // Ondata 22: punitori generici ("~ deals 5 damage to target opponent unless that player sacrifices a creature of their choice").
   if ((m = /^(.+?) unless (they|that player|its controller|any player) (?:pays? \{(\d+)\}|pays? (\d+) life|discards? (a|two) cards?|sacrifices? (?:a|an) (.+?)(?: of their choice)?)$/.exec(s)) && !/\bunless\b/.test(m[1]) && !/^Counter /.test(m[1])) {
     const inner = parseEffectSentence(m[1].charAt(0).toUpperCase() + m[1].slice(1));
