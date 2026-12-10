@@ -325,7 +325,7 @@ export interface W9Flags {
   /** Puoi giocare terre dalla cima del grimorio. */
   landsFromTop?: boolean;
   /** Lanci magie (o magie non creatura) come se avessero lampo. */
-  flashAll?: 'all' | 'noncreature' | 'auraEquipment' | 'sorcery';
+  flashAll?: 'all' | 'noncreature' | 'auraEquipment' | 'sorcery' | `cs22:${string}`;
   /** "Each land is a Swamp in addition to its other land types". */
   landType?: string;
   /** Le terre hanno tutti i tipi base. */
@@ -1271,7 +1271,7 @@ export function parseEffectSentence(sentence: string): Effect[] | undefined {
       const c = cnt19(`the number of ${fe[2]}`) ?? (fe[2] === 'basic land type among lands you control' ? { c: 'dom21', mul: 1, plus: 0 } : fe[2] === 'creature in your party' ? { c: 'party21', mul: 1, plus: 0 } : fe[2] === 'color among permanents you control' ? { c: 'cols21', mul: 1, plus: 0 } : undefined) ?? (/^(?:attacking|blocking|tapped|untapped) creatures?$/.test(fe[2]) ? { c: `atk20|${fe[2].split(' ')[0]}`, mul: 1, plus: 0 } : undefined);
       let t = fe[1];
       const before = t;
-      t = t.replace(/([+-])1\/([+-])1\b/, '$1X/$2X').replace(/([+-])1\/([+-]0)\b/, '$1X/$2').replace(/([+-]0)\/([+-])1\b/, '$1/$2X');
+      t = t.replace(/([+-])1\/([+-])1\b(?! counter)/, '$1X/$2X').replace(/([+-])1\/([+-]0)\b(?! counter)/, '$1X/$2').replace(/([+-]0)\/([+-])1\b(?! counter)/, '$1/$2X');
       if (t === before) {
         t = t.replace(/\b(?:gains?|loses?) 1 life\b/, (x) => x.replace('1', 'X'))
           .replace(/\bdeals 1 damage\b/, 'deals X damage')
@@ -2901,6 +2901,11 @@ function parseEffect9(s: string): Effect[] | undefined {
   // Varie.
   if (/^Proliferate$/.test(s)) return [C9('proliferate')];
   if (/^You may cast spells this turn as though they had flash$/.test(s)) return [C9('flashTurn')];
+  if ((m = /^You may cast (.+?) spells this turn as though they had flash$/.exec(s))) {
+    const sp0 = m[1].replace(/ spells and /g, ' or ').replace(/,? and /g, ' or ').replace(/, /g, ' or ');
+    const sp = /^(Creature|Artifact|Enchantment|Instant|Sorcery|Noncreature|Legendary|Historic|Colorless|White|Blue|Black|Red|Green)\b/.test(sp0) ? sp0.replace(/^(\w)/, (c) => c.toLowerCase()) : sp0;
+    if (spec16Ok(sp)) return [C9('flashTurn', { s: sp })];
+  }
   if (/^Your opponents can't cast spells this turn$/.test(s)) return [C9('silence')];
   if (/^Your opponents can't cast noncreature spells this turn$/.test(s)) return [C9('silence', { s: 'noncreature' })];
   if ((m = /^Choose a creature type\. Draw a card for each permanent you control of that type$/.exec(s))) return [C9('distantMelody')];
@@ -3045,6 +3050,12 @@ function handleLine9(script: CardScript, l0: string, isSpell: boolean): boolean 
   if (/^You may cast sorcery spells as though they had flash$/.test(l0)) { w9().flashAll = 'sorcery'; return true; }
   if (/^Players have no maximum hand size$/.test(l0)) { script.noMaxAll21 = true; return true; }
   if (/^You may cast Aura and Equipment spells as though they had flash$/.test(l0)) { w9().flashAll = 'auraEquipment'; return true; }
+  // Ondata 22: lampo per un filtro qualsiasi ("You may cast Spirit spells as though they had flash").
+  if ((m = /^You may cast (.+?) spells as though they had flash$/.exec(l0))) {
+    const sp0 = m[1].replace(/ spells and /g, ' or ').replace(/,? and /g, ' or ').replace(/, /g, ' or ');
+    const sp = /^(Creature|Artifact|Enchantment|Instant|Sorcery|Land|Planeswalker|Noncreature|Multicolored|Colorless|Legendary|Historic|White|Blue|Black|Red|Green|Battle|Kindred|Green creature|Blue creature)\b/.test(sp0) ? sp0.replace(/^(\w)/, (c) => c.toLowerCase()) : sp0;
+    if (spec16Ok(sp)) { w9().flashAll = `cs22:${sp}`; return true; }
+  }
   // Terre e mana.
   if ((m = /^Each land is a (Swamp|Forest|Island|Mountain|Plains) in addition to its other land types$/.exec(l0))) { w9().landType = m[1]; return true; }
   if (/^Lands you control are every basic land type in addition to their other types$/.test(l0)) { w9().allLandTypes = true; return true; }
@@ -4555,7 +4566,7 @@ function handleLine15(script: CardScript, l0: string, isSpell: boolean): boolean
   }
   if ((m = re(`^Outlast ${COST14}$`).exec(l0))) return A(act11(l0, m[1], [{ kind: 'counters', n: 1, on: 'self' }], { tap: true, sorcery: true }));
   if ((m = /^Each (?:other )?creature you control with a \+1\/\+1 counter on it has (flying|first strike|lifelink|deathtouch|vigilance|trample|haste|menace|reach|hexproof|indestructible)$/.exec(l0))) return F(`ctrKw15:${m[1]}${/other/.test(l0) ? ':other' : ''}`);
-  if ((m = /^Creatures you control with \+1\/\+1 counters on them have (flying|first strike|lifelink|deathtouch|vigilance|trample|haste|menace|reach|hexproof|indestructible)$/.exec(l0))) return F(`ctrKw15:${m[1]}`);
+  if ((m = /^Creatures you control with (\+1\/\+1 )?counters on them have (flying|first strike|lifelink|deathtouch|vigilance|trample|haste|menace|reach|hexproof|indestructible|double strike)$/.exec(l0))) return F(`ctrKw15:${m[2]}${m[1] ? '' : '::any'}`);
   if ((m = /^Empower Jace (\d+)$/.exec(l0)) && isSpell) return S(C9('empowerJace15', { n: Number(m[1]) }));
   if ((m = re(`^Beam me up ${COST14}$`).exec(l0)) && isSpell) return F('beam15', m[1]);
   if ((m = re(`^Mutate ${COST14}$`).exec(l0)) && !isSpell && !script.alt10) { script.alt10 = { kind: 'alt', mana: m[1], cond: 'mutate15' }; return F('mutate15', m[1]); }
@@ -4798,7 +4809,7 @@ const SPEC16_WORDS = new Set(['nonwhite', 'nonblue', 'nonblack', 'nonred', 'nong
 
 /** La descrizione a parole è di quelle che il motore sa confrontare? */
 export const KW20 = 'flying|trample|deathtouch|defender|reach|first strike|haste|lifelink|menace|vigilance|shadow|horsemanship|fear|intimidate|double strike|indestructible|hexproof|infect|wither|flash|ward|toxic|prowess';
-export const SUF20 = new RegExp(` (?:with(?:out)? (?:${KW20})|with (?:a|one or more) (?:\\+1/\\+1 |-1/-1 )?counters? on (?:it|them))$`);
+export const SUF20 = new RegExp(` (?:with(?:out)? (?:${KW20})|with (?:(?:a|one or more) )?(?:\\+1/\\+1 |-1/-1 )?counters? on (?:it|them))$`);
 export function spec16Ok(s: string): boolean {
   const body = s.replace(/ with (?:mana value|power|toughness) \d+ or (?:greater|less)$/, '').replace(SUF20, '').trim();
   if (!body) return true;

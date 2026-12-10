@@ -6025,7 +6025,7 @@ function resolveC9(state: GameState, player: PlayerId, source: CardObject, e: Ef
       return true;
     }
     case 'flashTurn':
-      (w9st(state).flash ??= []).push({ player, turn: state.turn });
+      (w9st(state).flash ??= []).push({ player, turn: state.turn, ...(e.s && { sp22: String(e.s) }) });
       log(state, `${p.name} può lanciare magie come se avessero lampo in questo turno.`, player);
       return true;
     case 'silence':
@@ -6609,10 +6609,10 @@ function silence9Noncreature(state: GameState, player: PlayerId): boolean {
 /** Lampo concesso: "puoi lanciare magie come se avessero lampo". */
 function flash9(state: GameState, player: PlayerId, o: CardObject): boolean {
   if (X11OF(o)?.flashSac || flash14(state, o)) return true;
-  if ((state.w9?.flash ?? []).some((f) => f.player === player && f.turn === state.turn)) return true;
+  if ((state.w9?.flash ?? []).some((f) => f.player === player && f.turn === state.turn && (!f.sp22 || castSpec16(o, f.sp22)))) return true;
   return w9Perms(state, player, (f) => f.flashAll).some((w) => {
     const k = W9OF(w)!.flashAll;
-    return k === 'all' || (k === 'sorcery' && isType(o, 'Sorcery')) || (k === 'noncreature' && !isCreature(o)) || (k === 'auraEquipment' && (hasSubtype(o, 'Aura') || hasSubtype(o, 'Equipment')));
+    return k === 'all' || (typeof k === 'string' && k.startsWith('cs22:') && castSpec16(o, k.slice(5))) || (k === 'sorcery' && isType(o, 'Sorcery')) || (k === 'noncreature' && !isCreature(o)) || (k === 'auraEquipment' && (hasSubtype(o, 'Aura') || hasSubtype(o, 'Equipment')));
   });
 }
 
@@ -11701,8 +11701,8 @@ function statics15(state: GameState, add: (id: number, b: EquipBonus) => void) {
     }
     for (const k of Object.keys(f)) {
       if (!k.startsWith('ctrKw15:')) continue;
-      const [, kw, other] = k.split(':');
-      for (const c of creaturesOf(state, w.controller)) if ((c.counters ?? 0) > 0 && !(other && c === w)) add(c.obj.id, { power: 0, toughness: 0, keywords: [kw as Keyword] });
+      const [, kw, other, any] = k.split(':');
+      for (const c of creaturesOf(state, w.controller)) if ((any ? (c.counters ?? 0) !== 0 || Object.values(c.named ?? {}).some((v) => v > 0) : (c.counters ?? 0) > 0) && !(other && c === w)) add(c.obj.id, { power: 0, toughness: 0, keywords: [kw as Keyword] });
     }
   }
 }
