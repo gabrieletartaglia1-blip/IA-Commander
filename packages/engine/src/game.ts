@@ -830,6 +830,7 @@ export function hasSubtype(o: CardObject, t?: string): boolean {
   if (hasKw(o, 'changeling')) return true;
   if (o.x11?.everyType && /\bCreature\b/.test(typeLine(o))) return true;
   if (t === 'Phyrexian' && o.x11?.phyrexian) return true;
+  if (scriptFor(o.card).statics.alsoSub22?.includes(t)) return true;
   if (o.x11?.sub20 && /\bCreature\b/.test(typeLine(o))) return o.x11.sub20 === t;
   const a17 = o.x11?.anim17 as Anim17 | undefined;
   if (a17 && (a17.every || a17.sub.split(' ').includes(t))) return true;
@@ -4990,8 +4991,26 @@ function tp22Check(state: GameState) {
   }
 }
 
+/** Ondata 22: "Whenever ~ becomes (un)attached …" e "Whenever an Aura becomes attached to ~". */
+function att22Check(state: GameState) {
+  for (const x of state.battlefield) {
+    const was = x.x11?.att22 as number | undefined;
+    const now = x.attachedTo;
+    if (was === now) continue;
+    (x.x11 ??= {}).att22 = now;
+    if (x.obj.token) continue;
+    const ts = scriptFor(x.obj.card).triggers;
+    const push = (t: Trigger, subject: number) => pushStack(state, { id: state.nextId++, kind: 'trigger', source: x.obj, controller: x.controller, effects: t.effects, text: triggerText(t), subject });
+    if (was !== undefined) for (const t of ts.filter((y) => y.event === 'unatt22')) push(t, was);
+    const host = now !== undefined ? findPerm(state, now) : undefined;
+    if (host && isCreature(host.obj)) for (const t of ts.filter((y) => y.event === 'att22')) push(t, host.obj.id);
+    if (host && !host.obj.token && hasSubtype(x.obj, 'Aura')) for (const t of scriptFor(host.obj.card).triggers.filter((y) => y.event === 'auraAtt22')) pushStack(state, { id: state.nextId++, kind: 'trigger', source: host.obj, controller: host.controller, effects: t.effects, text: triggerText(t), subject: x.obj.id });
+  }
+}
+
 function ctl20Check(state: GameState) {
   tp22Check(state);
+  att22Check(state);
   for (const x of state.battlefield) {
     const c = x.x11?.ctl20 as { src: number; ctl: PlayerId; back: PlayerId; how: string } | undefined;
     if (!c) continue;
@@ -7263,7 +7282,7 @@ function oneOrMoreCombat10(state: GameState, hits: { atk: Permanent; defender: P
     const mine = hits.filter((h) => h.atk.controller === ctrl && h.defender === def);
     for (const x of state.battlefield.filter((b) => b.controller === ctrl)) {
       for (const t of scriptFor(x.obj.card).triggers.filter((t) => t.event === 'oneOrMoreCombat')) {
-        const who = t.filter?.spell === 'artifact' ? mine.filter((h) => isType(h.atk.obj, 'Artifact')) : t.filter?.spell === 'boosted11' ? mine.filter((h) => power(h.atk) > pt(h.atk.obj.card.power)) : mine;
+        const who = t.filter?.spell?.startsWith('sub22:') ? mine.filter((h) => hasSubtype(h.atk.obj, t.filter!.spell!.slice(6))) : t.filter?.spell === 'artifact' ? mine.filter((h) => isType(h.atk.obj, 'Artifact')) : t.filter?.spell === 'boosted11' ? mine.filter((h) => power(h.atk) > pt(h.atk.obj.card.power)) : mine;
         if (!who.length) continue;
         pushStack(state, { id: state.nextId++, kind: 'trigger', source: x.obj, controller: ctrl, effects: t.effects, text: t.text, ...(t.modal && { modal: t.modal }), subjectPlayer: def, amount: who.reduce((a, h) => a + h.n, 0) });
       }
@@ -13331,6 +13350,7 @@ function resolveC17(state: GameState, player: PlayerId, source: CardObject, e: E
       else if (act === 'exile') removePermanent(state, x, 'exile');
       else if (act === 'tap') x.tapped = true;
       else if (act === 'untap') x.tapped = false;
+      else if (act === 'sac') sacrifice(state, x);
       else if (act === 'bounce') removePermanent(state, x, 'hand');
       else if (act === 'damage') dealDamage(state, source, { kind: 'perm', id: x.obj.id }, e.n ?? 1);
       else if (act === 'pump') {
@@ -16481,6 +16501,14 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       const o = state.players[player].library[0];
       COIN21 = o && castSpec16(o, String(e.s)) ? 1 : 0;
       log(state, `${state.players[player].name} rivela ${o?.card.name ?? 'niente'} dalla cima del grimorio.`, player);
+      return true;
+    }
+    case 'becArtCr22': {
+      const me = findPerm(state, source.id);
+      if (!me || isCreature(me.obj)) return true;
+      const tl0 = typeLine(me.obj);
+      me.obj.x11 = { ...(me.obj.x11 ?? {}), tl: /\bArtifact\b/.test(tl0) ? tl0.replace(/\bArtifact\b/, 'Artifact Creature') : `Artifact Creature${tl0.includes(' — ') ? ` — ${tl0.split(' — ')[1]}` : ''}` };
+      log(state, `${source.card.name} diventa una creatura artefatto.`, player);
       return true;
     }
     case 'chType22': {

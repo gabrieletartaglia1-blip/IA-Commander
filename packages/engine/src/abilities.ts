@@ -213,6 +213,8 @@ export interface SelfStatics {
   atkDef20?: string;
   /** Ondata 22: "Creatures you control can attack as though they didn't have defender" (spec del gruppo). */
   allDef22?: string;
+  /** Ondata 22: "~ is also a Cleric, Rogue, Warrior, and Wizard". */
+  alsoSub22?: string[];
   /** "Non può essere bloccata da creature con forza N o meno." */
   evadePowerAtMost?: number;
   /** "Può bloccare solo creature con volare." */
@@ -584,7 +586,7 @@ export type TriggerEvent =
   | 'leaves16' | 'dealt16' | 'dmgOpp16' | 'dmgPlayer16' | 'dmgAny16' | 'dmgCombat16' | 'cycled16' | 'counters16' | 'faceUp16' | 'enchDies16' | 'enchUpkeep16'
   | 'youAttack16' | 'alone16' | 'discard16' | 'cycleAny16'
   /** Ondata 17: per ogni creatura che blocca o da cui è bloccata (soggetto = l'altra creatura). */
-  | 'blockedBy17' | 'blocksCr17' | 'dmgCreature17' | 'scry17' | 'surveil17'
+  | 'blockedBy17' | 'blocksCr17' | 'unatt22' | 'att22' | 'auraAtt22' | 'dmgCreature17' | 'scry17' | 'surveil17'
   /** Ondata 18. */
   | 'tempt21' | 'anyAttack21' | 'ctrOn21' | 'gyEnter21' | 'oppDisc21' | 'selfDisc21' | 'enchBlocked21' | 'evolves21' | 'energy21'
   | 'crime18' | 'graveLeave18' | 'eachEnd18' | 'oppEnd18' | 'targeted18' | 'attacksYou18' | 'yourBlocked18' | 'unblocked18' | 'dungeonDone18' | 'dmgAnyCr18' | 'enchDealt18' | 'dmgPw18' | 'explores18' | 'anyBlocks18' | 'enchBlocks18' | 'anyFaceUp18';
@@ -2116,6 +2118,9 @@ export function scriptFor(card: Card): CardScript {
  // Ondata 21: "Whenever you cast an instant, sorcery, or Wizard spell," = "… an instant or sorcery or Wizard spell,".
     { const c3 = /^(Whenever (?:you cast|a player casts|an opponent casts) (?:a|an) )([a-zA-Z]+), ([a-zA-Z]+), or ([a-zA-Z]+) spell, (.+)$/.exec(l); if (c3) return [`${c3[1]}${c3[2]} or ${c3[3]} or ${c3[4]} spell, ${c3[5]}`]; }
  // Ondata 21: "During your turn, creatures you control get +1/+0" = "As long as it's your turn, …".
+    { const ch = /^((?:I|II|III|IV|V|VI)(?:, (?:I|II|III|IV|V|VI))*) — ([A-Z][^—.]{1,30}) — (.+)$/.exec(l); if (ch && !lineOk20(card, l)) return [`${ch[1]} — ${ch[3]}`]; }
+    // Ondata 22: parole-abilità senza significato di regole ("Domain — …"): si toglie il prefisso se la riga così non va.
+    { const aw = /^(Domain|Converge|Ferocious|Raid|Delirium|Threshold|Morbid|Metalcraft|Hellbent|Corrupted|Coven|Parley|Radiance|Chroma|Undergrowth|Alliance|Celebration|Revolt|Formidable|Spell mastery|Adamant|Battalion|Constellation|Enrage|Fateful hour|Grandeur|Heroic|Inspired|Kinship|Lieutenant|Magecraft|Pack tactics|Valiant|Void|Descend \d+|Fathomless descent|Eerie|Survival|Flurry|Strange new worlds|Vivid|Infusion|Repartee|Battlefront) — (.+)$/.exec(l); if (aw && !lineOk20(card, l)) return [aw[2]]; }
     if (/^~ enters tapped and doesn't untap during your untap step\.?$/.test(l)) return ['~ enters tapped.', "~ doesn't untap during your untap step."];
     { const ds = /^When ~ enters during the declare (attackers|blockers) step, (.+)$/.exec(l); if (ds) return [`When ~ enters, if it's the declare ${ds[1]} step, ${ds[2]}`]; }
     { const dy = /^During your turn, (?!you may|prevent|spells|as long as|if )([^"]+)$/.exec(l); if (dy && !lineOk20(card, l)) return [`As long as it's your turn, ${dy[1]}`]; }
@@ -2425,6 +2430,7 @@ export function scriptFor(card: Card): CardScript {
       return;
     }
     // Ondata 20: "[As long as C, ](~|it) can attack as though it didn't have defender".
+    if ((sm = /^~ is also an? ((?:[A-Z][a-z]+, )+(?:and )?[A-Z][a-z]+)$/.exec(l0))) { st.alsoSub22 = sm[1].replace(/\band /, '').split(', '); return; }
     if ((sm = /^(?:([A-Z][a-z]+) )?[Cc]reatures you control can attack as though they didn't have defender$/.exec(l0)) && (!sm[1] || (sm[1] !== 'Modified' && spec16Ok(sm[1])))) { st.allDef22 = sm[1] ?? ''; return; }
     if ((sm = /^(?:As long as (.+?), )?(?:~|it) can attack (?:this turn )?as though (?:it|he|she|they) didn't have defender$/.exec(l0)) && !/this turn/.test(l0)) {
       const c = sm[1] ? cond18(sm[1]) : 'always20';
@@ -3438,6 +3444,13 @@ function handleLine10(script: CardScript, l0: string, isSpell: boolean): boolean
   }
   if (/^At the beginning of your upkeep, look at the top card of your library\. If it's a creature card of the chosen type, you may reveal it and put it into your hand$/.test(l0)) { script.triggers.push({ event: 'upkeep', effects: [C9('heraldsHorn')], text: l0, supported: true }); return true; }
   if (/^(?:Landfall — )?Whenever a land you control enters, create a Food token or a Treasure token$/.test(l0)) { script.triggers.push({ event: 'landfall', filter: { whose: 'you' }, effects: [C9('foodOrTreasure')], text: l0, supported: true }); return true; }
+  if ((m = /^Whenever one or more ([A-Z][a-z]+) you control deal combat damage to a player, (.+)$/.exec(l0))) {
+    const eff = parseEffects(cap(m[2]));
+    if (!eff) return false;
+    const sub = singular(m[1]);
+    script.triggers.push({ event: 'oneOrMoreCombat', filter: { whose: 'you', spell: `sub22:${sub}` }, effects: eff, text: l0, supported: true });
+    return true;
+  }
   if ((m = /^Whenever one or more (artifact )?creatures you control deal combat damage to a player, (.+)$/.exec(l0))) {
     const eff = parseEffects(cap(m[2]));
     if (!eff) return false;
@@ -4937,6 +4950,9 @@ const HEADS16: [RegExp, (m: RegExpExecArray) => { events: TriggerEvent[]; filter
   [/^Whenever you surveil$/, () => ({ events: ['surveil17'] })],
   [/^Whenever you scry or surveil$/, () => ({ events: ['scry17', 'surveil17'] })],
   [/^Whenever ~ becomes blocked by (?:a|an) (.+)$/, (m) => { const sp = m[1].replace(/^creature$/, '').replace(/ creature$/, ' creature'); return spec16Ok(sp.replace(/^non-([A-Z]\w+) /, '')) ? { events: ['blockedBy17'], filter: { whose: 'any', w16: { spec: sp } } } : undefined; }],
+  [/^Whenever ~ becomes unattached from a permanent$/, () => ({ events: ['unatt22'] })],
+  [/^Whenever ~ becomes attached to a creature$/, () => ({ events: ['att22'] })],
+  [/^Whenever an Aura becomes attached to ~$/, () => ({ events: ['auraAtt22'] })],
   [/^Whenever ~ blocks (?:a|an) (.+)$/, (m) => (spec16Ok(m[1].replace(/ with (flying|trample|first strike|reach)$/, '')) ? { events: ['blocksCr17'], filter: { whose: 'any', w16: { spec: m[1] } } } : undefined)],
   [/^Whenever ~ blocks or becomes blocked by (?:a|an) (.+)$/, (m) => { const sp = m[1]; return spec16Ok(sp.replace(/^non-([A-Z]\w+) /, '')) ? { events: ['blockedBy17', 'blocksCr17'], filter: { whose: 'any', w16: { spec: sp } } } : undefined; }],
   [/^Whenever ~ deals combat damage to a creature$/, () => ({ events: ['dmgCreature17'], filter: { whose: 'any', w16: {} } })],
@@ -6582,6 +6598,8 @@ function parse19b(s: string): Effect[] | undefined {
       if (e) return [C9('chType22'), ...e];
     }
   }
+  if (/^Sacrifice that (?:permanent|creature)$/.test(s)) return [C9('subj17', { s: 'sac', m: 0 })];
+  if (/^~ becomes an artifact creature$/.test(s)) return [C9('becArtCr22')];
   if (s === 'Target player discards their hand') return [C9('discHand22', { target: 'player' as never })];
   if ((m = /^(you may )?[Pp]ut (?:it|~) on (top|the bottom) of its owner's library$/.exec(s))) return [C9('selfTuck22', { m: m[2] === 'top' ? 1 : 0, ...(m[1] && { n: 1 }) })];
   // "Target creature gets +1/+1 [and has trample] for as long as ~ remains tapped".
