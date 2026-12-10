@@ -1952,7 +1952,8 @@ export function specMatches(perm: Permanent, spec: FilterSpec | undefined, playe
   const mvMax = spec.mvMax === X_N ? x : spec.mvMax;
   if (mvMax !== undefined && mv > mvMax) return false;
   if (spec.powerMin !== undefined && (!isCreature(o) || power(perm) < spec.powerMin)) return false;
-  if (spec.powerMax !== undefined && (!isCreature(o) || power(perm) > spec.powerMax)) return false;
+  const pMax = spec.powerMax === X_N ? x : spec.powerMax;
+  if (pMax !== undefined && (!isCreature(o) || power(perm) > pMax)) return false;
   if (spec.toughMin17 !== undefined && (!isCreature(o) || toughness(perm) < spec.toughMin17)) return false;
   if (spec.toughMax17 !== undefined && (!isCreature(o) || toughness(perm) > spec.toughMax17)) return false;
   if (spec.tapped && !perm.tapped) return false;
@@ -5437,11 +5438,11 @@ function noteTarget(state: GameState, t: TargetRef | undefined) {
 function searchMatch(o: CardObject, filter: string, x: number): boolean {
   if (filter === 'any') return true;
   if (filter.startsWith('named ')) return filter.slice(6).split(/,? or |, /).includes(o.card.name);
-  const m = / with (mana value|power) (X|\d+)( or less| or greater)?$/.exec(filter);
+  const m = / with (mana value|power|toughness) (X|\d+)( or less| or greater)?$/.exec(filter);
   const base = m ? filter.slice(0, m.index) : filter;
   if (m) {
     const lim = m[2] === 'X' ? x : Number(m[2]);
-    const v = m[1] === 'mana value' ? cmcOf(o) : /\bCreature\b/.test(frontTypeLine(o.card)) ? Number(o.card.power ?? 0) : NaN;
+    const v = m[1] === 'mana value' ? cmcOf(o) : /\bCreature\b/.test(frontTypeLine(o.card)) ? Number((m[1] === 'toughness' ? o.card.toughness : o.card.power) ?? 0) : NaN;
     if (Number.isNaN(v) || (m[3] === ' or greater' ? v < lim : m[3] ? v > lim : v !== lim)) return false;
   }
   const col = /^(white|blue|black|red|green) (.+)$/.exec(base);
@@ -7230,8 +7231,9 @@ function resolveC10(state: GameState, player: PlayerId, source: CardObject, e: E
 /** Carte esiliate che `player` può giocare in questo turno (Jeska's Will, Ragavan…). */
 export function impulseCards10(state: GameState, player: PlayerId): CardObject[] {
   const list = (state.impulse10 ?? []).filter((x) => x.player === player && impOk17(state, x));
-  if (!list.length) return [];
-  return state.players.flatMap((q) => q.exile).filter((o) => list.some((x) => x.obj === o.id));
+  const own22 = state.players[player].exile.filter((o) => !!X11OF(o)?.castEx22 && !isLand(o));
+  if (!list.length) return own22;
+  return [...new Set([...state.players.flatMap((q) => q.exile).filter((o) => list.some((x) => x.obj === o.id)), ...own22])];
 }
 
 /** Il permanente che permette di giocare la carta in cima al grimorio (Oracle of Mul Daya, Bolas's Citadel…). */
@@ -15476,6 +15478,15 @@ function resolveOpt19(state: GameState, player: PlayerId, c: Choice & { kind: 'o
     for (const o of same) if (!castFreeAsAbility(state, player, o, 'Increspatura')) p.library.push(o);
     return true;
   }
+  if (c.why === 'stackTop22') {
+    const q = state.players[player];
+    const chosen = picks.map((i) => q.library.find((x) => x.id === ids[i])).filter((o): o is CardObject => !!o);
+    for (const o of chosen) q.library.splice(q.library.indexOf(o), 1);
+    shuffle16(state, q.library);
+    q.library.unshift(...chosen);
+    log(state, `${q.name} rivela ${chosen.length} carte e le mette in cima al grimorio.`, player);
+    return true;
+  }
   if (c.why === 'millPick22' && src) {
     const q = state.players[player];
     for (const i of picks) { const o = q.graveyard.find((x) => x.id === ids[i]); if (o) { q.graveyard.splice(q.graveyard.indexOf(o), 1); q.hand.push(o); log(state, `${q.name} prende in mano ${o.card.name}.`, player); } }
@@ -16524,6 +16535,22 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       const o = state.players[player].library[0];
       COIN21 = o && castSpec16(o, String(e.s)) ? 1 : 0;
       log(state, `${state.players[player].name} rivela ${o?.card.name ?? 'niente'} dalla cima del grimorio.`, player);
+      return true;
+    }
+    case 'stackTop22': {
+      const q = state.players[player];
+      const cs = q.library.filter((o) => hasSubtype(o, String(e.s)));
+      if (!cs.length) { shuffle16(state, q.library); return true; }
+      pickCards11(state, player, source, 'stackTop22', bestFirst(cs), `quali carte ${e.s} metti in cima al grimorio (nell'ordine scelto)?`, 0, cs.length, cs.map((_, i) => i));
+      return true;
+    }
+    case 'handLe22':
+    case 'handDiff22': {
+      const who = item?.subjectPlayer;
+      if (who === undefined || state.players[who].lost) return true;
+      const h = state.players[who].hand.length;
+      const n = e.id === 'handLe22' ? (h <= (e.n ?? 0) ? e.m ?? 0 : 0) : Math.max(0, (e.n ?? 0) - h);
+      if (n > 0) dealDamage(state, source, { kind: 'player', id: who }, n);
       return true;
     }
     case 'exSelfGy22': {

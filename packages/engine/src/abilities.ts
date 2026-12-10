@@ -933,6 +933,12 @@ export function normalizeText(card: Card, text: string, faceName?: string): stri
   const names = [card.name, faceName, card.name.split(' // ')[0], card.name.split(',')[0], legend && / of (?:the )?/.test(card.name) && card.name.split(' of ')[0].length >= 4 && card.name.split(' of ')[0]].filter(Boolean) as string[];
   let t = text.replace(/\([^)]*\)/g, '');
   for (const n of names.sort((a, b) => b.length - a.length)) t = t.split(n).join('~');
+  // Ondata 22: le leggende chiamate col solo primo nome ("Zurgo attacks", "Acererak the Archlich" -> "Acererak").
+  if (legend && /\bCreature\b|\bPlaneswalker\b/.test(card.typeLine)) {
+    const fw = card.name.split(' // ')[0].split(/[ ,]/)[0];
+    const subs = (card.typeLine.split(' — ')[1] ?? '').split(' ');
+    if (fw.length >= 3 && /^[A-Z][a-zà-ÿ'-]+$/.test(fw) && fw !== card.name && !subs.includes(fw) && !subs.includes(fw.replace(/s$/, '')) && !/^(The|General|King|Queen|Captain|Lady|Lord|Sir|Old|Grand|High|Elder|Ancient|Dark|Black|White|Red|Green|Blue|Mother|Father|Doctor|Professor|Agent|Commander|Prince|Princess|Saint|Mister|Master|Baron|Count|Duke|Emperor|Empress|Admiral|Chief|Sister|Brother|Uncle|Aunt|Grandmother|Grandfather|Avatar|God|Death|Time|War|Fire|Water|Night|Day|Iron|Stone|Golden|Silver|Great|Little|Big|First|Last|Young|Wise|Mad|Lost|Kind|Blind)$/.test(fw)) t = t.replace(new RegExp(`\\b${fw}\\b(?!['’]s? [A-Z])`, 'g'), '~');
+  }
   t = t.replace(/\bthis (creature|artifact|enchantment|land|permanent|spell|planeswalker|card|aura|equipment|vehicle|class|spacecraft|saga|battle|siege|room|case|background|role|token|food|clue|treasure|attraction|contraption|fortification|curse|shrine|mount|ship|plan|sphere|shard|rune|cartouche|trap|lesson|adventure|omen|emblem)\b/gi, '~');
   // Spazi prima della punteggiatura lasciati dal testo di richiamo tolto ("you get {E}{E} (…).").
   t = t.replace(/ +([.,])/g, '$1');
@@ -2123,6 +2129,7 @@ export function scriptFor(card: Card): CardScript {
     { const ch = /^((?:I|II|III|IV|V|VI)(?:, (?:I|II|III|IV|V|VI))*) — ([A-Z][^—.]{1,30}) — (.+)$/.exec(l); if (ch && !lineOk20(card, l)) return [`${ch[1]} — ${ch[3]}`]; }
     // Ondata 22: parole-abilità senza significato di regole ("Domain — …"): si toglie il prefisso se la riga così non va.
     { const aw = /^(Domain|Converge|Ferocious|Raid|Delirium|Threshold|Morbid|Metalcraft|Hellbent|Corrupted|Coven|Parley|Radiance|Chroma|Undergrowth|Alliance|Celebration|Revolt|Formidable|Spell mastery|Adamant|Battalion|Constellation|Enrage|Fateful hour|Grandeur|Heroic|Inspired|Kinship|Lieutenant|Magecraft|Pack tactics|Valiant|Void|Descend \d+|Fathomless descent|Eerie|Survival|Flurry|Strange new worlds|Vivid|Infusion|Repartee|Battlefront) — (.+)$/.exec(l); if (aw && !lineOk20(card, l)) return [aw[2]]; }
+    { const nw = /^([A-Z][^—\n]{1,40}) — (.+)$/s.exec(l); if (nw && !/^(Channel|Bloodrush|Renew|Forecast|Transmute|Ninjutsu|Reinforce|Craft|Waterbend|Firebending|Airbend|Earthbend|Disturb|Unearth|Scavenge|Outlast|Station|Prototype|Blitz|Spectacle|Dash|Embalm|Eternalize|Encore|Plot|Suspend|Foretell|Morph|Disguise|Cleave|Teamwork|Level up|Sneak|Warp|Offspring|Gift|Impending|Mobilize|Harmonize|Freerunning|Job select|Web-slinging|Mayhem|Paradigm|Specialize|Read ahead|Squad|Toxic|Ward|Escape|Flashback|Kicker|Overload|Miracle|Madness|Evoke|Emerge|Surge|Awaken|Entwine|Buyback|Retrace|Jump-start|Aftermath|Afterlife|Backup|Bargain|Casualty|Cipher|Companion|Daybound|Exploit|Fabricate|Mentor|Mutate|Partner|Ravenous|Riot|Soulbond|Spree|Training|Undying|Persist|Max speed|Visit|Exhaust|Boast|Power-up|To solve|Solved|Equip|Cycling|Crew|Saddle|Echo|Cumulative upkeep|Eminence|Hidden agenda|Double agenda|Council's dilemma|Will of the council|Secret council|Tempting offer|Join forces|Lieutenant|Sweep|Grandeur|Rulebreaker|Hero's Reward|Collect evidence|Celebration|Coven|I|II|III|IV|V|VI)$/i.test(nw[1]) && !/^[IVX]+(, [IVX]+)*$/.test(nw[1]) && !lineOk20(card, l) && lineOk20(card, nw[2])) return [nw[2]]; }
     if (/^~ enters tapped and doesn't untap during your untap step\.?$/.test(l)) return ['~ enters tapped.', "~ doesn't untap during your untap step."];
     { const ds = /^When ~ enters during the declare (attackers|blockers) step, (.+)$/.exec(l); if (ds) return [`When ~ enters, if it's the declare ${ds[1]} step, ${ds[2]}`]; }
     { const dy = /^During your turn, (?!you may|prevent|spells|as long as|if )([^"]+)$/.exec(l); if (dy && !lineOk20(card, l)) return [`As long as it's your turn, ${dy[1]}`]; }
@@ -2728,7 +2735,7 @@ function parseEffect9(s: string): Effect[] | undefined {
   if (/^You draw a card at the beginning of the next turn's upkeep$/.test(s)) return [C9('delayedDrawMe', { n: 1 })];
   if ((m = /^(?:You may )?[Aa]ttach it to target (legendary )?creature you control$/.exec(s))) return [C9('attachIt', { target: `${m[1] ?? ''}creature you control` })];
   // Ricerche nel grimorio.
-  if ((m = new RegExp(`^Search your library for (a|an|up to ${NUMW}|any number of) (.+?) cards?( with (?:mana value|power) (?:X|\\d+)(?: or less| or greater)?| that have mana value \\d+)?(?:,| and)(?: reveal (?:it|them|that card|those cards),)? put (?:it|them|that card|those cards|the card) (into your hand|onto the battlefield|into your graveyard)( tapped)?, then shuffle$`).exec(s))) {
+  if ((m = new RegExp(`^Search your library for (a|an|up to ${NUMW}|any number of) (.+?) cards?( with (?:mana value|power|toughness) (?:X|\\d+)(?: or less| or greater)?| that have mana value \\d+)?(?:,| and)(?: reveal (?:it|them|that card|those cards),)? put (?:it|them|that card|those cards|the card) (into your hand|onto the battlefield|into your graveyard)( tapped)?, then shuffle$`).exec(s))) {
     const n = m[1] === 'a' || m[1] === 'an' ? 1 : m[1] === 'any number of' ? 99 : num(m[2]);
     const filter = `${m[3]}${(m[4] ?? '').replace(' that have ', ' with ')}`.replace(/ cards?$/, '');
     const dest = m[5] === 'into your hand' ? 'hand' : m[5] === 'into your graveyard' ? 'graveyard' : 'battlefield';
@@ -4524,6 +4531,7 @@ function handleLine15(script: CardScript, l0: string, isSpell: boolean): boolean
   if ((m = re(`^Beam me up ${COST14}$`).exec(l0)) && isSpell) return F('beam15', m[1]);
   if ((m = re(`^Mutate ${COST14}$`).exec(l0)) && !isSpell && !script.alt10) { script.alt10 = { kind: 'alt', mana: m[1], cond: 'mutate15' }; return F('mutate15', m[1]); }
   if (/^You may cast ~ from your graveyard using its mutate ability$/.test(l0)) return F('mutateGrave15');
+  if (/^You may cast ~ from exile$/.test(l0)) return F('castEx22');
   if ((m = /^Whenever ~ mutates, (.+)$/.exec(l0))) {
     const e = eff(m[1]);
     return e ? T(trig11('mutates15', e, l0)) : false;
@@ -6622,6 +6630,9 @@ function parse19b(s: string): Effect[] | undefined {
     const r = parseEffects(m[1].charAt(0).toUpperCase() + m[1].slice(1));
     if (r) return [C9('may', { inner: [C9('exSelfGy22', { m: r.length }), ...r] })];
   }
+  if ((m = /^[Ii]f that player has (one|two|three|four) or fewer cards in hand, ~ deals (\d+) damage to (?:that player|them)$/.exec(s))) return [C9('handLe22', { n: NUM[m[1]], m: Number(m[2]) })];
+  if ((m = /^~ deals X damage to that player, where X is (\d+) minus the number of cards in their hand$/.exec(s))) return [C9('handDiff22', { n: Number(m[1]) })];
+  if ((m = /^Search your library for any number of ([A-Z][a-z]+) cards, reveal them, then shuffle and put those cards on top in any order$/.exec(s))) return [C9('stackTop22', { s: m[1] })];
   if (s === 'Target player discards their hand') return [C9('discHand22', { target: 'player' as never })];
   if ((m = /^(you may )?[Pp]ut (?:it|~) on (top|the bottom) of its owner's library$/.exec(s))) return [C9('selfTuck22', { m: m[2] === 'top' ? 1 : 0, ...(m[1] && { n: 1 }) })];
   // "Target creature gets +1/+1 [and has trample] for as long as ~ remains tapped".
