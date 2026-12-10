@@ -5948,7 +5948,46 @@ export function cond18(c: string): string | undefined {
     if (!spec16Ok(sp)) return undefined;
     return `ctrl18:${n18(m[1])}:${sp}`;
   }
-  return undefined;
+  return cond22(c);
+}
+/** Ondata 22: negazioni e combinazioni di condizioni ("you don't control a Faerie", "A or B"). */
+let COND22_DEPTH = 0;
+function cond22(c: string): string | undefined {
+  if (COND22_DEPTH > 2) return undefined;
+  COND22_DEPTH++;
+  try {
+    let m: RegExpExecArray | null;
+    if (/^you have a full party$/.test(c)) return 'fullParty22';
+    if (/^(?:~ was|it's|it was) bargained$/.test(c)) return 'kicked';
+    if (/^an opponent has more cards in hand than you$/.test(c)) return 'oppMoreHand22';
+    if (/^a creature is attacking you$/.test(c)) return 'atkMe22';
+    if ((m = /^you have exactly (\d+) life$/.exec(c))) return `lifeEq22:${m[1]}`;
+    if ((m = /^there is an? (.+?) card in (your graveyard|your hand)$/.exec(c))) { const k = count17(`${m[1]} cards in ${m[2]}`); if (k) return `cntGe22:1:${k}`; }
+    if ((m = /^(two|three|four|five|\d+) or more creatures died this turn$/.exec(c))) return `diedN22:${n18(m[1])}`;
+    if ((m = /^you have at least (\d+) life more than your starting life total$/.exec(c))) return `lifeGe18:${40 + Number(m[1])}`;
+    if (/^your life total is less than or equal to half your starting life total$/.test(c)) return 'lifeLe18:20';
+    if (/^it's your main phase$/.test(c)) return 'main22';
+    if (/^an opponent has no cards in hand$/.test(c)) return 'oppHand0_22';
+    if ((m = /^you have fewer than (two|three|four|five|\d+) cards in hand$/.exec(c))) return `handLt22:${n18(m[1])}`;
+    if ((m = /^(enchanted|equipped) creature is (untapped|tapped|attacking)$/.exec(c))) return `host22:${m[2]}`;
+    if ((m = /^there (?:are|is) (two|three|four|five|six|seven|eight|nine|ten|\d+) or more (.+?) in (your graveyard|your hand|all graveyards)$/.exec(c))) {
+      const k = count17(`${m[2].replace(/ and\/or /g, ' or ')} in ${m[3]}`);
+      if (k) return `cntGe22:${n18(m[1])}:${k}`;
+    }
+    if ((m = /^you have (two|three|four|five|six|seven|eight|nine|ten|\d+) or more (.+?) in (your graveyard|your hand)$/.exec(c))) {
+      const k = count17(`${m[2].replace(/ and\/or /g, ' or ')} in ${m[3]}`);
+      if (k) return `cntGe22:${n18(m[1])}:${k}`;
+    }
+    if ((m = /^you (?:don't|do not) control (.+)$/.exec(c))) { const k = cond18(`you control ${m[1]}`); return k && !k.includes('¦') ? `not22:${k}` : undefined; }
+    if ((m = /^you control no (.+)$/.exec(c))) { const k = cond18(`you control an ${m[1].replace(/ies$/, 'y').replace(/(?<!s)s$/, '')}`) ?? cond18(`you control a ${m[1].replace(/ies$/, 'y').replace(/(?<!s)s$/, '')}`); return k && !k.includes('¦') ? `not22:${k}` : undefined; }
+    if ((m = /^(?:~|it) (?:isn't|is not) (.+)$/.exec(c))) { const k = cond18(`~ is ${m[1]}`); return k && !k.includes('¦') ? `not22:${k}` : undefined; }
+    if ((m = /^(.+?) (or|and) (.+)$/.exec(c))) {
+      const x = cond18(m[1]);
+      const y = x ? cond18(m[3]) ?? (/^you control /.test(m[1]) ? cond18(`you control ${m[3]}`) : undefined) : undefined;
+      if (x && y && !x.includes('¦') && !y.includes('¦')) return `${m[2] === 'or' ? 'or22' : 'and22'}:${x}¦${y}`;
+    }
+    return undefined;
+  } finally { COND22_DEPTH--; }
 }
 
 function ifTrig18(script: CardScript, line: string, l0: string): boolean {

@@ -14764,6 +14764,26 @@ function gate18(state: GameState, player: PlayerId, g: string, perm?: { obj: Car
       return !!x && (x.named?.[b] ?? (b === 'charge' ? x.obj.charge ?? 0 : 0)) >= Number(a);
     }
     case 'atkStep22': return state.step === 'attack' && state.attacks.length > 0;
+    case 'not22': return !gate9Open(state, player, g.slice(6), perm);
+    case 'fullParty22': return partySize14(state, player) >= 4;
+    case 'oppMoreHand22': return opponents(state, player).some((o) => o.hand.length > state.players[player].hand.length);
+    case 'atkMe22': return state.attacks.some((x) => x.defender === player && x.planeswalker === undefined);
+    case 'lifeEq22': return state.players[player].life === Number(a);
+    case 'diedN22': return s.diedTurn16 === state.turn && Number(s.diedN20 ?? 0) >= Number(a);
+    case 'main22': return state.active === player && (state.step === 'main1' || state.step === 'main2');
+    case 'oppHand0_22': return opponents(state, player).some((o) => o.hand.length === 0);
+    case 'handLt22': return state.players[player].hand.length < Number(a);
+    case 'host22': {
+      const me = perm ? findPerm(state, perm.obj.id) : undefined;
+      const h = me?.attachedTo !== undefined ? findPerm(state, me.attachedTo) : undefined;
+      return !!h && (a === 'attacking' ? state.attacks.some((x) => x.attacker === h.obj.id) : a === 'tapped' ? h.tapped : !h.tapped);
+    }
+    case 'cntGe22': return evalCount17(state, player, g.split(':').slice(2).join(':')) >= Number(a);
+    case 'or22': case 'and22': {
+      const [x, y] = g.slice(6).split('¦');
+      const rx = gate9Open(state, player, x, perm), ry = gate9Open(state, player, y, perm);
+      return k === 'or22' ? rx || ry : rx && ry;
+    }
     case 'untapped22': { const me = perm ? findPerm(state, perm.obj.id) : undefined; return !!me && !me.tapped; }
     case 'tapped22': { const me = perm ? findPerm(state, perm.obj.id) : undefined; return !!me && me.tapped; }
     case 'monarch22': return state.monarch === player;
