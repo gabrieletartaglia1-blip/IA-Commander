@@ -1000,6 +1000,8 @@ export interface FilterSpec {
   who?: 'you' | 'opponent' | 'notYou' | 'defending17';
   /** Ondata 17: ha subito danno in questo turno. */
   damaged17?: boolean;
+  /** Ondata 22: "with power less than or equal to <quantità>" (c19:…). */
+  powLe22?: string;
   toughMin17?: number;
   toughMax17?: number;
   mvMin?: number;
@@ -1046,6 +1048,7 @@ export function filterSpec(f: string): FilterSpec | undefined {
     }
   };
   take(/ with mana value (\d+|X) or (greater|less)/, (x) => (x[2] === 'greater' ? (spec.mvMin = Number(x[1])) : (spec.mvMax = x[1] === 'X' ? X_N : Number(x[1]))));
+  take(/ with power less than or equal to (.+)$/, (x) => { const c = cnt19(x[1]); if (c) spec.powLe22 = `c19:${JSON.stringify(c)}`; else spec.powLe22 = 'bad'; });
   take(/ with power (\d+) or (greater|less)$/, (x) => (x[2] === 'greater' ? (spec.powerMin = Number(x[1])) : (spec.powerMax = Number(x[1]))));
   take(/ with toughness (\d+) or (greater|less)$/, (x) => (x[2] === 'greater' ? (spec.toughMin17 = Number(x[1])) : (spec.toughMax17 = Number(x[1]))));
   take(/ that's one or more colors$/, () => (spec.colored = true));
@@ -1122,6 +1125,7 @@ export function filterSpec(f: string): FilterSpec | undefined {
     }
   }
   if (spec.flyingCreature) spec.types.push('creature');
+  if (spec.powLe22 === 'bad') return SPEC_CACHE.set(f, null), undefined;
   SPEC_CACHE.set(f, spec);
   return spec;
 }
@@ -2109,6 +2113,7 @@ export function scriptFor(card: Card): CardScript {
  // Ondata 21: "Whenever you cast an instant, sorcery, or Wizard spell," = "… an instant or sorcery or Wizard spell,".
     { const c3 = /^(Whenever (?:you cast|a player casts|an opponent casts) (?:a|an) )([a-zA-Z]+), ([a-zA-Z]+), or ([a-zA-Z]+) spell, (.+)$/.exec(l); if (c3) return [`${c3[1]}${c3[2]} or ${c3[3]} or ${c3[4]} spell, ${c3[5]}`]; }
  // Ondata 21: "During your turn, creatures you control get +1/+0" = "As long as it's your turn, …".
+    { const ds = /^When ~ enters during the declare (attackers|blockers) step, (.+)$/.exec(l); if (ds) return [`When ~ enters, if it's the declare ${ds[1]} step, ${ds[2]}`]; }
     { const dy = /^During your turn, (?!you may|prevent|spells|as long as|if )([^"]+)$/.exec(l); if (dy && !lineOk20(card, l)) return [`As long as it's your turn, ${dy[1]}`]; }
  // Ondata 21: "When a creature … enters, …" (non "When ~") si legge come "Whenever …".
     { const wn = /^When (a|an|another|one or more|an opponent|a player|you) (.+)$/.exec(l); if (wn && !lineOk20(card, l)) { const l2 = `Whenever ${wn[1]} ${wn[2]}`; if (lineOk20(card, l2)) return [l2]; } }
@@ -2442,6 +2447,8 @@ export function scriptFor(card: Card): CardScript {
     }
     // Costi alternativi e aggiuntivi.
     if ((sm = /^Flashback ((?:\{(?:\d+|[WUBRGC]|[WUBRG]\/P|2\/[WUBRG]|[WUBRG]\/[WUBRG])\})+)$/.exec(l0))) { script.flashback = sm[1]; return; }
+    // Ondata 22: Harmonize = flashback (la riduzione TAPpando una creatura è facoltativa).
+    if ((sm = /^Harmonize ((?:\{(?:\d+|[WUBRGC])\})+)$/.exec(l0))) { script.flashback = sm[1]; return; }
     if ((sm = /^Flashback—((?:\{(?:\d+|[WUBRGC]|[WUBRG]\/P|2\/[WUBRG]|[WUBRG]\/[WUBRG])\})+), Pay (\d+) life$/.exec(l0))) { script.flashback = sm[1]; script.fbLife20 = Number(sm[2]); return; }
     if ((sm = /^Kicker ((?:\{(?:\d+|[WUBRGC]|[WUBRG]\/P|2\/[WUBRG]|[WUBRG]\/[WUBRG])\})+)$/.exec(l0))) { script.kicker = sm[1]; return; }
     if (l0 === 'Convoke') { script.convoke = true; return; }
@@ -3139,7 +3146,7 @@ function handleLine9(script: CardScript, l0: string, isSpell: boolean): boolean 
   if ((m = /^Whenever a creature you control attacks, you may put a quest counter on ~$/.exec(l0))) return trigE('creatureAttacks', [{ kind: 'namedCounter', name: 'quest', n: 1 }], { whose: 'you' });
   if ((m = /^Whenever a creature dies, put a charge counter on ~$/.exec(l0))) return trigE('creatureDies', [{ kind: 'namedCounter', name: 'charge', n: 1 }], { whose: 'any' });
   if ((m = /^At the beginning of your (?:first|precombat) main phase, add \{B\} for each charge counter on ~$/.exec(l0))) return trigE('firstMain', [C9('blackMarket')]);
-  if ((m = /^Whenever enchanted creature attacks, (.+)$/.exec(l0))) return trig('enchantedAttacks', m[1]);
+  if ((m = /^Whenever enchanted creature attacks, (.+)$/.exec(l0))) return trig('enchantedAttacks', m[1].replace(/^put a \+1\/\+1 counter on it\b/i, 'put a +1/+1 counter on enchanted creature'));
   if ((m = /^Whenever equipped creature dies, (.+)$/.exec(l0))) return trig('equippedDies', m[1]);
   if ((m = /^Whenever equipped creature deals combat damage to a player, (.+)$/.exec(l0)) && !isSpell) return trig('equippedCombatDamage', m[1]);
   if ((m = /^When(?:ever)? ~ becomes tapped, (.+)$/.exec(l0))) return trig('becomesTapped', m[1]);
@@ -4081,6 +4088,9 @@ function handleLine12(script: CardScript, l0: string, isSpell: boolean): boolean
     return T(trig11('etb', [C9('tribute12', { n: Number(script.x11?.tribute ?? 1), inner })], l0));
   }
   if (/^At the beginning of your upkeep, if ~ is tapped, put a storage counter on it$/.test(l0)) return T(trig11('upkeep', [C9('storageAdd12')], l0));
+  // Ondata 22: terre deposito bicolori e batterie di mana.
+  if ((m = /^\{1\}, Remove X storage counters from ~: Add X mana in any combination of \{([WUBRG])\} and\/or \{([WUBRG])\}$/.exec(l0))) return A(act11(l0, '{1}', [C9('stoMix22', { s: m[1] + m[2], m: 0 })], {}));
+  if ((m = /^\{T\}, Remove any number of charge counters from ~: Add \{([WUBRGC])\}, then add an additional \{\1\} for each charge counter removed this way$/.exec(l0))) return A(act11(l0, '', [C9('stoMix22', { s: m[1], m: 1 })], { tap: true }));
   if ((m = /^\{T\}, Remove any number of storage counters from ~: Add \{([WUBRGC])\} for each storage counter removed this way$/.exec(l0))) return A(act11(l0, '', [C9('storage12', { s: m[1] })], { tap: true }));
   if ((m = /^Afterlife (\d+)$/.exec(l0))) return T(trig11('dies', [{ kind: 'token', n: Number(m[1]), power: 1, toughness: 1, name: 'Spirit', colors: ['W', 'B'], keywords: ['flying'] }], l0));
   if ((m = /^Annihilator (\d+)$/.exec(l0))) return T(trig11('attacks', [C9('annihilator12', { n: Number(m[1]) })], l0));
@@ -4176,6 +4186,7 @@ function handleLine14(script: CardScript, l0: string, isSpell: boolean): boolean
   if (/^All creatures able to block ~ do so$/.test(l0)) return F('lure14');
   if ((m = re(`^(Freerunning|Prowl) ${COST14}$`).exec(l0)) && !script.alt10) { script.alt10 = { kind: 'alt', mana: m[2], cond: m[1] === 'Prowl' ? 'prowl' : 'freerun' }; return true; }
   if ((m = re(`^Mayhem ${COST14}$`).exec(l0))) return F('mayhem14', m[1]);
+  if ((m = re(`^Impending (\\d+)—${COST14}$`).exec(l0)) && !script.alt10) { script.alt10 = { kind: 'alt', mana: m[2], cond: 'impend22' }; return F('impend22', Number(m[1])); }
   if ((m = re(`^Prototype ${COST14} — (\\d+)/(\\d+)$`).exec(l0)) && !script.alt10) { script.alt10 = { kind: 'alt', mana: m[1], cond: 'proto' }; return F('proto14', `${m[2]}/${m[3]}`); }
   if (/^Read ahead$/.test(l0)) return F('readAhead14');
   if (/^When ~ enters(?: the battlefield)?, target creature can't block this turn$/.test(l0)) return T(trig11('etb', [C9('cantBlock14', { target: 'creature' })], l0));
@@ -4437,6 +4448,8 @@ function handleLine15(script: CardScript, l0: string, isSpell: boolean): boolean
     if (c) { script.selfCost = `g19|${m[1]}|${c}`; return true; }
   }
   if ((m = /^~ costs \{(\d+)\} less to cast during your turn$/.exec(l0))) { script.selfCost = `g19|${m[1]}|myTurn18`; return true; }
+  if ((m = /^Champion an? ((?:[A-Z][a-z]+(?: or [A-Z][a-z]+)?)|creature)$/.exec(l0))) return T(trig11('etb', [C9('champ22', { s: m[1] })], l0));
+  if (l0 === 'Undaunted') { script.selfCost = 'c20|{"c":"opps","mul":1,"plus":0}'; return true; }
   if ((m = /^(?:[A-Z][a-z]+(?: [a-z]+)? — )?~ costs \{1\} less to cast for each (.+)$/.exec(l0))) {
     const w = m[1];
     let k: string | undefined;
@@ -5742,6 +5755,9 @@ export function cond18(c: string): string | undefined {
   if (/^an opponent (?:was|has been) dealt damage this turn$/.test(c)) return 'oppLost18';
   if ((m = /^there are (two|three|four|five|six|seven|eight|nine|ten) or more ([a-z]+) counters on ~$/.exec(c))) return `nctr21:${W18N[m[1]]}:${m[2]}`;
   if (c === '~ is blocked') return 'blocked21';
+  // Ondata 22.
+  if (c === "it's the declare attackers step") return 'atkStep22';
+  if (c === "it's the declare blockers step") return 'blkStep22';
   if (c === 'you descended this turn') return 'desc21';
   if ((m = /^there are (two|three|four|five|six|seven) or more mana values among cards in your graveyard$/.exec(c))) return `mvs21:${W18N[m[1]]}`;
   if ((m = /^X is (\d+) or more$/.exec(c))) return `xGe21:${m[1]}`;
@@ -6180,7 +6196,7 @@ function parse19b(s: string): Effect[] | undefined {
   if ((m = /^(?:You may )?[Ss]earch your library and\/or graveyard for a card named (.+?), reveal it, and put it into your hand$/.exec(s)) && !/~/.test(m[1])) return [C9('srchLG20', { s: m[1] })];
   if (/^If you search your library this way, shuffle$/.test(s)) return [C9('none20')];
   // Ondata 20: controllo fino a fine turno o finché resta una condizione.
-  if ((m = /^Gain control of target (.+?) (until end of turn|for as long as you control ~|for as long as ~ remains on the battlefield|for as long as you control ~ and ~ remains tapped)$/.exec(s))) {
+  if ((m = /^Gain control of target (.+?) (until end of turn|for as long as you control ~|for as long as ~ remains on the battlefield|for as long as you control ~ and ~ remains tapped|for as long as ~ remains tapped)$/.exec(s))) {
     const f = m[1] === 'creature' ? 'creature' : filterSpec(m[1]) ? m[1] : undefined;
     if (f) return [C9('ctl20', { target: f as PermanentFilter, s: m[2] === 'until end of turn' ? 'eot' : /remains tapped/.test(m[2]) ? 'ctlTap' : /you control/.test(m[2]) ? 'ctl' : 'bf' })];
   }
@@ -6523,6 +6539,19 @@ function parse19b(s: string): Effect[] | undefined {
     if (!sp || spec16Ok(sp)) return [C9('copy20', { target: 'spell', s: JSON.stringify({ sp, you: / you control/.test(s), n: m[3] ? 2 : 1, ...(m[2] && { mv: Number(m[2]) }) }) })];
   }
   if (s === 'End the turn') return [C9('endTurn21')];
+  // Ondata 22.
+  if ((m = /^(?:Then )?[Ii]f (?:it|~) has (two|three|four|five) or more \+1\/\+1 counters on (?:it|~), sacrifice ~$/.exec(s))) return [C9('ordeal22', { n: NUM[m[1]] })];
+  if ((m = /^(~ deals \d+ damage to each of (?:up to )?(?:two|three) target creatures)\. Those creatures can't block this turn$/.exec(s))) {
+    const r = parseEffectSentence(m[1]);
+    if (r?.length === 1 && r[0].kind === 'c9' && r[0].id === 'multiT18') { const d0 = JSON.parse(String(r[0].s)); return [{ ...r[0], s: JSON.stringify({ ...d0, nb22: 1 }) }]; }
+  }
+  if (s === 'Add two mana of different colors') return [C9('twoDiff22')];
+  // "Target creature gets +1/+1 [and has trample] for as long as ~ remains tapped".
+  if ((m = /^Target (.+?) (?:gets|has) (?:([+-]\d+)\/([+-]\d+))?(?: and has )?(flying|trample|haste|vigilance|fear|shroud|first strike|lifelink|deathtouch)? ?for as long as ~ remains tapped$/.exec(s)) && (m[2] || m[4])) {
+    const f = m[1] === 'creature' ? 'creature' : filterSpec(m[1]) ? m[1] : undefined;
+    if (f) return [C9('tapPump22', { target: f as PermanentFilter, s: JSON.stringify({ p: Number(m[2] ?? 0), t: Number(m[3] ?? 0), kw: m[4] ?? '' }) })];
+  }
+  if ((m = /^Exile the top (two|three|four|five) cards of your library(?:\. Choose one(?: of them)?|, then choose one of them)\. (?:You may play that card this turn|Until end of turn, you may play that card)$/.exec(s))) return [C9('impCh22', { n: NUM[m[1]] })];
   if ((m = /^(Untap (?:up to two|one or two|two) target creatures)\. They each get ([+-]\d+)\/([+-]\d+) until end of turn$/.exec(s))) {
     return [C9('multiT18', { s: JSON.stringify({ v: 'pump', n: 2, f: 'creature', upTo: !/^Untap two/.test(m[1]), p: Number(m[2]), t: Number(m[3]), un21: 1 }) })];
   }

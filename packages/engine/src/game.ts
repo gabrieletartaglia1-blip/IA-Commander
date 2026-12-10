@@ -409,6 +409,7 @@ function nextTurn(state: GameState) {
     perm.damage = 0;
     perm.deathtouched = false;
     perm.tempBonus = undefined;
+    for (const l of (perm.x11?.tp22 ?? []) as { p: number; t: number; kw: string }[]) addTemp(perm, l.p, l.t, l.kw ? [l.kw as Keyword] : []);
     perm.regen = undefined;
     if (perm.x11) {
       delete perm.x11.sw17;
@@ -1932,6 +1933,7 @@ export function specMatches(perm: Permanent, spec: FilterSpec | undefined, playe
     if (a ? perm.controller !== a.defender : perm.controller === player) return false;
   }
   if (spec.damaged17 && !(perm.damage > 0)) return false;
+  if (spec.powLe22 && ST11 && (!isCreature(o) || power(perm) > evalCount(ST11, player, spec.powLe22))) return false;
   const mv = cmcOf(o);
   if (spec.mvMin !== undefined && mv < spec.mvMin) return false;
   const mvMax = spec.mvMax === X_N ? x : spec.mvMax;
@@ -2408,6 +2410,7 @@ export function perform(state: GameState, player: PlayerId, action: Action): voi
         drawCards(state, player, 1);
         log(state, `${p.name} pesca una carta perché è il monarca.`, player);
       }
+      impend22(state, player);
       fireTriggers(state, 'endStep', [...state.battlefield, ...emblemPerms(state)].filter((x) => x.controller === player));
       fireTriggers(state, 'eachEnd18', [...state.battlefield], undefined, player);
       fireTriggers(state, 'oppEnd18', state.battlefield.filter((x) => x.controller !== player), undefined, player);
@@ -4947,7 +4950,39 @@ function applyLethalDamage(state: GameState) {
 // ————— azioni basate sullo stato —————
 
 /** Ondata 20: il controllo preso "for as long as …" finisce quando la condizione non vale più. */
+/** Ondata 22: Imminente: a ogni tua sottofase finale togli un segnalino tempo; senza segnalini torna una creatura. */
+function impend22(state: GameState, player: PlayerId) {
+  for (const x of state.battlefield) {
+    if (x.controller !== player || !x.obj.x11?.impend22) continue;
+    const n = Math.max(0, (x.named?.time ?? 0) - 1);
+    (x.named ??= {}).time = n;
+    if (n === 0) {
+      delete x.obj.x11.tl;
+      delete x.obj.x11.impend22;
+      x.enteredTurn = Math.min(x.enteredTurn, state.turn);
+      log(state, `${x.obj.card.name} non ha più segnalini tempo: ora è una creatura.`, player);
+    } else log(state, `${x.obj.card.name}: tolto un segnalino tempo (ne restano ${n}).`, player);
+  }
+}
+
+/** Ondata 22: bonus "for as long as ~ remains tapped". */
+function tp22Check(state: GameState) {
+  for (const x of state.battlefield) {
+    const ls = x.x11?.tp22 as { src: number; p: number; t: number; kw: string }[] | undefined;
+    if (!ls?.length) continue;
+    const keep = ls.filter((l) => findPerm(state, l.src)?.tapped);
+    for (const l of ls.filter((y) => !keep.includes(y))) {
+      const cur = x.tempBonus ?? { power: 0, toughness: 0, keywords: [] };
+      const kws = [...cur.keywords];
+      if (l.kw && kws.includes(l.kw as Keyword)) kws.splice(kws.indexOf(l.kw as Keyword), 1);
+      x.tempBonus = { power: cur.power - l.p, toughness: cur.toughness - l.t, keywords: kws };
+    }
+    x.x11!.tp22 = keep;
+  }
+}
+
 function ctl20Check(state: GameState) {
+  tp22Check(state);
   for (const x of state.battlefield) {
     const c = x.x11?.ctl20 as { src: number; ctl: PlayerId; back: PlayerId; how: string } | undefined;
     if (!c) continue;
@@ -11019,6 +11054,7 @@ function altCond14(state: GameState, player: PlayerId, obj: CardObject, cond: st
     }
     case 'proto':
     case 'awaken':
+    case 'impend22':
       return true;
   }
   return undefined;
@@ -11110,7 +11146,8 @@ function statics14(state: GameState, add: (id: number, b: EquipBonus) => void) {
 /** Quando lascia il campo: esiliata invece di morire; il Prototipo e il Risveglio tornano normali. */
 function leave14(state: GameState, perm: Permanent, to: 'graveyard' | 'exile' | 'hand'): 'graveyard' | 'exile' | 'hand' {
   const o = perm.obj;
-  if (o.x11) for (const k of ['proto14', 'awaken14', 'miracle14', 'giftTo', 'giftGiven']) delete o.x11[k];
+  if (o.x11?.impend22) delete o.x11.tl;
+  if (o.x11) for (const k of ['proto14', 'awaken14', 'miracle14', 'giftTo', 'giftGiven', 'impend22']) delete o.x11[k];
   if (to === 'graveyard' && isCreature(o)) haunt14(state, perm);
   if (to === 'graveyard' && perm.x11?.exileDies14 === state.turn) {
     log(state, `${nm(state, o)} viene esiliata invece di morire.`, perm.controller);
@@ -11124,6 +11161,7 @@ function cast14(state: GameState, player: PlayerId, obj: CardObject, ch: CastCho
   const f = F14(obj);
   if (f?.proto14 && ch.alt10) bag(obj).proto14 = true;
   if (f?.awaken14 && ch.alt10) bag(obj).awaken14 = true;
+  if (f?.impend22 && ch.alt10) bag(obj).impend22 = true;
   const spent = plan.tap.length + plan.pool.length;
   for (const w of x11Perms(state, 'increment14', player)) {
     if (w.obj === obj || !isCreature(w.obj)) continue;
@@ -11153,6 +11191,11 @@ function enter14(state: GameState, perm: Permanent) {
   if (f.squad14 && kicks) {
     for (let i = 0; i < kicks; i++) tokenCopy(state, ctl, o);
     log(state, `Squadra: ${state.players[ctl].name} crea ${kicks} ${kicks === 1 ? 'copia' : 'copie'} di ${o.card.name}.`, ctl);
+  }
+  if (f.impend22 && o.x11?.impend22) {
+    (perm.named ??= {}).time = (perm.named.time ?? 0) + Number(f.impend22);
+    o.x11.tl = frontTypeLine(o.card).replace(/\bCreature /, '').replace(/ — .*$/, '');
+    log(state, `${o.card.name} entra con ${f.impend22} segnalini tempo: non è una creatura finché ne ha.`, ctl);
   }
   if (f.proto14 && o.x11?.proto14) {
     const [p, t] = String(f.proto14).split('/').map(Number);
@@ -13127,7 +13170,7 @@ function subj17(state: GameState, source: CardObject, item: StackItem | undefine
 function resolveC17(state: GameState, player: PlayerId, source: CardObject, e: Effect & { kind: 'c9' }, target: TargetRef | undefined, item: StackItem | undefined): boolean {
   const p = state.players[player];
   const tp = () => (target?.kind === 'perm' ? findPerm(state, target.id) : undefined);
-  if (e.id.endsWith('18') || e.id.endsWith('19') || e.id.endsWith('20') || e.id.endsWith('21')) return resolveC18(state, player, source, e, target, item);
+  if (e.id.endsWith('18') || e.id.endsWith('19') || e.id.endsWith('20') || e.id.endsWith('21') || e.id.endsWith('22')) return resolveC18(state, player, source, e, target, item);
   switch (e.id) {
     case 'mayPay17':
       mayPay17(state, player, source, JSON.parse(String(e.s)) as MayCost17);
@@ -13396,7 +13439,7 @@ function populate17(state: GameState, player: PlayerId, x: Permanent) {
 
 function resolveOpt17(state: GameState, player: PlayerId, c: Choice & { kind: 'opt' }, picks: number[], src?: CardObject) {
   const ids = (c.ids ?? []) as number[];
-  if (c.why.endsWith('18') || c.why.endsWith('19') || c.why.endsWith('20') || c.why.endsWith('21')) return resolveOpt18(state, player, c, picks, ids, src);
+  if (c.why.endsWith('18') || c.why.endsWith('19') || c.why.endsWith('20') || c.why.endsWith('21') || c.why.endsWith('22')) return resolveOpt18(state, player, c, picks, ids, src);
   if (c.why === 'mayPay17' && src) {
     const mc = src.x11?.mayPay17 as MayCost17 | undefined;
     const k = picks[0] ?? 0;
@@ -14022,7 +14065,7 @@ function crime18(state: GameState, player: PlayerId, targets: TargetRef[]) {
 
 // ————— Ondata 18: effetti generali —————
 function resolveC18(state: GameState, player: PlayerId, source: CardObject, e: Effect & { kind: 'c9' }, target: TargetRef | undefined, item: StackItem | undefined): boolean {
-  if (e.id.endsWith('19') || e.id.endsWith('20') || e.id.endsWith('21')) return resolveC19(state, player, source, e, target, item);
+  if (e.id.endsWith('19') || e.id.endsWith('20') || e.id.endsWith('21') || e.id.endsWith('22')) return resolveC19(state, player, source, e, target, item);
   const p = state.players[player];
   const tp = () => (target?.kind === 'perm' ? findPerm(state, target.id) : undefined);
   void tp;
@@ -14129,6 +14172,7 @@ function resolveC18(state: GameState, player: PlayerId, source: CardObject, e: E
       pickPerms11(state, player, source, 'multiT18', order, `${d.v === 'detain' ? 'quali trattieni' : d.v === 'tap' || d.v === 'tapStun' ? 'quali TAPpi' : d.v === 'untap' ? 'quali STAPpi' : d.v === 'destroy' ? 'quali distruggi' : d.v === 'exile' ? 'quali esili' : d.v === 'ctr' ? 'su quali metti i segnalini' : d.v === 'dmg' ? 'a quali infliggi danno' : d.v === 'noBlock21' ? 'quali non possono bloccare' : d.v === 'noAtk21' ? 'quali non possono attaccare' : d.v === 'ctl21' ? 'di quali prendi il controllo' : 'quali fai tornare in mano'}? (${d.upTo ? 'fino a ' : ''}${d.n})`, d.upTo ? 0 : max, max, [...Array(d.upTo ? Math.min(max, good) : max).keys()]);
       bag(source).mt18 = d.v;
       bag(source).mun21 = d.un21 ? 1 : 0;
+      bag(source).mnb22 = d.nb22 ? 1 : 0;
       if (d.v === 'ctr' || d.v === 'dmg') bag(source).mtp18 = d.p;
       if (d.v === 'pump') {
         bag(source).mtp18 = d.p;
@@ -14317,7 +14361,7 @@ function resolveC18(state: GameState, player: PlayerId, source: CardObject, e: E
 }
 
 function resolveOpt18(state: GameState, player: PlayerId, c: Choice & { kind: 'opt' }, picks: number[], ids: number[], src?: CardObject) {
-  if ((c.why.endsWith('19') || c.why.endsWith('20') || c.why.endsWith('21')) && resolveOpt19(state, player, c, picks, ids, src)) return;
+  if ((c.why.endsWith('19') || c.why.endsWith('20') || c.why.endsWith('21') || c.why.endsWith('22')) && resolveOpt19(state, player, c, picks, ids, src)) return;
   const p = state.players[player];
   const chosen = picks.map((i) => ids[i]);
   if (c.why === 'attachSubj18' && src) {
@@ -14360,6 +14404,7 @@ function resolveOpt18(state: GameState, player: PlayerId, c: Choice & { kind: 'o
       }
       if (v === 'dmg') {
         dealDamage(state, src, { kind: 'perm', id: x.obj.id }, Number(src.x11?.mtp18 ?? 1));
+        if (src.x11?.mnb22 && findPerm(state, x.obj.id)) restrict16(state, x, 'block');
         continue;
       }
       if (v === 'noBlock21' || v === 'noAtk21') {
@@ -14588,6 +14633,8 @@ function gate18(state: GameState, player: PlayerId, g: string, perm?: { obj: Car
       const x = perm ? findPerm(state, perm.obj.id) : undefined;
       return !!x && (x.named?.[b] ?? (b === 'charge' ? x.obj.charge ?? 0 : 0)) >= Number(a);
     }
+    case 'atkStep22': return state.step === 'attack' && state.attacks.length > 0;
+    case 'blkStep22': return state.step === 'block';
     case 'blocked21': return !!perm && state.blocks.some((bl) => bl.attacker === perm.obj.id);
     case 'combat21': return state.step === 'attack' || state.step === 'block';
     case 'dBlk21': return state.step === 'block';
@@ -15373,6 +15420,57 @@ function resolveOpt19(state: GameState, player: PlayerId, c: Choice & { kind: 'o
     const same = top.filter((o) => o.card.name === src.card.name);
     p.library.push(...top.filter((o) => !same.includes(o)));
     for (const o of same) if (!castFreeAsAbility(state, player, o, 'Increspatura')) p.library.push(o);
+    return true;
+  }
+  if (c.why === 'champ22' && src) {
+    const me = findPerm(state, src.id);
+    const x = picks.length ? findPerm(state, ids[picks[0]]) : undefined;
+    if (!me) return true;
+    if (!x) { log(state, `${src.card.name} viene sacrificato.`, player); sacrifice(state, me); return true; }
+    removePermanent(state, x, 'exile');
+    if (state.players[x.obj.owner].exile.includes(x.obj)) (me.holding ??= []).push(x.obj.id);
+    log(state, `${nm(state, x.obj)} viene esiliato come campione di ${src.card.name}.`, player);
+    return true;
+  }
+  if (c.why === 'stoMix22' && src) {
+    const sp = findPerm(state, ids[0]);
+    const k = c.n ? 'charge' : 'storage';
+    const want = picks[0] ?? 0;
+    const n = sp ? Math.min(want, sp.named?.[k] ?? 0) : 0;
+    if (sp) (sp.named ??= {})[k] = (sp.named[k] ?? 0) - n;
+    const cols = String(bag(src).sto22 ?? 'C');
+    const tot = n + (c.n ? 1 : 0);
+    const p = state.players[player];
+    if (cols.length === 1 || tot === 0) {
+      for (let i = 0; i < tot; i++) p.manaPool.push(cols[0] as ManaSymbol);
+      log(state, `${p.name} toglie ${n} segnalini e aggiunge ${tot} mana.`, player);
+      return true;
+    }
+    const pips = (col: string) => p.hand.reduce((t, o) => t + (o.card.manaCost.split(col).length - 1), 0);
+    const a = pips(cols[0]) >= pips(cols[1]) ? tot : 0;
+    askOpt10(state, player, src, { why: 'stoCol22', options: [...Array(tot + 1).keys()].map((i) => `${i} {${cols[0]}} e ${tot - i} {${cols[1]}}`), min: 1, max: 1, ai: [a], n: tot, ids: [] }, `come dividi ${tot} mana?`);
+    return true;
+  }
+  if (c.why === 'stoCol22' && src) {
+    const cols = String(bag(src).sto22 ?? 'WU');
+    const a = picks[0] ?? 0;
+    const p = state.players[player];
+    for (let i = 0; i < (c.n ?? 0); i++) p.manaPool.push((i < a ? cols[0] : cols[1]) as ManaSymbol);
+    log(state, `${p.name} aggiunge ${a} {${cols[0]}} e ${(c.n ?? 0) - a} {${cols[1]}}.`, player);
+    return true;
+  }
+  if (c.why === 'impCh22') {
+    const o = state.players[player].exile.find((x) => x.id === ids[picks[0] ?? 0]);
+    if (o) impulse10(state, player, [o]);
+    return true;
+  }
+  if (c.why === 'twoDiff22') {
+    const cols = ['W', 'U', 'B', 'R', 'G'] as Color[];
+    const pairs: [Color, Color][] = [];
+    for (let i = 0; i < 5; i++) for (let j = i + 1; j < 5; j++) pairs.push([cols[i], cols[j]]);
+    const pr = pairs[picks[0] ?? 0];
+    state.players[player].manaPool.push(pr[0], pr[1]);
+    log(state, `${state.players[player].name} aggiunge {${pr[0]}}{${pr[1]}}.`, player);
     return true;
   }
   if (c.why === 'protAll21') {
@@ -16335,6 +16433,59 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       const o = state.players[player].library[0];
       COIN21 = o && castSpec16(o, String(e.s)) ? 1 : 0;
       log(state, `${state.players[player].name} rivela ${o?.card.name ?? 'niente'} dalla cima del grimorio.`, player);
+      return true;
+    }
+    case 'champ22': {
+      const me = findPerm(state, source.id);
+      if (!me) return true;
+      const subs = String(e.s).split(' or ');
+      const cs = state.battlefield.filter((x) => x !== me && x.controller === player && (e.s === 'creature' ? isCreature(x.obj) : subs.some((t) => hasSubtype(x.obj, t))));
+      if (!cs.length) { log(state, `${source.card.name} non ha nessuno da campionare: viene sacrificato.`, player); sacrifice(state, me); return true; }
+      pickPerms11(state, player, source, 'champ22', worstFirst(cs), `quale permanente esili come campione di ${source.card.name}? (nessuno = lo sacrifichi)`, 0, 1, [0]);
+      return true;
+    }
+    case 'stoMix22': {
+      const sp = findPerm(state, source.id);
+      const k = e.m ? 'charge' : 'storage';
+      const n = sp?.named?.[k] ?? 0;
+      if (!sp) return true;
+      askOpt10(state, player, source, { why: 'stoMix22', options: [...Array(n + 1).keys()].map((i) => `${i}`), min: 1, max: 1, ai: [n], n: e.m ?? 0, ids: [sp.obj.id] }, `quanti segnalini ${k === 'charge' ? 'carica' : 'deposito'} togli?`);
+      bag(source).sto22 = String(e.s);
+      return true;
+    }
+    case 'tapPump22': {
+      const x = target?.kind === 'perm' ? findPerm(state, target.id) : undefined;
+      if (!x) return true;
+      const d = JSON.parse(String(e.s)) as { p: number; t: number; kw: string };
+      addTemp(x, d.p, d.t, d.kw ? [d.kw as Keyword] : []);
+      ((x.x11 ??= {}).tp22 as unknown[] | undefined) ?? (x.x11.tp22 = []);
+      (x.x11.tp22 as unknown[]).push({ src: source.id, ...d });
+      log(state, `${nm(state, x.obj)} prende ${d.p >= 0 ? '+' : ''}${d.p}/${d.t >= 0 ? '+' : ''}${d.t}${d.kw ? ` e ${d.kw}` : ''} finché ${source.card.name} resta TAPpato.`, player);
+      return true;
+    }
+    case 'impCh22': {
+      const p = state.players[player];
+      const cs = p.library.slice(0, e.n ?? 2);
+      if (!cs.length) return true;
+      for (const o of cs) { p.library.splice(p.library.indexOf(o), 1); p.exile.push(o); }
+      log(state, `${p.name} esilia ${cs.map((o) => o.card.name).join(', ')} dalla cima del grimorio.`, player);
+      pickCards11(state, player, source, 'impCh22', bestFirst(cs), 'quale carta potrai giocare in questo turno?', 1, 1);
+      return true;
+    }
+    case 'ordeal22': {
+      const me = findPerm(state, source.id);
+      const x = me?.attachedTo !== undefined ? findPerm(state, me.attachedTo) : me;
+      if (me && x && (x.counters ?? 0) >= (e.n ?? 3)) sacrifice(state, me);
+      return true;
+    }
+    case 'twoDiff22': {
+      const cols = ['W', 'U', 'B', 'R', 'G'] as Color[];
+      const pairs: [Color, Color][] = [];
+      for (let i = 0; i < 5; i++) for (let j = i + 1; j < 5; j++) pairs.push([cols[i], cols[j]]);
+      const want = cols.map((c) => state.players[player].hand.reduce((n, o) => n + (o.card.manaCost.match(new RegExp(`\\{${c}`, 'g'))?.length ?? 0), 0));
+      const best = pairs.map((pr, i) => ({ i, v: want[cols.indexOf(pr[0])] + want[cols.indexOf(pr[1])] })).sort((a, b) => b.v - a.v)[0].i;
+      const names: Record<string, string> = { W: 'Bianco', U: 'Blu', B: 'Nero', R: 'Rosso', G: 'Verde' };
+      askOpt10(state, player, source, { why: 'twoDiff22', options: pairs.map((pr) => `${names[pr[0]]} + ${names[pr[1]]}`), min: 1, max: 1, ai: [best] }, 'quali due colori di mana aggiungi?');
       return true;
     }
     case 'digNone21':

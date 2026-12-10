@@ -3909,4 +3909,38 @@ describe('ondata 19', () => {
     g19.players[0].hand.push(mc);
     expect(() => perform(g19, 0, { type: 'cast', card: mc.id, targets: [{ kind: 'player', id: 0 }], mode: bothI })).toThrow();
   });
+
+  it('ondata 22: campione, imminente, finché resta TAPpato', () => {
+    // Campione: esilia un Faerie finché il campione resta in campo.
+    const g = emptyGame();
+    const fa = onField(g, card({ name: 'Fatina', typeLine: 'Creature — Faerie', oracleText: '', power: '1', toughness: '1' }), 0);
+    const ch = { id: g.nextId++, card: card({ name: 'Campione', typeLine: 'Creature — Faerie Wizard', manaCost: '{0}', cmc: 0, oracleText: 'Flying\nChampion a Faerie', power: '4', toughness: '4' }), owner: 0, isCommander: false };
+    expect(scriptFor(ch.card).unsupported).toEqual([]);
+    g.players[0].hand.push(ch);
+    perform(g, 0, { type: 'cast', card: ch.id, targets: [] });
+    resolveAll(g);
+    expect(findPerm(g, fa.id)).toBeUndefined();
+    expect(findPerm(g, ch.id)).toBeDefined();
+    // Imminente: entra con segnalini tempo e non è una creatura.
+    const g2 = emptyGame();
+    for (let k = 0; k < 2; k++) onField(g2, c('Plains'), 0);
+    const ov = { id: g2.nextId++, card: card({ name: 'Signore', typeLine: 'Enchantment Creature — Avatar Horror', manaCost: '{3}{W}{W}', cmc: 5, oracleText: 'Impending 4—{W}{W}', power: '6', toughness: '6' }), owner: 0, isCommander: false };
+    expect(scriptFor(ov.card).unsupported).toEqual([]);
+    g2.players[0].hand.push(ov);
+    perform(g2, 0, { type: 'cast', card: ov.id, targets: [], alt10: true });
+    resolveAll(g2);
+    const op = findPerm(g2, ov.id)!;
+    expect(op.named?.time).toBe(4);
+    expect(isCreature(op.obj)).toBe(false);
+    // "+2/+2 finché ~ resta TAPpato".
+    const g3 = emptyGame();
+    const eq = onField(g3, card({ name: 'Armeria', typeLine: 'Artifact', oracleText: '{T}: Target creature gets +2/+2 for as long as ~ remains tapped.' }), 0);
+    const bb = onField(g3, card({ name: 'Orso', typeLine: 'Creature — Bear', oracleText: '', power: '2', toughness: '2' }), 0);
+    perform(g3, 0, { type: 'activate', perm: eq.id, ability: 0, targets: [{ kind: 'perm', id: bb.id }] });
+    resolveAll(g3);
+    expect(power(findPerm(g3, bb.id)!)).toBe(4);
+    findPerm(g3, eq.id)!.tapped = false;
+    checkStateBased(g3);
+    expect(power(findPerm(g3, bb.id)!)).toBe(2);
+  });
 });
