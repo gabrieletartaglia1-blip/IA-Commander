@@ -14768,6 +14768,7 @@ function gate18(state: GameState, player: PlayerId, g: string, perm?: { obj: Car
     case 'atkStep22': return state.step === 'attack' && state.attacks.length > 0;
     case 'not22': return !gate9Open(state, player, g.slice(6), perm);
     case 'fullParty22': return partySize14(state, player) >= 4;
+    case 'objIs22': { const o = obj22(state); return !!o && castSpec16(o, g.slice(8)); }
     case 'oppMoreHand22': return opponents(state, player).some((o) => o.hand.length > state.players[player].hand.length);
     case 'atkMe22': return state.attacks.some((x) => x.defender === player && x.planeswalker === undefined);
     case 'lifeEq22': return state.players[player].life === Number(a);
@@ -17690,6 +17691,19 @@ let ITEM21: StackItem | undefined;
 /** Ondata 21: danno inflitto dalla fonte mentre si risolve l'oggetto corrente ("the damage dealt this way"). */
 let DL21: { item?: number; src: number; n: number } | undefined;
 /** Ondata 21: numeri riferiti all'oggetto dell'evento ("its power", "that spell's mana value", "the sacrificed creature's power"). */
+/** Ondata 22: l'oggetto a cui si riferisce "it" nella risoluzione (soggetto dell'evento, bersaglio o ultimo oggetto toccato). */
+function obj22(state: GameState): CardObject | undefined {
+  const tg = ITEM21?.targets?.find((t) => t.kind === 'perm' || t.kind === 'stack');
+  const id = ITEM21?.subject !== undefined && ITEM21.subject !== ITEM21.source.id ? ITEM21.subject : tg?.id ?? (LAST16?.kind === 'perm' || LAST16?.kind === 'stack' ? LAST16.id : undefined);
+  if (id === undefined) return undefined;
+  const st = state.stack.find((i) => i.id === id || i.source.id === id);
+  if (st) return st.source;
+  const x = findPerm(state, id);
+  if (x) return x.obj;
+  for (const q of state.players) for (const z of [q.graveyard, q.exile, q.hand, q.library.slice(0, 10)]) { const o = z.find((y) => y.id === id); if (o) return o; }
+  return undefined;
+}
+
 /** Ondata 22: conteggi semplici. */
 function count22(state: GameState, player: PlayerId, c: string, me: Permanent | undefined): number {
   const p = state.players[player];

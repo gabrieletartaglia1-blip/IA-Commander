@@ -5974,6 +5974,13 @@ function cond22(c: string): string | undefined {
   try {
     let m: RegExpExecArray | null;
     if (/^you have a full party$/.test(c)) return 'fullParty22';
+    // "it's a Vampire", "it was a creature card", "that creature is legendary", "its mana value was 3 or less".
+    if ((m = /^(?:it's|it is|it was|that creature is|that creature was|that card is|that card was|that permanent is|that permanent was|that spell is|that spell was) (?:an? )?(.+?)(?: card| spell)?$/.exec(c)) && !/\b(?:this|you|your|turn|than|by|from|with|that|its)\b/.test(m[1])) {
+      const sp = m[1].replace(/ and\/or /g, ' or ');
+      if (spec16Ok(sp) || spec16Ok(sp.replace(/^(\w)/, (x) => x.toLowerCase()))) return `objIs22:${spec16Ok(sp) ? sp : sp.replace(/^(\w)/, (x) => x.toLowerCase())}`;
+    }
+    if ((m = /^(?:its|that (?:creature|card|permanent|spell)'s) mana value (?:was|is) (\d+) or (less|greater)$/.exec(c))) return `objIs22:card with mana value ${m[1]} or ${m[2]}`;
+    if ((m = /^(?:its|that creature's) power (?:was|is) (\d+) or (less|greater)$/.exec(c))) return `objIs22:creature with power ${m[1]} or ${m[2]}`;
     if (/^(?:~ was|it's|it was) bargained$/.test(c)) return 'kicked';
     if (/^an opponent has more cards in hand than you$/.test(c)) return 'oppMoreHand22';
     if (/^a creature is attacking you$/.test(c)) return 'atkMe22';

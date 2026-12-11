@@ -3992,5 +3992,19 @@ describe('ondata 19', () => {
     resolveAll(g3);
     expect(findPerm(g3, bear.id)).toBeUndefined();
     expect(g3.players[0].graveyard.some((o) => o.id === bear.id)).toBe(true);
+    // "If it's a Cyclops, destroy it": la condizione guarda il bersaglio.
+    const g4 = emptyGame();
+    const cy = onField(g4, card({ name: 'Ciclope', typeLine: 'Creature — Cyclops', oracleText: '', power: '5', toughness: '5' }), 1);
+    const el = onField(g4, card({ name: 'Elfo', typeLine: 'Creature — Elf', oracleText: '', power: '5', toughness: '5' }), 1);
+    const sp = () => ({ id: g4.nextId++, card: card({ name: 'Colpo', typeLine: 'Instant', manaCost: '{0}', cmc: 0, oracleText: "Target creature gets -1/-1 until end of turn. If it's a Cyclops, destroy it." }), owner: 0, isCommander: false });
+    const s1 = sp(), s2 = sp();
+    expect(scriptFor(s1.card).unsupported).toEqual([]);
+    g4.players[0].hand.push(s1, s2);
+    perform(g4, 0, { type: 'cast', card: s1.id, targets: [{ kind: 'perm', id: el.id }] });
+    resolveAll(g4);
+    perform(g4, 0, { type: 'cast', card: s2.id, targets: [{ kind: 'perm', id: cy.id }] });
+    resolveAll(g4);
+    expect(findPerm(g4, el.id)).toBeDefined();
+    expect(findPerm(g4, cy.id)).toBeUndefined();
   });
 });
