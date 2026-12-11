@@ -17398,6 +17398,26 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       if (x) bag(x)[e.id] = state.turn;
       return true;
     }
+    case 'asP22': {
+      if (target?.kind !== 'player' || state.players[target.id].lost) return true;
+      resolveEffects(state, target.id, source, e.inner ?? [], [], item);
+      return true;
+    }
+    case 'loseGame22': {
+      const q = state.players[player];
+      q.life = Math.min(q.life, 0);
+      log(state, `${q.name} perde la partita.`, player);
+      checkStateBased(state);
+      return true;
+    }
+    case 'lifeBe22': {
+      const q = state.players[player];
+      const d = Number(e.n ?? 0) - q.life;
+      q.life = Number(e.n ?? 0);
+      log(state, `${q.name}: i punti vita diventano ${q.life}.`, player);
+      if (d < 0) lifeLost(state, player);
+      return true;
+    }
     case 'clrDid22': delete bag(source).did22; return true;
     case 'did22': bag(source).did22 = 1; return true;
     case 'ifDid22': { if (!bag(source).did22) SKIP19 = Number(e.n ?? 0); delete bag(source).did22; return true; }

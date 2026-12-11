@@ -4033,5 +4033,13 @@ describe('ondata 19', () => {
       }
       expect(!!findPerm(g6, vic.id)).toBe(!yes);
     }
+    // "Target player creates two Treasure tokens": le pedine sono di quel giocatore.
+    const g7 = emptyGame();
+    const tr = { id: g7.nextId++, card: card({ name: 'Dono', typeLine: 'Sorcery', manaCost: '{0}', cmc: 0, oracleText: 'Target player creates two Treasure tokens.' }), owner: 0, isCommander: false };
+    expect(scriptFor(tr.card).unsupported).toEqual([]);
+    g7.players[0].hand.push(tr);
+    perform(g7, 0, { type: 'cast', card: tr.id, targets: [{ kind: 'player', id: 2 }] });
+    resolveAll(g7);
+    expect(g7.battlefield.filter((x) => x.controller === 2 && x.obj.isToken).length + g7.battlefield.filter((x) => x.controller === 2 && !!x.obj.token).length).toBe(2);
   });
 });

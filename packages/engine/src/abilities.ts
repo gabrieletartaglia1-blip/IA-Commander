@@ -6750,6 +6750,18 @@ function parse19b(s: string): Effect[] | undefined {
   }
   if (s === 'End the turn') return [C9('endTurn21')];
   if (/^You may choose new targets for the cop(?:y|ies)$/.test(s)) return [C9('none20')];
+  // Ondata 22: "Target player creates two Treasure tokens", "Target opponent scries 3": l'effetto come se lo facesse quel giocatore.
+  if ((m = /^(Target player|Target opponent) (creates|scries|surveils|investigates|draws|mills|gains|loses|discards|sacrifices|exiles|puts|returns|shuffles|searches|reveals|proliferates|amasses|manifests|takes|gets)\b ?(.*)$/.exec(s))) {
+    const v = m[2].replace(/ies$/, 'y').replace(/(ch|sh|ss|x)es$/, '$1').replace(/s$/, '');
+    const rest = m[3].replace(/\btheir\b/g, 'your').replace(/\bthey\b/g, 'you').replace(/\bthemselves\b/g, 'yourself');
+    const cands = [`${v.charAt(0).toUpperCase()}${v.slice(1)}${rest ? ` ${rest}` : ''}`, `You ${v}${rest ? ` ${rest}` : ''}`];
+    for (const c of cands) {
+      const inner = parseEffectSentence(c);
+      if (inner?.length && !inner.some(effectNeedsTarget) && !inner.some((x) => x.kind === 'c9' && /^(?:asP22|eachP19|thatP19|itsCtl19)$/.test(x.id))) return [C9('asP22', { target: m[1] === 'Target opponent' ? 'opponent' : 'player', inner })];
+    }
+  }
+  if (/^You lose the game$/.test(s)) return [C9('loseGame22')];
+  if ((m = /^Your life total becomes (\d+)$/.exec(s))) return [C9('lifeBe22', { n: Number(m[1]) })];
   if ((m = /^All creatures gain (.+?) until end of turn$/.exec(s)) && kwList(m[1])) return [{ kind: 'pump', power: 0, toughness: 0, keywords: kwList(m[1])!, all: true } as Effect];
   if (/^Destroy that (?:planeswalker|artifact|enchantment|land|permanent|token)$/.test(s)) return [C9('subj17', { s: 'destroy', m: 0 })];
   if (/^Destroy all (?:Equipment|Auras) attached to (?:that creature|it|~)$/.test(s)) return [C9('dAtt22', { s: /Aura/.test(s) ? 'Aura' : 'Equipment', m: /~$/.test(s) ? 1 : 0 })];
