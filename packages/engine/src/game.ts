@@ -17398,6 +17398,9 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       if (x) bag(x)[e.id] = state.turn;
       return true;
     }
+    case 'clrDid22': delete bag(source).did22; return true;
+    case 'did22': bag(source).did22 = 1; return true;
+    case 'ifDid22': { if (!bag(source).did22) SKIP19 = Number(e.n ?? 0); delete bag(source).did22; return true; }
     case 'instN22': {
       const perm = findPerm(state, source.id) ?? { obj: source, controller: player };
       if (gate9Open(state, player, String(e.s), perm)) INSTN22 = Number(e.n);

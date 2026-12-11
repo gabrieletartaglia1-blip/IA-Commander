@@ -1939,7 +1939,16 @@ function kwList(s: string): Keyword[] | undefined {
 }
 
 /** Più frasi separate da punto: tutte devono essere riconosciute. */
+/** Ondata 22: un "may" con bersagli dentro: i bersagli devono stare fuori (si scelgono al lancio), il "sì" lo ricorda. */
+function fixMay22(effs: Effect[] | undefined): Effect[] | undefined {
+  if (!effs || !effs.some((e) => e.kind === 'c9' && (e.id === 'may' || e.id === 'payMay') && (e.inner ?? []).some(effectNeedsTarget))) return effs;
+  return effs.flatMap((e) => (e.kind === 'c9' && (e.id === 'may' || e.id === 'payMay') && (e.inner ?? []).some(effectNeedsTarget) ? [C9('clrDid22'), { ...e, inner: [C9('did22')] }, C9('ifDid22', { n: (e.inner ?? []).length }), ...(e.inner ?? [])] : [e]));
+}
+
 export function parseEffects(text: string): Effect[] | undefined {
+  return fixMay22(parseEffects0(text));
+}
+function parseEffects0(text: string): Effect[] | undefined {
   // Prima prova la riga intera (alcune forme contengono più frasi), poi frase per frase.
   // "It deals/gets …" all'inizio è la carta stessa; "… counter on it" solo se non c'è un bersaglio a cui riferirsi.
   text = text.replace(/^[Ii]t (deals|gets|gains|explores|fights)\b/, '~ $1');
@@ -2000,7 +2009,7 @@ export function parseEffects(text: string): Effect[] | undefined {
       const y = parseEffectSentence(cap(ido[1])) ?? parseEffects(`${cap(ido[1])}.`);
       const last = out[out.length - 1];
       const k = last.kind === 'sacrificeSelf' ? 'sac' : last.kind === 'returnSelfToHand' ? 'bounce' : last.kind === 'c9' && last.id === 'exSelf20' && !last.n ? 'exile' : undefined;
-      if (y && k) {
+      if (y && k && !y.some(effectNeedsTarget)) {
         out[out.length - 1] = C9('selfDo22', { s: k, inner: y });
         prevS = s;
         continue;
@@ -2011,6 +2020,14 @@ export function parseEffects(text: string): Effect[] | undefined {
       const last = out[out.length - 1];
       if (y && last.kind === 'c9' && last.id === 'may' && !y.some(effectNeedsTarget)) {
         out[out.length - 1] = { ...last, inner: [...(last.inner ?? []), ...y] };
+        prevS = s;
+        continue;
+      }
+      // Ondata 22: Y con bersagli dopo "You may X": X ricorda di essere stato fatto, Y lo controlla.
+      if (y && last.kind === 'c9' && last.id === 'may' && !last.s && y.some(effectNeedsTarget) && !(last.inner ?? []).some(effectNeedsTarget)) {
+        out[out.length - 1] = { ...last, inner: [...(last.inner ?? []), C9('did22')] };
+        out.splice(out.length - 1, 0, C9('clrDid22'));
+        out.push(C9('ifDid22', { n: y.length }), ...y);
         prevS = s;
         continue;
       }

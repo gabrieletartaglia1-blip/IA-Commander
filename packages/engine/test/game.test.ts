@@ -4016,5 +4016,22 @@ describe('ondata 19', () => {
     perform(g5, 0, { type: 'cast', card: lf.id, targets: [] });
     resolveAll(g5);
     expect(g5.players[0].life).toBe(l0 + 6);
+    // "You may pay {2}. If you do, destroy target creature": il bersaglio si sceglie al lancio, il giocatore umano decide se pagare.
+    for (const yes of [true, false]) {
+      const g6 = emptyGame();
+      g6.players[0].isHuman = true;
+      for (let k = 0; k < 2; k++) onField(g6, c('Forest'), 0);
+      const vic = onField(g6, c('Grizzly Bears'), 1);
+      const pm = { id: g6.nextId++, card: card({ name: 'Paga', typeLine: 'Sorcery', manaCost: '{0}', cmc: 0, oracleText: 'You may pay {2}. If you do, destroy target creature.' }), owner: 0, isCommander: false };
+      expect(scriptFor(pm.card).unsupported).toEqual([]);
+      g6.players[0].hand.push(pm);
+      perform(g6, 0, { type: 'cast', card: pm.id, targets: [{ kind: 'perm', id: vic.id }] });
+      for (let i = 0; i < 20 && g6.stack.length; i++) {
+        const top = g6.stack.at(-1)!;
+        if (top.choice?.kind === 'yesno') perform(g6, 0, { type: 'resolve', pick: [yes ? 'yes' : 'no'] });
+        else perform(g6, g6.waitingFor, { type: 'resolve' });
+      }
+      expect(!!findPerm(g6, vic.id)).toBe(!yes);
+    }
   });
 });
