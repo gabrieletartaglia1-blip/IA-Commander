@@ -4006,5 +4006,15 @@ describe('ondata 19', () => {
     resolveAll(g4);
     expect(findPerm(g4, el.id)).toBeDefined();
     expect(findPerm(g4, cy.id)).toBeUndefined();
+    // "If you control a Forest, you gain 6 life instead".
+    const g5 = emptyGame();
+    onField(g5, c('Forest'), 0);
+    const lf = { id: g5.nextId++, card: card({ name: 'Vita', typeLine: 'Instant', manaCost: '{0}', cmc: 0, oracleText: 'You gain 3 life. If you control a Forest, you gain 6 life instead.' }), owner: 0, isCommander: false };
+    expect(scriptFor(lf.card).unsupported).toEqual([]);
+    g5.players[0].hand.push(lf);
+    const l0 = g5.players[0].life;
+    perform(g5, 0, { type: 'cast', card: lf.id, targets: [] });
+    resolveAll(g5);
+    expect(g5.players[0].life).toBe(l0 + 6);
   });
 });

@@ -1950,6 +1950,7 @@ export function parseEffects(text: string): Effect[] | undefined {
   const sentences = text.split(/(?<=\.)\s+/).filter(Boolean);
   const out: Effect[] = [];
   let prevS = '';
+  let grpStart22 = 0;
   for (const s of sentences) {
     const hasTarget = out.some(effectNeedsTarget);
     let e: Effect[] | undefined;
@@ -1972,7 +1973,39 @@ export function parseEffects(text: string): Effect[] | undefined {
       }
     }
     // Ondata 20: "You may X. If you do, Y": Y solo se hai fatto X.
+    // Ondata 22: "A. If COND, B instead." (B al posto di A se la condizione vale).
+    const ins = /^If (.+?), (.+?) instead\.?$/.exec(s);
+    if (ins && out.length && grpStart22 < out.length && !/^you do|^you don't|^they do|^it was kicked|^~ was kicked/.test(ins[1])) {
+      const cd = cond18(ins[1]);
+      const A = out.slice(grpStart22);
+      const nm22 = /\b(a|an|one|two|three|four|five|six|seven|eight|nine|ten|twice|\d+)\b(?= (?:damage|life|cards?|of those|\+1\/\+1|tokens?|[0-9]+\/[0-9]+))/.exec(ins[2]);
+      if (cd && A.length === 1 && 'n' in A[0] && typeof A[0].n === 'number' && nm22 && !/\btarget\b/.test(ins[2])) {
+        const nn = nm22[1] === 'twice' ? -2 : num(nm22[1]);
+        out.splice(grpStart22, 0, C9('instN22', { s: cd, n: nn }));
+        prevS = s;
+        continue;
+      }
+      const Y = cd ? parseEffectSentence(cap(ins[2])) : undefined;
+      if (cd && Y && !Y.some(effectNeedsTarget)) {
+        out.splice(grpStart22, 0, C9('instA22', { s: cd, n: A.length }));
+        out.push(C9('instB22', { s: cd, n: Y.length }), ...Y);
+        prevS = s;
+        continue;
+      }
+    }
+    grpStart22 = out.length;
     const ido = /^If you do, (.+?)\.?$/.exec(s);
+    // Ondata 22: "Sacrifice ~. If you do, X" (X solo se ~ era ancora in campo).
+    if (ido && /^(?:Sacrifice ~|Exile ~|Return ~ to its owner's hand)\.?$/.test(prevS) && out.length) {
+      const y = parseEffectSentence(cap(ido[1])) ?? parseEffects(`${cap(ido[1])}.`);
+      const last = out[out.length - 1];
+      const k = last.kind === 'sacrificeSelf' ? 'sac' : last.kind === 'returnSelfToHand' ? 'bounce' : last.kind === 'c9' && last.id === 'exSelf20' && !last.n ? 'exile' : undefined;
+      if (y && k) {
+        out[out.length - 1] = C9('selfDo22', { s: k, inner: y });
+        prevS = s;
+        continue;
+      }
+    }
     if (ido && /^You may /.test(prevS) && out.length) {
       const y = parseEffectSentence(cap(ido[1])) ?? parseEffects(`${cap(ido[1])}.`);
       const last = out[out.length - 1];

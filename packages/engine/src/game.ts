@@ -3529,7 +3529,11 @@ function resolveEffects(state: GameState, player: PlayerId, source: CardObject, 
     }
     if (ei > 0 && deferRest13(state, player, source, effects0.slice(ei), targets.slice(ti), last, item, mark)) return;
     mark = state.nextId;
-    const e = XPAY21 !== undefined ? withX([effects[ei]], XPAY21)[0] : effects[ei];
+    let e = XPAY21 !== undefined ? withX([effects[ei]], XPAY21)[0] : effects[ei];
+    if (INSTN22 !== undefined && !(e.kind === 'c9' && e.id === 'instN22')) {
+      if ('n' in e && typeof e.n === 'number') e = { ...e, n: INSTN22 === -2 ? e.n * 2 : INSTN22 } as Effect;
+      INSTN22 = undefined;
+    }
     if ('same' in e && e.same) {
       if (!last || (last.kind === 'perm' && !findPerm(state, last.id))) continue;
       resolveSame(state, player, source, e, last);
@@ -15908,6 +15912,8 @@ function resolveOpt19(state: GameState, player: PlayerId, c: Choice & { kind: 'o
 // ————— Ondata 19: effetti generali —————
 /** Quanti effetti saltare dopo un "If <condizione>, …" falso. */
 let SKIP19 = 0;
+/** Ondata 22: il numero che sostituisce quello del prossimo effetto ("… 4 damage instead"); -2 = il doppio. */
+let INSTN22: number | undefined;
 function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: Effect & { kind: 'c9' }, target: TargetRef | undefined, item: StackItem | undefined): boolean {
   void target;
   void item;
@@ -16743,6 +16749,14 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       askOpt10(state, player, source, { why: 'chTok22', options: parts.map((x) => x.replace(/^(?:a|an) /, '')), min: 1, max: 1, ai: [parts.findIndex((x) => /Treasure/.test(x)) >= 0 ? parts.findIndex((x) => /Treasure/.test(x)) : 0] }, 'quale pedina crei?');
       return true;
     }
+    case 'selfDo22': {
+      const me = findPerm(state, source.id);
+      if (!me) return true;
+      resolveEffects(state, player, source, [e.s === 'sac' ? { kind: 'sacrificeSelf' } as Effect : e.s === 'bounce' ? { kind: 'returnSelfToHand' } as Effect : ({ kind: 'c9', id: 'exSelf20' } as Effect)], []);
+      if (findPerm(state, source.id)) return true;
+      resolveEffects(state, player, source, e.inner ?? [], target ? [target] : [], item);
+      return true;
+    }
     case 'tapSelf22': { const me = findPerm(state, source.id); if (me) me.tapped = true; return true; }
     case 'dAtt22': {
       const me = findPerm(state, source.id);
@@ -17382,6 +17396,21 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
     case 'lure19': {
       const x = target?.kind === 'perm' ? findPerm(state, target.id) : e.target ? undefined : findPerm(state, source.id);
       if (x) bag(x)[e.id] = state.turn;
+      return true;
+    }
+    case 'instN22': {
+      const perm = findPerm(state, source.id) ?? { obj: source, controller: player };
+      if (gate9Open(state, player, String(e.s), perm)) INSTN22 = Number(e.n);
+      return true;
+    }
+    case 'instA22': {
+      const perm = findPerm(state, source.id) ?? { obj: source, controller: player };
+      if (gate9Open(state, player, String(e.s), perm)) SKIP19 = Number(e.n);
+      return true;
+    }
+    case 'instB22': {
+      const perm = findPerm(state, source.id) ?? { obj: source, controller: player };
+      if (!gate9Open(state, player, String(e.s), perm)) SKIP19 = Number(e.n);
       return true;
     }
     case 'if19': {
