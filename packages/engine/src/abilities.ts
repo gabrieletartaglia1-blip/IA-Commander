@@ -5960,8 +5960,8 @@ export function cond18(c: string): string | undefined {
   }
   if ((m = /^you control (a|an|two|three|four|five|six|seven|eight|nine|ten)(?: or more)? (.+?)$/.exec(c))) {
     const sp = m[2].replace(/\b(creatures|artifacts|enchantments|lands|planeswalkers|permanents|tokens)\b/, (x) => x.slice(0, -1)).replace(/\b([A-Z][a-z]+)s\b/, '$1').replace(/\bwith (power|toughness|mana value) (\d+) or (greater|less)$/, 'with $1 $2 or $3');
-    if ((m[1] === 'a' || m[1] === 'an') && /or more/.test(c)) return undefined;
-    if (!spec16Ok(sp)) return undefined;
+    if ((m[1] === 'a' || m[1] === 'an') && /or more/.test(c)) return cond22(c);
+    if (!spec16Ok(sp)) return cond22(c);
     return `ctrl18:${n18(m[1])}:${sp}`;
   }
   return cond22(c);
