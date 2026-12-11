@@ -4041,5 +4041,16 @@ describe('ondata 19', () => {
     perform(g7, 0, { type: 'cast', card: tr.id, targets: [{ kind: 'player', id: 2 }] });
     resolveAll(g7);
     expect(g7.battlefield.filter((x) => x.controller === 2 && x.obj.isToken).length + g7.battlefield.filter((x) => x.controller === 2 && !!x.obj.token).length).toBe(2);
+    // "Until end of turn, target creature gets +1/+1 for each creature you control and gains trample".
+    const g8 = emptyGame();
+    const b8 = onField(g8, c('Grizzly Bears'), 0);
+    onField(g8, c('Grizzly Bears'), 0);
+    const pu8 = { id: g8.nextId++, card: card({ name: 'Coro', typeLine: 'Instant', manaCost: '{0}', cmc: 0, oracleText: 'Until end of turn, target creature gets +1/+1 for each creature you control and gains trample.' }), owner: 0, isCommander: false };
+    expect(scriptFor(pu8.card).unsupported).toEqual([]);
+    g8.players[0].hand.push(pu8);
+    perform(g8, 0, { type: 'cast', card: pu8.id, targets: [{ kind: 'perm', id: b8.id }] });
+    resolveAll(g8);
+    expect(power(findPerm(g8, b8.id)!)).toBe(4);
+    expect(hasKw(findPerm(g8, b8.id)!.obj, 'trample')).toBe(true);
   });
 });

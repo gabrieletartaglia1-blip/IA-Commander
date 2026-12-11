@@ -3509,7 +3509,7 @@ function resolveEffects(state: GameState, player: PlayerId, source: CardObject, 
   const effects = effects0.map((e) => ('count' in e && e.count ? ({ ...e, n: e.n * evalCount(state, player, e.count) } as Effect) : e)).map((e) => {
     // Ondata 20: "…+X/+X…, where X is …": la X calcolata adesso.
     const x20 = (e as { x20?: string }).x20;
-    return x20 ? withX([e], evalCount(state, player, x20))[0] : e;
+    return x20 ? withX([e], evalCount(state, player, x20), true)[0] : e;
   });
   last = item?.contLast;
   let mark = state.nextId;
@@ -9820,6 +9820,7 @@ function statics11(state: GameState, add: (id: number, b: EquipBonus) => void) {
     const k = a.attachedTo !== undefined ? (X11OF(a.obj)?.becomes as string | undefined) : undefined;
     if (k) becomes.set(a.attachedTo!, k);
   }
+  for (const x of state.battlefield) if (x.x11?.blank22 === state.turn) becomes.set(x.obj.id, 'blank21');
   for (const x of state.battlefield) {
     const k = becomes.get(x.obj.id);
     const orig = (x.obj.x11?.origCard as Card | undefined) ?? x.obj.card;
@@ -17396,6 +17397,16 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
     case 'lure19': {
       const x = target?.kind === 'perm' ? findPerm(state, target.id) : e.target ? undefined : findPerm(state, source.id);
       if (x) bag(x)[e.id] = state.turn;
+      return true;
+    }
+    case 'blank22': {
+      const x = e.m === 1 ? findPerm(state, source.id) : e.m === 2 ? subj17(state, source, item, false) : target?.kind === 'perm' ? findPerm(state, target.id) : undefined;
+      if (x) { bag(x).blank22 = state.turn; log(state, `${nm(state, x.obj)} perde tutte le abilità fino a fine turno.`, player); }
+      return true;
+    }
+    case 'sameT22': {
+      if (!LAST16 || (LAST16.kind === 'perm' && !findPerm(state, LAST16.id))) return true;
+      resolveEffects(state, player, source, e.inner ?? [], (e.inner ?? []).map(() => LAST16!), item);
       return true;
     }
     case 'asP22': {

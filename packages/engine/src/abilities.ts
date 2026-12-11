@@ -2162,8 +2162,10 @@ function repeatChoices(k: number, n: number): number[][] {
 }
 
 /** Sostituisce la X pagata negli effetti. */
-export function withX(effects: Effect[], x: number): Effect[] {
+export function withX(effects: Effect[], x: number, x20 = false): Effect[] {
   return effects.map((e) => {
+    // Ondata 22: un effetto con la sua X ("where X is …") non prende la X della magia.
+    if (!x20 && (e as { x20?: string }).x20) return e;
     let r = 'n' in e && e.n === X_N ? ({ ...e, n: x } as Effect) : e;
     if ('maxMv' in r && r.maxMv === X_N) r = { ...r, maxMv: x } as Effect;
     if (r.kind === 'counter' && r.unless === X_N) r = { ...r, unless: x };
@@ -6750,6 +6752,28 @@ function parse19b(s: string): Effect[] | undefined {
   }
   if (s === 'End the turn') return [C9('endTurn21')];
   if (/^You may choose new targets for the cop(?:y|ies)$/.test(s)) return [C9('none20')];
+  if ((m = /^(Target creature(?: you control| an opponent controls| you don't control)?|~|That creature) loses all abilities until end of turn$/.exec(s))) return [C9('blank22', m[1] === '~' ? { m: 1 } : m[1] === 'That creature' ? { m: 2 } : { target: (m[1].replace(/^Target /, '') as PermanentFilter) })];
+  // Ondata 22: "Until end of turn, X" e i predicati multipli ("gets +1/+1 for each … and gains trample until end of turn").
+  if ((m = /^Until end of turn, (.+)$/.exec(s))) {
+    const wx = /^(.+?)(, where X is .+)$/.exec(m[1]);
+    const body = wx ? wx[1] : m[1];
+    const r = parseEffectSentence(`${cap(body)} until end of turn${wx ? wx[2] : ''}`);
+    if (r) return r;
+  }
+  if ((m = /^(Target creature(?: you control| an opponent controls| you don't control)?|~|Creatures you control|Enchanted creature|Equipped creature|That creature|It) ((?:gets|gains|has|loses|becomes|can't) .+?) until end of turn(, where X is .+)?$/.exec(s))) {
+    const parts = m[2].split(/,? and (?=(?:gets|gains|has|loses|becomes|can't)\b)|, (?=(?:gets|gains|has|loses|becomes|can't)\b)/);
+    if (parts.length >= 2 && parts.length <= 4) {
+      const one = (p0: string) => { const fe = /^(.+?) (for each .+)$/.exec(p0); return parseEffectSentence(`${m![1]} ${p0} until end of turn${m![3] && /\bX\b/.test(p0) ? m![3] : ''}`) ?? (fe ? parseEffectSentence(`${m![1]} ${fe[1]} until end of turn ${fe[2]}`) : undefined); };
+      const effs = parts.map(one);
+      if (effs.every((x) => x?.length)) {
+        const first = effs[0]!;
+        const tgt = first.some(effectNeedsTarget);
+        const rest = effs.slice(1).map((x) => x!);
+        if (!tgt) { if (rest.every((x) => !x.some(effectNeedsTarget))) return [...first, ...rest.flat()]; }
+        else if (first.length === 1 && rest.every((x) => x.filter(effectNeedsTarget).length === x.length)) return [...first, ...rest.map((x) => C9('sameT22', { inner: x }))];
+      }
+    }
+  }
   // Ondata 22: "Target player creates two Treasure tokens", "Target opponent scries 3": l'effetto come se lo facesse quel giocatore.
   if ((m = /^(Target player|Target opponent) (creates|scries|surveils|investigates|draws|mills|gains|loses|discards|sacrifices|exiles|puts|returns|shuffles|searches|reveals|proliferates|amasses|manifests|takes|gets)\b ?(.*)$/.exec(s))) {
     const v = m[2].replace(/ies$/, 'y').replace(/(ch|sh|ss|x)es$/, '$1').replace(/s$/, '');
