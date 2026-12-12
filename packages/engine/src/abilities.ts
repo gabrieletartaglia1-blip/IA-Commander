@@ -2228,6 +2228,7 @@ export function scriptFor(card: Card): CardScript {
       if (hd) return [`${hd[1]}, if ~ is solved, ${hd[2]}.`];
       if (/^[^"]*?: /.test(x)) return [`${x}. Activate only if ~ is solved.`];
       return [`As long as ~ is solved, ${x.charAt(0).toLowerCase()}${x.slice(1)}.`]; } }
+    { const ea = /^(Enchanted|Equipped) (creature|permanent) ([^"]+?)\.?$/.exec(l); if (ea && !lineOk20(card, l)) { const parts = ea[3].split(/,? and (?=(?:has|gets|loses|can't|is|gains) )|, (?=(?:has|gets|loses|can't|is|gains) )/); if (parts.length > 1) { const ls = parts.map((x) => `${ea[1]} ${ea[2]} ${x}.`); if (ls.every((x) => lineOk20(card, x))) return ls; } } }
     // Ondata 22: "Equip—<costo non di mana>" = "<costo>: Attach ~ to target creature you control. Activate only as a sorcery."
     { const eq = /^Equip—([^"]+?)\.?$/.exec(l); if (eq && !lineOk20(card, l)) { const l2 = `${eq[1]}: Attach ~ to target creature you control. Activate only as a sorcery.`; if (lineOk20(card, l2)) return [l2]; } }
     // Ondata 22: "Whenever X during your turn, Y" = "Whenever X, if it's your turn, Y".
@@ -5377,8 +5378,8 @@ export function parseEffect16(s0: string): Effect[] | undefined {
   }
   if ((m = /^(Destroy|Exile) (enchanted|equipped) creature$/.exec(s))) return [C9('killAtt16', { s: m[1] })];
   if (/^Untap enchanted creature$/.test(s)) return [C9('untapAtt16')];
-  if ((m = /^Enchanted creature gains (flying|trample|deathtouch|lifelink|reach|first strike|vigilance|menace|haste|indestructible|hexproof|double strike) until end of turn$/.exec(s))) return [C9('attKw16', { s: m[1] })];
-  if ((m = /^Enchanted creature gets ([+-]\d+)\/([+-]\d+) until end of turn$/.exec(s))) return [C9('attPump16', { n: Number(m[1]), m: Number(m[2]) })];
+  if ((m = /^(?:Enchanted|Equipped) creature gains (flying|trample|deathtouch|lifelink|reach|first strike|vigilance|menace|haste|indestructible|hexproof|double strike) until end of turn$/.exec(s))) return [C9('attKw16', { s: m[1] })];
+  if ((m = /^(?:Enchanted|Equipped) creature gets ([+-]\d+)\/([+-]\d+) until end of turn$/.exec(s))) return [C9('attPump16', { n: Number(m[1]), m: Number(m[2]) })];
   // Contatori.
   if ((m = new RegExp(`^Put ${NUM_RE} -1/-1 counters? on target (.+)$`).exec(s)) && (f = tf16(m[2]))) return [C9('minus16', { target: f, n: num(m[1]) })];
   if ((m = new RegExp(`^Put ${NUM_RE} -1/-1 counters? on (?:that creature|it)$`).exec(s))) return [C9('minusSame16', { n: num(m[1]) })];
@@ -6846,6 +6847,8 @@ function parse19b(s: string): Effect[] | undefined {
   { const ct = /^Choose target (.+)$/.exec(s); const cf = ct && !/\b(spell|card|player|opponent)\b/.test(ct[1]) ? filterFrom(ct[1]) : undefined; if (cf) return [C9('chooseT22', { target: cf })]; }
   if (/^(?:It|That creature) can't be blocked this combat$/.test(s)) return parseEffectSentence(s.replace('this combat', 'this turn'));
   if (/^Its owner gains (\d+|X) life$/.test(s)) return parseEffectSentence(s.replace('Its owner', 'Its controller'));
+  if (/^(?:Target|An) opponent gains control of it$/.test(s)) return parseEffectSentence('Target opponent gains control of ~');
+  if ((m = /^The next (\d+) damage that would be dealt to ~ this turn is dealt to target (creature you control|creature) instead$/.exec(s))) return [C9('redir22', { n: Number(m[1]), target: m[2] as PermanentFilter })];
   if (/^You may choose new targets for the cop(?:y|ies)$/.test(s)) return [C9('none20')];
   if ((m = /^(Target creature(?: you control| an opponent controls| you don't control)?|~|That creature) loses all abilities until end of turn$/.exec(s))) return [C9('blank22', m[1] === '~' ? { m: 1 } : m[1] === 'That creature' ? { m: 2 } : { target: (m[1].replace(/^Target /, '') as PermanentFilter) })];
   // Ondata 22: "Until end of turn, X" e i predicati multipli ("gets +1/+1 for each … and gains trample until end of turn").

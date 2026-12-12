@@ -4107,5 +4107,14 @@ describe('ondata 19', () => {
     (cs.x11 ??= {} as never).solved22 = true as never;
     refreshAttachments(g5);
     expect(power(findPerm(g5, b5.id)!)).toBe(3);
+    // Aura: "loses all abilities and has base power and toughness 1/1".
+    const g6 = emptyGame();
+    const host = onField(g6, card({ name: 'Drago', typeLine: 'Creature — Dragon', oracleText: 'Flying', power: '5', toughness: '5' }), 1);
+    const frog = onField(g6, card({ name: 'Rana', typeLine: 'Enchantment — Aura', oracleText: 'Enchant creature\nEnchanted creature loses all abilities and has base power and toughness 1/1.' }), 0);
+    expect(scriptFor(frog.card).unsupported).toEqual([]);
+    findPerm(g6, frog.id)!.attachedTo = host.id;
+    refreshAttachments(g6);
+    expect(power(findPerm(g6, host.id)!)).toBe(1);
+    expect(hasKw(findPerm(g6, host.id)!.obj, 'flying')).toBe(false);
   });
 });

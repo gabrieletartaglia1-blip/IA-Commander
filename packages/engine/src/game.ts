@@ -4513,6 +4513,18 @@ function createTreasure(state: GameState, player: PlayerId, noRepl = false) {
 
 export function dealDamage(state: GameState, source: CardObject, target: TargetRef, n: number, deathtouch = false, lifelinkController?: PlayerId) {
   if (n <= 0) return;
+  if (target.kind === 'perm') {
+    const tobj = findPerm(state, target.id)?.obj;
+    const rl = tobj?.x11?.redir22 as unknown as { n: number; to: number; turn: number }[] | undefined;
+    for (const r of rl ?? []) {
+      if (r.turn !== state.turn || r.n <= 0 || n <= 0 || r.to === target.id || !findPerm(state, r.to)) continue;
+      const k = Math.min(r.n, n);
+      r.n -= k;
+      n -= k;
+      dealDamage(state, source, { kind: 'perm', id: r.to }, k, deathtouch, lifelinkController);
+    }
+    if (n <= 0) return;
+  }
   n = damageMult9(state, source, target, n);
   const shield = target.kind === 'player' ? state.players[target.id] : findPerm(state, target.id);
   if (shield?.prevent) {
@@ -16991,6 +17003,14 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
     }
     case 'chooseT22':
       return true;
+    case 'redir22': {
+      const me = findPerm(state, source.id);
+      if (!me || target?.kind !== 'perm') return true;
+      const b = bag(me.obj);
+      const cur = ((b.redir22 as unknown as { n: number; to: number; turn: number }[] | undefined) ?? []).filter((r) => r.turn === state.turn);
+      b.redir22 = [...cur, { n: e.n ?? 1, to: target.id, turn: state.turn }] as never;
+      return true;
+    }
     case 'pun22': {
       // Chi può pagare: il bersaglio (o il suo controllore), il giocatore dell'evento, oppure (any player) ciascuno a turno.
       const tp = target?.kind === 'player' ? target.id : target?.kind === 'perm' ? findPerm(state, target.id)?.controller : target?.kind === 'stack' ? state.stack.find((i) => i.id === target.id)?.controller : undefined;
