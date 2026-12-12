@@ -946,7 +946,7 @@ function evalCount(state: GameState, player: PlayerId, c: string): number {
     const me = SRC17 ? findPerm(state, SRC17.id) : undefined;
     const lki = SRC17 ? LKI18.get(SRC17.id) : undefined;
     const mineCr = () => state.battlefield.filter((x) => x.controller === player && isCreature(x.obj));
-    const n = d.c.startsWith('dev20|') ? d.c.slice(6).split(',').reduce((t: number, k: string) => t + devotionTo(state, player, k), 0) : d.c.startsWith('atk20|') ? state.battlefield.filter((x) => isCreature(x.obj) && castSpec16(x.obj, d.c.slice(6))).length : d.c === 'gtgh20' ? Math.max(0, ...mineCr().map(toughness)) : d.c === 'tpow20' ? mineCr().reduce((t, x) => t + Math.max(0, power(x)), 0) : d.c === 'ttgh20' ? mineCr().reduce((t, x) => t + Math.max(0, toughness(x)), 0) : d.c === 'dnl20' ? new Set(state.battlefield.filter((x) => x.controller === player && isLand(x.obj)).map((x) => x.obj.card.name)).size : d.c.startsWith('mv20|') ? mv20(state, player, d.c.slice(5)) : d.c === 'died20' ? (st11(state).diedTurn16 === state.turn ? Number(st11(state).diedN20 ?? 0) : 0) : d.c === 'gpow20' ? Math.max(0, ...state.battlefield.filter((x) => x.controller === player && isCreature(x.obj)).map(power)) : d.c === 'selfPow19' ? (me ? power(me) : lki?.p ?? 0) : d.c === 'selfTgh19' ? (me ? toughness(me) : lki?.t ?? 0) : d.c === 'life19' ? Math.max(0, p.life) : d.c === 'hands19' ? state.players.reduce((t, q) => t + q.hand.length, 0) : /^(?:kicks22|nply22|start22|gmv22|selfCtr22|cmdCast22|gyTypes22|drawn22|gtghO22|gpowO22)$/.test(d.c) ? count22(state, player, d.c, me) : d.c.startsWith('obj21|') || d.c.startsWith('sac21|') || /^(?:gain21|dom21|party21|cols21|desc21)$/.test(d.c) ? count21(state, player, d.c) : evalCount17(state, player, d.c);
+    const n = d.c.startsWith('dev20|') ? d.c.slice(6).split(',').reduce((t: number, k: string) => t + devotionTo(state, player, k), 0) : d.c.startsWith('atk20|') ? state.battlefield.filter((x) => isCreature(x.obj) && castSpec16(x.obj, d.c.slice(6))).length : d.c === 'gtgh20' ? Math.max(0, ...mineCr().map(toughness)) : d.c === 'tpow20' ? mineCr().reduce((t, x) => t + Math.max(0, power(x)), 0) : d.c === 'ttgh20' ? mineCr().reduce((t, x) => t + Math.max(0, toughness(x)), 0) : d.c === 'dnl20' ? new Set(state.battlefield.filter((x) => x.controller === player && isLand(x.obj)).map((x) => x.obj.card.name)).size : d.c.startsWith('mv20|') ? mv20(state, player, d.c.slice(5)) : d.c === 'died20' ? (st11(state).diedTurn16 === state.turn ? Number(st11(state).diedN20 ?? 0) : 0) : d.c === 'gpow20' ? Math.max(0, ...state.battlefield.filter((x) => x.controller === player && isCreature(x.obj)).map(power)) : d.c === 'selfPow19' ? (me ? power(me) : lki?.p ?? 0) : d.c === 'selfTgh19' ? (me ? toughness(me) : lki?.t ?? 0) : d.c === 'life19' ? Math.max(0, p.life) : d.c === 'hands19' ? state.players.reduce((t, q) => t + q.hand.length, 0) : /^(?:named22a|named22y|blk22|blk22b|kicks22|nply22|start22|gmv22|selfCtr22|cmdCast22|gyTypes22|drawn22|gtghO22|gpowO22)$/.test(d.c) ? count22(state, player, d.c, me) : d.c.startsWith('obj21|') || d.c.startsWith('sac21|') || /^(?:gain21|dom21|party21|cols21|desc21)$/.test(d.c) ? count21(state, player, d.c) : evalCount17(state, player, d.c);
     return Math.max(0, d.plus + d.mul * n);
   }
   m = /^(?:the number of )?(?:(green|white|blue|black|red) )?(\w+?)s? you control$/.exec(c);
@@ -14410,6 +14410,7 @@ function resolveC18(state: GameState, player: PlayerId, source: CardObject, e: E
         else if (d.v === 'untap') x.tapped = false;
         else if (d.v === 'noBlock') restrict16(state, x, 'block');
         else if (d.v === 'bounce21') removePermanent(state, x, 'hand');
+        else if (d.v === 'bottom22') { const ow = state.players[x.obj.owner]; removePermanent(state, x, 'hand'); const i = ow.hand.indexOf(x.obj); if (i >= 0) { ow.hand.splice(i, 1); ow.library.push(x.obj); } }
         else if (d.v === 'noAttack') restrict16(state, x, 'attack');
       }
       if (xs.length) log(state, `${nm(state, source)}: effetto su ${xs.length} permanenti.`, player);
@@ -16194,7 +16195,7 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       }
       return true;
     case 'unblAll21':
-      for (const x of state.battlefield) if (x.controller === player && isCreature(x.obj)) x.tempBonus = { ...(x.tempBonus ?? { power: 0, toughness: 0, keywords: [] }), unblockable: true };
+      for (const x of state.battlefield) if ((x.controller === player || e.m === 1) && isCreature(x.obj)) x.tempBonus = { ...(x.tempBonus ?? { power: 0, toughness: 0, keywords: [] }), unblockable: true };
       refreshAttachments(state);
       log(state, `Le creature di ${state.players[player].name} non possono essere bloccate in questo turno.`, player);
       return true;
@@ -17063,6 +17064,23 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       const n = e.n === -1 ? (ap ? Math.max(0, power(ap)) : 0) : e.n ?? 1;
       const tgt: TargetRef = at.planeswalker !== undefined && findPerm(state, at.planeswalker) ? { kind: 'perm', id: at.planeswalker } : { kind: 'player', id: at.defender };
       if (n > 0) dealDamage(state, e.m === 1 && ap ? ap.obj : source, tgt, n);
+      return true;
+    }
+    case 'blkGrp22': {
+      const sid = blkSubj22(state, source, item);
+      const bs = state.blocks.filter((b) => b.attacker === sid).map((b) => findPerm(state, b.blocker)).filter((x): x is Permanent => !!x);
+      const sp = findPerm(state, sid);
+      for (const x of bs) {
+        if (e.s === 'pump') addTemp(x, e.n ?? 0, e.m ?? 0, []);
+        else dealDamage(state, sp?.obj ?? source, { kind: 'perm', id: x.obj.id }, e.n ?? 1);
+      }
+      refreshAttachments(state);
+      return true;
+    }
+    case 'exLib22': {
+      const p = state.players[player]; const n = p.library.length;
+      p.exile.push(...p.library.splice(0));
+      log(state, `${p.name} esilia tutto il grimorio (${n} carte).`, player);
       return true;
     }
     case 'retEx22': {
@@ -18059,11 +18077,20 @@ function obj22(state: GameState): CardObject | undefined {
 }
 
 /** Ondata 22: conteggi semplici. */
+/** Ondata 22: la creatura di cui si contano i bloccanti (soggetto dell'innesco, ospite o la carta). */
+function blkSubj22(state: GameState, source: CardObject, item?: StackItem): number {
+  if (item?.subject !== undefined && state.blocks.some((b) => b.attacker === item.subject)) return item.subject;
+  const h = host16(state, source);
+  if (h && state.blocks.some((b) => b.attacker === h.obj.id)) return h.obj.id;
+  return source.id;
+}
 function count22(state: GameState, player: PlayerId, c: string, me: Permanent | undefined): number {
+  if (c === 'blk22' || c === 'blk22b') { const sid = blkSubj22(state, SRC17 ?? ({ id: -1 } as CardObject), ITEM21); const k = state.blocks.filter((b) => b.attacker === sid).length; return c === 'blk22' ? k : Math.max(0, k - 1); }
   const p = state.players[player];
   if (c === 'nply22') return state.players.filter((q) => !q.lost).length;
   if (c === 'start22') return 40;
   if (c === 'kicks22') return Number(SRC17?.x11?.kicks ?? 0);
+  if (c === 'named22a' || c === 'named22y') { const n0 = SRC17?.card.name; return n0 ? (c === 'named22a' ? state.players : [p]).reduce((t, q) => t + q.graveyard.filter((o) => o.card.name === n0).length, 0) : 0; }
   if (c === 'gtghO22' || c === 'gpowO22') return Math.max(0, ...state.battlefield.filter((x) => x.controller === player && isCreature(x.obj) && x !== me).map(c === 'gtghO22' ? toughness : power));
   if (c === 'gmv22') return Math.max(0, ...state.battlefield.filter((x) => x.controller === player).map((x) => cmcOf(x.obj)));
   if (c === 'selfCtr22') return me ? Math.abs(me.counters ?? 0) + (me.loyalty ?? 0) + (me.obj.charge ?? 0) + (me.age ?? 0) + (me.fade ?? 0) + (me.oil ?? 0) + Object.values(me.named ?? {}).reduce((t: number, n) => t + Math.max(0, Number(n) || 0), 0) : 0;

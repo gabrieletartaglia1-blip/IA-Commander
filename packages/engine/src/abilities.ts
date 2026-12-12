@@ -2241,6 +2241,8 @@ export function scriptFor(card: Card): CardScript {
     { const wg = /^((?:Whenever|When) [^,"]+?) while ~ is in your graveyard, (.+)$/.exec(l); if (wg) return [`${wg[1]}, if ~ is in your graveyard, ${wg[2]}`]; }
     // Ondata 22: "a number of N counters/tokens … equal to Z" = "X …, where X is Z".
     { const an = /^([^."]*?)\ba number of ([^."]+?) equal to ([^."]+?)\.?$/.exec(l); if (an && !/\bX\b/.test(l) && !lineOk20(card, l)) { const l2 = `${an[1]}X ${an[2]}, where X is ${an[3]}.`; if (lineOk20(card, l2)) return [l2]; } }
+    // Ondata 22: "All creatures attack each combat if able" = concedono la regola a ciascuna.
+    { const ma = /^(All creatures|Creatures|Creatures your opponents control|Creatures you control|Other creatures you control|Creatures target opponent controls) (attack|block|attack or block) each combat if able\.?$/.exec(l); if (ma && !lineOk20(card, l)) { const l2 = `${ma[1] === 'Creatures' ? 'All creatures' : ma[1]} have "~ ${ma[2] === 'attack' ? 'attacks' : ma[2] === 'block' ? 'blocks' : 'attacks or blocks'} each combat if able."`; if (lineOk20(card, l2)) return [l2]; } }
     // Ondata 22: "Equip—<costo non di mana>" = "<costo>: Attach ~ to target creature you control. Activate only as a sorcery."
     { const eq = /^Equip—([^"]+?)\.?$/.exec(l); if (eq && !lineOk20(card, l)) { const l2 = `${eq[1]}: Attach ~ to target creature you control. Activate only as a sorcery.`; if (lineOk20(card, l2)) return [l2]; } }
     // Ondata 22: "Whenever X during your turn, Y" = "Whenever X, if it's your turn, Y".
@@ -6222,7 +6224,7 @@ export function cnt19(c0: string): { c: string; mul: number; plus: number } | un
   let mul = 1;
   let plus = 0;
   let m: RegExpExecArray | null;
-  if ((m = /^(\d+) plus (.+)$/.exec(c))) { plus = Number(m[1]); c = m[2]; }
+  if ((m = /^(\d+|one|two|three|four|five) plus (.+)$/.exec(c))) { plus = /^\d/.test(m[1]) ? Number(m[1]) : ['', 'one', 'two', 'three', 'four', 'five'].indexOf(m[1]); c = m[2]; }
   if ((m = /^twice (.+)$/.exec(c))) { mul = 2; c = m[1]; }
   c = c.replace(/^the total number of /, 'the number of ');
   if (c === 'your life total') return { c: 'life19', mul, plus };
@@ -6245,6 +6247,8 @@ export function cnt19(c0: string): { c: string; mul: number; plus: number } | un
   if (/^(?:the number of )?opponents?(?: you have)?$/.test(c)) return { c: 'opps', mul, plus };
   if (/^(?:the number of )?players?(?: in the game)?$/.test(c)) return { c: 'nply22', mul, plus };
   if (c === 'your starting life total') return { c: 'start22', mul, plus };
+  if ((m = /^(?:the number of )?cards? named ~ in (all graveyards|your graveyard)$/.exec(c))) return { c: m[1] === 'all graveyards' ? 'named22a' : 'named22y', mul, plus };
+  if (/^(?:the number of )?creatures? blocking (?:it|~)( beyond the first)?$/.test(c)) return { c: /beyond/.test(c) ? 'blk22b' : 'blk22', mul, plus };
   if (/^(?:the number of )?times? (?:it|~) was kicked$/.test(c)) return { c: 'kicks22', mul, plus };
   if (c === 'the greatest mana value among permanents you control') return { c: 'gmv22', mul, plus };
   if (/^the number of counters on ~$/.test(c)) return { c: 'selfCtr22', mul, plus };
@@ -6898,6 +6902,10 @@ function parse19b(s: string): Effect[] | undefined {
   // Ondata 22: danno al giocatore o planeswalker che la creatura sta attaccando.
   { const da = /^(~|It) deals (\d+|damage equal to its power) (?:damage )?to the player or planeswalker (?:it's|that creature is|it is) attacking$/.exec(s); if (da) return [C9('dmgAtk22', { n: /^\d/.test(da[2]) ? Number(da[2]) : -1, m: da[1] === 'It' ? 1 : 0 })]; }
   { const an = /^([^."]*?)\ba number of ([^."]+?) equal to ([^."]+)$/.exec(s); if (an && !/\bX\b/.test(s)) { const r = parseEffectSentence(`${an[1]}X ${an[2]}, where X is ${an[3]}`); if (r?.length) return r; } }
+  if (/^(?:All c|C)reatures can't be blocked this turn$/.test(s)) return [C9('unblAll21', { m: 1 })];
+  // Ondata 22: le creature che bloccano la creatura ("each creature blocking it").
+  { const bp = /^Each creature blocking (?:it|~) gets ([+-]\d+)\/([+-]\d+) until end of turn$/.exec(s); if (bp) return [C9('blkGrp22', { n: Number(bp[1]), m: Number(bp[2]), s: 'pump' })]; }
+  { const bd = /^(?:~|It) deals (\d+) damage to each creature blocking it$/.exec(s); if (bd) return [C9('blkGrp22', { n: Number(bd[1]), s: 'dmg' })]; }
   if (/^You may choose new targets for the cop(?:y|ies)$/.test(s)) return [C9('none20')];
   if ((m = /^(Target creature(?: you control| an opponent controls| you don't control)?|~|That creature) loses all abilities until end of turn$/.exec(s))) return [C9('blank22', m[1] === '~' ? { m: 1 } : m[1] === 'That creature' ? { m: 2 } : { target: (m[1].replace(/^Target /, '') as PermanentFilter) })];
   // Ondata 22: "Until end of turn, X" e i predicati multipli ("gets +1/+1 for each … and gains trample until end of turn").
@@ -7048,6 +7056,9 @@ function parse19b(s: string): Effect[] | undefined {
   }
   if ((m = /^If there are no ([a-z]+) counters on ~, sacrifice (?:it|~)$/.exec(s))) return [C9('noCtrSac21', { s: m[1] })];
   if (/^Return all nonland permanents to their owners' hands$/.test(s)) return [C9('massDo18', { s: JSON.stringify({ v: 'bounce21', spec: 'nonland permanent' }) })];
+  { const pb = /^Put all (.+?) on the bottom of their owners' libraries$/.exec(s); const sp = pb ? single16(pb[1]) : undefined; if (sp) return [C9('massDo18', { s: JSON.stringify({ v: 'bottom22', spec: sp }) })]; }
+  if (/^Exile all cards from your library$/.test(s)) return [C9('exLib22')];
+  { const rb = /^Return (all|each) (.+?) to (?:their|its) owners?'s? hands?$/.exec(s); const sp = rb ? (rb[1] === 'each' ? (filterSpec(rb[2]) ? rb[2] : undefined) : single16(rb[2])) : undefined; if (rb && sp && !/\b(?:exiled|attached|target|that|choice)\b/.test(rb[2])) return [C9('massDo18', { s: JSON.stringify({ v: 'bounce21', spec: sp }) })]; }
   // Ondata 21: animazioni "in addition to its other types" / "It's still an enchantment".
   if (/ in addition to its other types\b|\. It's still an? (?:enchantment|artifact)$/.test(s)) {
     const r = parseEffectSentence(s.replace(/ in addition to its other types\b/, '').replace(/\. It's still an? (?:enchantment|artifact)$/, ''));
