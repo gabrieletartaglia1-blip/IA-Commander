@@ -1505,7 +1505,7 @@ function parseEffectMore(s: string): Effect[] | undefined {
   let m: RegExpExecArray | null;
   // Ondata 8.
   if (/^(?:You )?[Ii]nvestigate$/.test(s)) return [{ kind: 'artifactToken', token: 'Clue', n: 1 }];
-  if ((m = /^(?:You )?[Ii]nvestigate (twice|three times|X times)$/.exec(s))) return [{ kind: 'artifactToken', token: 'Clue', n: m[1] === 'twice' ? 2 : m[1] === 'X times' ? X_N : 3 }];
+  if ((m = /^(?:You )?[Ii]nvestigate (twice|three times|four times|five times|X times)$/.exec(s))) return [{ kind: 'artifactToken', token: 'Clue', n: m[1] === 'twice' ? 2 : m[1] === 'X times' ? X_N : m[1] === 'four times' ? 4 : m[1] === 'five times' ? 5 : 3 }];
   if (/^(?:You )?[Ll]earn$/.test(s)) return [{ kind: 'custom', id: 'learn' }];
   if ((m = new RegExp(`^[Pp]ut ${NUM_RE} ([a-z]+) counters? on ~$`).exec(s)) && !['loyalty', 'lore', 'time', 'oil', 'stun', 'shield', 'level'].includes(m[2])) return [{ kind: 'namedCounter', name: m[2], n: num(m[1]) }];
   if ((m = new RegExp(`^[Pp]ut ${NUM_RE} stun counters? on target (.+)$`).exec(s))) {
@@ -6385,7 +6385,8 @@ function groupSpec19(g0: string): string | undefined {
   if ((m = /^(tapped|untapped|attacking|blocking) /.exec(g))) { o.st = m[1]; g = g.slice(m[0].length); }
   const words = g.split(' ');
   words[words.length - 1] = sing17(words[words.length - 1]);
-  const body = words.join(' ').replace(/ and\/or /g, ' or ');
+  let body = words.join(' ').replace(/ and\/or /g, ' or ');
+  { const am = /^([A-Z][a-z]+)s?(?:, ([A-Z][a-z]+))?,? and ([A-Z][a-z]+)$/.exec(g); if (am) body = [am[1], am[2], am[3]].filter(Boolean).map((w) => sing17((w as string).replace(/oes$/, "o"))).join(' or '); }
   if (!spec16Ok(body)) return undefined;
   o.body = body;
   return JSON.stringify(o);
@@ -6401,7 +6402,7 @@ function each19(s: string): Effect[] | undefined {
   } else if ((m = /^Each (.+?) (gets|gains|has|loses|deals|can't|untaps|phases) (.+)$/.exec(s)) && !/\b(player|opponent)\b/.test(m[1])) {
     spec = groupSpec19(m[1]);
     inner = `~ ${m[2]} ${m[3]}`;
-  } else if ((m = /^((?:[A-Z][a-z]+|[a-z]+)(?: [a-z]+)*?s(?: you control| your opponents control)(?: with [^,]+?| without \w+)?) (get|gain|have|lose) (.+)$/.exec(s)) && !/^Creatures you control$/.test(m[1])) {
+  } else if ((m = /^((?:[A-Z][a-z]+|[a-z]+)(?: [a-z]+)*?s(?:,? and [A-Z][a-z]+s)?(?: you control| your opponents control)(?: with [^,]+?| without \w+)?) (get|gain|have|lose) (.+)$/.exec(s)) && !/^Creatures you control$/.test(m[1])) {
     spec = groupSpec19(m[1]);
     inner = `~ ${m[2]}s ${m[3].replace(/ and (gain|have|lose|get) /, ' and $1s ')}`;
   }
@@ -6849,6 +6850,8 @@ function parse19b(s: string): Effect[] | undefined {
   if (/^Its owner gains (\d+|X) life$/.test(s)) return parseEffectSentence(s.replace('Its owner', 'Its controller'));
   if (/^(?:Target|An) opponent gains control of it$/.test(s)) return parseEffectSentence('Target opponent gains control of ~');
   if ((m = /^The next (\d+) damage that would be dealt to ~ this turn is dealt to target (creature you control|creature) instead$/.exec(s))) return [C9('redir22', { n: Number(m[1]), target: m[2] as PermanentFilter })];
+  // Ondata 22: "Draw a card if you control a Zombie" = "If you control a Zombie, draw a card".
+  { const xi = /^((?:Then )?[A-Z][^,"]+?) if ([^,"]+)$/.exec(s); if (xi && !/\bif\b/.test(xi[1]) && !/^(?:Then )?(?:Counter target|You may)/.test(xi[1]) && cond18(xi[2])) { const body = xi[1].replace(/^Then /, ''); const r = parseEffectSentence(`If ${xi[2]}, ${body.charAt(0).toLowerCase()}${body.slice(1)}`); if (r) return r; } }
   if (/^You may choose new targets for the cop(?:y|ies)$/.test(s)) return [C9('none20')];
   if ((m = /^(Target creature(?: you control| an opponent controls| you don't control)?|~|That creature) loses all abilities until end of turn$/.exec(s))) return [C9('blank22', m[1] === '~' ? { m: 1 } : m[1] === 'That creature' ? { m: 2 } : { target: (m[1].replace(/^Target /, '') as PermanentFilter) })];
   // Ondata 22: "Until end of turn, X" e i predicati multipli ("gets +1/+1 for each … and gains trample until end of turn").
