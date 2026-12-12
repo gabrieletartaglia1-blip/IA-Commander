@@ -1077,7 +1077,7 @@ function filterSpec0(f: string): FilterSpec | undefined {
   };
   take(/ with mana value (\d+|X) or (greater|less)/, (x) => (x[2] === 'greater' ? (spec.mvMin = Number(x[1])) : (spec.mvMax = x[1] === 'X' ? X_N : Number(x[1]))));
   take(/ with power less than or equal to (.+)$/, (x) => { const c = cnt19(x[1]); if (c) spec.powLe22 = `c19:${JSON.stringify(c)}`; else spec.powLe22 = 'bad'; });
-  take(/ with power (\d+) or (greater|less)$/, (x) => (x[2] === 'greater' ? (spec.powerMin = Number(x[1])) : (spec.powerMax = Number(x[1]))));
+  take(/ with power (\d+|X) or (greater|less)$/, (x) => (x[2] === 'greater' ? (x[1] === 'X' ? (spec.powLe22 = 'bad') : (spec.powerMin = Number(x[1]))) : (spec.powerMax = x[1] === 'X' ? X_N : Number(x[1]))));
   take(/ with toughness (\d+) or (greater|less)$/, (x) => (x[2] === 'greater' ? (spec.toughMin17 = Number(x[1])) : (spec.toughMax17 = Number(x[1]))));
   take(/ that's one or more colors$/, () => (spec.colored = true));
   take(/ other than ~$/, () => (spec.other = true));
@@ -2208,6 +2208,8 @@ export function scriptFor(card: Card): CardScript {
     { const ft = /^(Whenever ~ (?:attacks|becomes crewed|becomes tapped|deals combat damage to a player)) for the first time each turn, (.+?)\.?$/.exec(l); if (ft) return [`${ft[1]}, ${ft[2]}. This ability triggers only once each turn.`]; }
     { const wh = /^(Whenever ~ attacks|Whenever ~ blocks|Whenever ~ attacks or blocks) while (.+?), (.+)$/.exec(l); if (wh && !/,/.test(wh[2]) && wh[2] !== "saddled") return [`${wh[1]}, if ${wh[2].replace(/\byou don't control\b/, "you control no").replace(/^you control no another\b/, 'you control no other')}, ${wh[3]}`]; }
     { const ds = /^When ~ enters during the declare (attackers|blockers) step, (.+)$/.exec(l); if (ds) return [`When ~ enters, if it's the declare ${ds[1]} step, ${ds[2]}`]; }
+    // Ondata 22: "Whenever X during your turn, Y" = "Whenever X, if it's your turn, Y".
+    { const dt = /^((?:Whenever|When) [^,"]+?) during (your|an opponent's|each opponent's) turn, (?!if )(.+)$/.exec(l); if (dt && !lineOk20(card, l)) { const l2 = `${dt[1]}, if it's ${dt[2] === 'your' ? '' : 'not '}your turn, ${dt[3]}`; if (lineOk20(card, l2.replace(/ This ability triggers only once each turn\.?$/, ''))) return [l2]; } }
     { const dy = /^During your turn, (?!you may|prevent|spells|as long as|if )([^"]+)$/.exec(l); if (dy && !lineOk20(card, l)) return [`As long as it's your turn, ${dy[1]}`]; }
  // Ondata 21: "When a creature … enters, …" (non "When ~") si legge come "Whenever …".
     { const wn = /^When (a|an|another|one or more|an opponent|a player|you) (.+)$/.exec(l); if (wn && !lineOk20(card, l)) { const l2 = `Whenever ${wn[1]} ${wn[2]}`; if (lineOk20(card, l2)) return [l2]; } }
@@ -6404,7 +6406,7 @@ function parse19b(s: string): Effect[] | undefined {
     if (f) return [C9('ctl20', { target: f as PermanentFilter, s: m[2] === 'until end of turn' ? 'eot' : /remains tapped/.test(m[2]) ? 'ctlTap' : /you control/.test(m[2]) ? 'ctl' : 'bf' })];
   }
   // Ondata 20: sacrifica/distruggi/esilia/fai tornare più tardi.
-  if ((m = /^(Sacrifice|Destroy|Exile|Return) (it|~|that creature|that token|the token|that permanent)(?: to its owner's hand)? (at end of combat|at the beginning of the next end step)$/.exec(s)) && (m[1] !== 'Return' || / to its owner's hand /.test(s))) {
+  if ((m = /^(Sacrifice|Destroy|Exile|Return) (it|~|that creature|that token|the token|that permanent)(?: to (?:its owner's|your) hand)? (at end of combat|at the beginning of the next end step)$/.exec(s)) && (m[1] !== 'Return' || / to (?:its owner's|your) hand /.test(s))) {
     const act = { Sacrifice: 'sac', Destroy: 'destroy', Exile: 'exile', Return: 'bounce' }[m[1]]!;
     return [C9('later20', { s: `${act}|${/combat/.test(m[3]) ? 'eoc' : 'end'}`, m: m[2] === '~' ? 1 : 2 })];
   }
@@ -6751,6 +6753,21 @@ function parse19b(s: string): Effect[] | undefined {
     if (!sp || spec16Ok(sp)) return [C9('copy20', { target: 'spell', s: JSON.stringify({ sp, you: / you control/.test(s), n: m[3] ? 2 : 1, ...(m[2] && { mv: Number(m[2]) }) }) })];
   }
   if (s === 'End the turn') return [C9('endTurn21')];
+  if ((m = /^(~|Enchanted creature|Equipped creature|(?:Another target|Target) (.+?)) gains protection from (white|blue|black|red|green|artifacts|colorless|each color|the color of your choice|colorless or from the color of your choice|artifacts or from the color of your choice|the color of its controller's choice) until end of turn$/.exec(s))) {
+    const CL22: Record<string, string> = { white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G', artifacts: 'A', colorless: 'C', 'each color': 'WUBRG' };
+    const what = m[3];
+    const subj = m[1] === '~' ? 0 : m[2] ? 1 : 2;
+    const tf = m[2] ? filterFrom((m[1].startsWith('Another') ? 'another ' : '') + m[2]) : undefined;
+    if (!m[2] || tf) {
+      const ch = /choice/.test(what) ? (what.startsWith('colorless') ? 'C' : what.startsWith('artifacts') ? 'A' : '-') : undefined;
+      return [C9('protC22', { m: subj, s: ch ? 'ch' + ch : CL22[what], ...(what.includes('its controller') && { n: 1 }), ...(tf && { target: tf }) })];
+    }
+  }
+  if (/^(?:Until end of turn, )?[Yy]ou may (?:play|cast) (?:that card|it) this turn$|^Until end of turn, you may (?:play|cast) that card$/.test(s)) return [C9('playThat22')];
+  if ((m = /^(?:Then )?[Dd]iscard (two|three|four) cards unless you discard (?:a|an) (.+?) card$/.exec(s)) && spec16Ok(m[2])) return [C9('discUnl22', { n: num(m[1]), s: m[2] })];
+  if ((m = /^(You|Target player|Target opponent) skips? (?:your|their) next untap step$/.exec(s))) return [C9('skipUn22', m[1] === 'You' ? {} : { target: m[1] === 'Target player' ? 'player' : 'opponent' })];
+  if ((m = /^(~|Target creature(?: you control)?) can't be blocked by creatures with power (\d+) or less this turn$/.exec(s))) return [C9('evPow22', { n: Number(m[2]), m: m[1] === '~' ? 1 : 0, ...(m[1] !== '~' && { target: m[1].includes('you control') ? 'creature you control' : 'creature' }) })];
+  { const lk = /^Look at target (face-down .+)$/.exec(s); const lf = lk ? filterFrom(lk[1]) : undefined; if (lf) return [C9('look22', { target: lf })]; }
   if (/^You may choose new targets for the cop(?:y|ies)$/.test(s)) return [C9('none20')];
   if ((m = /^(Target creature(?: you control| an opponent controls| you don't control)?|~|That creature) loses all abilities until end of turn$/.exec(s))) return [C9('blank22', m[1] === '~' ? { m: 1 } : m[1] === 'That creature' ? { m: 2 } : { target: (m[1].replace(/^Target /, '') as PermanentFilter) })];
   // Ondata 22: "Until end of turn, X" e i predicati multipli ("gets +1/+1 for each … and gains trample until end of turn").

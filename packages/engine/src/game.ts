@@ -209,7 +209,9 @@ function startTurn(state: GameState, player: PlayerId, draw = true) {
   p.extraLands = 0;
   startTurn11(state, player);
   for (const perm of state.battlefield) if (perm.ntBonus?.until === player) perm.ntBonus = undefined;
-  for (const perm of state.battlefield) {
+  const skU22 = Number(p.x11?.skipUn22 ?? 0);
+  if (skU22) { bag(p).skipUn22 = skU22 - 1; log(state, `${p.name} salta il passo di STAP.`, player); }
+  for (const perm of skU22 ? [] : state.battlefield) {
     if (perm.controller !== player) continue;
     if (perm.tapped && (perm.bonus?.noUntap || (!perm.obj.token && scriptFor(perm.obj.card).statics.noUntap))) continue;
     if (skipUntap14(perm)) continue;
@@ -1344,6 +1346,7 @@ function resolveTop(state: GameState, player: PlayerId, targets: TargetRef[] | u
   const p = state.players[player];
   const obj = item.source;
   LIFE18 = state.players.map((q) => q.life);
+  LASTZ22 = undefined;
   ITEM21 = item.kind === 'trigger' && targets?.length ? { ...item, targets } : item;
   if (item.kind === 'trigger' && targets?.length) {
     crime18(state, player, targets);
@@ -1978,7 +1981,11 @@ export function protectedFrom(o: CardObject, source?: CardObject): boolean {
   if (source && o.x11?.prot && colorsOf(source).some((c) => (o.x11!.prot as string).includes(c))) return true;
   if (source && o.x11?.protHumans && hasSubtype(source, 'Human')) return true;
   if (source && prot15(o, source)) return true;
-  if (source && o.x11?.prot17 && colorsOf(source).includes(o.x11.prot17 as Color)) return true;
+  if (source && o.x11?.prot17) {
+    const p17 = String(o.x11.prot17);
+    const cs = colorsOf(source);
+    if (cs.some((c) => p17.includes(c)) || (p17.includes('C') && !cs.length) || (p17.includes('A') && isType(source, 'Artifact'))) return true;
+  }
   if (!source || o.token) return false;
   const prot = scriptFor(o.card).protection;
   return !!prot && colorsOf(source).some((c) => prot.includes(c));
@@ -2100,6 +2107,9 @@ export function canBlock(blocker: Permanent, attacker: Permanent, state?: GameSt
   if (!blocker.obj.token && scriptFor(blocker.obj.card).unleash && (blocker.counters ?? 0) > 0) return false;
   const a = attacker.obj;
   const b = blocker.obj;
+  const r16b = a.x11?.r16 as { turn: number; what: string[] } | undefined;
+  const evp22 = r16b && (!state || r16b.turn === state.turn) ? r16b.what.find((w) => w.startsWith('evPow:')) : undefined;
+  if (evp22 && power(blocker) <= Number(evp22.slice(6))) return false;
   const ev = statics(attacker).evadePowerAtMost;
   if (ev !== undefined && power(blocker) <= ev) return false;
   if (statics(blocker).blockOnlyFlyers && !hasKw(a, 'flying')) return false;
@@ -3956,6 +3966,7 @@ function resolveEffects(state: GameState, player: PlayerId, source: CardObject, 
       case 'mill': {
         const milled = p.library.splice(0, e.n);
         p.graveyard.push(...milled);
+        if (milled.length) LASTZ22 = milled[milled.length - 1].id;
         log(state, `${p.name} macina ${milled.length} ${milled.length === 1 ? 'carta' : 'carte'}.`, player);
         break;
       }
@@ -6815,6 +6826,7 @@ function resolveC10(state: GameState, player: PlayerId, source: CardObject, e: E
     case 'exileTopSelf': {
       const o = p.library.shift();
       if (o) {
+        LASTZ22 = o.id;
         p.exile.push(o);
         log(state, `${p.name} esilia ${o.card.name} dalla cima del grimorio.`, player);
       }
@@ -7301,6 +7313,9 @@ function impulse10(state: GameState, player: PlayerId, cards: CardObject[], free
   }
   if (cards.length) log(state, `${state.players[player].name} esilia ${cards.map((o) => o.card.name).join(', ')}: può giocarle ${next17 ? 'fino alla fine del suo prossimo turno' : 'in questo turno'}.`, player);
 }
+
+/** Ondata 22: l'ultima carta macinata o esiliata dalla cima ("You may play that card this turn"). */
+let LASTZ22: number | undefined;
 
 /** Ondata 17/18: una carta esiliata è ancora giocabile? ("until the end of your next turn"). */
 function impOk17(state: GameState, x: { player: PlayerId; turn: number; next17?: boolean; exp17?: number }): boolean {
@@ -15705,6 +15720,24 @@ function resolveOpt19(state: GameState, player: PlayerId, c: Choice & { kind: 'o
     if (e) resolveEffects(state, player, src, [e], []);
     return true;
   }
+  if (c.why === 'protC22') {
+    const x = findPerm(state, ids[0]);
+    const col = ['W', 'U', 'B', 'R', 'G', c.options[5] === 'Incolore' ? 'C' : 'A'][picks[0] ?? 0];
+    if (x && col) {
+      bag(x.obj).prot17 = col;
+      log(state, `${nm(state, x.obj)} ha protezione (${c.options[picks[0] ?? 0]}) fino a fine turno.`, player);
+    }
+    return true;
+  }
+  if (c.why === 'discUnl22' && src) {
+    const p = state.players[player];
+    const sp = String((c as any).s ?? '');
+    if (picks[0] === 1) { resolveEffects(state, player, src, [{ kind: 'discard', n: ids[0] ?? 2 }], []); return true; }
+    const match = p.hand.filter((o) => castSpec16(o, sp));
+    if (match.length === 1) { log(state, `${p.name} scarta ${match[0].card.name}.`, player); discardObj(state, player, match[0]); }
+    else if (match.length) askChoice(state, player, src, { kind: 'card', ids: match.map((o) => o.id), zone: 'hand', from: player, dest: 'discard' }, `${src.card.name}: scegli la carta da scartare.`);
+    return true;
+  }
   if (c.why === 'pun22' && src) {
     pun22Pay(state, ids[0] ?? player, player, src, picks[0] === 1);
     return true;
@@ -16785,6 +16818,58 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       const q = e.m === 0 ? (target?.kind === 'player' ? target.id : undefined) : item?.subjectPlayer ?? (LAST16?.kind === 'player' ? LAST16.id : target?.kind === 'perm' ? findPerm(state, target.id)?.controller : undefined);
       if (q === undefined || state.players[q].lost) return true;
       askOpt10(state, q, source, { why: 'mayDraw22', options: ['No', 'Pesca'], min: 1, max: 1, ai: [1], ids: [q], n: e.n ?? 1 }, `vuoi pescare ${(e.n ?? 1) === 1 ? 'una carta' : `${e.n} carte`}?`);
+      return true;
+    }
+    case 'protC22': {
+      const x = e.m === 0 ? findPerm(state, source.id) : e.m === 2 ? host16(state, source) : target?.kind === 'perm' ? findPerm(state, target.id) : undefined;
+      if (!x) return true;
+      const sp = String(e.s ?? '');
+      if (!sp.startsWith('ch')) {
+        bag(x.obj).prot17 = sp;
+        log(state, `${nm(state, x.obj)} ha protezione fino a fine turno.`, player);
+        return true;
+      }
+      const extra = sp.slice(2);
+      const cols = ['W', 'U', 'B', 'R', 'G'] as Color[];
+      const freq = cols.map((c) => state.battlefield.filter((y) => y.controller !== x.controller && colorsOf(y.obj).includes(c)).length);
+      const opts = ['Bianco', 'Blu', 'Nero', 'Rosso', 'Verde', ...(extra === 'C' ? ['Incolore'] : extra === 'A' ? ['Artefatti'] : [])];
+      const who = e.n === 1 ? x.controller : player;
+      askOpt10(state, who, source, { why: 'protC22', options: opts, min: 1, max: 1, ai: [freq.indexOf(Math.max(...freq))], ids: [x.obj.id] }, `protezione da cosa per ${nm(state, x.obj)}?`);
+      return true;
+    }
+    case 'playThat22': {
+      const id = LASTZ22;
+      const o = id === undefined ? undefined : state.players.flatMap((q) => [...q.exile, ...q.graveyard]).find((y) => y.id === id);
+      if (o) impulse10(state, player, [o]);
+      return true;
+    }
+    case 'discUnl22': {
+      const p = state.players[player];
+      const sp = String(e.s);
+      const match = p.hand.filter((o) => castSpec16(o, sp));
+      if (!match.length) { resolveEffects(state, player, source, [{ kind: 'discard', n: e.n ?? 2 }], [], item); return true; }
+      if (p.isHuman) {
+        askOpt10(state, player, source, { why: 'discUnl22', options: [`Scarta una carta (${sp})`, `Scarta ${e.n ?? 2} carte`], min: 1, max: 1, ai: [0], ids: [e.n ?? 2], s: sp } as any, `${source.card.name}: cosa scarti?`);
+        return true;
+      }
+      const pick = [...match].sort((a, b) => a.card.cmc - b.card.cmc)[0];
+      log(state, `${p.name} scarta ${pick.card.name}.`, player);
+      discardObj(state, player, pick);
+      return true;
+    }
+    case 'skipUn22': {
+      const who = e.target ? (target?.kind === 'player' ? target.id : undefined) : player;
+      if (who !== undefined) { const b = bag(state.players[who]); b.skipUn22 = Number(b.skipUn22 ?? 0) + 1; log(state, `${state.players[who].name} salterà il prossimo passo di STAP.`, player); }
+      return true;
+    }
+    case 'evPow22': {
+      const x = e.m === 1 ? findPerm(state, source.id) : target?.kind === 'perm' ? findPerm(state, target.id) : undefined;
+      if (x) restrict16(state, x, `evPow:${e.n ?? 0}`);
+      return true;
+    }
+    case 'look22': {
+      const x = target?.kind === 'perm' ? findPerm(state, target.id) : undefined;
+      if (x) log(state, `${state.players[player].name} guarda ${x.obj.card.name} (a faccia in giù).`, player);
       return true;
     }
     case 'pun22': {
