@@ -2261,7 +2261,7 @@ export function scriptFor(card: Card): CardScript {
     { const dt = /^((?:Whenever|When) [^,"]+?) during (your|an opponent's|each opponent's) turn, (?!if )(.+)$/.exec(l); if (dt && !lineOk20(card, l)) { const l2 = `${dt[1]}, if it's ${dt[2] === 'your' ? '' : 'not '}your turn, ${dt[3]}`; if (lineOk20(card, l2.replace(/ This ability triggers only once each turn\.?$/, ''))) return [l2]; } }
     { const dy = /^During your turn, (?!you may|prevent|spells|as long as|if )([^"]+)$/.exec(l); if (dy && !lineOk20(card, l)) return [`As long as it's your turn, ${dy[1]}`]; }
  // Ondata 21: "When a creature … enters, …" (non "When ~") si legge come "Whenever …".
-    { const wn = /^When (a|an|another|one or more|an opponent|a player|you) (.+)$/.exec(l); if (wn && !lineOk20(card, l)) { const l2 = `Whenever ${wn[1]} ${wn[2]}`; if (lineOk20(card, l2)) return [l2]; } }
+    { const wn = /^When (a|an|another|one or more|an opponent|a player|you|equipped creature|enchanted creature) (.+)$/.exec(l); if (wn && !lineOk20(card, l)) { const l2 = `Whenever ${wn[1]} ${wn[2]}`; if (lineOk20(card, l2)) return [l2]; } }
  // Ondata 21: "If you revealed a Dragon card or controlled a Dragon as you cast ~" / "If a Dragon was beheld" = come "if kicked".
     { const rv = l.replace(/\b(if )?you revealed an? [A-Z][a-z]+ card or (?:controlled|chose) an? [A-Z][a-z]+ as you cast ~/i, (x, f) => (f ? (f[0] === 'I' ? 'If ~ was kicked' : 'if it was kicked') : 'it was kicked')).replace(/\bIf an? [A-Z][a-z]+ (?:creature )?was beheld\b/, 'If ~ was kicked').replace(/\bIf ~'s additional cost was paid\b/, 'If ~ was kicked');
       if (rv !== l) { const r2 = rv.replace(/^If it was kicked, /, 'If ~ was kicked, ').replace(/^(.+?) if it was kicked\.$/, 'If ~ was kicked, $1.'); return [r2]; } }
@@ -5980,7 +5980,7 @@ export function cond18(c: string): string | undefined {
   let m: RegExpExecArray | null;
   // Ondata 21.
   if (c === "you've cast an instant or sorcery spell this turn") return 'isCast21:1';
-  if ((m = /^you've cast (two|three|four) or more (?:instant and\/or sorcery )?spells this turn$/.exec(c))) return `${/instant/.test(c) ? 'isCast21' : 'casts21'}:${W18N[m[1]]}`;
+  if ((m = /^you've cast (two|three|four) or more (?:instant and\/or sorcery |instant and sorcery )?spells this turn$/.exec(c))) return `${/instant/.test(c) ? 'isCast21' : 'casts21'}:${W18N[m[1]]}`;
   if (/^an opponent (?:was|has been) dealt damage this turn$/.test(c)) return 'oppLost18';
   if ((m = /^there are (two|three|four|five|six|seven|eight|nine|ten) or more ([a-z]+) counters on ~$/.exec(c))) return `nctr21:${W18N[m[1]]}:${m[2]}`;
   if (c === '~ is blocked') return 'blocked21';
@@ -6155,6 +6155,7 @@ function cond22(c: string): string | undefined {
       const k = count17(`${m[2].replace(/ and\/or /g, ' or ')} in ${m[3]}`);
       if (k) return `cntGe22:${n18(m[1])}:${k}`;
     }
+    if (/^you (?:didn't|did not) attack(?: with a creature| with any creatures)? this turn$/.test(c)) return 'not22:raid18';
     if ((m = /^you (?:don't|do not) control (.+)$/.exec(c))) { const k = cond18(`you control ${m[1]}`); return k && !k.includes('¦') ? `not22:${k}` : undefined; }
     if ((m = /^you control no (.+)$/.exec(c))) { const k = cond18(`you control an ${m[1].replace(/ies$/, 'y').replace(/(?<!s)s$/, '')}`) ?? cond18(`you control a ${m[1].replace(/ies$/, 'y').replace(/(?<!s)s$/, '')}`); return k && !k.includes('¦') ? `not22:${k}` : undefined; }
     if ((m = /^(?:~|it) (?:isn't|is not) (.+)$/.exec(c))) { const k = cond18(`~ is ${m[1]}`); return k && !k.includes('¦') ? `not22:${k}` : undefined; }
@@ -6751,6 +6752,12 @@ function parse19b(s: string): Effect[] | undefined {
   if (/^Vehicles you control become artifact creatures until end of turn$/.test(s)) return [C9('vehAll21')];
   if ((m = /^(?:Put|Return) target (creature|artifact or creature|permanent|artifact) card from an opponent's graveyard (?:onto|to) the battlefield under your control$/.exec(s))) return [C9('reanOpp21', { s: m[1] })];
   if (/^At the beginning of the next end step, sacrifice (?:it|that creature|that token)$/.test(s)) return [C9('sacLater17', { s: 'end' })];
+  // Ondata 22: morso generico "Target X deals damage equal to its power to [another] target Y".
+  if ((m = /^Target ((?:[A-Z][a-z]+ )?creature(?: you control| an opponent controls)?) deals damage equal to its power to (another |other )?target (.+)$/.exec(s)) && !/^creature you control$/.test(m[1])) {
+    const f1 = filterFrom(m[1]);
+    const f2 = filterFrom(m[2] ? `another ${m[3]}` : m[3]);
+    if (f1 && f2) return [{ kind: 'pump', power: 0, toughness: 0, keywords: [], target: f1 }, C9('bite15', { target: f2 })];
+  }
   if ((m = /^Target creature you control deals damage equal to its power to (?:another )?target (creature|creature you don't control|creature an opponent controls|creature or planeswalker)$/.exec(s))) return [{ kind: 'pump', power: 0, toughness: 0, keywords: [], target: 'creature you control' }, C9('bite15', { target: (m[1] === 'creature an opponent controls' ? "creature you don't control" : m[1]) as PermanentFilter })];
   if (/^Exile target opponent's graveyard$/.test(s)) return [C9('exileGraveyard', { target: 'opponent' })];
   if ((m = new RegExp(`^Put (?:a|${NUM_RE}) \\+1/\\+1 counters? on each of (up to )?(two|three|four) (?:other )?target (creatures?(?: you control)?)$`).exec(s))) {
