@@ -4196,5 +4196,11 @@ describe('ondata 19', () => {
     expect(g13.players[1].life).toBe(34);
     expect(g13.players[2].life).toBe(36);
     expect(g13.players[3].life).toBe(40);
+    // "~ gets -X/-X, where X is your life total."
+    const g14 = emptyGame();
+    const ds = onField(g14, card({ name: 'Ombra', typeLine: 'Creature — Avatar', oracleText: '~ gets -X/-X, where X is your life total.', power: '45', toughness: '45' }), 0);
+    expect(scriptFor(ds.card).unsupported).toEqual([]);
+    refreshAttachments(g14);
+    expect(power(findPerm(g14, ds.id)!)).toBe(5);
   });
 });

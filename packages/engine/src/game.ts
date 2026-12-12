@@ -13244,6 +13244,7 @@ function evalCount17(state: GameState, player: PlayerId, c: string): number {
   return 0;
 }
 
+let DYN22 = false;
 /** Forza dinamica, signori con filtro a parole. */
 function statics17(state: GameState, add: (id: number, b: EquipBonus) => void) {
   for (const src of state.battlefield) {
@@ -13253,7 +13254,11 @@ function statics17(state: GameState, add: (id: number, b: EquipBonus) => void) {
     const o = JSON.parse(d) as { who: string; p: number; t: number; cnt: string; kws: Keyword[] };
     const prev = SRC17;
     SRC17 = src.obj;
-    const n = evalCount17(state, src.controller, o.cnt);
+    let n = 0;
+    if (o.cnt.startsWith('c19:')) {
+      // Ondata 22: conteggi generici (con protezione dalla ricorsione: forza/costituzione ricalcolano i bonus statici).
+      if (!DYN22) { DYN22 = true; try { n = evalCount(state, src.controller, o.cnt); } finally { DYN22 = false; } }
+    } else n = evalCount17(state, src.controller, o.cnt);
     SRC17 = prev;
     const host = o.who === 'self' ? src : src.attachedTo !== undefined ? findPerm(state, src.attachedTo) : undefined;
     if (host) add(host.obj.id, { power: o.p * n, toughness: o.t * n, keywords: o.kws });

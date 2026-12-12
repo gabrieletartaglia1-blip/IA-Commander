@@ -5557,11 +5557,12 @@ function fallback17(script: CardScript, l0: string, isSpell: boolean): boolean {
     const a = anthem17(l0);
     if (a) { script.anthems.push(a); return true; }
     // Ondata 20: "Equipped creature gets +X/+X, where X is <numero>".
-    if ((m = /^(~|Equipped creature|Enchanted creature) gets \+X\/\+(X|0)(?: and has (.+?))?, where X is (?:the number of )?(.+)$/.exec(l0))) {
-      const cnt = count17(m[4]);
-      const kws = m[3] ? parseKeywordList(m[3]) : [];
+    if ((m = /^(~|Equipped creature|Enchanted creature) gets ([+-])X\/([+-])(X|0)(?: and has (.+?))?, where X is (.+)$/.exec(l0))) {
+      const c19 = cnt19(m[6]);
+      const cnt = count17(m[6].replace(/^the number of /, '')) ?? (c19 ? `c19:${JSON.stringify(c19)}` : undefined);
+      const kws = m[5] ? parseKeywordList(m[5]) : [];
       if (cnt && kws) {
-        x().dyn17 = JSON.stringify({ who: m[1] === '~' ? 'self' : 'att', p: 1, t: m[2] === 'X' ? 1 : 0, cnt, kws });
+        x().dyn17 = JSON.stringify({ who: m[1] === '~' ? 'self' : 'att', p: m[2] === '-' ? -1 : 1, t: m[4] === 'X' ? (m[3] === '-' ? -1 : 1) : 0, cnt, kws });
         return true;
       }
     }
