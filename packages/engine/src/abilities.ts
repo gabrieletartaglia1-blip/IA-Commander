@@ -1261,8 +1261,8 @@ export function parseEffectSentence(sentence: string): Effect[] | undefined {
         return base.map((e) => (xs.includes(e) ? ({ ...e, n: 1, count: `c19:${JSON.stringify(self)}` } as Effect) : e));
       }
       // Ondata 20: X anche fuori da "n" (+X/+X, X/X…): il numero si calcola alla risoluzione.
-      const xa = base?.filter((e) => JSON.stringify(e).includes(String(X_N))) ?? [];
-      if (base && self && xa.length && xa.every((e) => !JSON.stringify(withX([e], 7)).includes(String(X_N)))) {
+      const xa = base?.filter((e) => JSON.stringify(e).includes(String(-X_N))) ?? [];
+      if (base && self && xa.length && xa.every((e) => !JSON.stringify(withX([e], 7)).includes(String(-X_N)))) {
         return base.map((e) => (xa.includes(e) ? ({ ...e, x20: `c19:${JSON.stringify(self)}` } as unknown as Effect) : e));
       }
     }
