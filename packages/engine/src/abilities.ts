@@ -2218,6 +2218,13 @@ export function scriptFor(card: Card): CardScript {
     { const ds = /^When ~ enters during the declare (attackers|blockers) step, (.+)$/.exec(l); if (ds) return [`When ~ enters, if it's the declare ${ds[1]} step, ${ds[2]}`]; }
     { const ac = /^(As long as [^,"]+), (Enchanted|Equipped) (creature|permanent|artifact|land)\b(.*)$/.exec(l); if (ac) return [`${ac[1]}, ${ac[2].toLowerCase()} ${ac[3]}${ac[4]}`]; }
     { const hx = /^(~|Enchanted creature|Equipped creature|Enchanted permanent) can't be the target of spells or abilities your opponents control\.?$/.exec(l); if (hx) return [`${hx[1]} has hexproof.`]; }
+    // Ondata 22: Casi ("To solve — COND" / "Solved — X").
+    { const ts = /^To solve — ([^"]+?)\.(?: \(.*\))?$/.exec(l); if (ts) return [`At the beginning of your end step, if ${ts[1].charAt(0).toLowerCase()}${ts[1].slice(1)}, solve ~.`]; }
+    { const sv = /^Solved — (.+)$/s.exec(l); if (sv) { const x = sv[1].replace(/\.$/, '');
+      const hd = /^((?:When|Whenever|At) [^,]+), (.+)$/.exec(x);
+      if (hd) return [`${hd[1]}, if ~ is solved, ${hd[2]}.`];
+      if (/^[^"]*?: /.test(x)) return [`${x}. Activate only if ~ is solved.`];
+      return [`As long as ~ is solved, ${x.charAt(0).toLowerCase()}${x.slice(1)}.`]; } }
     // Ondata 22: "Equip—<costo non di mana>" = "<costo>: Attach ~ to target creature you control. Activate only as a sorcery."
     { const eq = /^Equip—([^"]+?)\.?$/.exec(l); if (eq && !lineOk20(card, l)) { const l2 = `${eq[1]}: Attach ~ to target creature you control. Activate only as a sorcery.`; if (lineOk20(card, l2)) return [l2]; } }
     // Ondata 22: "Whenever X during your turn, Y" = "Whenever X, if it's your turn, Y".
@@ -6055,6 +6062,7 @@ function cond22(c: string): string | undefined {
   try {
     let m: RegExpExecArray | null;
     if (/^you have a full party$/.test(c)) return 'fullParty22';
+    if (/^~ is solved$/.test(c)) return 'solved22';
     // "it's a Vampire", "it was a creature card", "that creature is legendary", "its mana value was 3 or less".
     if ((m = /^(?:it's|it is|it was|that creature is|that creature was|that card is|that card was|that permanent is|that permanent was|that spell is|that spell was) (?:an? )?(.+?)(?: card| spell)?$/.exec(c)) && !/\b(?:this|you|your|turn|than|by|from|with|that|its)\b/.test(m[1])) {
       const sp = m[1].replace(/ and\/or /g, ' or ');
@@ -6825,6 +6833,7 @@ function parse19b(s: string): Effect[] | undefined {
   { const kc = /^(~|Target creature(?: you control)?) (?:gets ([+-]\d+)\/([+-]\d+) and )?gains your choice of ([a-z ,]+?),? or ([a-z ]+) until end of turn$/.exec(s);
     const ks = kc ? parseKeywordList(`${kc[4]}, ${kc[5]}`) : undefined;
     if (kc && ks) return [C9('kwCh22', { s: ks.join(','), m: kc[1] === '~' ? 1 : 0, n: Number(kc[2] ?? 0), ...(kc[3] && { d: Number(kc[3]) }), ...(kc[1] !== '~' && { target: kc[1].includes('you control') ? 'creature you control' : 'creature' }) } as never)]; }
+  if (s === 'Solve ~') return [C9('solve22')];
   if (/^You may choose new targets for the cop(?:y|ies)$/.test(s)) return [C9('none20')];
   if ((m = /^(Target creature(?: you control| an opponent controls| you don't control)?|~|That creature) loses all abilities until end of turn$/.exec(s))) return [C9('blank22', m[1] === '~' ? { m: 1 } : m[1] === 'That creature' ? { m: 2 } : { target: (m[1].replace(/^Target /, '') as PermanentFilter) })];
   // Ondata 22: "Until end of turn, X" e i predicati multipli ("gets +1/+1 for each … and gains trample until end of turn").

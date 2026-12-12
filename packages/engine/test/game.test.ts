@@ -4098,5 +4098,14 @@ describe('ondata 19', () => {
     perform(g4, 0, { type: 'cast', card: sk.id, targets: [{ kind: 'player', id: 1 }] });
     resolveAll(g4);
     expect(g4.players[1].x11?.skipUn22).toBe(1);
+    // Caso: "Solved — Creatures you control get +1/+0" vale solo una volta risolto.
+    const g5 = emptyGame();
+    const cs = onField(g5, card({ name: 'Caso', typeLine: 'Enchantment — Case', oracleText: 'To solve — You have no cards in hand. (If unsolved, solve at the beginning of your end step.)\nSolved — Creatures you control get +1/+0.' }), 0);
+    expect(scriptFor(cs.card).unsupported).toEqual([]);
+    const b5 = onField(g5, c('Grizzly Bears'), 0);
+    expect(power(findPerm(g5, b5.id)!)).toBe(2);
+    (cs.x11 ??= {} as never).solved22 = true as never;
+    refreshAttachments(g5);
+    expect(power(findPerm(g5, b5.id)!)).toBe(3);
   });
 });

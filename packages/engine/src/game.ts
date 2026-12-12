@@ -14814,6 +14814,7 @@ function gate18(state: GameState, player: PlayerId, g: string, perm?: { obj: Car
     case 'main22': return state.active === player && (state.step === 'main1' || state.step === 'main2');
     case 'oppHand0_22': return opponents(state, player).some((o) => o.hand.length === 0);
     case 'handLt22': return state.players[player].hand.length < Number(a);
+    case 'solved22': return !!(perm && findPerm(state, perm.obj.id)?.obj.x11?.solved22);
     case 'host22': {
       const me = perm ? findPerm(state, perm.obj.id) : undefined;
       const h = me?.attachedTo !== undefined ? findPerm(state, me.attachedTo) : undefined;
@@ -16978,6 +16979,11 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       const dd = (e as { d?: number }).d ?? 0;
       if (e.n || dd) { addTemp(x, e.n ?? 0, dd); refreshAttachments(state); }
       askOpt10(state, player, source, { why: 'kwCh22', options: ks, min: 1, max: 1, ai: [0], ids: [x.obj.id] }, `quale abilità ottiene ${nm(state, x.obj)} fino a fine turno?`);
+      return true;
+    }
+    case 'solve22': {
+      const x = findPerm(state, source.id);
+      if (x && !x.obj.x11?.solved22) { bag(x.obj).solved22 = true; log(state, `${nm(state, x.obj)} è risolto.`, player); }
       return true;
     }
     case 'pun22': {
