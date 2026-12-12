@@ -395,7 +395,7 @@ export interface W9State {
   draws?: Record<number, number>;
   drawsTurn?: number;
   /** "Puoi lanciare magie come se avessero lampo" per un turno. */
-  flash?: { player: PlayerId; turn: number }[];
+  flash?: { player: PlayerId; turn: number; sp22?: string }[];
   /** "Gli avversari non possono lanciare magie in questo turno". */
   silence?: { player: PlayerId; turn: number; noncreature?: boolean }[];
   /** "Non hai limite massimo di carte in mano per il resto della partita". */

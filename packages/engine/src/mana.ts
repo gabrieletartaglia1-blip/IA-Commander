@@ -412,7 +412,9 @@ export function manaCount9(state: GameState, player: PlayerId, what: string, per
 
 /** Produzione di un'abilità di mana dell'ondata 9 (undefined: abilità normale). */
 function produces9(state: GameState, player: PlayerId, a: ManaAbility, perm?: Permanent): ManaSymbol[][] | undefined {
-  if (a.requires && !requires9(state, player, a.requires)) return [];
+  if (a.requires === 'entered22') {
+    if (!(perm && perm.enteredTurn === state.turn) && !state.battlefield.some((x) => x.controller === player && /\bBasic\b/.test(tl(x)) && /\bLand\b/.test(tl(x)))) return [];
+  } else if (a.requires && !requires9(state, player, a.requires)) return [];
   if (a.gate20 && MANA_GATE20 && !MANA_GATE20(state, player, a.gate20, perm)) return [];
   if (a.perCount) {
     const n = manaCount9(state, player, a.perCount, perm);
@@ -452,6 +454,7 @@ function extras9(state: GameState, player: PlayerId, perm: Permanent | undefined
       continue;
     }
     if (w.controller !== player && !f.all) continue;
+    if (f.land === 'creature') { if (isCre(perm)) out.push([f.add as ManaSymbol]); continue; }
     if (f.land === 'C') {
       if (prod.some((o) => o.length === 1 && o[0] === 'C')) out.push(['C']);
     } else if (!land) continue;

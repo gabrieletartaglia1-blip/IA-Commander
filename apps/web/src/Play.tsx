@@ -973,7 +973,13 @@ function Controls({
             <span className="muted small">(max {top})</span>
           </label>
         )}
-        {mode.castable && sc.kicker && sc.x11?.multikicker && (
+        {mode.castable && sc.kicker && sc.x11?.andOr22 && (
+          <label className="x-pick">
+            <input type="checkbox" checked={!!((mode.kicks ?? 0) & 1)} onChange={(e) => setMode({ ...mode, kicks: ((mode.kicks ?? 0) & 2) | (e.target.checked ? 1 : 0) })} /> Kicker {sc.kicker}{' '}
+            <input type="checkbox" checked={!!((mode.kicks ?? 0) & 2)} onChange={(e) => setMode({ ...mode, kicks: ((mode.kicks ?? 0) & 1) | (e.target.checked ? 2 : 0) })} /> Kicker {String(sc.x11.andOr22)}
+          </label>
+        )}
+        {mode.castable && sc.kicker && sc.x11?.multikicker && !sc.x11?.andOr22 && (
           <label className="x-pick">
             {sc.x11?.squad14 ? 'Squadra' : sc.x11?.replicate15 ? 'Replicare' : 'Multikicker'} {sc.kicker} × <input type="number" min={0} max={10} value={mode.kicks ?? 0} onChange={(e) => setMode({ ...mode, kicks: Math.max(0, Math.min(10, Number(e.target.value) || 0)) })} />
           </label>
@@ -1389,6 +1395,7 @@ function PlayerArea({
           </span>
         )}
         {p.poison > 0 && <span className="small warn" title="Segnalini veleno: a 10 si perde">☠ {p.poison}/10</span>}
+        {Number((p.x11 as Record<string, unknown> | undefined)?.rad22 ?? 0) > 0 && <span className="small warn" title="Segnalini radiazione: all'inizio della tua prima fase principale macini tante carte quanti segnalini; per ogni carta non terra perdi 1 punto vita e un segnalino">☢ {Number((p.x11 as Record<string, unknown>).rad22)}</span>}
         {s.monarch === id && <span className="small monarch" title="Il monarca pesca una carta in più alla fine del suo turno">♛ Monarca</span>}
         {(p.energy ?? 0) > 0 && <span className="small" title="Segnalini energia">⚡ {p.energy}</span>}
         {(p.speed ?? 0) > 0 && <span className="small" title="Velocità (massima 4)">🏁 {p.speed}/4</span>}
