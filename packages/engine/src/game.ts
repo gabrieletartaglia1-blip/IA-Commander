@@ -12678,6 +12678,7 @@ function dmg16b(state: GameState, source: CardObject, target: TargetRef, n: numb
     const tp = findPerm(state, target.id);
     if (tp) fireTriggers(state, 'dealt16', [tp]);
     if (tp && COMBAT_DMG) fireTriggers(state, 'dealtC21', [tp]);
+    if (tp && isCreature(tp.obj)) fireWatchers(state, 'crDealt22', tp, undefined, undefined, AMT17);
     if (tp) fireTriggers(state, 'eqDealt21', state.battlefield.filter((a) => a.attachedTo === tp.obj.id && hasSubtype(a.obj, 'Equipment')));
     if (sp && tp && COMBAT_DMG && isCreature(tp.obj)) pairTrig17(state, sp, 'dmgCreature17', tp);
     if (sp && tp && isCreature(tp.obj)) pairTrig17(state, sp, 'dmgAnyCr18', tp);
@@ -13920,6 +13921,18 @@ function copyAbDo21(state: GameState, player: PlayerId, source: CardObject, id: 
 }
 
 /** Ondata 21: il costo di Ward stampato sulla carta (n > 0 mana, life = punti vita). */
+/** Ondata 22: ward concessa a un gruppo ("Artifacts you control have ward {1}"). */
+function wardG22(state: GameState, y: Permanent): { n: number } | undefined {
+  for (const w of state.battlefield) {
+    if (w.controller !== y.controller || w.obj.faceDown) continue;
+    const g = statics(w).w9?.wardG22;
+    if (!g) continue;
+    const [oth, sp, n] = g.split('|');
+    if (oth === '1' && w === y) continue;
+    if (castSpec16(y.obj, sp)) return { n: Number(n) };
+  }
+  return undefined;
+}
 function ward21(obj: CardObject): { n: number; life?: boolean } | undefined {
   const t = obj.card.oracleText ?? '';
   let m = /(?:^|\n|, )[Ww]ard \{(\d+)\}(?=$|\n|,| \()/.exec(t);
@@ -15113,7 +15126,7 @@ function targeted18(state: GameState, item: StackItem, targets: TargetRef[]) {
     if (x.kind !== 'perm') continue;
     const y = findPerm(state, x.id);
     if (!y || y.controller === item.controller || y.obj.faceDown) continue;
-    const w = ward21(y.obj) ?? state.battlefield.filter((a) => a.attachedTo === y.obj.id).map((a) => /has ward \{(\d+)\}/.exec(a.obj.card.oracleText ?? '')).filter(Boolean).map((m) => ({ n: Number(m![1]) }) as { n: number; life?: boolean })[0];
+    const w = ward21(y.obj) ?? state.battlefield.filter((a) => a.attachedTo === y.obj.id).map((a) => /has ward \{(\d+)\}/.exec(a.obj.card.oracleText ?? '')).filter(Boolean).map((m) => ({ n: Number(m![1]) }) as { n: number; life?: boolean })[0] ?? wardG22(state, y);
     if (!w) continue;
     state.stack.push({ id: state.nextId++, kind: 'trigger', source: y.obj, controller: y.controller, effects: [{ kind: 'c9', id: 'ward21', n: w.n, m: w.life ? 2 : 1 } as Effect], text: 'Ward', subject: y.obj.id, subjectPlayer: item.controller, tgtItem21: item.id });
     log(state, `Si innesca Ward di ${nm(state, y.obj)}.`, y.controller);
