@@ -4184,5 +4184,17 @@ describe('ondata 19', () => {
     resolveAll(g12);
     expect(g12.players[0].life).toBe(48);
     expect(g12.battlefield.filter((x) => x.tapped && isCreature(x.obj)).length).toBe(2);
+    // "loses life equal to the life that player lost this turn".
+    const g13 = emptyGame();
+    (g13 as unknown as { x11: Record<string, unknown> }).x11 = { ...((g13 as unknown as { x11?: Record<string, unknown> }).x11 ?? {}), ls22: { t: g13.turn, l: g13.players.map((q) => q.life) } };
+    g13.players[1].life -= 3; g13.players[2].life -= 2;
+    const fd = sp(g13, 'Each opponent loses life equal to the life that player lost this turn.', 'Sorcery');
+    expect(scriptFor(fd.card).unsupported).toEqual([]);
+    g13.players[0].hand.push(fd);
+    perform(g13, 0, { type: 'cast', card: fd.id });
+    resolveAll(g13);
+    expect(g13.players[1].life).toBe(34);
+    expect(g13.players[2].life).toBe(36);
+    expect(g13.players[3].life).toBe(40);
   });
 });
