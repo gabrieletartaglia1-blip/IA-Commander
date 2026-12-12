@@ -2105,6 +2105,7 @@ export function canBlock(blocker: Permanent, attacker: Permanent, state?: GameSt
   if (blocker.tapped || !isCreature(blocker.obj) || blocker.bonus?.cantAttackOrBlock || blocker.bonus?.cantBlock || statics(blocker).cantBlock || blocker.obj.x11?.decayed19 || blocker.x11?.susp21) return false;
   if (attacker.bonus?.unblockable || statics(attacker).unblockable) return false;
   if (state && !canBlock11(state, blocker, attacker)) return false;
+  if (state && state.players.some((q) => w9Perms(state, q.id, (f) => !!f.noBlk22).length > 0)) return false;
   if (state && statics(blocker).blkIf20 && !gate9Open(state, blocker.controller, statics(blocker).blkIf20!, blocker)) return false;
   if (!blocker.obj.token && scriptFor(blocker.obj.card).unleash && (blocker.counters ?? 0) > 0) return false;
   const a = attacker.obj;
@@ -16944,6 +16945,11 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       const cs = q.graveyard.filter((o) => castSpec16(o, String(e.s)));
       for (const o of cs) { q.graveyard.splice(q.graveyard.indexOf(o), 1); q.hand.push(o); }
       if (cs.length) log(state, `${q.name} riprende in mano ${cs.map((o) => o.card.name).join(', ')}.`, player);
+      return true;
+    }
+    case 'goadS22': {
+      const x = subj17(state, source, item, e.m === 1);
+      if (x && x.controller !== player) { bag(x).goad = { by: player, turn: state.turn }; log(state, `${nm(state, x.obj)} è provocata.`, player); }
       return true;
     }
     case 'pun22': {

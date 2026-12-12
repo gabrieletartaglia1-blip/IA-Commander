@@ -317,6 +317,7 @@ export interface W9Flags {
   /** Le tue magie (o le tue magie creatura) non possono essere neutralizzate. */
   uncounterableSpells?: 'all' | 'creature';
   unctr22?: string;
+  noBlk22?: boolean;
   /** Gli avversari non possono lanciare magie nel tuo turno. */
   oppNoCastYourTurn?: boolean;
   /** Gli avversari possono lanciare magie solo dalla mano. */
@@ -3109,6 +3110,7 @@ function handleLine9(script: CardScript, l0: string, isSpell: boolean): boolean 
   // Neutralizzare e lanciare.
   if (/^Spells you control can't be countered$/.test(l0)) { w9().uncounterableSpells = 'all'; return true; }
   if (/^Creature spells you control can't be countered$/.test(l0)) { w9().uncounterableSpells = 'creature'; return true; }
+  if (/^Creatures can't block$/.test(l0)) { w9().noBlk22 = true; return true; }
   { const uc = /^([A-Za-z, -]+?) spells( you control| you cast)? can't be countered$/.exec(l0); const sp = uc ? uc[1].replace(/^([A-Z])/, (c) => c.toLowerCase()) : ''; if (uc && (sp === 'creature' || spec16Ok(sp))) { w9().unctr22 = `${uc[2] ? 'you' : 'all'}|${sp}`; return true; } }
   if (/^(?:During your turn, )?[Yy]our opponents can't cast spells(?: during your turn)?$/.test(l0)) { w9().oppNoCastYourTurn = true; return true; }
   if (/^Your opponents can't cast spells from anywhere other than their hands$/.test(l0)) { w9().oppHandOnly = true; return true; }
@@ -6377,7 +6379,7 @@ function each19(s: string): Effect[] | undefined {
     inner = `~ ${m[2]} ${m[3]}`;
   } else if ((m = /^((?:[A-Z][a-z]+|[a-z]+)(?: [a-z]+)*?s(?: you control| your opponents control)(?: with [^,]+?| without \w+)?) (get|gain|have|lose) (.+)$/.exec(s)) && !/^Creatures you control$/.test(m[1])) {
     spec = groupSpec19(m[1]);
-    inner = `~ ${m[2]}s ${m[3]}`;
+    inner = `~ ${m[2]}s ${m[3].replace(/ and (gain|have|lose|get) /, ' and $1s ')}`;
   }
   if (!spec || !inner) return undefined;
   EACH19++;
@@ -6808,6 +6810,11 @@ function parse19b(s: string): Effect[] | undefined {
   { const th = /^Untap target (.+?) and gain control of it until end of turn$/.exec(s); if (th) { const r = parseEffects(`Gain control of target ${th[1]} until end of turn. Untap that creature`); if (r) return r; } }
   if (s === 'Sacrifice it') return [C9('subj17', { s: 'sac', m: 1 })];
   if (s === 'Return it to your hand') return parseEffectSentence("Return it to its owner's hand");
+  if (s === 'Proliferate twice') return [C9('proliferate'), C9('proliferate')];
+  if (/ each opponent controls$/.test(s) && / each [a-z]+ each opponent controls$/.test(s)) { const r = parseEffectSentence(s.replace(/ each opponent controls$/, ' an opponent controls')); if (r) return r; }
+  { const ru = /^Return up to (one|two|three|four|five|X) (?!target)(.+? cards? from your graveyard to your hand)$/.exec(s); if (ru) { const r = parseEffectSentence(`Return up to ${ru[1]} target ${ru[2]}`); if (r) return r; } }
+  if (/^(?:Goad (?:that creature|it)|Untap and goad that creature)$/.test(s)) return [...(s.startsWith('Untap') ? [C9('subj17', { s: 'untap', m: 0 })] : []), C9('goadS22', { m: /it$/.test(s) ? 1 : 0 })];
+  { const ag = /^(.+ target creature) and goad it$/.exec(s); const r = ag ? parseEffectSentence(ag[1]) : undefined; if (r?.length && r.filter(effectNeedsTarget).length === 1) return [...r, C9('goadS22', { m: 1 })]; }
   if (/^You may choose new targets for the cop(?:y|ies)$/.test(s)) return [C9('none20')];
   if ((m = /^(Target creature(?: you control| an opponent controls| you don't control)?|~|That creature) loses all abilities until end of turn$/.exec(s))) return [C9('blank22', m[1] === '~' ? { m: 1 } : m[1] === 'That creature' ? { m: 2 } : { target: (m[1].replace(/^Target /, '') as PermanentFilter) })];
   // Ondata 22: "Until end of turn, X" e i predicati multipli ("gets +1/+1 for each … and gains trample until end of turn").
