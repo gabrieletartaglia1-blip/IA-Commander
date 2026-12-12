@@ -1951,6 +1951,8 @@ export function specMatches(perm: Permanent, spec: FilterSpec | undefined, playe
   }
   if (spec.damaged17 && !(perm.damage > 0)) return false;
   if (spec.cs22 && !castSpec16(o, spec.cs22)) return false;
+  if (spec.ent22 && ST11 && perm.enteredTurn !== ST11.turn) return false;
+  if (spec.dmg22 && ST11) { const dd = o.x11?.dmg22 as { turn: number; to: number[] } | undefined; if (!dd || dd.turn !== ST11.turn || (spec.dmg22 === 'you' && !dd.to.includes(player))) return false; }
   if (spec.powLe22 && ST11 && (!isCreature(o) || power(perm) > evalCount(ST11, player, spec.powLe22))) return false;
   const mv = cmcOf(o);
   if (spec.mvMin !== undefined && mv < spec.mvMin) return false;
@@ -4517,6 +4519,7 @@ export function dealDamage(state: GameState, source: CardObject, target: TargetR
   }
   n = prevent19(state, source, target, n);
   if (n <= 0) return;
+  { const b = bag(source); const dd = b.dmg22 as { turn: number; to: number[] } | undefined; const to = target.kind === 'player' ? target.id : -1; b.dmg22 = (dd && dd.turn === state.turn ? { turn: state.turn, to: [...dd.to, to] } : { turn: state.turn, to: [to] }) as never; }
   DL21 = DL21 && DL21.item === ITEM21?.id && DL21.src === source.id ? { item: DL21.item, src: source.id, n: DL21.n + n } : { item: ITEM21?.id, src: source.id, n };
   if (target.kind === 'perm' && scriptFor(source.card).dmgEx21) { const y = findPerm(state, target.id); if (y) bag(y.obj).dmgEx21 = state.turn; }
   const infect = hasKw(source, 'infect');
@@ -15755,6 +15758,10 @@ function resolveOpt19(state: GameState, player: PlayerId, c: Choice & { kind: 'o
     log(state, `${state.players[player].name} non paga.`, player);
     return true;
   }
+  if (c.why === 'eachMay22' && src) {
+    if (picks[0] === 1) resolveEffects(state, player, src, (src.x11?.eachMay22 ?? []) as unknown as Effect[], []);
+    return true;
+  }
   if (c.why === 'pun22' && src) {
     pun22Pay(state, ids[0] ?? player, player, src, picks[0] === 1);
     return true;
@@ -16491,8 +16498,8 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
     }
     case 'gyToHandN21': {
       const q = state.players[player];
-      const cs = bestFirst(q.graveyard.filter((o) => castSpec16(o, String(e.s))));
-      const n = Math.min(Math.max(0, e.n ?? 1), cs.length);
+      const cs = bestFirst(q.graveyard.filter((o) => e.s === 'any' || castSpec16(o, String(e.s))));
+      const n = Math.min(Math.max(0, e.n === X_N ? source.xPaid ?? 0 : e.n ?? 1), cs.length);
       if (n) pickCards11(state, player, source, 'gyToHandN21', cs, `Quali carte riprendi in mano dal cimitero? (${n})`, n, n);
       return true;
     }
@@ -16913,6 +16920,30 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       if (!state.players[player].isHuman) { const light = ok.find(([c]) => !c.cost17?.some((x) => x.k === 'sac' || x.k === 'sacSelf')); mayPay17(state, player, source, (light ?? ok[0])[0]); return true; }
       bag(source).mayOr22 = ok.map(([c]) => c) as never;
       askOpt10(state, player, source, { why: 'mayOr22', options: ['Non farlo', ...ok.map(([, t]) => t)], min: 1, max: 1, ai: [0] }, 'quale costo paghi (o non farlo)?');
+      return true;
+    }
+    case 'eachMay22': {
+      const inner = (e as { inner?: Effect[] }).inner ?? [];
+      const who = (e.s === 'opponent' ? opponents(state, player) : alivePlayers(state)).map((q) => q.id);
+      let human: PlayerId | undefined;
+      for (const pid of who) {
+        const q = state.players[pid];
+        if (q.isHuman) { human = pid; continue; }
+        const disc = inner.some((x) => x.kind === 'c9' && x.id === 'discHand19');
+        if (disc && q.hand.length > 3) continue;
+        resolveEffects(state, pid, source, inner, [], item);
+      }
+      if (human !== undefined) {
+        bag(source).eachMay22 = inner as never;
+        askOpt10(state, human, source, { why: 'eachMay22', options: ['No', 'Sì'], min: 1, max: 1, ai: [0] }, `vuoi farlo? (${(item?.text ?? '').slice(0, 80)})`);
+      }
+      return true;
+    }
+    case 'gyAllHand22': {
+      const q = state.players[player];
+      const cs = q.graveyard.filter((o) => castSpec16(o, String(e.s)));
+      for (const o of cs) { q.graveyard.splice(q.graveyard.indexOf(o), 1); q.hand.push(o); }
+      if (cs.length) log(state, `${q.name} riprende in mano ${cs.map((o) => o.card.name).join(', ')}.`, player);
       return true;
     }
     case 'pun22': {

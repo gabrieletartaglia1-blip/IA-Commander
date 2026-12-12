@@ -1024,6 +1024,8 @@ export interface FilterSpec {
   damaged17?: boolean;
   /** Ondata 22: "with power less than or equal to <quantità>" (c19:…). */
   powLe22?: string;
+  ent22?: boolean;
+  dmg22?: string;
   /** Ondata 22: descrizione per castSpec16 quando i campi non bastano. */
   cs22?: string;
   /** Ondata 22: "you own". */
@@ -1079,6 +1081,9 @@ function filterSpec0(f: string): FilterSpec | undefined {
   take(/ with mana value (\d+|X) or (greater|less)/, (x) => (x[2] === 'greater' ? (spec.mvMin = Number(x[1])) : (spec.mvMax = x[1] === 'X' ? X_N : Number(x[1]))));
   take(/ with power less than or equal to (.+)$/, (x) => { const c = cnt19(x[1]); if (c) spec.powLe22 = `c19:${JSON.stringify(c)}`; else spec.powLe22 = 'bad'; });
   take(/ with power (\d+|X) or (greater|less)$/, (x) => (x[2] === 'greater' ? (x[1] === 'X' ? (spec.powLe22 = 'bad') : (spec.powerMin = Number(x[1]))) : (spec.powerMax = x[1] === 'X' ? X_N : Number(x[1]))));
+  take(/ that entered (?:the battlefield )?this turn$/, () => (spec.ent22 = true));
+  take(/ that dealt damage to you this turn$/, () => (spec.dmg22 = 'you'));
+  take(/ that dealt (?:combat )?damage this turn$/, () => (spec.dmg22 = 'any'));
   take(/ with toughness (\d+) or (greater|less)$/, (x) => (x[2] === 'greater' ? (spec.toughMin17 = Number(x[1])) : (spec.toughMax17 = Number(x[1]))));
   take(/ that's one or more colors$/, () => (spec.colored = true));
   take(/ other than ~$/, () => (spec.other = true));
@@ -2209,6 +2214,8 @@ export function scriptFor(card: Card): CardScript {
     { const ft = /^(Whenever ~ (?:attacks|becomes crewed|becomes tapped|deals combat damage to a player)) for the first time each turn, (.+?)\.?$/.exec(l); if (ft) return [`${ft[1]}, ${ft[2]}. This ability triggers only once each turn.`]; }
     { const wh = /^(Whenever ~ attacks|Whenever ~ blocks|Whenever ~ attacks or blocks) while (.+?), (.+)$/.exec(l); if (wh && !/,/.test(wh[2]) && wh[2] !== "saddled") return [`${wh[1]}, if ${wh[2].replace(/\byou don't control\b/, "you control no").replace(/^you control no another\b/, 'you control no other')}, ${wh[3]}`]; }
     { const ds = /^When ~ enters during the declare (attackers|blockers) step, (.+)$/.exec(l); if (ds) return [`When ~ enters, if it's the declare ${ds[1]} step, ${ds[2]}`]; }
+    { const ac = /^(As long as [^,"]+), (Enchanted|Equipped) (creature|permanent|artifact|land)\b(.*)$/.exec(l); if (ac) return [`${ac[1]}, ${ac[2].toLowerCase()} ${ac[3]}${ac[4]}`]; }
+    { const hx = /^(~|Enchanted creature|Equipped creature|Enchanted permanent) can't be the target of spells or abilities your opponents control\.?$/.exec(l); if (hx) return [`${hx[1]} has hexproof.`]; }
     // Ondata 22: "Equip—<costo non di mana>" = "<costo>: Attach ~ to target creature you control. Activate only as a sorcery."
     { const eq = /^Equip—([^"]+?)\.?$/.exec(l); if (eq && !lineOk20(card, l)) { const l2 = `${eq[1]}: Attach ~ to target creature you control. Activate only as a sorcery.`; if (lineOk20(card, l2)) return [l2]; } }
     // Ondata 22: "Whenever X during your turn, Y" = "Whenever X, if it's your turn, Y".
@@ -6294,7 +6301,7 @@ function orTrig19(script: CardScript, line: string, l0: string): boolean {
 
 let SPLIT19 = 0;
 function splitAnd19(s: string): Effect[] | undefined {
-  if (SPLIT19 > 1 || s.includes('"')) return undefined;
+  if (SPLIT19 > 1 || s.includes('"') || /^Each (?:player|opponent) may /.test(s)) return undefined;
   const re = /, then | and (?=(?:it|he|she|they|that creature|that player|you|~|draw|add|tap|untap|create|put|return|exile|destroy|sacrifice|each|target|scry|surveil|mill|investigate|proliferate)\b)/g;
   let mm: RegExpExecArray | null;
   SPLIT19++;
@@ -6787,6 +6794,20 @@ function parse19b(s: string): Effect[] | undefined {
     const tf = tg && !/^creature$/.test(tg[1]) ? filterFrom(tg[1]) : undefined;
     const kws = tg ? (tg[4] ?? tg[5] ? kwList(tg[4] ?? tg[5]) : []) : undefined;
     if (tg && tf && kws) return [{ kind: 'pump', power: Number(tg[2] ?? 0), toughness: Number(tg[3] ?? 0), keywords: kws, target: tf }]; }
+  { const pa = new RegExp(`^(Put .+? counters? on (?:that creature|it|target creature(?: you control)?)) and ${NUM_RE} \\+1\\/\\+1 counters? on ~$`).exec(s); const p1 = pa ? parseEffectSentence(pa[1]) : undefined; if (pa && p1) return [...p1, { kind: 'counters', n: num(pa[2]), on: 'self' }]; }
+  { const em = /^Each (player|opponent) may (.+)$/.exec(s); const r = em ? em[2].replace(/\btheir\b/g, 'your').replace(/\bthey\b/g, 'you') : '';
+    const inner = em && !/\b(?:target|that player|each)\b/.test(r) ? parseEffectSentence(r.charAt(0).toUpperCase() + r.slice(1)) : undefined;
+    if (em && inner?.length && !inner.some(effectNeedsTarget)) return [C9('eachMay22', { s: em[1], inner })]; }
+  { const gr = /^Return (X|two|three|four|five) target (?:(.+?) )?cards from your graveyard to your hand$/.exec(s); const sp = gr?.[2] ? gr[2].replace(/ and\/or | and /g, ' or ') : 'any';
+    if (gr && (sp === 'any' || spec16Ok(sp))) return [C9('gyToHandN21', { s: sp, n: gr[1] === 'X' ? X_N : num(gr[1]) })]; }
+  { const ga = /^Return all (.+?) cards from your graveyard to your hand$/.exec(s); const sp = ga ? ga[1].replace(/ and\/or | and /g, ' or ') : '';
+    if (ga && spec16Ok(sp)) return [C9('gyAllHand22', { s: sp })]; }
+  { const ta = /^(.+?) target (.+?) that (?:has|have) (an?|one or more) (.+)$/.exec(s); if (ta) { const r = parseEffectSentence(`${ta[1]} target ${ta[2]} with ${ta[3]} ${ta[4]}`); if (r) return r; } }
+  { const yv = /^You (take|discard|sacrifice|exile|return|put|search|reveal|shuffle|untap|tap|destroy|create|mill|scry|surveil|investigate|proliferate|explore|choose) (.+)$/.exec(s); if (yv) { const r = parseEffectSentence(`${yv[1].charAt(0).toUpperCase()}${yv[1].slice(1)} ${yv[2]}`); if (r) return r; } }
+  { const ge = new RegExp(`^You get ${NUM_RE} \\{E\\}$`).exec(s); if (ge && ge[1] !== 'X') return [{ kind: 'energy', n: num(ge[1]) }]; }
+  { const th = /^Untap target (.+?) and gain control of it until end of turn$/.exec(s); if (th) { const r = parseEffects(`Gain control of target ${th[1]} until end of turn. Untap that creature`); if (r) return r; } }
+  if (s === 'Sacrifice it') return [C9('subj17', { s: 'sac', m: 1 })];
+  if (s === 'Return it to your hand') return parseEffectSentence("Return it to its owner's hand");
   if (/^You may choose new targets for the cop(?:y|ies)$/.test(s)) return [C9('none20')];
   if ((m = /^(Target creature(?: you control| an opponent controls| you don't control)?|~|That creature) loses all abilities until end of turn$/.exec(s))) return [C9('blank22', m[1] === '~' ? { m: 1 } : m[1] === 'That creature' ? { m: 2 } : { target: (m[1].replace(/^Target /, '') as PermanentFilter) })];
   // Ondata 22: "Until end of turn, X" e i predicati multipli ("gets +1/+1 for each … and gains trample until end of turn").
@@ -6811,6 +6832,9 @@ function parse19b(s: string): Effect[] | undefined {
     }
   }
   // Ondata 22: "Target player creates two Treasure tokens", "Target opponent scries 3": l'effetto come se lo facesse quel giocatore.
+  { const tm = /^(Target player|Target opponent) may (draw|create|scry|surveil|investigate|mill|gain|discard|sacrifice|search|put|return|exile|shuffle|reveal)\b ?(.*)$/.exec(s);
+    if (tm) { const r = tm[3].replace(/\btheir\b/g, 'your').replace(/\bthey\b/g, 'you'); const inner = parseEffectSentence(`${tm[2].charAt(0).toUpperCase()}${tm[2].slice(1)}${r ? ` ${r}` : ''}`);
+      if (inner?.length && !inner.some(effectNeedsTarget)) return [C9('asP22', { target: tm[1] === 'Target opponent' ? 'opponent' : 'player', inner: [C9('may', { inner })] })]; } }
   if ((m = /^(Target player|Target opponent) (creates|scries|surveils|investigates|draws|mills|gains|loses|discards|sacrifices|exiles|puts|returns|shuffles|searches|reveals|proliferates|amasses|manifests|takes|gets)\b ?(.*)$/.exec(s))) {
     const v = m[2].replace(/ies$/, 'y').replace(/(ch|sh|ss|x)es$/, '$1').replace(/s$/, '');
     const rest = m[3].replace(/\btheir\b/g, 'your').replace(/\bthey\b/g, 'you').replace(/\bthemselves\b/g, 'yourself').replace(/(, (?:then )?|\bthen |\band )(puts|shuffles|draws|discards|reveals|sacrifices|exiles|returns|gains|loses|creates|mills|scries|searches)\b/g, (_x, a1: string, v1: string) => a1 + v1.replace(/ies$/, 'y').replace(/(ch|sh|ss|x)es$/, '$1').replace(/s$/, ''));
