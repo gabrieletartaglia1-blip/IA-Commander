@@ -4153,5 +4153,18 @@ describe('ondata 19', () => {
     perform(g9, 0, { type: 'declareAttackers', attacks: [{ attacker: a9.id, defender: 2 }] });
     resolveAll(g9);
     expect(g9.players[2].life).toBe(39);
+    // Fenice: dal cimitero torna TAPpata e attaccante pagando.
+    const g10 = emptyGame();
+    for (let i = 0; i < 3; i++) put(g10, 1, 'Mountain');
+    const ph = { id: g10.nextId++, owner: 1, isCommander: false, card: card({ name: 'Fenice', typeLine: 'Creature — Phoenix', manaCost: '{3}{R}', cmc: 4, oracleText: 'Flying\nWhenever you attack with three or more creatures, you may pay {2}{R}. If you do, return ~ from your graveyard to the battlefield tapped and attacking.', power: '2', toughness: '2' }) } as CardObject;
+    expect(scriptFor(ph.card).unsupported).toEqual([]);
+    g10.players[1].graveyard.push(ph);
+    const at10 = [0, 1, 2].map(() => onField(g10, c('Grizzly Bears'), 1));
+    for (const a of at10) findPerm(g10, a.id)!.enteredTurn = -1;
+    g10.active = 1; g10.waitingFor = 1; g10.step = 'attack';
+    perform(g10, 1, { type: 'declareAttackers', attacks: at10.map((a) => ({ attacker: a.id, defender: 0 })) });
+    resolveAll(g10);
+    expect(findPerm(g10, ph.id)?.tapped).toBe(true);
+    expect(g10.attacks.some((a) => a.attacker === ph.id)).toBe(true);
   });
 });

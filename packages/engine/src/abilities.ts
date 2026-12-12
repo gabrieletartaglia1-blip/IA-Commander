@@ -2237,6 +2237,8 @@ export function scriptFor(card: Card): CardScript {
     { const co = /^((?:Whenever|When) [^,"]*?deals? combat damage to )(?:an opponent|one of your opponents)\b(.*)$/.exec(l); if (co && !lineOk20(card, l)) { const l2 = `${co[1]}a player${co[2]}`; if (lineOk20(card, l2)) return [l2]; } }
     // Ondata 22: "kicked with its {A} kicker" = primo/secondo kicker di "Kicker A and/or B".
     { const ko = /^Kicker ((?:\{[^}]+\})+) and\/or ((?:\{[^}]+\})+)$/m.exec(card.oracleText ?? ''); if (ko && / kicked with its \{/.test(l)) { const l2 = l.split(` kicked with its ${ko[1]} kicker`).join(' kicked with its first kicker').split(` kicked with its ${ko[2]} kicker`).join(' kicked with its second kicker'); if (l2 !== l) return [l2]; } }
+    // Ondata 22: "Whenever X while ~ is in your graveyard, Y" = "Whenever X, if ~ is in your graveyard, Y".
+    { const wg = /^((?:Whenever|When) [^,"]+?) while ~ is in your graveyard, (.+)$/.exec(l); if (wg) return [`${wg[1]}, if ~ is in your graveyard, ${wg[2]}`]; }
     // Ondata 22: "Equip—<costo non di mana>" = "<costo>: Attach ~ to target creature you control. Activate only as a sorcery."
     { const eq = /^Equip—([^"]+?)\.?$/.exec(l); if (eq && !lineOk20(card, l)) { const l2 = `${eq[1]}: Attach ~ to target creature you control. Activate only as a sorcery.`; if (lineOk20(card, l2)) return [l2]; } }
     // Ondata 22: "Whenever X during your turn, Y" = "Whenever X, if it's your turn, Y".
@@ -5805,7 +5807,7 @@ export function parseEffect17(s: string): Effect[] | undefined {
   if ((m = new RegExp(`^Create ${NUM_RE} tokens? that(?:'s| are) (?:a )?cop(?:y|ies) of ~$`).exec(s))) return [C9('copySelf17', { n: num(m[1]) })];
   if (/^Populate$/.test(s)) return [C9('populate17')];
   // Ritorno di sé stessa dal cimitero (l'innesco funziona dal cimitero).
-  if ((m = /^(?:You may )?[Rr]eturn ~ from your graveyard to (your hand|the battlefield)( tapped)?$/.exec(s))) return [C9('graveSelf17', { m: m[1] === 'your hand' ? 0 : m[2] ? 2 : 1 })];
+  if ((m = /^(?:You may )?[Rr]eturn ~ from your graveyard to (your hand|the battlefield)( tapped)?( and attacking)?( with a \+1\/\+1 counter on it)?$/.exec(s)) && (!m[3] || m[2])) return [C9('graveSelf17', { m: m[1] === 'your hand' ? 0 : m[3] ? 4 : m[2] ? 2 : 1, ...(m[4] && { n: 1 }) })];
   if ((m = /^Other creatures you control get ([+-]\d+)\/([+-]\d+)(?: and gain (.+?))? until end of turn$/.exec(s))) {
     const kws = m[3] ? parseKeywordList(m[3]) : [];
     if (kws) return [C9('pumpOthers17', { n: Number(m[1]), m: Number(m[2]), s: kws.join(',') })];
@@ -6086,6 +6088,7 @@ function cond22(c: string): string | undefined {
   try {
     let m: RegExpExecArray | null;
     if (/^you have a full party$/.test(c)) return 'fullParty22';
+  if (/^~ is in your graveyard$/.test(c)) return 'inGy22';
   if (/^(?:it|~) was kicked twice$/.test(c)) return 'kk22:3';
   { const kk = /^(?:it|~) was kicked with its (first|second) kicker$/.exec(c); if (kk) return `kk22:${kk[1] === 'first' ? 1 : 2}`; }
     if (/^~ is solved$/.test(c)) return 'solved22';

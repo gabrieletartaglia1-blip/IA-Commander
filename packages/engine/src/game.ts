@@ -12749,9 +12749,10 @@ function attack16(state: GameState, attacks: Attack[]) {
       pushStack(state, { id: state.nextId++, kind: 'trigger', source: w.obj, controller: w.controller, effects: t.effects, text: t.text, subjectPlayer: pl, ...(t.modal && { modal: t.modal }), ...(!t.supported && { unsupported: true }) });
     }
   }
-  const ws = state.battlefield.filter((x) => x.controller === pl && !x.obj.token);
+  const ws = [...state.battlefield.filter((x) => x.controller === pl && !x.obj.token), ...graveWatchers17(state).filter((x) => x.controller === pl)];
   for (const w of ws) {
     for (const t of scriptFor(w.obj.card).triggers) {
+      if (!graveOnly17(state, w.obj, t)) continue;
       if (t.event === 'youAttack16') {
         if (t.filter?.w16?.gate18 && !gate9Open(state, pl, t.filter.w16.gate18, w)) continue;
         const sp21 = t.filter?.w16?.spec;
@@ -13304,12 +13305,16 @@ function graveWatchers17(state: GameState): Permanent[] {
   return out;
 }
 function graveTrig17(card: Card): boolean {
-  return scriptFor(card).triggers.some((t) => t.effects.some((e) => e.kind === 'c9' && (e.id === 'graveSelf17' || e.id === 'recover21')));
+  return scriptFor(card).triggers.some((t) => gs22(t.effects));
+}
+/** Ondata 22: l'effetto riporta la carta dal cimitero (anche dentro "You may pay … If you do"). */
+function gs22(effects: Effect[]): boolean {
+  return effects.some((e) => e.kind === 'c9' && (e.id === 'graveSelf17' || e.id === 'recover21' || (!!e.inner && gs22(e.inner))));
 }
 /** Dal cimitero valgono solo le abilità che la riportano indietro. */
 function graveOnly17(state: GameState, obj: CardObject, t: Trigger): boolean {
   const inGrave = state.players.some((q) => q.graveyard.includes(obj));
-  return !inGrave || t.effects.some((e) => e.kind === 'c9' && (e.id === 'graveSelf17' || e.id === 'recover21'));
+  return !inGrave || gs22(t.effects);
 }
 
 /** "That creature" / "it": il bersaglio precedente, l'oggetto dell'innesco, l'ospite o la fonte. */
@@ -13574,7 +13579,12 @@ function resolveC17(state: GameState, player: PlayerId, source: CardObject, e: E
         log(state, `${source.card.name} torna in mano a ${owner.name}.`, player);
       } else {
         const x = enterBattlefield(state, source, owner.id);
-        if (e.m === 2) x.tapped = true;
+        if (e.m === 2 || e.m === 4) x.tapped = true;
+        if (e.n) addPlusCounters(state, x, e.n);
+        if (e.m === 4 && (state.step === 'attack' || state.step === 'block' || state.attacks.length > 0)) {
+          const opps = opponents(state, player).filter((q) => !q.lost);
+          if (opps.length) askOpt10(state, player, source, { why: 'tapAtk19', options: opps.map((q) => q.name), min: 1, max: 1, ai: [opps.indexOf([...opps].sort((a, b) => a.life - b.life)[0])], ids: [...opps.map((q) => q.id), -1, x.obj.id] }, `quale giocatore attacca ${source.card.name}?`);
+        }
       }
       return true;
     }
@@ -14848,6 +14858,7 @@ function gate18(state: GameState, player: PlayerId, g: string, perm?: { obj: Car
     case 'handLt22': return state.players[player].hand.length < Number(a);
     case 'solved22': return !!(perm && findPerm(state, perm.obj.id)?.obj.x11?.solved22);
     case 'atkN22': { const an = st11(state).atkN21 as { t: number; n: number } | undefined; return !!an && an.t === state.turn && an.n >= Number(a); }
+    case 'inGy22': return !!perm && state.players.some((q) => q.graveyard.some((o) => o.id === perm.obj.id));
     case 'kk22': {
       const k = Number((perm?.obj ?? SRC17)?.x11?.kk22 ?? 0); const want = Number(a);
       return (k & want) === want;
