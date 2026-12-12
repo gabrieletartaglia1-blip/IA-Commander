@@ -3126,7 +3126,7 @@ function handleLine9(script: CardScript, l0: string, isSpell: boolean): boolean 
   if (/^Creature spells you control can't be countered$/.test(l0)) { w9().uncounterableSpells = 'creature'; return true; }
   if (/^Creatures can't block$/.test(l0)) { w9().noBlk22 = true; return true; }
   if (/^Creatures without flying can't attack$/.test(l0)) { w9().moat22 = true; return true; }
-  { const nu = /^(.+?) don't untap during their controllers' untap steps$/.exec(l0); const sp = nu ? single16(nu[1].charAt(0).toLowerCase() + nu[1].slice(1)) : undefined; if (nu && sp) { w9().noUnt22 = sp; return true; } }
+  { const nu = /^(.+?) don't untap during their controllers' untap steps$/.exec(l0); const sp = nu ? (/^(?:Plains|Islands|Swamps|Mountains|Forests)$/.test(nu[1]) ? nu[1].replace(/s$/, '').replace(/^Plain$/, 'Plains') : single16(nu[1].charAt(0).toLowerCase() + nu[1].slice(1))) : undefined; if (nu && sp) { w9().noUnt22 = sp; return true; } }
   { const uc = /^([A-Za-z, -]+?) spells( you control| you cast)? can't be countered$/.exec(l0); const sp = uc ? uc[1].replace(/^([A-Z])/, (c) => c.toLowerCase()) : ''; if (uc && (sp === 'creature' || spec16Ok(sp))) { w9().unctr22 = `${uc[2] ? 'you' : 'all'}|${sp}`; return true; } }
   if (/^(?:During your turn, )?[Yy]our opponents can't cast spells(?: during your turn)?$/.test(l0)) { w9().oppNoCastYourTurn = true; return true; }
   if (/^Your opponents can't cast spells from anywhere other than their hands$/.test(l0)) { w9().oppHandOnly = true; return true; }
@@ -3150,6 +3150,9 @@ function handleLine9(script: CardScript, l0: string, isSpell: boolean): boolean 
   if (/^Tokens you control have "\{T\}: Add \{G\}\."$/.test(l0)) { w9().grantMana = 'tokens'; return true; }
   if (/^Each creature you control with a counter on it has "\{T\}: Add \{G\}\."$/.test(l0)) { w9().grantMana = 'countered'; return true; }
   if ((m = /^Whenever you tap an? (Swamp|Forest|Island|Mountain|Plains) for mana, add an additional \{([WUBRG])\}$/.exec(l0))) { w9().extraManaOnTap = { land: m[1], add: m[2] as ManaSymbol }; return true; }
+  // Ondata 22: "Whenever a Forest is tapped for mana, its controller adds an additional {G}" e creature tappate per mana.
+  if ((m = /^Whenever (?:a player taps )?an? (Swamp|Forest|Island|Mountain|Plains)(?: is tapped)? for mana, (?:its controller|that player) adds an additional \{([WUBRGC])\}$/.exec(l0))) { w9().extraManaOnTap = { land: m[1], add: m[2] as ManaSymbol, all: true }; return true; }
+  if ((m = /^Whenever you tap a creature for mana, add an additional \{([WUBRGC])\}$/.exec(l0))) { w9().extraManaOnTap = { land: 'creature', add: m[1] as ManaSymbol }; return true; }
   if (/^Whenever you tap a land for mana, add one mana of any type that land produced$/.test(l0)) { w9().extraManaOnTap = { land: 'land', add: 'same' }; return true; }
   if ((m = /^Whenever enchanted land is tapped for mana, its controller adds an additional (one mana of any color|two mana in any combination of colors|\{G\}\{G\})$/.exec(l0))) { w9().extraManaOnTap = { land: 'land', add: m[1] === '{G}{G}' ? 'G' : 'any', enchanted: true, n: /^one/.test(m[1]) ? 1 : 2 }; return true; }
   if (/^Whenever a player taps a land for mana, that player adds one mana of any type that land produced$/.test(l0)) { w9().extraManaOnTap = { land: 'land', add: 'same', all: true }; return true; }
@@ -6861,9 +6864,10 @@ function parse19b(s: string): Effect[] | undefined {
   // Ondata 22: "Draw a card if you control a Zombie" = "If you control a Zombie, draw a card".
   { const xi = /^((?:Then )?[A-Z][^,"]+?) if ([^,"]+)$/.exec(s); if (xi && !/\bif\b/.test(xi[1]) && !/^(?:Then )?(?:Counter target|You may)/.test(xi[1]) && cond18(xi[2])) { const body = xi[1].replace(/^Then /, ''); const r = parseEffectSentence(`If ${xi[2]}, ${body.charAt(0).toLowerCase()}${body.slice(1)}`); if (r) return r; } }
   // Ondata 22: "Then <frase>" come frase autonoma.
-  { const th = /^Then ([a-z~].+)$/.exec(s); if (th && !/^Then you may /.test(s)) { const r = parseEffectSentence(`${th[1].charAt(0).toUpperCase()}${th[1].slice(1)}`); if (r?.length) return r; } }
+  { const th = /^Then ([a-z~].+)$/.exec(s); if (th && !/^Then you may /.test(s)) { const t1 = `${th[1].charAt(0).toUpperCase()}${th[1].slice(1)}`; const r = parseEffectSentence(t1) ?? parseEffects(`${t1}.`); if (r?.length) return r; } }
   if (/^[Rr]eturn (?:those cards|the exiled cards) to the battlefield under (?:their owner's|their owners'|its owner's) control$/.test(s)) return [C9('retEx22', { s: 'now' })];
   if (/^(?:[Rr]eturn (?:those cards|the exiled cards) to the battlefield under (?:their owner's|their owners'|its owner's) control at the beginning of the next end step|At the beginning of the next end step, return (?:those cards|the exiled cards) to the battlefield under (?:their owner's|their owners'|its owner's) control)$/.test(s)) return [C9('retEx22', { s: 'end' })];
+  { const dc = /^Double the number of \+1\/\+1 counters on (target .+|~)$/.exec(s); const df = dc && dc[1] !== '~' ? tf16(dc[1].slice(7)) : undefined; if (dc && (dc[1] === '~' || df)) return [C9('dblCtr22', df ? { target: df } : { m: 1 })]; }
   if (/^You may choose new targets for the cop(?:y|ies)$/.test(s)) return [C9('none20')];
   if ((m = /^(Target creature(?: you control| an opponent controls| you don't control)?|~|That creature) loses all abilities until end of turn$/.exec(s))) return [C9('blank22', m[1] === '~' ? { m: 1 } : m[1] === 'That creature' ? { m: 2 } : { target: (m[1].replace(/^Target /, '') as PermanentFilter) })];
   // Ondata 22: "Until end of turn, X" e i predicati multipli ("gets +1/+1 for each … and gains trample until end of turn").
@@ -7030,6 +7034,14 @@ function parse19b(s: string): Effect[] | undefined {
     const r = f ? parseEffectSentence(`${m[1]}${m[2]}${m[3]}`) : undefined;
     const tg = r?.filter(effectNeedsTarget) ?? [];
     if (r && f && tg.length === 1 && (tg[0] as { target?: string }).target === f) return r.map((e) => (e === tg[0] ? ({ ...e, target: `${f} that player controls` } as Effect) : e));
+  }
+  // Ondata 22: "target creature blocking (or blocked by) ~".
+  if ((m = /^(.*?\b[Tt]arget )([a-z][a-z ,]*?) (?:that's )?(blocking or blocked by|blocking or being blocked by|blocking|blocked by) (?:~|it\b)(.*)$/.exec(s))) {
+    const f = filterFrom(m[2]);
+    const r = f ? parseEffectSentence(`${m[1]}${m[2]}${m[4]}`) : undefined;
+    const tg = r?.filter(effectNeedsTarget) ?? [];
+    const k = m[3] === 'blocking' ? 'b' : m[3] === 'blocked by' ? 'a' : 'ba';
+    if (r && f && tg.length === 1 && (tg[0] as { target?: string }).target === f) return r.map((e) => (e === tg[0] ? ({ ...e, target: `${f} blk22:${k}` } as Effect) : e));
   }
   // Ondata 21: "Choose a color. <gruppo> gain protection from the chosen color until end of turn."
   if ((m = /^Choose a color\. (.+?) gains? protection from the chosen color until end of turn$/.exec(s))) {

@@ -454,6 +454,7 @@ function extras9(state: GameState, player: PlayerId, perm: Permanent | undefined
       continue;
     }
     if (w.controller !== player && !f.all) continue;
+    if (f.land === 'creature') { if (isCre(perm)) out.push([f.add as ManaSymbol]); continue; }
     if (f.land === 'C') {
       if (prod.some((o) => o.length === 1 && o[0] === 'C')) out.push(['C']);
     } else if (!land) continue;

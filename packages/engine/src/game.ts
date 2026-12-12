@@ -1920,6 +1920,15 @@ function matchesFilter(perm: Permanent, f: PermanentFilter, player: PlayerId): b
         const who = IN_RES21 ? THP20 : top?.kind === 'trigger' ? top.subjectPlayer : undefined;
         return who !== undefined && perm.controller === who && matchesFilter(perm, f.replace(/ that player controls$/, '') as PermanentFilter, player);
       }
+      { const bk = / blk22:(b|a|ba)$/.exec(f); if (bk) {
+        // Ondata 22: "creature blocking / blocked by ~" (rispetto alla fonte).
+        const st = state0_21; const src = LT_SRC17;
+        if (!matchesFilter(perm, f.slice(0, bk.index) as PermanentFilter, player)) return false;
+        if (!st || !src) return true;
+        const hostId = st.battlefield.find((x) => x.obj.id === src.id)?.attachedTo ?? src.id;
+        const ids = [src.id, hostId];
+        return st.blocks.some((b) => (bk[1] !== 'a' && b.blocker === perm.obj.id && ids.includes(b.attacker)) || (bk[1] !== 'b' && b.attacker === perm.obj.id && ids.includes(b.blocker)));
+      } }
       return specMatches(perm, filterSpec(f), player, LT_SRC17);
   }
 }
@@ -17015,6 +17024,11 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       const b = bag(me.obj);
       const cur = ((b.redir22 as unknown as { n: number; to: number; turn: number }[] | undefined) ?? []).filter((r) => r.turn === state.turn);
       b.redir22 = [...cur, { n: e.n ?? 1, to: target.id, turn: state.turn }] as never;
+      return true;
+    }
+    case 'dblCtr22': {
+      const x = target?.kind === 'perm' ? findPerm(state, target.id) : e.m === 1 ? findPerm(state, source.id) : undefined;
+      if (x && (x.counters ?? 0) > 0) addPlusCounters(state, x, x.counters ?? 0);
       return true;
     }
     case 'retEx22': {
