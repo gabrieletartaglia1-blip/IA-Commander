@@ -5702,6 +5702,7 @@ function proliferate(state: GameState, player: PlayerId, only?: Permanent[]) {
   for (const o of opponents(state, player)) if ((o.poison ?? 0) > 0) o.poison = (o.poison ?? 0) + 1;
   log(state, `${state.players[player].name} prolifera.`, player);
   refreshAttachments(state);
+  fireTriggers(state, 'prolif22', state.battlefield.filter((x) => x.controller === player));
 }
 
 /** Effetti scritti per una carta (ondata 9). */
@@ -12665,6 +12666,7 @@ function dmg16b(state: GameState, source: CardObject, target: TargetRef, n: numb
     const att = state.battlefield.filter((a) => a.attachedTo === sp.obj.id);
     fireTriggers(state, 'enchDmg20', att);
     if (COMBAT_DMG) fireTriggers(state, 'enchCDmg20', att);
+    if (target.kind === 'player') fireTriggers(state, 'enchDmgP22', att, undefined, target.id);
     fireTriggers(state, 'dmgAny16', [sp]);
     if (COMBAT_DMG) fireTriggers(state, 'dmgCombat16', [sp]);
     if (target.kind === 'player') {
@@ -14866,6 +14868,11 @@ function gate18(state: GameState, player: PlayerId, g: string, perm?: { obj: Car
     case 'solved22': return !!(perm && findPerm(state, perm.obj.id)?.obj.x11?.solved22);
     case 'atkN22': { const an = st11(state).atkN21 as { t: number; n: number } | undefined; return !!an && an.t === state.turn && an.n >= Number(a); }
     case 'inGy22': return !!perm && state.players.some((q) => q.graveyard.some((o) => o.id === perm.obj.id));
+    case 'hasCtr22': {
+      const me = perm ? findPerm(state, perm.obj.id) : undefined;
+      if (!me) return false;
+      return a === '+1/+1' ? (me.counters ?? 0) > 0 : a === '-1/-1' ? (me.counters ?? 0) < 0 : a === 'charge' ? (me.obj.charge ?? 0) > 0 : a === 'loyalty' ? (me.loyalty ?? 0) > 0 : Number(me.named?.[a] ?? 0) > 0;
+    }
     case 'kk22': {
       const k = Number((perm?.obj ?? SRC17)?.x11?.kk22 ?? 0); const want = Number(a);
       return (k & want) === want;
@@ -16303,6 +16310,7 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       const v = 1 + Math.floor(r.next() * (e.n ?? 20));
       saveRng(state, r);
       log(state, `${state.players[player].name} tira un d${e.n ?? 20}: ${v}.`, player);
+      fireTriggers(state, 'roll22', state.battlefield.filter((x) => x.controller === player));
       const rows = JSON.parse(e.s ?? '[]') as { lo: number; hi: number; eff: Effect[] }[];
       const row = rows.find((x) => v >= x.lo && v <= x.hi);
       if (row) resolveEffects(state, player, source, row.eff, [], item);

@@ -596,7 +596,7 @@ export type TriggerEvent =
   /** Ondata 17: per ogni creatura che blocca o da cui è bloccata (soggetto = l'altra creatura). */
   | 'blockedBy17' | 'blocksCr17' | 'unatt22' | 'att22' | 'auraAtt22' | 'dmgCreature17' | 'scry17' | 'surveil17'
   /** Ondata 18. */
-  | 'tempt21' | 'anyAttack21' | 'atkEach22' | 'ctrOn21' | 'gyEnter21' | 'oppDisc21' | 'selfDisc21' | 'enchBlocked21' | 'evolves21' | 'energy21'
+  | 'tempt21' | 'anyAttack21' | 'atkEach22' | 'prolif22' | 'roll22' | 'enchDmgP22' | 'ctrOn21' | 'gyEnter21' | 'oppDisc21' | 'selfDisc21' | 'enchBlocked21' | 'evolves21' | 'energy21'
   | 'crime18' | 'graveLeave18' | 'eachEnd18' | 'oppEnd18' | 'targeted18' | 'attacksYou18' | 'yourBlocked18' | 'unblocked18' | 'dungeonDone18' | 'dmgAnyCr18' | 'enchDealt18' | 'dmgPw18' | 'explores18' | 'anyBlocks18' | 'enchBlocks18' | 'anyFaceUp18';
 
 /** Per gli eventi su altri oggetti: di chi devono essere e se contano anche questo permanente. */
@@ -2246,6 +2246,8 @@ export function scriptFor(card: Card): CardScript {
     { const an = /^([^."]*?)\ba number of ([^."]+?) equal to ([^."]+?)\.?$/.exec(l); if (an && !/\bX\b/.test(l) && !lineOk20(card, l)) { const l2 = `${an[1]}X ${an[2]}, where X is ${an[3]}.`; if (lineOk20(card, l2)) return [l2]; } }
     // Ondata 22: "All creatures attack each combat if able" = concedono la regola a ciascuna.
     { const ma = /^(All creatures|Creatures|Creatures your opponents control|Creatures you control|Other creatures you control|Creatures target opponent controls) (attack|block|attack or block) each combat if able\.?$/.exec(l); if (ma && !lineOk20(card, l)) { const l2 = `${ma[1] === 'Creatures' ? 'All creatures' : ma[1]} have "~ ${ma[2] === 'attack' ? 'attacks' : ma[2] === 'block' ? 'blocks' : 'attacks or blocks'} each combat if able."`; if (lineOk20(card, l2)) return [l2]; } }
+    // Ondata 22: "Whenever X while ~ has a C counter on it, Y" = "Whenever X, if ~ has a C counter on it, Y".
+    { const wh = /^((?:Whenever|When) [^,"]+?) while (~ has (?:a|an|one or more) [^,"]+? counters? on it), (.+)$/.exec(l); if (wh && !lineOk20(card, l)) { const l2 = `${wh[1]}, if ${wh[2]}, ${wh[3]}`; if (lineOk20(card, l2)) return [l2]; } }
     // Ondata 22: "Equip—<costo non di mana>" = "<costo>: Attach ~ to target creature you control. Activate only as a sorcery."
     { const eq = /^Equip—([^"]+?)\.?$/.exec(l); if (eq && !lineOk20(card, l)) { const l2 = `${eq[1]}: Attach ~ to target creature you control. Activate only as a sorcery.`; if (lineOk20(card, l2)) return [l2]; } }
     // Ondata 22: "Whenever X during your turn, Y" = "Whenever X, if it's your turn, Y".
@@ -2811,7 +2813,7 @@ export function scriptFor(card: Card): CardScript {
   // Una X che non viene dal costo ("dove X è…") non la sappiamo ancora calcolare.
   const allEffects = [...script.spellEffects, ...script.triggers.filter((t) => !t.effects.some((e) => e.kind === 'c9' && e.id === 'mayPayX21')).flatMap((t) => t.effects), ...script.activated.filter((a) => !a.x11 && !a.loyaltyX).flatMap((a) => a.effects), ...(script.modes ?? []).flat(), ...(script.kickedEffects ?? [])];
   // Ondata 18: "that many/that much" solo dopo un innesco che porta una quantità (danno).
-  if (script.triggers.some((t) => t.effects.some((e) => e.kind === 'c9' && e.id === 'amt17') && !['enchDmg20', 'enchCDmg20', 'dealt16', 'dmgAny16', 'dmgCombat16', 'dmgPlayer16', 'dmgOpp16', 'combatDamagePlayer', 'creatureCombatDamage'].includes(t.event)) || script.spellEffects.concat(script.activated.flatMap((a) => a.effects)).some((e) => e.kind === 'c9' && e.id === 'amt17')) script.unsupported.push('Quantità senza innesco');
+  if (script.triggers.some((t) => t.effects.some((e) => e.kind === 'c9' && e.id === 'amt17') && !['enchDmg20', 'enchCDmg20', 'enchDmgP22', 'dealt16', 'dmgAny16', 'dmgCombat16', 'dmgPlayer16', 'dmgOpp16', 'combatDamagePlayer', 'creatureCombatDamage'].includes(t.event)) || script.spellEffects.concat(script.activated.flatMap((a) => a.effects)).some((e) => e.kind === 'c9' && e.id === 'amt17')) script.unsupported.push('Quantità senza innesco');
   if (!script.hasX && !script.xLife && (usesX(allEffects) || script.statics.entersWithCounters === X_N)) script.unsupported.push('X non pagata');
   if (script.hasX && script.flashback) script.unsupported.push('Costo con X e costo alternativo');
   script.fullySupported = script.unsupported.length === 0;
@@ -5014,6 +5016,7 @@ const HEADS16: [RegExp, (m: RegExpExecArray) => { events: TriggerEvent[]; filter
   [/^Whenever you gain life for the first time each turn$/, () => ({ events: ['gainLife'], filter: { whose: 'you', w16: { firstGain20: true } } })],
   [/^(?:Eerie — )?Whenever an enchantment you control enters and whenever you fully unlock a Room$/, () => ({ events: ['permEtb', 'fullUnlock20'], filter: { whose: 'you', w16: { spec: 'enchantment' } } })],
   [/^Whenever (?:enchanted|equipped) creature deals damage$/, () => ({ events: ['enchDmg20'] })],
+  [/^Whenever (?:enchanted|equipped) creature deals damage to (?:a player|an opponent)$/, () => ({ events: ['enchDmgP22'] })],
   [/^Whenever (?:enchanted|equipped) creature deals combat damage$/, () => ({ events: ['enchCDmg20'] })],
   [/^When(?:ever)? enchanted (?:creature|land|permanent|artifact) becomes tapped$/, () => ({ events: ['enchTapped20'] })],
   [/^At the beginning of your draw step$/, () => ({ events: ['yourDraw20'] })],
@@ -5154,6 +5157,8 @@ const HEADS16: [RegExp, (m: RegExpExecArray) => { events: TriggerEvent[]; filter
   [/^Whenever you cycle or discard (?:a|another) card$/, () => ({ events: ['discard16'], filter: { whose: 'you', w16: {} } })],
   [/^Whenever you discard (?:a|one or more) cards?$/, () => ({ events: ['discard16'], filter: { whose: 'you', w16: {} } })],
   [/^Whenever an opponent discards a card$/, () => ({ events: ['discard16'], filter: { whose: 'opponent', w16: {} } })],
+  [/^Whenever you proliferate$/, () => ({ events: ['prolif22'] })],
+  [/^Whenever you roll (?:one or more dice|a die)$/, () => ({ events: ['roll22'] })],
   [/^Whenever (you|an opponent|a player) discards? (?:a|an|one or more) (.+?) cards?$/, (m) => (spec16Ok(m[2]) ? { events: ['discard16'], filter: { whose: m[1] === 'you' ? 'you' : m[1] === 'a player' ? 'any' : 'opponent', w16: { spec: m[2] } } } : undefined)],
   [/^Whenever one or more players discard one or more cards$/, () => ({ events: ['discard16'], filter: { whose: 'any', w16: {} } })],
   [/^Whenever a player discards a card$/, () => ({ events: ['discard16'], filter: { whose: 'any', w16: {} } })],
@@ -6103,6 +6108,7 @@ function cond22(c: string): string | undefined {
     let m: RegExpExecArray | null;
     if (/^you have a full party$/.test(c)) return 'fullParty22';
   if (/^~ is in your graveyard$/.test(c)) return 'inGy22';
+  { const hc = /^~ has (?:a|an|one or more) ([+-]1\/[+-]1|[a-z]+) counters? on it$/.exec(c); if (hc) return `hasCtr22:${hc[1]}`; }
   if (/^(?:it|~) was kicked twice$/.test(c)) return 'kk22:3';
   { const kk = /^(?:it|~) was kicked with its (first|second) kicker$/.exec(c); if (kk) return `kk22:${kk[1] === 'first' ? 1 : 2}`; }
     if (/^~ is solved$/.test(c)) return 'solved22';
