@@ -200,6 +200,8 @@ export interface SelfStatics {
   /** Ondata 21: "blocks each combat if able". */
   mustBlock21?: boolean;
   noUntap?: boolean;
+  protAll22?: boolean;
+  protCh22?: boolean;
   bushido?: number;
   toxic?: number;
   /** "Entra con N segnalini +1/+1" (X_N = la X pagata; negativo = segnalini -1/-1). */
@@ -318,6 +320,7 @@ export interface W9Flags {
   uncounterableSpells?: 'all' | 'creature';
   unctr22?: string;
   noBlk22?: boolean;
+  moat22?: boolean;
   noUnt22?: string;
   /** Gli avversari non possono lanciare magie nel tuo turno. */
   oppNoCastYourTurn?: boolean;
@@ -2514,6 +2517,8 @@ export function scriptFor(card: Card): CardScript {
       return;
     }
     if ((sm = new RegExp(`^~ enters(?: the battlefield)? with ${NUM_RE} -1/-1 counters? on it$`).exec(l0))) { st.entersWithCounters = -num(sm[1]); return; }
+    if (l0 === 'Protection from everything') { st.protAll22 = true; return; }
+    if (l0 === '~ has protection from the chosen color') { st.protCh22 = true; script.chooseColor = true; return; }
     if ((sm = /^Protection from (white|blue|black|red|green)(?: and from (white|blue|black|red|green))?$/.exec(l0))) {
       const map: Record<string, Color> = { white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' };
       script.protection = [...(script.protection ?? []), ...[sm[1], sm[2]].filter(Boolean).map((c) => map[c])];
@@ -3119,6 +3124,7 @@ function handleLine9(script: CardScript, l0: string, isSpell: boolean): boolean 
   if (/^Spells you control can't be countered$/.test(l0)) { w9().uncounterableSpells = 'all'; return true; }
   if (/^Creature spells you control can't be countered$/.test(l0)) { w9().uncounterableSpells = 'creature'; return true; }
   if (/^Creatures can't block$/.test(l0)) { w9().noBlk22 = true; return true; }
+  if (/^Creatures without flying can't attack$/.test(l0)) { w9().moat22 = true; return true; }
   { const nu = /^(.+?) don't untap during their controllers' untap steps$/.exec(l0); const sp = nu ? single16(nu[1].charAt(0).toLowerCase() + nu[1].slice(1)) : undefined; if (nu && sp) { w9().noUnt22 = sp; return true; } }
   { const uc = /^([A-Za-z, -]+?) spells( you control| you cast)? can't be countered$/.exec(l0); const sp = uc ? uc[1].replace(/^([A-Z])/, (c) => c.toLowerCase()) : ''; if (uc && (sp === 'creature' || spec16Ok(sp))) { w9().unctr22 = `${uc[2] ? 'you' : 'all'}|${sp}`; return true; } }
   if (/^(?:During your turn, )?[Yy]our opponents can't cast spells(?: during your turn)?$/.test(l0)) { w9().oppNoCastYourTurn = true; return true; }
@@ -6063,6 +6069,9 @@ function cond22(c: string): string | undefined {
     let m: RegExpExecArray | null;
     if (/^you have a full party$/.test(c)) return 'fullParty22';
     if (/^~ is solved$/.test(c)) return 'solved22';
+    if (/^you've gained life this turn$/.test(c)) return cond18('you gained 1 or more life this turn');
+    if (/^you've gained /.test(c)) return cond18(c.replace(/^you've gained /, 'you gained '));
+    if ((m = new RegExp(`^(?:${NUM_RE} or more creatures attacked this turn|you attacked with ${NUM_RE} or more creatures this turn)$`).exec(c))) return `atkN22:${num(m[1] ?? m[2])}`;
     // "it's a Vampire", "it was a creature card", "that creature is legendary", "its mana value was 3 or less".
     if ((m = /^(?:it's|it is|it was|that creature is|that creature was|that card is|that card was|that permanent is|that permanent was|that spell is|that spell was) (?:an? )?(.+?)(?: card| spell)?$/.exec(c)) && !/\b(?:this|you|your|turn|than|by|from|with|that|its)\b/.test(m[1])) {
       const sp = m[1].replace(/ and\/or /g, ' or ');
@@ -6834,6 +6843,9 @@ function parse19b(s: string): Effect[] | undefined {
     const ks = kc ? parseKeywordList(`${kc[4]}, ${kc[5]}`) : undefined;
     if (kc && ks) return [C9('kwCh22', { s: ks.join(','), m: kc[1] === '~' ? 1 : 0, n: Number(kc[2] ?? 0), ...(kc[3] && { d: Number(kc[3]) }), ...(kc[1] !== '~' && { target: kc[1].includes('you control') ? 'creature you control' : 'creature' }) } as never)]; }
   if (s === 'Solve ~') return [C9('solve22')];
+  { const ct = /^Choose target (.+)$/.exec(s); const cf = ct && !/\b(spell|card|player|opponent)\b/.test(ct[1]) ? filterFrom(ct[1]) : undefined; if (cf) return [C9('chooseT22', { target: cf })]; }
+  if (/^(?:It|That creature) can't be blocked this combat$/.test(s)) return parseEffectSentence(s.replace('this combat', 'this turn'));
+  if (/^Its owner gains (\d+|X) life$/.test(s)) return parseEffectSentence(s.replace('Its owner', 'Its controller'));
   if (/^You may choose new targets for the cop(?:y|ies)$/.test(s)) return [C9('none20')];
   if ((m = /^(Target creature(?: you control| an opponent controls| you don't control)?|~|That creature) loses all abilities until end of turn$/.exec(s))) return [C9('blank22', m[1] === '~' ? { m: 1 } : m[1] === 'That creature' ? { m: 2 } : { target: (m[1].replace(/^Target /, '') as PermanentFilter) })];
   // Ondata 22: "Until end of turn, X" e i predicati multipli ("gets +1/+1 for each … and gains trample until end of turn").

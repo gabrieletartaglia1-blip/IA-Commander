@@ -1990,6 +1990,8 @@ export function protectedFrom(o: CardObject, source?: CardObject): boolean {
     const cs = colorsOf(source);
     if (cs.some((c) => p17.includes(c)) || (p17.includes('C') && !cs.length) || (p17.includes('A') && isType(source, 'Artifact'))) return true;
   }
+  if (source && source.id !== o.id && !o.faceDown && scriptFor(o.card).statics.protAll22) return true;
+  if (source && ST11 && !o.faceDown && scriptFor(o.card).statics.protCh22) { const pp = findPerm(ST11, o.id); if (pp?.chosenColor && colorsOf(source).includes(pp.chosenColor as Color)) return true; }
   if (!source || o.token) return false;
   const prot = scriptFor(o.card).protection;
   return !!prot && colorsOf(source).some((c) => prot.includes(c));
@@ -2094,7 +2096,7 @@ function hasAllTargets(state: GameState, player: PlayerId, obj: CardObject): boo
 
 export function possibleAttackers(state: GameState, player: PlayerId): Permanent[] {
   return creaturesOf(state, player).filter(
-    (p) => !p.tapped && (!hasKw(p.obj, 'defender') || Number(p.x11?.noDef20 ?? -1) >= state.turn || state.battlefield.some((w) => w.controller === p.controller && statics(w).allDef22 !== undefined && (!statics(w).allDef22 || castSpec16(p.obj, statics(w).allDef22!))) || (!!statics(p).atkDef20 && (statics(p).atkDef20 === 'always20' || gate9Open(state, player, statics(p).atkDef20!, p)))) && !p.bonus?.cantAttackOrBlock && !p.bonus?.cantAttack15 && (p.enteredTurn < state.turn || hasKw(p.obj, 'haste')) && (!statics(p).atkIf20 || gate9Open(state, player, statics(p).atkIf20!, p)),
+    (p) => !p.tapped && (!hasKw(p.obj, 'defender') || Number(p.x11?.noDef20 ?? -1) >= state.turn || state.battlefield.some((w) => w.controller === p.controller && statics(w).allDef22 !== undefined && (!statics(w).allDef22 || castSpec16(p.obj, statics(w).allDef22!))) || (!!statics(p).atkDef20 && (statics(p).atkDef20 === 'always20' || gate9Open(state, player, statics(p).atkDef20!, p)))) && !p.bonus?.cantAttackOrBlock && !p.bonus?.cantAttack15 && (p.enteredTurn < state.turn || hasKw(p.obj, 'haste')) && (!statics(p).atkIf20 || gate9Open(state, player, statics(p).atkIf20!, p)) && (hasKw(p.obj, 'flying') || !state.players.some((q) => w9Perms(state, q.id, (f) => !!f.moat22).length > 0)),
   );
 }
 
@@ -14815,6 +14817,7 @@ function gate18(state: GameState, player: PlayerId, g: string, perm?: { obj: Car
     case 'oppHand0_22': return opponents(state, player).some((o) => o.hand.length === 0);
     case 'handLt22': return state.players[player].hand.length < Number(a);
     case 'solved22': return !!(perm && findPerm(state, perm.obj.id)?.obj.x11?.solved22);
+    case 'atkN22': { const an = st11(state).atkN21 as { t: number; n: number } | undefined; return !!an && an.t === state.turn && an.n >= Number(a); }
     case 'host22': {
       const me = perm ? findPerm(state, perm.obj.id) : undefined;
       const h = me?.attachedTo !== undefined ? findPerm(state, me.attachedTo) : undefined;
@@ -16986,6 +16989,8 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       if (x && !x.obj.x11?.solved22) { bag(x.obj).solved22 = true; log(state, `${nm(state, x.obj)} è risolto.`, player); }
       return true;
     }
+    case 'chooseT22':
+      return true;
     case 'pun22': {
       // Chi può pagare: il bersaglio (o il suo controllore), il giocatore dell'evento, oppure (any player) ciascuno a turno.
       const tp = target?.kind === 'player' ? target.id : target?.kind === 'perm' ? findPerm(state, target.id)?.controller : target?.kind === 'stack' ? state.stack.find((i) => i.id === target.id)?.controller : undefined;
