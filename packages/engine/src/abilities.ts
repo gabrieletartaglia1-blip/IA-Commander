@@ -2224,6 +2224,7 @@ export function scriptFor(card: Card): CardScript {
     { const nw = /^([A-Z][^—\n]{1,40}) — (.+)$/s.exec(l); if (nw && !/^(Channel|Bloodrush|Renew|Forecast|Transmute|Ninjutsu|Reinforce|Craft|Waterbend|Firebending|Airbend|Earthbend|Disturb|Unearth|Scavenge|Outlast|Station|Prototype|Blitz|Spectacle|Dash|Embalm|Eternalize|Encore|Plot|Suspend|Foretell|Morph|Disguise|Cleave|Teamwork|Level up|Sneak|Warp|Offspring|Gift|Impending|Mobilize|Harmonize|Freerunning|Job select|Web-slinging|Mayhem|Paradigm|Specialize|Read ahead|Squad|Toxic|Ward|Escape|Flashback|Kicker|Overload|Miracle|Madness|Evoke|Emerge|Surge|Awaken|Entwine|Buyback|Retrace|Jump-start|Aftermath|Afterlife|Backup|Bargain|Casualty|Cipher|Companion|Daybound|Exploit|Fabricate|Mentor|Mutate|Partner|Ravenous|Riot|Soulbond|Spree|Training|Undying|Persist|Max speed|Visit|Exhaust|Boast|Power-up|To solve|Solved|Equip|Cycling|Crew|Saddle|Echo|Cumulative upkeep|Eminence|Hidden agenda|Double agenda|Council's dilemma|Will of the council|Secret council|Tempting offer|Join forces|Lieutenant|Sweep|Grandeur|Rulebreaker|Hero's Reward|Collect evidence|Celebration|Coven|I|II|III|IV|V|VI)$/i.test(nw[1]) && !/^[IVX]+(, [IVX]+)*$/.test(nw[1]) && !lineOk20(card, l) && lineOk20(card, nw[2])) return [nw[2]]; }
     if (/^~ enters tapped and doesn't untap during your untap step\.?$/.test(l)) return ['~ enters tapped.', "~ doesn't untap during your untap step."];
     { const ft = /^(Whenever ~ (?:attacks|becomes crewed|becomes tapped|deals combat damage to a player)) for the first time each turn, (.+?)\.?$/.exec(l); if (ft) return [`${ft[1]}, ${ft[2]}. This ability triggers only once each turn.`]; }
+    { const ft = /^(Whenever [^,"]+?) for the first time each turn, (.+?)\.?$/.exec(l); if (ft && !lineOk20(card, l)) { const l2 = `${ft[1]}, ${ft[2]}. This ability triggers only once each turn.`; if (lineOk20(card, l2)) return [l2]; } }
     { const wh = /^(Whenever ~ attacks|Whenever ~ blocks|Whenever ~ attacks or blocks) while (.+?), (.+)$/.exec(l); if (wh && !/,/.test(wh[2]) && wh[2] !== "saddled") return [`${wh[1]}, if ${wh[2].replace(/\byou don't control\b/, "you control no").replace(/^you control no another\b/, 'you control no other')}, ${wh[3]}`]; }
     { const ds = /^When ~ enters during the declare (attackers|blockers) step, (.+)$/.exec(l); if (ds) return [`When ~ enters, if it's the declare ${ds[1]} step, ${ds[2]}`]; }
     { const ac = /^(As long as [^,"]+), (Enchanted|Equipped) (creature|permanent|artifact|land)\b(.*)$/.exec(l); if (ac) return [`${ac[1]}, ${ac[2].toLowerCase()} ${ac[3]}${ac[4]}`]; }
@@ -5568,7 +5569,8 @@ function fallback17(script: CardScript, l0: string, isSpell: boolean): boolean {
     }
     // Forza dinamica: "~ gets +1/+1 for each …", "Equipped creature gets +1/+1 for each …".
     if ((m = /^(~|Equipped creature|Enchanted creature) gets ([+-]\d+)\/([+-]\d+) for each (.+?)(?: and has (.+))?$/.exec(l0))) {
-      const cnt = count17(m[4]);
+      const c19 = count17(m[4]) ? undefined : cnt19(`the number of ${m[4]}`);
+      const cnt = count17(m[4]) ?? (c19 ? `c19:${JSON.stringify(c19)}` : undefined);
       const kws = m[5] ? parseKeywordList(m[5]) : [];
       if (cnt && kws) {
         x().dyn17 = JSON.stringify({ who: m[1] === '~' ? 'self' : 'att', p: Number(m[2]), t: Number(m[3]), cnt, kws });
