@@ -1969,6 +1969,9 @@ function parseEffects0(text: string): Effect[] | undefined {
   if (!/\btarget\b/.test(text)) text = text.replace(/(with (?:a|an|one or more|no|one|two|three|four|five|six|seven|eight|nine|ten|X|\d+) \S+)? counters? on it\b/g, (x, w) => (w ? x : x.replace(/it$/, '~')));
   const whole = parseEffectSentence(text);
   if (whole) return whole;
+  // Ondata 22: "Tap any number of untapped X you control. <effetto> for each X tapped this way."
+  { const ta = /^(?:You may )?[Tt]ap any number of untapped (.+?) you control\. (.+?)\.?$/s.exec(text); const sp = ta ? single16(ta[1].charAt(0).toLowerCase() + ta[1].slice(1)) ?? (/^[A-Z][a-z]+s$/.test(ta[1]) ? ta[1].slice(0, -1) : undefined) : undefined;
+    if (ta && sp && /tapped this way/.test(ta[2])) { const inner = parseEffects(`${ta[2].replace(/\b(?:creature|[A-Z][a-z]+) tapped this way\b/g, 'creature tapped this way')}.`); if (inner?.length) return [C9('tapAny22', { s: sp, inner })]; } }
   // Ondata 22: "If COND, A. Otherwise, B." = "If COND, A. B unless COND."
   { const t2 = text.replace(/(^|\. )If ([^,."]+), ([^."]+)\. Otherwise, ([^,."]+)\./g, (x, pre, c, a, b) => (cond18(c) && !/^(?:you do|you don't|they do|it was kicked|~ was kicked)$/.test(c) ? `${pre}If ${c}, ${a}. ${b.charAt(0).toUpperCase()}${b.slice(1)} unless ${c}.` : x)); if (t2 !== text) return parseEffects0(t2); }
   const sentences = text.split(/(?<=\.)\s+/).filter(Boolean);
@@ -6247,6 +6250,7 @@ export function cnt19(c0: string): { c: string; mul: number; plus: number } | un
   if (/^(?:the number of )?opponents?(?: you have)?$/.test(c)) return { c: 'opps', mul, plus };
   if (/^(?:the number of )?players?(?: in the game)?$/.test(c)) return { c: 'nply22', mul, plus };
   if (c === 'your starting life total') return { c: 'start22', mul, plus };
+  if (/^(?:the number of )?creatures? tapped this way$/.test(c)) return { c: 'tapped22', mul, plus };
   if ((m = /^(?:the number of )?cards? named ~ in (all graveyards|your graveyard)$/.exec(c))) return { c: m[1] === 'all graveyards' ? 'named22a' : 'named22y', mul, plus };
   if (/^(?:the number of )?creatures? blocking (?:it|~)( beyond the first)?$/.test(c)) return { c: /beyond/.test(c) ? 'blk22b' : 'blk22', mul, plus };
   if (/^(?:the number of )?times? (?:it|~) was kicked$/.test(c)) return { c: 'kicks22', mul, plus };

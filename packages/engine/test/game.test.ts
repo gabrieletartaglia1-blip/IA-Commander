@@ -4174,5 +4174,15 @@ describe('ondata 19', () => {
     perform(g11, 0, { type: 'cast', card: rd.id, targets: [{ kind: 'player', id: 1 }] });
     resolveAll(g11);
     expect((g11.players[1].x11 as Record<string, unknown>).rad22).toBe(2);
+    // "Tap any number of untapped creatures you control. You gain 4 life for each creature tapped this way."
+    const g12 = emptyGame();
+    onField(g12, c('Grizzly Bears'), 0); onField(g12, c('Grizzly Bears'), 0);
+    const ht = sp(g12, 'Tap any number of untapped creatures you control. You gain 4 life for each creature tapped this way.', 'Sorcery');
+    expect(scriptFor(ht.card).unsupported).toEqual([]);
+    g12.players[0].hand.push(ht);
+    perform(g12, 0, { type: 'cast', card: ht.id });
+    resolveAll(g12);
+    expect(g12.players[0].life).toBe(48);
+    expect(g12.battlefield.filter((x) => x.tapped && isCreature(x.obj)).length).toBe(2);
   });
 });
