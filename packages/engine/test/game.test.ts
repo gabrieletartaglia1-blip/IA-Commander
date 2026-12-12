@@ -4203,4 +4203,32 @@ describe('ondata 19', () => {
     refreshAttachments(g14);
     expect(power(findPerm(g14, ds.id)!)).toBe(5);
   });
+  it('ondata 22: innesco ritardato "When that creature dies this turn", lotte, trigger riflessivi', () => {
+    // A Good Day to Die: la creatura bersaglio muore in questo turno, peschi.
+    const g = emptyGame();
+    const v = onField(g, card({ name: 'Vittima', typeLine: 'Creature — Bear', oracleText: '', power: '2', toughness: '2' }), 0);
+    for (let k = 0; k < 3; k++) g.players[0].library.push({ id: g.nextId++, card: c('Forest'), owner: 0, isCommander: false });
+    const sp1 = { id: g.nextId++, card: card({ name: 'Buon giorno', typeLine: 'Instant', manaCost: '{0}', cmc: 0, oracleText: 'Target creature gets +2/+0 until end of turn. When that creature dies this turn, you draw a card.' }), owner: 0, isCommander: false };
+    expect(scriptFor(sp1.card).unsupported).toEqual([]);
+    g.players[0].hand.push(sp1);
+    perform(g, 0, { type: 'cast', card: sp1.id, targets: [{ kind: 'perm', id: v.id }] });
+    resolveAll(g);
+    const h = g.players[0].hand.length;
+    const kill = { id: g.nextId++, card: card({ name: 'Uccidi', typeLine: 'Instant', manaCost: '{0}', cmc: 0, oracleText: 'Destroy target creature.' }), owner: 0, isCommander: false };
+    g.players[0].hand.push(kill);
+    perform(g, 0, { type: 'cast', card: kill.id, targets: [{ kind: 'perm', id: v.id }] });
+    resolveAll(g);
+    expect(g.players[0].hand.length).toBe(h + 1);
+    // "It fights another target creature" all'ingresso.
+    const g2 = emptyGame();
+    const foe = onField(g2, card({ name: 'Nemico', typeLine: 'Creature — Bear', oracleText: '', power: '1', toughness: '2' }), 1);
+    const fi = { id: g2.nextId++, card: card({ name: 'Lottatore', typeLine: 'Creature — Beast', manaCost: '{0}', cmc: 0, oracleText: 'When ~ enters, it fights another target creature.', power: '3', toughness: '3' }), owner: 0, isCommander: false };
+    expect(scriptFor(fi.card).unsupported).toEqual([]);
+    g2.players[0].hand.push(fi);
+    perform(g2, 0, { type: 'cast', card: fi.id, targets: [] });
+    perform(g2, 0, { type: 'resolve' });
+    perform(g2, 0, { type: 'resolve', targets: [{ kind: 'perm', id: foe.id }] } as never);
+    resolveAll(g2);
+    expect(findPerm(g2, foe.id)).toBeUndefined();
+  });
 });

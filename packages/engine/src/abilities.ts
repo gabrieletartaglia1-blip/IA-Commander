@@ -6952,6 +6952,11 @@ function parse19b(s: string): Effect[] | undefined {
   // Ondata 22: segnalini radiazione.
   { const rd = /^(Target player|Target opponent|Each player|Each opponent|You|Defending player|That player|They) gets? (a|an|one|two|three|four|five|six|\d+) rad counters?$/.exec(s); if (rd) { const n = /^\d/.test(rd[2]) ? Number(rd[2]) : ['a', 'one', 'two', 'three', 'four', 'five', 'six'].indexOf(rd[2]) || 1; const w = { 'Target player': 'tgt', 'Target opponent': 'tgt', 'Each player': 'each', 'Each opponent': 'opp', You: 'you', 'Defending player': 'def', 'That player': 'that', They: 'that' }[rd[1]]!; return [C9('rad22', { n, s: w, ...(w === 'tgt' && { target: rd[1] === 'Target opponent' ? 'opponent' : 'player' }) })]; } }
   if (/^Suspect (?:enchanted|equipped) creature$/.test(s)) return [C9('suspect21', { m: 7 })];
+  // Ondata 22: innesco ritardato "When that creature dies this turn, X".
+  if ((m = /^When (that creature|it|the permanent you don't control|the creature an opponent controls|target creature(?: other than ~)?) dies this turn, (.+)$/.exec(s))) {
+    const inner = parseEffects(m[2].charAt(0).toUpperCase() + m[2].slice(1));
+    if (inner?.length) return m[1].startsWith('target') ? [C9('dieT22', { inner, target: (/other than/.test(m[1]) ? 'another creature' : 'creature') as PermanentFilter })] : [C9('dieT22', { inner })];
+  }
   if (/^You may choose new targets for the cop(?:y|ies)$/.test(s)) return [C9('none20')];
   if ((m = /^(Target creature(?: you control| an opponent controls| you don't control)?|~|That creature) loses all abilities until end of turn$/.exec(s))) return [C9('blank22', m[1] === '~' ? { m: 1 } : m[1] === 'That creature' ? { m: 2 } : { target: (m[1].replace(/^Target /, '') as PermanentFilter) })];
   // Ondata 22: "Until end of turn, X" e i predicati multipli ("gets +1/+1 for each … and gains trample until end of turn").

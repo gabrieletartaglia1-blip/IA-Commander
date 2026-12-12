@@ -4700,6 +4700,7 @@ function removePermanent(state: GameState, perm: Permanent, to: 'graveyard' | 'e
     }
   }
   if (to === 'graveyard') fireTriggers(state, 'dies', [perm]);
+  if (to === 'graveyard' && isCreature(perm.obj)) dieT22(state, perm);
   ungrant19(perm.obj);
   leave16(state, perm, to);
   if (to === 'graveyard' && isCreature(perm.obj)) fireWatchers(state, 'creatureDies', perm, undefined, perm);
@@ -17170,6 +17171,13 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       else if (ks.length > 1) askOpt10(state, player, source, { why: 'rmAny22', options: ks, min: 1, max: 1, ai: [0], ids: [x.obj.id] }, `quale segnalino togli da ${nm(state, x.obj)}?`);
       return true;
     }
+    case 'dieT22': {
+      const x = target?.kind === 'perm' ? findPerm(state, target.id) : subj17(state, source, item, false);
+      if (!x) return true;
+      const l = ((st11(state) as Record<string, unknown>).dieT22 ??= []) as DieT22[];
+      l.push({ id: x.obj.id, turn: state.turn, ctl: player, src: source, eff: e.inner ?? [] });
+      return true;
+    }
     case 'retEx22': {
       const ids = [...EXW22];
       for (const id of ids) {
@@ -18252,4 +18260,15 @@ function rmCtr22(state: GameState, x: Permanent, k: string, player: PlayerId) {
   else if (k === 'loyalty') x.loyalty = Math.max(0, (x.loyalty ?? 0) - 1);
   else if (x.named?.[k]) x.named[k] -= 1;
   log(state, `Tolto un segnalino ${k} da ${nm(state, x.obj)}.`, player);
+}
+
+type DieT22 = { id: number; turn: number; ctl: PlayerId; src: CardObject; eff: Effect[] };
+/** Ondata 22: inneschi ritardati "When that creature dies this turn". */
+function dieT22(state: GameState, perm: Permanent) {
+  const l = (st11(state) as Record<string, unknown>).dieT22 as DieT22[] | undefined;
+  if (!l?.length) return;
+  for (const d of l.filter((d) => d.id === perm.obj.id && d.turn === state.turn)) {
+    pushStack(state, { id: state.nextId++, kind: 'trigger', source: d.src, controller: d.ctl, effects: d.eff, text: `Quando ${perm.obj.card.name} muore in questo turno`, subject: perm.obj.id });
+  }
+  (st11(state) as Record<string, unknown>).dieT22 = l.filter((d) => d.id !== perm.obj.id && d.turn === state.turn);
 }
