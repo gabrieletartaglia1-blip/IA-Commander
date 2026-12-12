@@ -2372,7 +2372,7 @@ export function perform(state: GameState, player: PlayerId, action: Action): voi
       log(state, `${p.name} cicla ${nm(state, obj)}.`, player);
       cycled16(state, player, obj);
       const tc = X11OF(obj)?.typecycling as string | undefined;
-      if (tc) pickCards11(state, player, obj, 'libToHand', p.library.filter((o) => isLand(o) && hasSubtype(o, tc)), `quale carta ${tc} cerchi?`, 0, 1);
+      if (tc) pickCards11(state, player, obj, 'libToHand', p.library.filter((o) => tc.split('|').some((t) => hasSubtype(o, t))), `quale carta ${tc.split('|').join(' o ')} cerchi?`, 0, 1);
       else if (cyc.landcycling) resolveEffects(state, player, obj, [{ kind: 'searchBasics', n: 1, toBattlefield: 0, tapped: false }], []);
       else drawCards(state, player, 1);
       break;
@@ -17041,6 +17041,17 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
     case 'animAll22': {
       const who = e.n === 1 ? 'all' : 'you'; const ty = ['', 'Forest', 'Island', 'Swamp', 'Mountain', 'Plains'][e.m ?? 0] ?? '';
       for (const x of state.battlefield.filter((y) => isLand(y.obj) && (who === 'all' || y.controller === player) && (!ty || hasSubtype(y.obj, ty)))) anim17(state, player, x, e);
+      return true;
+    }
+    case 'dmgAtk22': {
+      const hid = host16(state, source)?.obj.id;
+      const aid = item?.subject !== undefined && state.attacks.some((z) => z.attacker === item.subject) ? item.subject : hid !== undefined && state.attacks.some((z) => z.attacker === hid) ? hid : source.id;
+      const at = state.attacks.find((z) => z.attacker === aid);
+      const ap = findPerm(state, aid);
+      if (!at) return true;
+      const n = e.n === -1 ? (ap ? Math.max(0, power(ap)) : 0) : e.n ?? 1;
+      const tgt: TargetRef = at.planeswalker !== undefined && findPerm(state, at.planeswalker) ? { kind: 'perm', id: at.planeswalker } : { kind: 'player', id: at.defender };
+      if (n > 0) dealDamage(state, e.m === 1 && ap ? ap.obj : source, tgt, n);
       return true;
     }
     case 'retEx22': {

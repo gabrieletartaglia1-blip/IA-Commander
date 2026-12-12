@@ -4144,5 +4144,14 @@ describe('ondata 19', () => {
     expect(g8.battlefield.filter((x) => x.tapped).length).toBe(4);
     expect(g8.players[0].hand.length).toBe(h8 - 1 + 2);
     expect(g8.players[0].life).toBe(40);
+    // Hellrider: danno al giocatore attaccato per ogni creatura che attacca.
+    const g9 = emptyGame();
+    onField(g9, card({ name: 'Cavaliere', typeLine: 'Creature — Devil', oracleText: "Whenever a creature you control attacks, ~ deals 1 damage to the player or planeswalker it's attacking.", power: '3', toughness: '3' }), 0);
+    const a9 = onField(g9, c('Grizzly Bears'), 0);
+    findPerm(g9, a9.id)!.enteredTurn = -1;
+    g9.step = 'attack';
+    perform(g9, 0, { type: 'declareAttackers', attacks: [{ attacker: a9.id, defender: 2 }] });
+    resolveAll(g9);
+    expect(g9.players[2].life).toBe(39);
   });
 });

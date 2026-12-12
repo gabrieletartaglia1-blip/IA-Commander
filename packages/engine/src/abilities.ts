@@ -1969,6 +1969,8 @@ function parseEffects0(text: string): Effect[] | undefined {
   if (!/\btarget\b/.test(text)) text = text.replace(/(with (?:a|an|one or more|no|one|two|three|four|five|six|seven|eight|nine|ten|X|\d+) \S+)? counters? on it\b/g, (x, w) => (w ? x : x.replace(/it$/, '~')));
   const whole = parseEffectSentence(text);
   if (whole) return whole;
+  // Ondata 22: "If COND, A. Otherwise, B." = "If COND, A. B unless COND."
+  { const t2 = text.replace(/(^|\. )If ([^,."]+), ([^."]+)\. Otherwise, ([^,."]+)\./g, (x, pre, c, a, b) => (cond18(c) && !/^(?:you do|you don't|they do|it was kicked|~ was kicked)$/.test(c) ? `${pre}If ${c}, ${a}. ${b.charAt(0).toUpperCase()}${b.slice(1)} unless ${c}.` : x)); if (t2 !== text) return parseEffects0(t2); }
   const sentences = text.split(/(?<=\.)\s+/).filter(Boolean);
   const out: Effect[] = [];
   let prevS = '';
@@ -3666,7 +3668,8 @@ function handleLine11(script: CardScript, l0: string, isSpell: boolean): boolean
     return A(act11(l0, m[1], [C9('hideawayPlay11', { s: cond })], { tap: true }));
   }
   if ((m = /^Mobilize (\d+)$/.exec(l0))) return T(trig11('attacks', [C9('mobilize11', { n: Number(m[1]) })], l0));
-  if ((m = /^(Plains|Island|Swamp|Mountain|Forest)cycling ((?:\{[^}]+\})+)$/.exec(l0))) { script.cycling = { mana: m[2], landcycling: true }; return F('typecycling', m[1]); }
+  // Ondata 22: typecycling di qualunque sottotipo ("Wizardcycling {3}", "Swampcycling {2}, mountaincycling {2}").
+  if ((m = /^([A-Z][a-z]+)cycling ((?:\{[^}]+\})+)(?:, ([a-z]+)cycling \2)?$/.exec(l0)) && !/^(?:Basic|Land)$/.test(m[1])) { const ts = [m[1], ...(m[3] ? [m[3].charAt(0).toUpperCase() + m[3].slice(1)] : [])]; script.cycling = { mana: m[2], ...(ts.every((t) => /^(?:Plains|Island|Swamp|Mountain|Forest)$/.test(t)) && { landcycling: true }) }; return F('typecycling', ts.join('|')); }
   if ((m = /^Eternalize ((?:\{[^}]+\})+)$/.exec(l0))) { script.graveReturn = { cost: m[1], sorcery: true, eternalize11: true }; return true; }
   if (/^Whenever you discard a card, choose one that hasn't been chosen this turn —/.test(l0)) return F('monument');
   if (/^• (Draw a card|Create a Treasure token|Each opponent loses 3 life)\.?$/.test(l0) && script.x11?.monument) return true;
@@ -6884,6 +6887,8 @@ function parse19b(s: string): Effect[] | undefined {
   { const ga = /^(Until end of turn, )?(All lands|All lands you control|Lands you control|All (?:Forests|Islands|Swamps|Mountains|Plains)(?: you control)?|(?:Forests|Islands|Swamps|Mountains|Plains) you control) become (\d+\/\d+ .*?creatures.*?)( until end of turn)?\. They're still lands$/.exec(s);
     if (ga) { const one = parseEffectSentence(`Target land becomes a ${ga[3].replace(/creatures/, 'creature')}${ga[1] || ga[4] ? ' until end of turn' : ''}`); const an = one?.length === 1 && one[0].kind === 'c9' && one[0].id === 'anim17' ? one[0] : undefined;
       if (an) { const ty = /(Forest|Island|Swamp|Mountain|Plains)/.exec(ga[2])?.[1] ?? ''; return [C9('animAll22', { s: an.s, n: /you control/.test(ga[2]) ? 0 : 1, m: ['', 'Forest', 'Island', 'Swamp', 'Mountain', 'Plains'].indexOf(ty) })]; } } }
+  // Ondata 22: danno al giocatore o planeswalker che la creatura sta attaccando.
+  { const da = /^(~|It) deals (\d+|damage equal to its power) (?:damage )?to the player or planeswalker (?:it's|that creature is|it is) attacking$/.exec(s); if (da) return [C9('dmgAtk22', { n: /^\d/.test(da[2]) ? Number(da[2]) : -1, m: da[1] === 'It' ? 1 : 0 })]; }
   if (/^You may choose new targets for the cop(?:y|ies)$/.test(s)) return [C9('none20')];
   if ((m = /^(Target creature(?: you control| an opponent controls| you don't control)?|~|That creature) loses all abilities until end of turn$/.exec(s))) return [C9('blank22', m[1] === '~' ? { m: 1 } : m[1] === 'That creature' ? { m: 2 } : { target: (m[1].replace(/^Target /, '') as PermanentFilter) })];
   // Ondata 22: "Until end of turn, X" e i predicati multipli ("gets +1/+1 for each … and gains trample until end of turn").
