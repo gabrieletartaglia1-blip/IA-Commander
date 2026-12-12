@@ -210,11 +210,13 @@ function startTurn(state: GameState, player: PlayerId, draw = true) {
   startTurn11(state, player);
   for (const perm of state.battlefield) if (perm.ntBonus?.until === player) perm.ntBonus = undefined;
   const skU22 = Number(p.x11?.skipUn22 ?? 0);
+  const nu22 = state.players.flatMap((q) => w9Perms(state, q.id, (f) => !!f.noUnt22).map((w) => statics(w).w9?.noUnt22 as string));
   if (skU22) { bag(p).skipUn22 = skU22 - 1; log(state, `${p.name} salta il passo di STAP.`, player); }
   for (const perm of skU22 ? [] : state.battlefield) {
     if (perm.controller !== player) continue;
     if (perm.tapped && (perm.bonus?.noUntap || (!perm.obj.token && scriptFor(perm.obj.card).statics.noUntap))) continue;
     if (skipUntap14(perm)) continue;
+    if (perm.tapped && nu22.some((sp) => castSpec16(perm.obj, sp))) continue;
     if (perm.tapped && lockUntap21(state, perm)) continue;
     if (perm.tapped && perm.stun) {
       perm.stun--;
@@ -12697,6 +12699,17 @@ function attack16(state: GameState, attacks: Attack[]) {
   // Ondata 21: inneschi su qualsiasi attacco ("Whenever one or more creatures attack [you]", "enchanted player is attacked").
   for (const w of state.battlefield.filter((x) => !x.obj.token)) {
     for (const t of scriptFor(w.obj.card).triggers) {
+      if (t.event === 'atkEach22') {
+        const f2 = t.filter?.w16 ?? {};
+        for (const a of attacks) {
+          const ap = findPerm(state, a.attacker);
+          if (!ap || (f2.atkEp21 ? a.defender !== w.enchantedPlayer : a.defender === w.controller) || (a.planeswalker !== undefined && f2.atkEp21)) continue;
+          if (f2.spec && !castSpec16(ap.obj, f2.spec)) continue;
+          if (t.gate9 && !gate9Open(state, w.controller, t.gate9, w)) continue;
+          pushStack(state, { id: state.nextId++, kind: 'trigger', source: w.obj, controller: w.controller, effects: t.effects, text: t.text, subject: ap.obj.id, subjectPlayer: ap.controller, ...(t.modal && { modal: t.modal }), ...(!t.supported && { unsupported: true }) });
+        }
+        continue;
+      }
       if (t.event !== 'anyAttack21') continue;
       const f = t.filter?.w16 ?? {};
       const mine = attacks.filter((a) => (f.atkYou21 ? a.defender === w.controller && !a.planeswalker : f.atkEp21 ? a.defender === w.enchantedPlayer : true) && (!f.spec || castSpec16(findPerm(state, a.attacker)?.obj ?? ({} as CardObject), f.spec)));
@@ -15763,6 +15776,12 @@ function resolveOpt19(state: GameState, player: PlayerId, c: Choice & { kind: 'o
     if (picks[0] === 1) resolveEffects(state, player, src, (src.x11?.eachMay22 ?? []) as unknown as Effect[], []);
     return true;
   }
+  if (c.why === 'kwCh22') {
+    const x = findPerm(state, ids[0]);
+    const k = c.options[picks[0] ?? 0] as Keyword;
+    if (x && k) { addTemp(x, 0, 0, [k]); refreshAttachments(state); log(state, `${nm(state, x.obj)} ottiene ${k} fino a fine turno.`, player); }
+    return true;
+  }
   if (c.why === 'pun22' && src) {
     pun22Pay(state, ids[0] ?? player, player, src, picks[0] === 1);
     return true;
@@ -16950,6 +16969,15 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
     case 'goadS22': {
       const x = subj17(state, source, item, e.m === 1);
       if (x && x.controller !== player) { bag(x).goad = { by: player, turn: state.turn }; log(state, `${nm(state, x.obj)} è provocata.`, player); }
+      return true;
+    }
+    case 'kwCh22': {
+      const x = e.m === 1 ? findPerm(state, source.id) : target?.kind === 'perm' ? findPerm(state, target.id) : undefined;
+      if (!x) return true;
+      const ks = String(e.s).split(',');
+      const dd = (e as { d?: number }).d ?? 0;
+      if (e.n || dd) { addTemp(x, e.n ?? 0, dd); refreshAttachments(state); }
+      askOpt10(state, player, source, { why: 'kwCh22', options: ks, min: 1, max: 1, ai: [0], ids: [x.obj.id] }, `quale abilità ottiene ${nm(state, x.obj)} fino a fine turno?`);
       return true;
     }
     case 'pun22': {
