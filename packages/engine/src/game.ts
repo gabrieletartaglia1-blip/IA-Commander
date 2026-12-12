@@ -1507,6 +1507,7 @@ function settle(state: GameState) {
         state.step = 'main1';
         fireTriggers(state, 'firstMain', state.battlefield.filter((x) => x.controller === state.active));
         fireTriggers(state, 'anyMain1_21', [...state.battlefield], undefined, state.active);
+        rad22(state, state.active);
         manaDrain10(state);
         // Saghe: dopo la pescata, un segnalino sapere e il capitolo corrispondente.
         for (const sg of state.battlefield.filter((x) => x.controller === state.active && x.lore !== undefined)) addLore(state, sg);
@@ -17083,6 +17084,18 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       log(state, `${p.name} esilia tutto il grimorio (${n} carte).`, player);
       return true;
     }
+    case 'rad22': {
+      const w = String(e.s);
+      const atk = state.attacks.find((z) => z.attacker === source.id || z.attacker === host16(state, source)?.obj.id);
+      const who: PlayerId[] = w === 'tgt' ? (target?.kind === 'player' ? [target.id as PlayerId] : []) : w === 'each' ? alivePlayers(state).map((q) => q.id) : w === 'opp' ? opponents(state, player).filter((q) => !q.lost).map((q) => q.id) : w === 'you' ? [player] : w === 'def' ? (atk ? [atk.defender] : item?.subjectPlayer !== undefined ? [item.subjectPlayer] : []) : item?.subjectPlayer !== undefined ? [item.subjectPlayer] : THP20 !== undefined ? [THP20] : [];
+      for (const pid of who) {
+        const q = state.players[pid];
+        const b = (q.x11 ??= {} as never) as Record<string, unknown>;
+        b.rad22 = Number(b.rad22 ?? 0) + (e.n ?? 1);
+        log(state, `${q.name} prende ${e.n ?? 1} segnalini radiazione (totale ${b.rad22}).`, player);
+      }
+      return true;
+    }
     case 'retEx22': {
       const ids = [...EXW22];
       for (const id of ids) {
@@ -18077,6 +18090,19 @@ function obj22(state: GameState): CardObject | undefined {
 }
 
 /** Ondata 22: conteggi semplici. */
+/** Ondata 22: radiazioni all'inizio della prima fase principale: macina N, perde 1 vita e un segnalino per ogni carta non terra. */
+function rad22(state: GameState, pid: PlayerId) {
+  const q = state.players[pid];
+  const b = q.x11 as Record<string, unknown> | undefined;
+  const n = Number(b?.rad22 ?? 0);
+  if (!b || n <= 0 || q.lost) return;
+  const milled = q.library.splice(0, n);
+  q.graveyard.push(...milled);
+  const k = milled.filter((o) => !isLand(o)).length;
+  b.rad22 = n - k;
+  log(state, `Radiazioni: ${q.name} macina ${milled.length} carte, perde ${k} punti vita e ${k} segnalini.`, pid);
+  loseLife11(state, pid, k);
+}
 /** Ondata 22: la creatura di cui si contano i bloccanti (soggetto dell'innesco, ospite o la carta). */
 function blkSubj22(state: GameState, source: CardObject, item?: StackItem): number {
   if (item?.subject !== undefined && state.blocks.some((b) => b.attacker === item.subject)) return item.subject;

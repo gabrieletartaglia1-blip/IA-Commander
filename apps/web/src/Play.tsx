@@ -1395,6 +1395,7 @@ function PlayerArea({
           </span>
         )}
         {p.poison > 0 && <span className="small warn" title="Segnalini veleno: a 10 si perde">☠ {p.poison}/10</span>}
+        {Number((p.x11 as Record<string, unknown> | undefined)?.rad22 ?? 0) > 0 && <span className="small warn" title="Segnalini radiazione: all'inizio della tua prima fase principale macini tante carte quanti segnalini; per ogni carta non terra perdi 1 punto vita e un segnalino">☢ {Number((p.x11 as Record<string, unknown>).rad22)}</span>}
         {s.monarch === id && <span className="small monarch" title="Il monarca pesca una carta in più alla fine del suo turno">♛ Monarca</span>}
         {(p.energy ?? 0) > 0 && <span className="small" title="Segnalini energia">⚡ {p.energy}</span>}
         {(p.speed ?? 0) > 0 && <span className="small" title="Velocità (massima 4)">🏁 {p.speed}/4</span>}

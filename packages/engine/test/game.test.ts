@@ -4166,5 +4166,13 @@ describe('ondata 19', () => {
     resolveAll(g10);
     expect(findPerm(g10, ph.id)?.tapped).toBe(true);
     expect(g10.attacks.some((a) => a.attacker === ph.id)).toBe(true);
+    // Segnalini radiazione.
+    const g11 = emptyGame();
+    const rd = sp(g11, 'Target player gets two rad counters.', 'Sorcery');
+    expect(scriptFor(rd.card).unsupported).toEqual([]);
+    g11.players[0].hand.push(rd);
+    perform(g11, 0, { type: 'cast', card: rd.id, targets: [{ kind: 'player', id: 1 }] });
+    resolveAll(g11);
+    expect((g11.players[1].x11 as Record<string, unknown>).rad22).toBe(2);
   });
 });
