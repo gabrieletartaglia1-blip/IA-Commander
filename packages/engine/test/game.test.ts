@@ -4053,4 +4053,50 @@ describe('ondata 19', () => {
     expect(power(findPerm(g8, b8.id)!)).toBe(4);
     expect(hasKw(findPerm(g8, b8.id)!.obj, 'trample')).toBe(true);
   });
+
+  it('ondata 22: protezione fino a fine turno, danni a ciascuno di N bersagli, due costi a scelta', () => {
+    const sp = (g: ReturnType<typeof emptyGame>, text: string, type = 'Instant') => ({ id: g.nextId++, card: card({ name: 'Magia', typeLine: type, manaCost: '{0}', cmc: 0, oracleText: text }), owner: 0, isCommander: false });
+    // "Target creature gains protection from red until end of turn".
+    const g = emptyGame();
+    const b = onField(g, c('Grizzly Bears'), 0);
+    const pr = sp(g, 'Target creature gains protection from red until end of turn.');
+    expect(scriptFor(pr.card).unsupported).toEqual([]);
+    g.players[0].hand.push(pr);
+    perform(g, 0, { type: 'cast', card: pr.id, targets: [{ kind: 'perm', id: b.id }] });
+    resolveAll(g);
+    expect(findPerm(g, b.id)!.obj.x11?.prot17).toBe('R');
+    // "~ deals 2 damage to each of two targets": l'IA sceglie due avversari.
+    const g2 = emptyGame();
+    const dm = sp(g2, '~ deals 2 damage to each of two targets.', 'Sorcery');
+    expect(scriptFor(dm.card).unsupported).toEqual([]);
+    g2.players[0].hand.push(dm);
+    const l1 = g2.players[1].life, l2 = g2.players[2].life;
+    perform(g2, 0, { type: 'cast', card: dm.id, targets: [] });
+    resolveAll(g2);
+    expect(g2.players[1].life + g2.players[2].life).toBe(l1 + l2 - 4);
+    // "You may sacrifice a creature or discard a card. If you do, draw two cards": sceglie l'umano.
+    const g3 = emptyGame();
+    g3.players[0].isHuman = true;
+    const ch = sp(g3, 'You may sacrifice a creature or discard a card. If you do, draw two cards.', 'Sorcery');
+    expect(scriptFor(ch.card).unsupported).toEqual([]);
+    const filler = { id: g3.nextId++, card: c('Grizzly Bears'), owner: 0, isCommander: false };
+    g3.players[0].hand.push(ch, filler);
+    perform(g3, 0, { type: 'cast', card: ch.id, targets: [] });
+    for (let i = 0; i < 20 && g3.stack.length; i++) {
+      const top = g3.stack.at(-1)!;
+      if (top.choice?.kind === 'opt') perform(g3, 0, { type: 'resolve', pick: [1] });
+      else if (top.choice) perform(g3, 0, { type: 'resolve', pick: [filler.id] } as never);
+      else perform(g3, g3.waitingFor, top.controller === g3.waitingFor ? { type: 'resolve' } : { type: 'pass' });
+    }
+    expect(g3.players[0].graveyard.some((o) => o.id === filler.id)).toBe(true);
+    expect(g3.players[0].hand.length).toBe(2);
+    // "Target player skips their next untap step".
+    const g4 = emptyGame();
+    const sk = sp(g4, 'Target player skips their next untap step.', 'Sorcery');
+    expect(scriptFor(sk.card).unsupported).toEqual([]);
+    g4.players[0].hand.push(sk);
+    perform(g4, 0, { type: 'cast', card: sk.id, targets: [{ kind: 'player', id: 1 }] });
+    resolveAll(g4);
+    expect(g4.players[1].x11?.skipUn22).toBe(1);
+  });
 });

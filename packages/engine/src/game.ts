@@ -5611,6 +5611,7 @@ function cantBeCountered(state: GameState, it: StackItem): boolean {
   if (it.kind !== 'spell') return false;
   if (it.uncounterable10) return true;
   if (st11(state).uncounterTurn?.[it.controller] === state.turn) return true;
+  if (state.players.some((q) => w9Perms(state, q.id, (f) => !!f.unctr22 && (f.unctr22.startsWith('all|') || q.id === it.controller) && castSpec16(it.source, f.unctr22.split('|')[1])).length > 0)) return true;
   return w9Perms(state, it.controller, (f) => f.uncounterableSpells === 'all' || (f.uncounterableSpells === 'creature' && isCreature(it.source))).length > 0;
 }
 
@@ -15738,6 +15739,22 @@ function resolveOpt19(state: GameState, player: PlayerId, c: Choice & { kind: 'o
     else if (match.length) askChoice(state, player, src, { kind: 'card', ids: match.map((o) => o.id), zone: 'hand', from: player, dest: 'discard' }, `${src.card.name}: scegli la carta da scartare.`);
     return true;
   }
+  if (c.why === 'eachT22' && src) {
+    const dmg = ids[0] ?? 1;
+    for (const i of picks) { const id = ids[i + 1]; if (id === undefined) continue; dealDamage(state, src, id < 0 ? { kind: 'player', id: -id - 1 } : { kind: 'perm', id }, dmg); }
+    return true;
+  }
+  if (c.why === 'mayOr22' && src) {
+    const cs = (src.x11?.mayOr22 ?? []) as unknown as MayCost17[];
+    const k = picks[0] ?? 0;
+    if (k > 0 && cs[k - 1]) { mayPay17(state, player, src, cs[k - 1]); return true; }
+    for (let i = state.stack.length - 1; i >= 0; i--) {
+      const it = state.stack[i];
+      if (it.source === src && it.kind === 'ability' && it.text.endsWith("il resto dell'effetto")) { state.stack.splice(i, 1); break; }
+    }
+    log(state, `${state.players[player].name} non paga.`, player);
+    return true;
+  }
   if (c.why === 'pun22' && src) {
     pun22Pay(state, ids[0] ?? player, player, src, picks[0] === 1);
     return true;
@@ -16870,6 +16887,32 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
     case 'look22': {
       const x = target?.kind === 'perm' ? findPerm(state, target.id) : undefined;
       if (x) log(state, `${state.players[player].name} guarda ${x.obj.card.name} (a faccia in giù).`, player);
+      return true;
+    }
+    case 'win22': {
+      log(state, `${state.players[player].name} vince la partita (${source.card.name})!`, player);
+      for (const q of opponents(state, player)) loseGame11(state, q.id, source.card.name);
+      return true;
+    }
+    case 'eachT22': {
+      const dmg = e.n === X_N ? source.xPaid ?? 0 : e.n ?? 1;
+      const cnt = e.m === X_N ? source.xPaid ?? 0 : e.m ?? 2;
+      if (dmg <= 0 || cnt <= 0) return true;
+      const opts: { id: number; label: string; foe: boolean }[] = [];
+      for (const q of alivePlayers(state)) opts.push({ id: -q.id - 1, label: q.name, foe: q.id !== player });
+      for (const x of state.battlefield) if ((isCreature(x.obj) || isType(x.obj, 'Planeswalker') || isType(x.obj, 'Battle')) && !hasKw(x.obj, 'shroud') && !(hasKw(x.obj, 'hexproof') && x.controller !== player) && !protectedFrom(x.obj, source)) opts.push({ id: x.obj.id, label: `${x.obj.card.name}${x.controller !== player ? ` (${state.players[x.controller].name})` : ''}`, foe: x.controller !== player });
+      const max = Math.min(cnt, opts.length);
+      const ai = opts.map((o, i) => [o, i] as const).filter(([o]) => o.foe).slice(0, max).map(([, i]) => i);
+      askOpt10(state, player, source, { why: 'eachT22', options: opts.map((o) => o.label), min: e.s === 'up' ? 0 : max, max, ai, ids: [dmg, ...opts.map((o) => o.id)] }, `a quali bersagli infliggi ${dmg} danni? (${e.s === 'up' ? 'fino a ' : ''}${max})`);
+      return true;
+    }
+    case 'mayOr22': {
+      const d2 = JSON.parse(String(e.s)) as { c: MayCost17[]; t: string[] };
+      const ok = d2.c.map((c, i) => [c, d2.t[i]] as const).filter(([c]) => mayOk17(state, player, source, c));
+      if (!ok.length) { STOP17 = true; return true; }
+      if (!state.players[player].isHuman) { const light = ok.find(([c]) => !c.cost17?.some((x) => x.k === 'sac' || x.k === 'sacSelf')); mayPay17(state, player, source, (light ?? ok[0])[0]); return true; }
+      bag(source).mayOr22 = ok.map(([c]) => c) as never;
+      askOpt10(state, player, source, { why: 'mayOr22', options: ['Non farlo', ...ok.map(([, t]) => t)], min: 1, max: 1, ai: [0] }, 'quale costo paghi (o non farlo)?');
       return true;
     }
     case 'pun22': {
