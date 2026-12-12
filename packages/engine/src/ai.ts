@@ -263,7 +263,7 @@ function castOptions(state: GameState, me: PlayerId): Option[] {
     if (s.warp && hand && !planCast(state, me, obj) && planCast(state, me, obj, { warp: true })) variants.push({ kicked: false, x: 0, extra: { warp: true } });
     if (s.kicker && s.x11?.multikicker) {
       let k = 0;
-      while (k < 10 && planCast(state, me, obj, { kicks11: k + 1 })) k++;
+      while (k < (s.x11?.andOr22 ? 3 : 10) && planCast(state, me, obj, { kicks11: k + 1 })) k++;
       if (k > 0 && !s.xCount) variants.push({ kicked: false, x: 0, extra: { ...base, kicks11: k } });
       // Ondata 21: X e multikicker insieme (Comet Storm): prova ogni ripartizione.
       if (s.xCount) for (let j = 1; j <= k; j++) variants.push({ kicked: false, x: maxX(state, me, obj, false, j), extra: { ...base, kicks11: j } });

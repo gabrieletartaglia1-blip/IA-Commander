@@ -973,7 +973,13 @@ function Controls({
             <span className="muted small">(max {top})</span>
           </label>
         )}
-        {mode.castable && sc.kicker && sc.x11?.multikicker && (
+        {mode.castable && sc.kicker && sc.x11?.andOr22 && (
+          <label className="x-pick">
+            <input type="checkbox" checked={!!((mode.kicks ?? 0) & 1)} onChange={(e) => setMode({ ...mode, kicks: ((mode.kicks ?? 0) & 2) | (e.target.checked ? 1 : 0) })} /> Kicker {sc.kicker}{' '}
+            <input type="checkbox" checked={!!((mode.kicks ?? 0) & 2)} onChange={(e) => setMode({ ...mode, kicks: ((mode.kicks ?? 0) & 1) | (e.target.checked ? 2 : 0) })} /> Kicker {String(sc.x11.andOr22)}
+          </label>
+        )}
+        {mode.castable && sc.kicker && sc.x11?.multikicker && !sc.x11?.andOr22 && (
           <label className="x-pick">
             {sc.x11?.squad14 ? 'Squadra' : sc.x11?.replicate15 ? 'Replicare' : 'Multikicker'} {sc.kicker} × <input type="number" min={0} max={10} value={mode.kicks ?? 0} onChange={(e) => setMode({ ...mode, kicks: Math.max(0, Math.min(10, Number(e.target.value) || 0)) })} />
           </label>

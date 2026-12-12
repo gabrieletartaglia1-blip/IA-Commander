@@ -1281,7 +1281,7 @@ export function parseEffectSentence(sentence: string): Effect[] | undefined {
   // Ondata 20: "… for each <cosa>" = "…X…, where X is the number of <cosa>".
   {
     const fe = /^(.+?),? for each (.+?)\.?$/s.exec(sentence.trim());
-    if (fe && !/\bX\b|where X|for each/.test(fe[1]) && !/^(?:time|1 life|one|{|mana|color|opponent who)/.test(fe[2])) {
+    if (fe && !/\bX\b|where X|for each/.test(fe[1]) && !/^(?:time(?! (?:it|~) was kicked$)|1 life|one|{|mana|color|opponent who)/.test(fe[2])) {
       const c = cnt19(`the number of ${fe[2]}`) ?? (fe[2] === 'basic land type among lands you control' ? { c: 'dom21', mul: 1, plus: 0 } : fe[2] === 'creature in your party' ? { c: 'party21', mul: 1, plus: 0 } : fe[2] === 'color among permanents you control' ? { c: 'cols21', mul: 1, plus: 0 } : undefined) ?? (/^(?:attacking|blocking|tapped|untapped) creatures?$/.test(fe[2]) ? { c: `atk20|${fe[2].split(' ')[0]}`, mul: 1, plus: 0 } : undefined);
       let t = fe[1];
       const before = t;
@@ -1296,6 +1296,8 @@ export function parseEffectSentence(sentence: string): Effect[] | undefined {
           .replace(/^Create a (\d+\/\d+ .+?) token\b/, 'Create X $1 tokens')
           .replace(/^Create an? ([A-Z][a-z]+) token$/, 'Create X $1 tokens');
       }
+      // Ondata 22: "gain 3 life / deals 2 damage for each …" = X moltiplicato.
+      if (t === before && c) { const nm = /\b(?:gains?|loses?) (\d+) life\b|\bdeals (\d+) damage\b/.exec(t); const k = nm ? Number(nm[1] ?? nm[2]) : 0; if (k > 1) { t = t.replace(nm![0], nm![0].replace(String(k), 'X')); c.mul *= k; c.plus *= k; } }
       if (c && t !== before) {
         const r = parseEffectSentence(`${t}, where X is FE20`);
         if (r?.length) {
@@ -2229,6 +2231,10 @@ export function scriptFor(card: Card): CardScript {
       if (/^[^"]*?: /.test(x)) return [`${x}. Activate only if ~ is solved.`];
       return [`As long as ~ is solved, ${x.charAt(0).toLowerCase()}${x.slice(1)}.`]; } }
     { const ea = /^(Enchanted|Equipped) (creature|permanent) ([^"]+?)\.?$/.exec(l); if (ea && !lineOk20(card, l)) { const parts = ea[3].split(/,? and (?=(?:has|gets|loses|can't|is|gains) )|, (?=(?:has|gets|loses|can't|is|gains) )/); if (parts.length > 1) { const ls = parts.map((x) => `${ea[1]} ${ea[2]} ${x}.`); if (ls.every((x) => lineOk20(card, x))) return ls; } } }
+    // Ondata 22: il danno da combattimento a un giocatore è sempre a un avversario.
+    { const co = /^((?:Whenever|When) [^,"]*?deals? combat damage to )(?:an opponent|one of your opponents)\b(.*)$/.exec(l); if (co && !lineOk20(card, l)) { const l2 = `${co[1]}a player${co[2]}`; if (lineOk20(card, l2)) return [l2]; } }
+    // Ondata 22: "kicked with its {A} kicker" = primo/secondo kicker di "Kicker A and/or B".
+    { const ko = /^Kicker ((?:\{[^}]+\})+) and\/or ((?:\{[^}]+\})+)$/m.exec(card.oracleText ?? ''); if (ko && / kicked with its \{/.test(l)) { const l2 = l.split(` kicked with its ${ko[1]} kicker`).join(' kicked with its first kicker').split(` kicked with its ${ko[2]} kicker`).join(' kicked with its second kicker'); if (l2 !== l) return [l2]; } }
     // Ondata 22: "Equip—<costo non di mana>" = "<costo>: Attach ~ to target creature you control. Activate only as a sorcery."
     { const eq = /^Equip—([^"]+?)\.?$/.exec(l); if (eq && !lineOk20(card, l)) { const l2 = `${eq[1]}: Attach ~ to target creature you control. Activate only as a sorcery.`; if (lineOk20(card, l2)) return [l2]; } }
     // Ondata 22: "Whenever X during your turn, Y" = "Whenever X, if it's your turn, Y".
@@ -4267,6 +4273,8 @@ function handleLine12(script: CardScript, l0: string, isSpell: boolean): boolean
   if (/^Cipher$/.test(l0) && isSpell) return F('cipher');
   if (/^Enlist$/.test(l0)) return T(trig11('attacks', [C9('enlist12')], l0));
   if ((m = /^Multikicker ((?:\{[^}]+\})+)$/.exec(l0))) { script.kicker = m[1]; return F('multikicker'); }
+  // Ondata 22: "Kicker A and/or B" = due kicker indipendenti (kicks11 è una maschera: 1 = A, 2 = B).
+  if ((m = /^Kicker ((?:\{[^}]+\})+) and\/or ((?:\{[^}]+\})+)$/.exec(l0))) { script.kicker = m[1]; F('multikicker'); return F('andOr22', m[2]); }
   if ((m = /^Strive — ~ costs ((?:\{[^}]+\})+) more to cast for each target beyond the first$/.exec(l0)) && isSpell && !script.kicker) { script.kicker = m[1]; F('multikicker'); return F('strive21'); }
   if ((m = new RegExp(`^~ enters(?: the battlefield)? with ${NUM} (\\+1/\\+1|charge) counters? on it for each time it was kicked$`).exec(l0))) return F(m[2] === 'charge' ? 'kickCharge' : 'kickPlus', N12(m[1]));
   if ((m = new RegExp(`^~ enters(?: the battlefield)? with ${NUM} charge counters? on it$`).exec(l0))) return F('charge', N12(m[1]));
@@ -5054,6 +5062,7 @@ const HEADS16: [RegExp, (m: RegExpExecArray) => { events: TriggerEvent[]; filter
   [/^Whenever (?:a|an|another) (.+?) you control with (power|toughness|mana value) (\d+) or (greater|less) (enters|dies)$/, (m) => (spec16Ok(m[1]) ? { events: [m[5] === 'enters' ? 'permEtb' : 'permDies'], filter: { whose: 'you', ...(/^Whenever another/.test(m.input) && { other: true }), w16: { spec: `${m[1]} with ${m[2]} ${m[3]} or ${m[4]}` } } } : undefined)],
   [/^Whenever (you cast|a player casts|an opponent casts) a spell$/, (m) => ({ events: ['cast'], filter: { whose: m[1] === 'you cast' ? 'you' : m[1] === 'a player casts' ? 'any' : 'opponent', w16: {} } })],
   [/^Whenever (you cast|a player casts) (?:a|an) ?(.*?) spell during (an opponent's|your) turn$/, (m) => (spec16Ok(m[2]) ? { events: ['cast'], filter: { whose: m[1] === 'you cast' ? 'you' : 'any', w16: { ...(m[2] && { spec: m[2] }), ...(m[3] === 'your' ? { myTurn18: true } : { oppTurn18: true }) } } } : undefined)],
+  [/^Whenever (~ or )?(a|an|another) (.+?) you control with ([a-z ]+?) enters$/, (m) => (spec16Ok(`${m[3]} with ${m[4]}`) ? { events: m[1] ? ['etb', 'permEtb'] : ['permEtb'], filter: { whose: 'you', ...(m[2] === 'another' && { other: true }), w16: { spec: `${m[3]} with ${m[4]}` } } } : undefined)],
   [/^When ~ enters or leaves the battlefield$/, () => ({ events: ['etb', 'leaves16'] })],
   [/^Whenever ~ attacks or blocks$/, () => ({ events: ['attacks', 'blocks15'] })],
   [/^Whenever ~ blocks or becomes blocked$/, () => ({ events: ['blocks15', 'blocked15'] })],
@@ -6074,6 +6083,8 @@ function cond22(c: string): string | undefined {
   try {
     let m: RegExpExecArray | null;
     if (/^you have a full party$/.test(c)) return 'fullParty22';
+  if (/^(?:it|~) was kicked twice$/.test(c)) return 'kk22:3';
+  { const kk = /^(?:it|~) was kicked with its (first|second) kicker$/.exec(c); if (kk) return `kk22:${kk[1] === 'first' ? 1 : 2}`; }
     if (/^~ is solved$/.test(c)) return 'solved22';
     if (/^you've gained life this turn$/.test(c)) return cond18('you gained 1 or more life this turn');
     if (/^you've gained /.test(c)) return cond18(c.replace(/^you've gained /, 'you gained '));
@@ -6223,6 +6234,7 @@ export function cnt19(c0: string): { c: string; mul: number; plus: number } | un
   if (/^(?:the number of )?opponents?(?: you have)?$/.test(c)) return { c: 'opps', mul, plus };
   if (/^(?:the number of )?players?(?: in the game)?$/.test(c)) return { c: 'nply22', mul, plus };
   if (c === 'your starting life total') return { c: 'start22', mul, plus };
+  if (/^(?:the number of )?times? (?:it|~) was kicked$/.test(c)) return { c: 'kicks22', mul, plus };
   if (c === 'the greatest mana value among permanents you control') return { c: 'gmv22', mul, plus };
   if (/^the number of counters on ~$/.test(c)) return { c: 'selfCtr22', mul, plus };
   if (/^the number of times? you've cast your commander from the command zone this game$/.test(c)) return { c: 'cmdCast22', mul, plus };
@@ -6868,6 +6880,10 @@ function parse19b(s: string): Effect[] | undefined {
   if (/^[Rr]eturn (?:those cards|the exiled cards) to the battlefield under (?:their owner's|their owners'|its owner's) control$/.test(s)) return [C9('retEx22', { s: 'now' })];
   if (/^(?:[Rr]eturn (?:those cards|the exiled cards) to the battlefield under (?:their owner's|their owners'|its owner's) control at the beginning of the next end step|At the beginning of the next end step, return (?:those cards|the exiled cards) to the battlefield under (?:their owner's|their owners'|its owner's) control)$/.test(s)) return [C9('retEx22', { s: 'end' })];
   { const dc = /^Double the number of \+1\/\+1 counters on (target .+|~)$/.exec(s); const df = dc && dc[1] !== '~' ? tf16(dc[1].slice(7)) : undefined; if (dc && (dc[1] === '~' || df)) return [C9('dblCtr22', df ? { target: df } : { m: 1 })]; }
+  // Ondata 22: terre animate in gruppo ("All lands you control become 1/1 creatures until end of turn. They're still lands").
+  { const ga = /^(Until end of turn, )?(All lands|All lands you control|Lands you control|All (?:Forests|Islands|Swamps|Mountains|Plains)(?: you control)?|(?:Forests|Islands|Swamps|Mountains|Plains) you control) become (\d+\/\d+ .*?creatures.*?)( until end of turn)?\. They're still lands$/.exec(s);
+    if (ga) { const one = parseEffectSentence(`Target land becomes a ${ga[3].replace(/creatures/, 'creature')}${ga[1] || ga[4] ? ' until end of turn' : ''}`); const an = one?.length === 1 && one[0].kind === 'c9' && one[0].id === 'anim17' ? one[0] : undefined;
+      if (an) { const ty = /(Forest|Island|Swamp|Mountain|Plains)/.exec(ga[2])?.[1] ?? ''; return [C9('animAll22', { s: an.s, n: /you control/.test(ga[2]) ? 0 : 1, m: ['', 'Forest', 'Island', 'Swamp', 'Mountain', 'Plains'].indexOf(ty) })]; } } }
   if (/^You may choose new targets for the cop(?:y|ies)$/.test(s)) return [C9('none20')];
   if ((m = /^(Target creature(?: you control| an opponent controls| you don't control)?|~|That creature) loses all abilities until end of turn$/.exec(s))) return [C9('blank22', m[1] === '~' ? { m: 1 } : m[1] === 'That creature' ? { m: 2 } : { target: (m[1].replace(/^Target /, '') as PermanentFilter) })];
   // Ondata 22: "Until end of turn, X" e i predicati multipli ("gets +1/+1 for each … and gains trample until end of turn").

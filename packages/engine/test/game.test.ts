@@ -4132,5 +4132,17 @@ describe('ondata 19', () => {
     perform(g7, 0, { type: 'cast', card: sh.id, targets: [{ kind: 'perm', id: b7.id }] });
     resolveAll(g7);
     expect(g7.players[0].library.some((o) => o.id === b7.id)).toBe(true);
+    // "Kicker {1}{G} and/or {2}{U}": solo il secondo kicker pagato.
+    const g8 = emptyGame();
+    for (let i = 0; i < 6; i++) put(g8, 0, 'Island');
+    const bm = ({ id: g8.nextId++, owner: 0, isCommander: false, card: card({ name: 'Mago', manaCost: '{U}', cmc: 1, typeLine: 'Creature — Human Wizard', oracleText: 'Kicker {1}{G} and/or {2}{U}\nWhen Mago enters, if it was kicked with its {1}{G} kicker, you gain 5 life.\nWhen Mago enters, if it was kicked with its {2}{U} kicker, draw two cards.', power: '1', toughness: '1' }) }) as CardObject;
+    expect(scriptFor(bm.card).unsupported).toEqual([]);
+    g8.players[0].hand.push(bm);
+    const h8 = g8.players[0].hand.length;
+    perform(g8, 0, { type: 'cast', card: bm.id, targets: [], kicks11: 2 });
+    resolveAll(g8);
+    expect(g8.battlefield.filter((x) => x.tapped).length).toBe(4);
+    expect(g8.players[0].hand.length).toBe(h8 - 1 + 2);
+    expect(g8.players[0].life).toBe(40);
   });
 });
