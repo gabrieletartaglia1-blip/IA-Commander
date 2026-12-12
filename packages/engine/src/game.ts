@@ -2609,6 +2609,7 @@ function enterBattlefield(state: GameState, obj: CardObject, controller: PlayerI
     perm.counters = 0;
     addPlusCounters(state, perm, k);
   }
+  if (!perm.tapped && w9Perms(state, undefined, (f) => !!f.allEnterT22).some((w) => w !== perm && castSpec16(obj, W9OF(w)!.allEnterT22!))) perm.tapped = true;
   if (!perm.tapped && w9Perms(state, undefined, (f) => f.oppEnterTapped).some((w) => w.controller !== controller && (W9OF(w)!.oppEnterTapped!.startsWith('spec20:') ? castSpec16(obj, W9OF(w)!.oppEnterTapped!.slice(7)) : isCreature(obj) || (W9OF(w)!.oppEnterTapped === 'artifactsCreatures' && isType(obj, 'Artifact'))))) perm.tapped = true;
   if (perm.tapped && isLand(obj) && w9Perms(state, controller, (f) => f.landsUntapped).length) perm.tapped = false;
   if (obj.blitzed) {
@@ -11808,9 +11809,10 @@ function blocked15(state: GameState, blocks: Block[]) {
   fireTriggers(state, 'enchBlocked21', state.battlefield.filter((a) => a.attachedTo !== undefined && attackers.some((b) => b.obj.id === a.attachedTo) && hasSubtype(a.obj, 'Aura')));
   for (const a of attackers) {
     for (const w of state.battlefield) {
-      if (w.obj.token || w.controller !== a.controller) continue;
+      if (w.obj.token) continue;
       for (const t of scriptFor(w.obj.card).triggers) {
         if (t.event !== 'yourBlocked18') continue;
+        if (w.controller !== a.controller && t.filter?.whose !== 'any') continue;
         if (t.filter?.w16?.spec && !permSpec18(a, t.filter.w16.spec)) continue;
         if (!once16(state, w.obj, t)) continue;
         pushStack(state, { id: state.nextId++, kind: 'trigger', source: w.obj, controller: w.controller, effects: t.effects, text: t.text, ...(t.modal && { modal: t.modal }), subject: a.obj.id, ...(!t.supported && { unsupported: true }) });
@@ -12136,7 +12138,7 @@ function resolveC15(state: GameState, player: PlayerId, source: CardObject, e: E
       return true;
     }
     case 'pumpPerBlocker15': {
-      const me = findPerm(state, source.id);
+      const me = findPerm(state, blkSubj22(state, source, ITEM21));
       if (!me) return true;
       const k = state.blocks.filter((b) => b.attacker === me.obj.id).length;
       addTemp(me, (e.n ?? 1) * k, (e.m ?? 1) * k);

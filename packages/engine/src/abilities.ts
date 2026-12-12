@@ -322,6 +322,8 @@ export interface W9Flags {
   noBlk22?: boolean;
   /** Ondata 22: "<Gruppo> you control have ward {N}": 'other|spec|N'. */
   wardG22?: string;
+  /** Ondata 22: "Creatures enter tapped" (per tutti): la descrizione. */
+  allEnterT22?: string;
   moat22?: boolean;
   noUnt22?: string;
   /** Gli avversari non possono lanciare magie nel tuo turno. */
@@ -3149,6 +3151,7 @@ function handleLine9(script: CardScript, l0: string, isSpell: boolean): boolean 
   if (/^Spells you control can't be countered$/.test(l0)) { w9().uncounterableSpells = 'all'; return true; }
   if (/^Creature spells you control can't be countered$/.test(l0)) { w9().uncounterableSpells = 'creature'; return true; }
   if (/^Creatures can't block$/.test(l0)) { w9().noBlk22 = true; return true; }
+  { const et = /^(Permanents|Creatures|Nonbasic lands|Artifacts|Artifacts and creatures|Non-[A-Z][a-z]+ creatures) enter tapped$/.exec(l0); const sp = et ? single16(et[1].charAt(0).toLowerCase() + et[1].slice(1)) : undefined; if (sp) { w9().allEnterT22 = sp; return true; } }
   { const wg = /^Each (other )?(.+?) you control has ward \{(\d+)\}$/.exec(l0) ?? /^(?:(Other) )?(.+?) you control (?:have|has) ward \{(\d+)\}$/.exec(l0); const sp = wg ? (/^Each/.test(l0) ? (spec16Ok(wg[2].toLowerCase()) ? wg[2].toLowerCase() : undefined) : single16(wg[2].charAt(0).toLowerCase() + wg[2].slice(1)) ?? (/^[A-Z][a-z]+s$/.test(wg[2]) ? wg[2].slice(0, -1) : undefined)) : undefined; if (wg && sp) { w9().wardG22 = `${wg[1] ? 1 : 0}|${sp}|${wg[3]}`; return true; } }
   if (/^Creatures without flying can't attack$/.test(l0)) { w9().moat22 = true; return true; }
   { const nu = /^(.+?) don't untap during their controllers' untap steps$/.exec(l0); const sp = nu ? (/^(?:Plains|Islands|Swamps|Mountains|Forests)$/.test(nu[1]) ? nu[1].replace(/s$/, '').replace(/^Plain$/, 'Plains') : single16(nu[1].charAt(0).toLowerCase() + nu[1].slice(1))) : undefined; if (nu && sp) { w9().noUnt22 = sp; return true; } }
@@ -5065,6 +5068,7 @@ const HEADS16: [RegExp, (m: RegExpExecArray) => { events: TriggerEvent[]; filter
   [/^When (you cast|a player casts|an opponent casts) (?:a|an) (.+?) spell$/, (m) => (spec16Ok(m[2]) ? { events: ['cast'], filter: { whose: m[1] === 'you cast' ? 'you' : m[1] === 'a player casts' ? 'any' : 'opponent', w16: { spec: m[2] } } } : undefined)],
   [/^Whenever you attack while (.+)$/, (m) => { const g = cond18(m[1]); return g ? { events: ['youAttack16'], filter: { whose: 'you', w16: { gate18: g } } } : undefined; }],
   [/^Whenever (?:a|an) (.+?) you control becomes blocked$/, (m) => (spec16Ok(m[1]) ? { events: ['yourBlocked18'], filter: { whose: 'you', w16: { spec: m[1] } } } : undefined)],
+  [/^Whenever (?:a|an) ([A-Z][a-z]+|creature) becomes blocked$/, (m) => (spec16Ok(m[1]) ? { events: ['yourBlocked18'], filter: { whose: 'any', w16: { spec: m[1] } } } : undefined)],
   [/^When(?:ever)? (~|enchanted creature|equipped creature|a creature you control|a permanent you control|a creature|you or a permanent you control) becomes the target of a (spell or ability|spell)(?: (an opponent controls|you control))?( for the first time each turn)?$/, (m) => {
     const who = ({ '~': 'self', 'enchanted creature': 'ench', 'equipped creature': 'ench', 'a creature you control': 'yourCreature', 'a permanent you control': 'yourPerm', 'a creature': 'anyCreature', 'you or a permanent you control': 'youOrPerm' } as const)[m[1] as '~'];
     return { events: ['targeted18'], filter: { whose: 'any', w16: { who18: who, ...(m[3] && { by18: m[3] === 'you control' ? 'you' : 'opp' }), ...(m[2] === 'spell' && { spellOnly18: true }), ...(m[4] && { first18: true }) } } };
