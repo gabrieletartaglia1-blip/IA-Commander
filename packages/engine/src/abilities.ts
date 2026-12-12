@@ -2253,6 +2253,8 @@ export function scriptFor(card: Card): CardScript {
     { const ma = /^(All creatures|Creatures|Creatures your opponents control|Creatures you control|Other creatures you control|Creatures target opponent controls) (attack|block|attack or block) each combat if able\.?$/.exec(l); if (ma && !lineOk20(card, l)) { const l2 = `${ma[1] === 'Creatures' ? 'All creatures' : ma[1]} have "~ ${ma[2] === 'attack' ? 'attacks' : ma[2] === 'block' ? 'blocks' : 'attacks or blocks'} each combat if able."`; if (lineOk20(card, l2)) return [l2]; } }
     // Ondata 22: "Whenever X while ~ has a C counter on it, Y" = "Whenever X, if ~ has a C counter on it, Y".
     { const wh = /^((?:Whenever|When) [^,"]+?) while (~ has (?:a|an|one or more) [^,"]+? counters? on it), (.+)$/.exec(l); if (wh && !lineOk20(card, l)) { const l2 = `${wh[1]}, if ${wh[2]}, ${wh[3]}`; if (lineOk20(card, l2)) return [l2]; } }
+    // Ondata 22: trigger riflessivo "When you do, Y" ~ "If you do, Y"
+    if (/\bWhen you do, /.test(l) && !lineOk20(card, l)) { const l2 = l.replace(/\bWhen you do, /g, 'If you do, '); if (lineOk20(card, l2)) return [l2]; const l3 = l.replace(/([.]) When you do, /g, '$1 Then '); if (l3 !== l && lineOk20(card, l3)) return [l3]; }
     // Ondata 22: "Equip—<costo non di mana>" = "<costo>: Attach ~ to target creature you control. Activate only as a sorcery."
     { const eq = /^Equip—([^"]+?)\.?$/.exec(l); if (eq && !lineOk20(card, l)) { const l2 = `${eq[1]}: Attach ~ to target creature you control. Activate only as a sorcery.`; if (lineOk20(card, l2)) return [l2]; } }
     // Ondata 22: "Whenever X during your turn, Y" = "Whenever X, if it's your turn, Y".
@@ -6519,7 +6521,13 @@ function parse19b(s: string): Effect[] | undefined {
     return [C9('later20', { s: `${act}|${/combat/.test(m[3]) ? 'eoc' : 'end'}`, m: m[2] === '~' ? 1 : 2 })];
   }
   if (/^(?:It|That creature|~) gains haste(?: until your next turn)?$/.test(s)) return [C9('kwPerm20', { s: 'haste' })];
-  if ((m = /^~ fights (?:up to one )?target (.+)$/.exec(s))) {
+  // Ondata 22: "It/That creature/Enchanted creature fights [up to one] [other] target X"
+  if ((m = /^(?:Then )?(It|He|She|That creature|Enchanted creature|Equipped creature) fights (?:up to one )?(?:other |another )?target (.+)$/.exec(s))) {
+    const f = filterFrom(/^(?:other|another)\b/.test(s.split(' fights ')[1].replace(/^up to one /, '')) ? `another ${m[2]}` : m[2]);
+    if (f && /creature/.test(m[2])) return [C9('fight22', { target: f, m: /^(?:Enchanted|Equipped)/.test(m[1]) ? 1 : 2 })];
+  }
+  if ((m = /^~ fights (?:up to one )?((?:another|other) )?target (.+)$/.exec(s))) {
+    m = [m[0], m[1] ? `another ${m[2]}` : m[2]] as unknown as RegExpExecArray;
     const f = filterFrom(m[1]);
     if (f && /creature/.test(m[1])) return [C9('fight20', { target: f })];
   }
@@ -6665,7 +6673,7 @@ function parse19b(s: string): Effect[] | undefined {
     const r = parseEffectSentence(`Up to ${m[1]} target ${m[2]}`);
     if (r) return r;
   }
-  if ((m = /^Target (creature you control|[A-Z][a-z]+ you control) fights (another )?target (.+)$/.exec(s))) {
+  if ((m = /^(?:[Uu]p to one )?[Tt]arget ((?:[A-Z][a-z]+ )?creature you control|[A-Z][a-z]+ you control|blocking creature) fights (another )?target (.+)$/.exec(s))) {
     const f1 = filterFrom(m[1]);
     const f2 = filterFrom(m[2] ? `another ${m[3]}` : m[3]);
     if (f1 && f2) return [{ kind: 'pump', power: 0, toughness: 0, keywords: [], target: f1 }, { kind: 'fight', target: f2 }];
@@ -7257,6 +7265,8 @@ function parse19b(s: string): Effect[] | undefined {
   if ((m = /^~ deals (\d+) damage to them$/.exec(s))) return parseEffectSentence(`~ deals ${m[1]} damage to that player`);
   if ((m = new RegExp(`^Target (player|opponent) discards (${N}) cards? at random$`).exec(s))) return [C9('randDisc19', { n: num(m[2]), target: m[1] as 'player' | 'opponent' })];
   // Segnalini tolti.
+  // Ondata 22: "Remove a counter from target permanent" (tipo a scelta).
+  if ((m = /^Remove a counter from (~|target (?:creature|permanent|artifact|planeswalker))$/.exec(s))) return [C9('rmAny22', m[1] === '~' ? {} : { target: m[1].slice(7) as PermanentFilter })];
   if ((m = new RegExp(`^Remove (all|${N}) ([+-]1/[+-]1|[a-z]+) counters? from (~|enchanted creature|equipped creature|target (?:creature|permanent|artifact))$`).exec(s))) {
     const w = m[3] === '~' ? 'self' : m[3].startsWith('target') ? 'target' : 'host';
     const d = JSON.stringify({ k: m[2], n: m[1] === 'all' ? -1 : num(m[1]), w });

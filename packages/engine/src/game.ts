@@ -15874,6 +15874,11 @@ function resolveOpt19(state: GameState, player: PlayerId, c: Choice & { kind: 'o
     resolveEffects(state, player, src, inner, []);
     return true;
   }
+  if (c.why === 'rmAny22' && src) {
+    const x = findPerm(state, ids[0] ?? -1);
+    if (x) { const k = ctrKinds22(x)[picks[0] ?? 0]; if (k) rmCtr22(state, x, k, player); }
+    return true;
+  }
   if (c.why === 'pun22' && src) {
     pun22Pay(state, ids[0] ?? player, player, src, picks[0] === 1);
     return true;
@@ -17147,6 +17152,24 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       pickPerms11(state, player, source, 'tapAny22', cands, 'quali permanenti TAPpi?', 0, cands.length, ai);
       return true;
     }
+    case 'fight22': {
+      const a = e.m === 1 ? host16(state, source) : subj17(state, source, item, true);
+      const b = target?.kind === 'perm' ? findPerm(state, target.id) : undefined;
+      if (a && b && a !== b && isCreature(a.obj) && isCreature(b.obj)) {
+        log(state, `${nm(state, a.obj)} lotta con ${nm(state, b.obj)}.`, player);
+        dealDamage(state, a.obj, { kind: 'perm', id: b.obj.id }, power(a), hasKw(a.obj, 'deathtouch'));
+        dealDamage(state, b.obj, { kind: 'perm', id: a.obj.id }, power(b), hasKw(b.obj, 'deathtouch'));
+      }
+      return true;
+    }
+    case 'rmAny22': {
+      const x = target?.kind === 'perm' ? findPerm(state, target.id) : target ? undefined : findPerm(state, source.id);
+      if (!x) return true;
+      const ks = ctrKinds22(x);
+      if (ks.length === 1) rmCtr22(state, x, ks[0], player);
+      else if (ks.length > 1) askOpt10(state, player, source, { why: 'rmAny22', options: ks, min: 1, max: 1, ai: [0], ids: [x.obj.id] }, `quale segnalino togli da ${nm(state, x.obj)}?`);
+      return true;
+    }
     case 'retEx22': {
       const ids = [...EXW22];
       for (const id of ids) {
@@ -18211,4 +18234,22 @@ function count21(state: GameState, player: PlayerId, c: string): number {
   const o = state.stack.find((i) => i.source.id === id)?.source ?? state.players.flatMap((q) => [...q.graveyard, ...q.exile, ...q.hand]).find((y) => y.id === id);
   if (!o) return 0;
   return k === 'mv' ? cmcOf(o) : Math.max(0, pt(k === 'pow' ? o.card.power : o.card.toughness));
+}
+
+/** Ondata 22: tipi di segnalini presenti su un permanente. */
+function ctrKinds22(x: Permanent): string[] {
+  const ks: string[] = [];
+  if ((x.counters ?? 0) > 0) ks.push('+1/+1');
+  if ((x.counters ?? 0) < 0) ks.push('-1/-1');
+  if ((x.loyalty ?? 0) > 0) ks.push('loyalty');
+  for (const [k, v] of Object.entries(x.named ?? {})) if (v > 0) ks.push(k);
+  return ks;
+}
+
+function rmCtr22(state: GameState, x: Permanent, k: string, player: PlayerId) {
+  if (k === '+1/+1') x.counters = (x.counters ?? 0) - 1;
+  else if (k === '-1/-1') x.counters = (x.counters ?? 0) + 1;
+  else if (k === 'loyalty') x.loyalty = Math.max(0, (x.loyalty ?? 0) - 1);
+  else if (x.named?.[k]) x.named[k] -= 1;
+  log(state, `Tolto un segnalino ${k} da ${nm(state, x.obj)}.`, player);
 }
