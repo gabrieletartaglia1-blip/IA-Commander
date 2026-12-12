@@ -3017,6 +3017,8 @@ function parseEffect9(s: string): Effect[] | undefined {
   if (/^Draw a card\. Scry 2$/.test(s)) return [{ kind: 'draw', n: 1 }, { kind: 'scry', n: 2 }];
   if ((m = /^Draw (two|three) cards and create a Treasure token$/.exec(s))) return [{ kind: 'draw', n: num(m[1]) }, { kind: 'treasure', n: 1 }];
   if (/^Create a token that's a copy of target creature(?: you control)?$/.test(s)) return [C9('copyToken', { target: /you control/.test(s) ? 'creature you control' : 'creature' })];
+  { const ct = /^Create a token that's a copy of target ([a-z][a-z ,]*?)$/.exec(s); const f = ct && !/\bcard\b/.test(ct[1]) ? filterFrom(ct[1].replace(/^token\b/, 'permanent token')) : undefined; if (f) return [C9('copyToken', { target: f })]; }
+  { const wh = /^Discard (?:all the cards in your hand|your hand), then draw that many cards plus (one|two|three|\d+)$/.exec(s); if (wh) return [C9('wheelSelf17', { n: /^\d/.test(wh[1]) ? Number(wh[1]) : ['', 'one', 'two', 'three'].indexOf(wh[1]) })]; }
   if (/^For each token you control, create a token that's a copy of that permanent$/.test(s)) return [C9('secondHarvest')];
   if (/^Return target spell to its owner's hand$/.test(s)) return [C9('bounceSpell', { target: 'spell' })];
   if (/^Return target spell or nonland permanent an opponent controls to its owner's hand$/.test(s)) return [C9('bounceSpellOrPerm', { target: 'spell' })];
@@ -5152,6 +5154,8 @@ const HEADS16: [RegExp, (m: RegExpExecArray) => { events: TriggerEvent[]; filter
   [/^Whenever you cycle or discard (?:a|another) card$/, () => ({ events: ['discard16'], filter: { whose: 'you', w16: {} } })],
   [/^Whenever you discard (?:a|one or more) cards?$/, () => ({ events: ['discard16'], filter: { whose: 'you', w16: {} } })],
   [/^Whenever an opponent discards a card$/, () => ({ events: ['discard16'], filter: { whose: 'opponent', w16: {} } })],
+  [/^Whenever (you|an opponent|a player) discards? (?:a|an|one or more) (.+?) cards?$/, (m) => (spec16Ok(m[2]) ? { events: ['discard16'], filter: { whose: m[1] === 'you' ? 'you' : m[1] === 'a player' ? 'any' : 'opponent', w16: { spec: m[2] } } } : undefined)],
+  [/^Whenever one or more players discard one or more cards$/, () => ({ events: ['discard16'], filter: { whose: 'any', w16: {} } })],
   [/^Whenever a player discards a card$/, () => ({ events: ['discard16'], filter: { whose: 'any', w16: {} } })],
   [/^Whenever you cycle a card$/, () => ({ events: ['cycleAny16'], filter: { whose: 'you', w16: {} } })],
   [/^Whenever a player cycles a card$/, () => ({ events: ['cycleAny16'], filter: { whose: 'any', w16: {} } })],
@@ -6912,6 +6916,7 @@ function parse19b(s: string): Effect[] | undefined {
   { const bd = /^(?:~|It) deals (\d+) damage to each creature blocking it$/.exec(s); if (bd) return [C9('blkGrp22', { n: Number(bd[1]), s: 'dmg' })]; }
   // Ondata 22: segnalini radiazione.
   { const rd = /^(Target player|Target opponent|Each player|Each opponent|You|Defending player|That player|They) gets? (a|an|one|two|three|four|five|six|\d+) rad counters?$/.exec(s); if (rd) { const n = /^\d/.test(rd[2]) ? Number(rd[2]) : ['a', 'one', 'two', 'three', 'four', 'five', 'six'].indexOf(rd[2]) || 1; const w = { 'Target player': 'tgt', 'Target opponent': 'tgt', 'Each player': 'each', 'Each opponent': 'opp', You: 'you', 'Defending player': 'def', 'That player': 'that', They: 'that' }[rd[1]]!; return [C9('rad22', { n, s: w, ...(w === 'tgt' && { target: rd[1] === 'Target opponent' ? 'opponent' : 'player' }) })]; } }
+  if (/^Suspect (?:enchanted|equipped) creature$/.test(s)) return [C9('suspect21', { m: 7 })];
   if (/^You may choose new targets for the cop(?:y|ies)$/.test(s)) return [C9('none20')];
   if ((m = /^(Target creature(?: you control| an opponent controls| you don't control)?|~|That creature) loses all abilities until end of turn$/.exec(s))) return [C9('blank22', m[1] === '~' ? { m: 1 } : m[1] === 'That creature' ? { m: 2 } : { target: (m[1].replace(/^Target /, '') as PermanentFilter) })];
   // Ondata 22: "Until end of turn, X" e i predicati multipli ("gets +1/+1 for each … and gains trample until end of turn").

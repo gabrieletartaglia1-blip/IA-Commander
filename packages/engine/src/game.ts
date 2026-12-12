@@ -13444,7 +13444,7 @@ function resolveC17(state: GameState, player: PlayerId, source: CardObject, e: E
     case 'wheelSelf17': {
       const k = p.hand.length;
       for (const o of [...p.hand]) discardObj(state, player, o);
-      drawCards(state, player, k);
+      drawCards(state, player, k + (e.n ?? 0));
       return true;
     }
     case 'dig17': {
@@ -16327,7 +16327,7 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       return true;
     }
     case 'suspect21': {
-      const x = target?.kind === 'perm' ? findPerm(state, target.id) : subj17(state, source, item, false);
+      const x = target?.kind === 'perm' ? findPerm(state, target.id) : e.m === 7 ? host16(state, source) : subj17(state, source, item, false);
       if (!x) return true;
       bag(x).susp21 = true;
       x.permKw = [...(x.permKw ?? []), 'menace'];
