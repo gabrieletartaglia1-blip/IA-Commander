@@ -5361,6 +5361,8 @@ export function parseEffect16(s0: string): Effect[] | undefined {
   if (/^Regenerate (?:enchanted|equipped) creature$/.test(s)) return [C9('regenAtt16')];
   if (/^Regenerate (?:it|that creature)$/.test(s)) return [C9('regenSame16')];
   if ((m = /^Put target (.+) on (top|the bottom) of its owner's library$/.exec(s)) && (f = tf16(m[1]))) return [C9('tuck16', { target: f, s: m[2] === 'top' ? 'top' : 'bottom' })];
+  if ((m = /^Target (.+?)'s owner shuffles it into their library$/.exec(s)) && (f = tf16(m[1]))) return [C9('tuck16', { target: f, s: 'shuf' })];
+  if (/^(?:Its|That (?:creature|permanent|artifact|enchantment)'s|Enchanted creature's|~'s) owner shuffles it into their library$/.test(s)) return [C9('subj17', { s: 'shuf', m: 1 })];
   if ((m = /^Put target (.+) into its owner's library second from the top$/.exec(s)) && (f = tf16(m[1]))) return [C9('tuck16', { target: f, s: 'second' })];
   if ((m = /^Target (.+?) can't (block|attack|attack or block) this turn$/.exec(s)) && (f = tf16(m[1]))) return [C9('restrict16', { target: f, s: m[2] })];
   if ((m = /^Target (.+?) attacks this turn if able$/.exec(s)) && (f = tf16(m[1]))) return [C9('restrict16', { target: f, s: 'mustAttack' })];
@@ -6231,6 +6233,8 @@ export function cnt19(c0: string): { c: string; mul: number; plus: number } | un
   if (/^the number of basic land types? among lands you control$/.test(c)) return { c: 'dom21', mul, plus };
   if (/^the number of creatures in your party$/.test(c)) return { c: 'party21', mul, plus };
   if (/^the number of colors among permanents you control$/.test(c)) return { c: 'cols21', mul, plus };
+  // Ondata 22: "other attacking X" senza controllore: attaccano solo i permanenti del giocatore attivo.
+  if (/^(?:the number of )?(?:other )?attacking [A-Za-z ]+?s?$/.test(c) && !/\bcontrols?\b/.test(c) && c !== 'the number of attacking creatures') { const k = count17(`${c} you control`); if (k) return { c: k, mul, plus }; }
   if (c === 'the number of attacking creatures') return { c: 'atk20|attacking', mul, plus };
   if (c === "~'s toughness") return { c: 'selfTgh19', mul, plus };
   if (/^(?:the number of )?creatures? that died this turn$/.test(c)) return { c: 'died20', mul, plus };
@@ -6856,6 +6860,10 @@ function parse19b(s: string): Effect[] | undefined {
     if (k && inner?.length) return [C9('if19', { s: JSON.stringify({ s: `not22:${k}`, k: inner.length }) }), ...inner]; } }
   // Ondata 22: "Draw a card if you control a Zombie" = "If you control a Zombie, draw a card".
   { const xi = /^((?:Then )?[A-Z][^,"]+?) if ([^,"]+)$/.exec(s); if (xi && !/\bif\b/.test(xi[1]) && !/^(?:Then )?(?:Counter target|You may)/.test(xi[1]) && cond18(xi[2])) { const body = xi[1].replace(/^Then /, ''); const r = parseEffectSentence(`If ${xi[2]}, ${body.charAt(0).toLowerCase()}${body.slice(1)}`); if (r) return r; } }
+  // Ondata 22: "Then <frase>" come frase autonoma.
+  { const th = /^Then ([a-z~].+)$/.exec(s); if (th && !/^Then you may /.test(s)) { const r = parseEffectSentence(`${th[1].charAt(0).toUpperCase()}${th[1].slice(1)}`); if (r?.length) return r; } }
+  if (/^[Rr]eturn (?:those cards|the exiled cards) to the battlefield under (?:their owner's|their owners'|its owner's) control$/.test(s)) return [C9('retEx22', { s: 'now' })];
+  if (/^(?:[Rr]eturn (?:those cards|the exiled cards) to the battlefield under (?:their owner's|their owners'|its owner's) control at the beginning of the next end step|At the beginning of the next end step, return (?:those cards|the exiled cards) to the battlefield under (?:their owner's|their owners'|its owner's) control)$/.test(s)) return [C9('retEx22', { s: 'end' })];
   if (/^You may choose new targets for the cop(?:y|ies)$/.test(s)) return [C9('none20')];
   if ((m = /^(Target creature(?: you control| an opponent controls| you don't control)?|~|That creature) loses all abilities until end of turn$/.exec(s))) return [C9('blank22', m[1] === '~' ? { m: 1 } : m[1] === 'That creature' ? { m: 2 } : { target: (m[1].replace(/^Target /, '') as PermanentFilter) })];
   // Ondata 22: "Until end of turn, X" e i predicati multipli ("gets +1/+1 for each … and gains trample until end of turn").

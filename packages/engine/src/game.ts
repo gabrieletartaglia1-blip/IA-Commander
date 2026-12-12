@@ -1349,6 +1349,7 @@ function resolveTop(state: GameState, player: PlayerId, targets: TargetRef[] | u
   const obj = item.source;
   LIFE18 = state.players.map((q) => q.life);
   LASTZ22 = undefined;
+  EXW22 = [];
   ITEM21 = item.kind === 'trigger' && targets?.length ? { ...item, targets } : item;
   if (item.kind === 'trigger' && targets?.length) {
     crime18(state, player, targets);
@@ -4661,6 +4662,7 @@ function removePermanent(state: GameState, perm: Permanent, to: 'graveyard' | 'e
   if (perm.unearthed || (perm.obj.disturbed && to === 'graveyard')) to = 'exile';
   perm.obj.disturbed = undefined;
   state.battlefield.splice(i, 1);
+  if (to === 'exile' && !perm.obj.token) EXW22.push(perm.obj.id);
   // Modulare: i segnalini passano a una tua creatura artefatto.
   if (to === 'graveyard' && scriptFor(perm.obj.card).statics.modular && (perm.counters ?? 0) > 0) {
     const heir = creaturesOf(state, perm.controller).filter((c) => isType(c.obj, 'Artifact')).sort((a, b) => permValue0(b) - permValue0(a))[0];
@@ -7337,6 +7339,8 @@ function impulse10(state: GameState, player: PlayerId, cards: CardObject[], free
 
 /** Ondata 22: l'ultima carta macinata o esiliata dalla cima ("You may play that card this turn"). */
 let LASTZ22: number | undefined;
+/** Ondata 22: carte esiliate dal campo durante la risoluzione corrente ("those cards"). */
+let EXW22: number[] = [];
 
 /** Ondata 17/18: una carta esiliata è ancora giocabile? ("until the end of your next turn"). */
 function impOk17(state: GameState, x: { player: PlayerId; turn: number; next17?: boolean; exp17?: number }): boolean {
@@ -12902,6 +12906,7 @@ function resolveC16(state: GameState, player: PlayerId, source: CardObject, e: E
         if (e.s === 'top') owner.library.unshift(x.obj);
         else if (e.s === 'second') owner.library.splice(Math.min(1, owner.library.length), 0, x.obj);
         else owner.library.push(x.obj);
+        if (e.s === 'shuf') shuffle16(state, owner.library);
         log(state, `${x.obj.card.name} finisce ${e.s === 'top' ? 'in cima al' : 'in fondo al'} grimorio.`, player);
       }
       return true;
@@ -13456,6 +13461,7 @@ function resolveC17(state: GameState, player: PlayerId, source: CardObject, e: E
       else if (act === 'untap') x.tapped = false;
       else if (act === 'sac') sacrifice(state, x);
       else if (act === 'bounce') removePermanent(state, x, 'hand');
+      else if (act === 'shuf') { const ow = state.players[x.obj.owner]; removePermanent(state, x, 'hand'); const i = ow.hand.indexOf(x.obj); if (i >= 0) { ow.hand.splice(i, 1); ow.library.push(x.obj); shuffle16(state, ow.library); log(state, `${x.obj.card.name} viene mescolato nel grimorio del proprietario.`, player); } }
       else if (act === 'damage') dealDamage(state, source, { kind: 'perm', id: x.obj.id }, e.n ?? 1);
       else if (act === 'pump') {
         addTemp(x, e.n ?? 0, e.m ?? 0);
@@ -17009,6 +17015,19 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       const b = bag(me.obj);
       const cur = ((b.redir22 as unknown as { n: number; to: number; turn: number }[] | undefined) ?? []).filter((r) => r.turn === state.turn);
       b.redir22 = [...cur, { n: e.n ?? 1, to: target.id, turn: state.turn }] as never;
+      return true;
+    }
+    case 'retEx22': {
+      const ids = [...EXW22];
+      for (const id of ids) {
+        const owner = state.players.find((q) => q.exile.some((o) => o.id === id));
+        const o = owner?.exile.find((x) => x.id === id);
+        if (!owner || !o) continue;
+        if (e.s === 'end') { (st11(state).ret17 ??= []).push({ id, ctl: -1, turn: state.turn, step: state.step }); continue; }
+        owner.exile.splice(owner.exile.indexOf(o), 1);
+        enterBattlefield(state, o, owner.id);
+        log(state, `${o.card.name} torna sul campo.`, player);
+      }
       return true;
     }
     case 'pun22': {

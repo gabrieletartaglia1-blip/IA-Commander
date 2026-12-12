@@ -4116,5 +4116,21 @@ describe('ondata 19', () => {
     refreshAttachments(g6);
     expect(power(findPerm(g6, host.id)!)).toBe(1);
     expect(hasKw(findPerm(g6, host.id)!.obj, 'flying')).toBe(false);
+    // "Exile ... then return those cards to the battlefield" e "Its owner shuffles it into their library".
+    const g7 = emptyGame();
+    const b7 = onField(g7, c('Grizzly Bears'), 0);
+    const dsp = sp(g7, "Exile each creature you control. Return those cards to the battlefield under their owner's control.", 'Instant');
+    expect(scriptFor(dsp.card).unsupported).toEqual([]);
+    g7.players[0].hand.push(dsp);
+    perform(g7, 0, { type: 'cast', card: dsp.id });
+    resolveAll(g7);
+    expect(g7.battlefield.some((x) => x.obj.id === b7.id)).toBe(true);
+    expect(g7.players[0].exile.some((o) => o.id === b7.id)).toBe(false);
+    const sh = sp(g7, "Target creature's owner shuffles it into their library.", 'Instant');
+    expect(scriptFor(sh.card).unsupported).toEqual([]);
+    g7.players[0].hand.push(sh);
+    perform(g7, 0, { type: 'cast', card: sh.id, targets: [{ kind: 'perm', id: b7.id }] });
+    resolveAll(g7);
+    expect(g7.players[0].library.some((o) => o.id === b7.id)).toBe(true);
   });
 });
