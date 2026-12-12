@@ -6850,6 +6850,10 @@ function parse19b(s: string): Effect[] | undefined {
   if (/^Its owner gains (\d+|X) life$/.test(s)) return parseEffectSentence(s.replace('Its owner', 'Its controller'));
   if (/^(?:Target|An) opponent gains control of it$/.test(s)) return parseEffectSentence('Target opponent gains control of ~');
   if ((m = /^The next (\d+) damage that would be dealt to ~ this turn is dealt to target (creature you control|creature) instead$/.exec(s))) return [C9('redir22', { n: Number(m[1]), target: m[2] as PermanentFilter })];
+  // Ondata 22: "Discard a card unless you attacked this turn" = se la condizione manca.
+  { const xu = /^((?:Then )?[A-Z][^,"]+?) unless ([^,"]+)$/.exec(s); if (xu && !/\b(?:unless|if)\b/.test(xu[1]) && !/^(?:you|they|that player|its controller|any player|a player|an opponent) (?:pay|pays|discard|discards|sacrifice|sacrifices|exile|exiles|return|returns|tap|taps|remove|removes|put|puts|reveal|reveals)\b/.test(xu[2])) {
+    const k = cond18(xu[2]); const body = xu[1].replace(/^Then /, ''); const inner = k && !k.includes('¦') ? parseEffectSentence(`${body.charAt(0).toUpperCase()}${body.slice(1)}`) : undefined;
+    if (k && inner?.length) return [C9('if19', { s: JSON.stringify({ s: `not22:${k}`, k: inner.length }) }), ...inner]; } }
   // Ondata 22: "Draw a card if you control a Zombie" = "If you control a Zombie, draw a card".
   { const xi = /^((?:Then )?[A-Z][^,"]+?) if ([^,"]+)$/.exec(s); if (xi && !/\bif\b/.test(xi[1]) && !/^(?:Then )?(?:Counter target|You may)/.test(xi[1]) && cond18(xi[2])) { const body = xi[1].replace(/^Then /, ''); const r = parseEffectSentence(`If ${xi[2]}, ${body.charAt(0).toLowerCase()}${body.slice(1)}`); if (r) return r; } }
   if (/^You may choose new targets for the cop(?:y|ies)$/.test(s)) return [C9('none20')];
