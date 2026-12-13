@@ -2790,6 +2790,7 @@ function castSpell(state: GameState, player: PlayerId, obj: CardObject, targets:
   const bargainVictim = ch.bargain !== undefined && s0.bargain ? bargainCandidates(state, player, obj).find((c) => c.obj.id === ch.bargain) : undefined;
   if (ch.bargain !== undefined && !bargainVictim) throw new IllegalAction('Patteggiare: scegli un tuo artefatto, incantesimo o pedina.');
   const sunColors = s0.statics.sunburst ? colorsInPlan(state, player, plan) : 0;
+  bag(obj).sc23 = spentColors23(state, player, plan, costOf(state, obj, { x: s0.xLife ? 0 : x, kicked, buyback, evoke, dash, entwine, bestow, warp, blitz, offspring, alt10, addCost11: ch.addCost11, kicks11: ch.kicks11, ...(mode !== undefined && { mode }) }));
   bag(obj).spent21 = costValue(costOf(state, obj, { x: s0.xLife ? 0 : x, kicked, buyback, evoke, dash, entwine, bestow, warp, blitz, offspring, alt10, addCost11: ch.addCost11, kicks11: ch.kicks11, ...(mode !== undefined && { mode }) }));
   obj.bestowed = bestow || undefined;
   let escapeExile: CardObject[] = [];
@@ -5240,6 +5241,21 @@ export function casualtyCandidates(state: GameState, player: PlayerId, obj: Card
 }
 
 /** Bagliore: quanti colori diversi di mana paga questo piano (al meglio). */
+/** Ondata 23: i colori del mana speso per lanciare una magia (per "If {R} was spent to cast ~"). */
+function spentColors23(state: GameState, player: PlayerId, plan: PaymentPlan, cost: ReturnType<typeof costOf>): string {
+  const pool = state.players[player].manaPool;
+  const got: string[] = plan.pool.map((i) => String(pool[i]));
+  const multi: string[][] = [];
+  for (const perm of plan.tap) { const o = manaChoices(state, player, perm).map(String); if (o.length === 1) got.push(o[0]); else if (o.length) multi.push(o); }
+  const have = [...got];
+  for (const pip of cost.pips.map((p) => p.map(String))) {
+    const i = have.findIndex((c) => pip.includes(c));
+    if (i >= 0) { have.splice(i, 1); continue; }
+    const j = multi.findIndex((o) => o.some((c) => pip.includes(c)));
+    if (j >= 0) { got.push(multi[j].find((c) => pip.includes(c))!); multi.splice(j, 1); }
+  }
+  return got.join('');
+}
 function colorsInPlan(state: GameState, player: PlayerId, plan: PaymentPlan): number {
   const got = new Set<string>();
   const pool = state.players[player].manaPool;
@@ -14923,6 +14939,7 @@ function gate18(state: GameState, player: PlayerId, g: string, perm?: { obj: Car
     case 'fullParty22': return partySize14(state, player) >= 4;
     case 'nlEnt23': { const b = state.players[player].x11?.nlE23 as { t: number; n: number } | undefined; return !!b && b.t === state.turn && b.n >= Number(a); }
     case 'gyL23': return state.players[player].x11?.gyL23 === state.turn;
+    case 'sc23': { const o = perm?.obj; const sc = String(o?.x11?.sc23 ?? ''); return !!o?.x11?.cast && sc.split('').filter((c) => c === a).length >= Number(b); }
     case 'lsN23': {
       const got = (pid: PlayerId) => { const v = st11(state)[`lsN23:${pid}`] as { t: number; n: number } | undefined; return v?.t === state.turn ? v.n : 0; };
       const N = Number(a);
@@ -16218,6 +16235,7 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
         if (d.pre) bag(x.obj).tl = x.obj.token ? `Token ${d.pre} Creature — ${x.obj.card.name.replace(/ \(pedina\)$/, '')}` : typeLine(x.obj).replace(/^Token Creature/, `Token ${d.pre} Creature`);
         if (d.dec) bag(x.obj).decayed19 = true;
         if (typeof d.nm === 'string') x.obj.card = { ...x.obj.card, name: `${d.nm} (pedina)` };
+        if (typeof d.hy === 'string') { const plain = d.hy.replace('-', ''); x.obj.card = { ...x.obj.card, name: x.obj.card.name.replace(plain, d.hy) }; bag(x.obj).tl = (x.obj.x11?.tl ? String(x.obj.x11.tl) : typeLine(x.obj)).replace(plain, d.hy); }
       }
       if (d.atk && xs.length) {
         for (const x of xs) x.tapped = true;

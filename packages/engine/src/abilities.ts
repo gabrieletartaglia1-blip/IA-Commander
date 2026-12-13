@@ -4418,6 +4418,7 @@ function handleLine12(script: CardScript, l0: string, isSpell: boolean): boolean
   if ((m = new RegExp(`^~ enters(?: the battlefield)? tapped (?:and )?with ${NUM} charge counters? on it$`).exec(l0))) { script.entersTapped = true; return F('charge', N12(m[1])); }
   if (/^(?:Converge — )?~ enters with a \+1\/\+1 counter on it for each color of mana spent to cast it$/.test(l0) && !isSpell) { script.statics.sunburst = true; return true; }
   if ((m = new RegExp(`^(?:Raid — )?~ enters with ${NUM} \\+1/\\+1 counters? on it if you attacked this turn$`).exec(l0)) && !isSpell) return F('raid18', N12(m[1]));
+  { const ie = new RegExp(`^If ([^,]+), ~ enters with ${NUM} (?:additional )?\\+1/\\+1 counters? on it$`).exec(l0); if (ie && !isSpell && cond18(ie[1])) return F('ewc18', `${String(script.x11?.ewc18 ?? '')};${N12(ie[2])}|${cond18(ie[1])}`); }
   if ((m = new RegExp(`^(?:[A-Z][a-z]+ — )?~ enters with ${NUM} \\+1/\\+1 counters? on it if (.+)$`).exec(l0)) && !isSpell && cond18(m[2])) return F('ewc18', `${String(script.x11?.ewc18 ?? '')};${N12(m[1])}|${cond18(m[2])}`);
   if ((m = /^~ can't be blocked by creatures with power (\d+) or greater$/.exec(l0))) return F('evadePowerMin', Number(m[1]));
   if (/^Creatures with power less than ~'s power can't block it$/.test(l0)) return F('evadeLessPower');
@@ -6277,6 +6278,8 @@ function cond22(c: string): string | undefined {
     // Ondata 23: condizioni con conteggi di questo turno.
     { const ne = /^(\w+) or more nonland permanents entered the battlefield under your control this turn$/.exec(c); if (ne && n18(ne[1])) return `nlEnt23:${n18(ne[1])}`; }
     if (/^a card left your graveyard this turn$/.test(c)) return 'gyL23';
+    { const sc = /^\{([WUBRGC])\} was spent to cast (?:~|it|this spell|that spell)$/.exec(c); if (sc) return `sc23:${sc[1]}:1`; }
+    { const sc = /^at least (\w+) (white|blue|black|red|green) mana was spent to cast (?:~|it|this spell)$/.exec(c); if (sc && n18(sc[1])) return `sc23:${({ white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' } as Record<string, string>)[sc[2]]}:${n18(sc[1])}`; }
     { const lw = /^(a player|an opponent|you|each opponent|that player) lost (\w+) or more life this turn$/.exec(c); if (lw && n18(lw[2])) return `lsN23:${n18(lw[2])}:${lw[1] === 'you' ? 'y' : lw[1] === 'a player' ? 'a' : lw[1] === 'each opponent' ? 'e' : lw[1] === 'that player' ? 't' : 'o'}`; }
     if (/^(?:you lost life last turn|you've lost life last turn)$/.test(c)) return 'llLast23';
     if (/^(?:~|it) dealt damage to an opponent this turn$/.test(c)) return 'dOpp23';
@@ -7446,7 +7449,9 @@ function parse19b(s: string): Effect[] | undefined {
     t = t.replace(/ named ([A-Z][\w',-]*(?: [A-Z][\w',-]*)*)(?= with|$)/, (_x, n: string) => ((o.nm = n), ''));
     t = t.replace(/ enchantment (creature tokens?)\b/, (_x, c: string) => ((o.pre = 'Enchantment'), ` ${c}`));
     t = t.replace(/ artifact (creature tokens?)\b/, (_x, c: string) => ((o.pre = 'Artifact'), ` ${c}`));
-    if (t !== s && (o.atk || o.dec || o.pre || o.nm)) {
+    t = t.replace(/ land (creature tokens?)\b/, (_x, c: string) => ((o.pre = 'Land'), ` ${c}`));
+    t = t.replace(/\b([A-Z][a-z]+)-([A-Z][a-z]+)(?= [a-z])/, (x, a: string, b: string) => ((o.hy = x), `${a}${b}`));
+    if (t !== s && (o.atk || o.dec || o.pre || o.nm || o.hy)) {
       const r = parseEffectSentence(t);
       if (r?.length === 1 && (r[0].kind === 'token' || (r[0].kind === 'c9' && r[0].id === 'tappedTok16'))) return [C9('tok19', { s: JSON.stringify(o), inner: r })];
     }
