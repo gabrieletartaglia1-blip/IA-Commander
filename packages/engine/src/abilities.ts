@@ -1321,6 +1321,8 @@ export function parseEffectSentence(sentence: string): Effect[] | undefined {
       }
       // Ondata 22: "gain 3 life / deals 2 damage for each …" = X moltiplicato.
       if (t === before && c) { const nm = /\b(?:gains?|loses?) (\d+) life\b|\bdeals (\d+) damage\b/.exec(t); const k = nm ? Number(nm[1] ?? nm[2]) : 0; if (k > 1) { t = t.replace(nm![0], nm![0].replace(String(k), 'X')); c.mul *= k; c.plus *= k; } }
+      // Ondata 23: "+2/+2 for each …", "+3/+0 for each …".
+      if (t === before && c) { const pm = /([+-])(\d+)\/([+-])(\d+)\b(?! counter)/.exec(t); const a = pm ? Number(pm[2]) : 0, b = pm ? Number(pm[4]) : 0; const k = Math.max(a, b); if (pm && k > 1 && (a === k || a === 0) && (b === k || b === 0)) { t = t.replace(pm[0], `${pm[1]}${a ? 'X' : '0'}/${pm[3]}${b ? 'X' : '0'}`); c.mul *= k; c.plus *= k; } }
       if (c && t !== before) {
         const r = parseEffectSentence(`${t}, where X is FE20`);
         if (r?.length) {
@@ -2097,7 +2099,7 @@ function parseEffects0(text: string): Effect[] | undefined {
     }
     // Ondata 20: "You may X. If you do, Y": Y solo se hai fatto X.
     // Ondata 22: "A. If COND, B instead." (B al posto di A se la condizione vale).
-    const ins = /^If (.+?), (.+?) instead\.?$/.exec(s.replace(/^If ([^,]+), instead (.+?)\.?$/, 'If $1, $2 instead.'));
+    const ins = /^If (.+?), (.+?) instead\.?$/.exec(s.replace(/^If ([^,]+), instead (.+?)\.?$/, 'If $1, $2 instead.').replace(/^(?!If )([^,]+?) instead if ([^,]+?)\.?$/, 'If $2, $1 instead.'));
     if (ins && out.length && grpStart22 < out.length && !/^you do|^you don't|^they do|^it was kicked|^~ was kicked/.test(ins[1])) {
       const cd = cond18(ins[1]);
       const A = out.slice(grpStart22);
@@ -5850,7 +5852,9 @@ export function parseEffect17(s: string): Effect[] | undefined {
   if ((m = /^(?:~|It) deals (\d+|X) damage to each (.+)$/.exec(s))) {
     const parts: string[] = [];
     let ok = true;
-    for (const p0 of m[2].split(/,? and each |, each /)) {
+    // Ondata 23: "each opponent and each creature and planeswalker they control".
+    const m2 = m[2].replace(/^opponent and each (.+?) they control$/, 'opponent and each $1 your opponents control').replace(/(^|each )(creature|planeswalker|artifact|enchantment) and (planeswalker|battle|creature) ((?:you|your opponents|that player|an opponent) (?:don't )?controls?)$/, '$1$2 $4 and each $3 $4');
+    for (const p0 of m2.split(/,? and each |, each /)) {
       const p1 = p0.replace(/^each /, '');
       if (p1 === 'player') parts.push('player');
       else if (p1 === 'opponent') parts.push('opponent');
@@ -5860,7 +5864,7 @@ export function parseEffect17(s: string): Effect[] | undefined {
         else ok = false;
       }
     }
-    if (ok && parts.length > 1) return [C9('dmgMass18', { s: JSON.stringify({ n: m[1] === 'X' ? -1 : Number(m[1]), parts }), ...(m[1] === 'X' && { n: X_N }) })];
+    if (ok && parts.length >= (m2 === m[2] ? 2 : 1)) return [C9('dmgMass18', { s: JSON.stringify({ n: m[1] === 'X' ? -1 : Number(m[1]), parts }), ...(m[1] === 'X' && { n: X_N }) })];
   }
   if ((m = /^(Regenerate|Tap|Untap) (?:each|all) (.+)$/.exec(s))) {
     const sp = single16(m[2]);
@@ -6829,13 +6833,18 @@ function parse19b(s: string): Effect[] | undefined {
     }
     return [C9('ctr20', { n, s: m[2], m: m[3] === 'that creature' ? 2 : 1 })];
   }
-  if ((m = /^(~|It) deals (\d+|X) damage to target (player|opponent|player or planeswalker|opponent or planeswalker) and each creature (?:that player|that player or that planeswalker's controller|that opponent|they) controls$/.exec(s))) {
+  if ((m = /^(~|It) deals (\d+|X) damage to target (player|opponent|player or planeswalker|opponent or planeswalker) and each creature( and planeswalker)? (?:that player|that player or that planeswalker's controller|that opponent|they) controls?$/.exec(s))) {
     const a2 = parseEffectSentence(`${m[1]} deals ${m[2]} damage to target ${m[3]}`);
-    if (a2?.length === 1) return [...a2, C9('dmgEachCrP20', { n: m[2] === 'X' ? X_N : Number(m[2]) })];
+    if (a2?.length === 1) return [...a2, C9('dmgEachCrP20', { n: m[2] === 'X' ? X_N : Number(m[2]), ...(m[4] && { m: 1 }) })];
   }
   if ((m = /^(~|It) deals (\d+|X) damage to target (player|opponent|player or planeswalker|opponent or planeswalker) and (\d+|X) damage to each creature (?:that player|that player or that planeswalker's controller|that opponent|that opponent or that planeswalker's controller) controls$/.exec(s))) {
     const a2 = parseEffectSentence(`${m[1]} deals ${m[2]} damage to target ${m[3]}`);
     if (a2?.length === 1) return [...a2, C9('dmgEachCrP20', { n: m[4] === 'X' ? X_N : Number(m[4]) })];
+  }
+  // Ondata 23: "… to target creature and each other creature with the same name as that creature / that shares a color with it".
+  if ((m = /^(~|It) deals (\d+|X) damage to target (creature|creature or planeswalker) and each other creature (with the same name as that creature|that shares a color with it)$/.exec(s))) {
+    const a2 = parseEffectSentence(`${m[1]} deals ${m[2]} damage to target ${m[3]}`);
+    if (a2?.length === 1) return [...a2, C9('dmgShare23', { n: m[2] === 'X' ? X_N : Number(m[2]), s: m[4].startsWith('with') ? 'name' : 'color' })];
   }
   // "~ deals 3 damage to target creature and 2 damage to that creature's controller" = due frasi.
   if ((m = /^(~|It) deals (\d+|X) damage to (.+?) and (\d+|X) damage to (.+)$/.exec(s)) && !/ and /.test(m[3])) {
@@ -7235,6 +7244,11 @@ function parse19b(s: string): Effect[] | undefined {
     const body = wx ? wx[1] : m[1];
     const r = parseEffectSentence(`${cap(body)} until end of turn${wx ? wx[2] : ''}`);
     if (r) return r;
+    // Ondata 23: forme gestite solo a livello di testo ("It has base power and toughness 5/5 until end of turn").
+    if (!/[.]/.test(body) && !/^(?:whenever|when|at the beginning|if)\b/i.test(body)) {
+      const r2 = parseEffects(`${cap(body)} until end of turn${wx ? wx[2] : ''}.`);
+      if (r2?.length) return r2;
+    }
   }
   if ((m = /^(Target creature(?: you control| an opponent controls| you don't control)?|~|Creatures you control|Enchanted creature|Equipped creature|That creature|It) ((?:gets|gains|has|loses|becomes|can't) .+?) until end of turn(, where X is .+)?$/.exec(s))) {
     const parts = m[2].split(/,? and (?=(?:gets|gains|has|loses|becomes|can't)\b)|, (?=(?:gets|gains|has|loses|becomes|can't)\b)/);
@@ -7651,9 +7665,12 @@ function dig20(s0: string): Effect[] | undefined {
   const last = parts[parts.length - 1];
   const rm = /^(?:Then )?(?:[Pp]ut the (?:rest|other|others|remaining cards) (on the bottom of your library(?: in (?:a random|any) order)?|on the bottom in (?:a random|any) order|into your graveyard|into your hand)|Exile the rest)$/.exec(last);
   if (rm) { rest = rm[1] ? (rm[1] === 'into your hand' ? 'hand' : rm[1].startsWith('into') ? 'grave' : 'bottom') : 'exile'; parts.pop(); }
+  // Ondata 23: "Put one of them into your graveyard." (le altre restano in cima).
+  else if (parts.length === 1 && /^[Pp]ut (?:one|two|a) (?:of (?:them|those cards) )?into your (?:graveyard|hand)$/.test(parts[0])) rest = 'top';
+  if (parts.length === 1) parts[0] = parts[0].replace(/^([Pp]ut|You may put) (one|two|three|a) (into|onto)/, '$1 $2 of them $3');
   if (parts.length !== 1 || !rest) return undefined;
   const Q = '(a|an|one|two|three|four|five|up to (?:one|two|three|four|five|\\d+)|any number of)';
-  const DEST = '(into your hand|onto the battlefield(?: tapped)?|into your graveyard|into exile)';
+  const DEST = '(into your hand|onto the battlefield(?: tapped)?|into your graveyard|into exile|(?:back )?on top of your library)';
   let q: string, spec = '', dest: string, may = false;
   let each: string[] | undefined;
   {
@@ -7671,7 +7688,7 @@ function dig20(s0: string): Effect[] | undefined {
   const min = q === 'all' ? -2 : may || /^(up to|any number)/.test(q) ? 0 : max;
   const sp = spec.replace(/ cards?(?= with|$)/, '').replace(/^cards?$/, '').replace(/^(?:permanent|nonland|nonland permanent|land|creature)s$/, (x) => x.slice(0, -1));
   if (sp && !spec16Ok(sp)) return undefined;
-  const d = dest === 'into your hand' ? 'hand' : dest === 'into your graveyard' ? 'grave' : dest === 'into exile' ? 'exile' : dest.endsWith('tapped') ? 'bfT' : 'bf';
+  const d = dest === 'into your hand' ? 'hand' : dest === 'into your graveyard' ? 'grave' : dest === 'into exile' ? 'exile' : /top of your library$/.test(dest) ? 'top' : dest.endsWith('tapped') ? 'bfT' : 'bf';
   return [C9('dig17', { n: n === -1 ? X_N : n, s: JSON.stringify({ spec: sp, min, max, d, rest, ...(each && { each }) }) })];
 }
 

@@ -13544,7 +13544,7 @@ function resolveC17(state: GameState, player: PlayerId, source: CardObject, e: E
       if (!top.length) return true;
       const cands = bestFirst(top.filter((o) => castSpec16(o, d.spec)));
       bag(source).dig17 = { top: top.map((o) => o.id), d: d.d, rest: d.rest, ...((d as { each?: string[] }).each && { each: (d as { each?: string[] }).each }) } as never;
-      const where = d.d === 'hand' ? 'in mano' : d.d === 'grave' ? 'nel cimitero' : d.d === 'exile' ? 'in esilio' : 'sul campo';
+      const where = d.d === 'hand' ? 'in mano' : d.d === 'grave' ? 'nel cimitero' : d.d === 'exile' ? 'in esilio' : d.d === 'top' ? 'in cima al grimorio' : 'sul campo';
       log(state, `${p.name} guarda le prime ${top.length} carte del grimorio.`, player);
       DIG21 = 0;
       if (d.min === -2) {
@@ -13552,7 +13552,7 @@ function resolveC17(state: GameState, player: PlayerId, source: CardObject, e: E
         resolveDig20(state, player, source, cands.map((o) => o.id));
         return true;
       }
-      pickCards11(state, player, source, 'dig17', cands, `quali carte metti ${where}? (prime ${top.length}: ${top.map((o) => o.card.name).join(', ')}; le altre vanno ${d.rest === 'grave' ? 'nel cimitero' : d.rest === 'exile' ? 'in esilio' : d.rest === 'hand' ? 'in mano' : 'in fondo'}${(d as { each?: string[] }).each ? `; al massimo una per tipo: ${(d as { each?: string[] }).each!.join(', ')}` : ''})`, d.min, d.max);
+      pickCards11(state, player, source, 'dig17', cands, `quali carte metti ${where}? (prime ${top.length}: ${top.map((o) => o.card.name).join(', ')}; le altre vanno ${d.rest === 'grave' ? 'nel cimitero' : d.rest === 'exile' ? 'in esilio' : d.rest === 'hand' ? 'in mano' : d.rest === 'top' ? 'in cima' : 'in fondo'}${(d as { each?: string[] }).each ? `; al massimo una per tipo: ${(d as { each?: string[] }).each!.join(', ')}` : ''})`, d.min, d.max);
       return true;
     }
     case 'subj17': {
@@ -17717,11 +17717,18 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       askOpt10(state, player, source, { why: 'sacUnl20', options: [...opts, `Sacrifica ${source.card.name}`], min: 1, max: 1, ai: [0], ids: [...ids, -1] }, `${source.card.name}: paghi il costo o lo sacrifichi?`);
       return true;
     }
+    case 'dmgShare23': {
+      const t = LAST16?.kind === 'perm' ? findPerm(state, LAST16.id) : undefined;
+      if (!t) return true;
+      const cols = new Set(t.obj.card.colors);
+      for (const x of state.battlefield.filter((y) => y !== t && isCreature(y.obj) && (e.s === 'name' ? y.obj.card.name === t.obj.card.name : y.obj.card.colors.some((c) => cols.has(c))))) dealDamage(state, source, { kind: 'perm', id: x.obj.id }, e.n ?? 0);
+      return true;
+    }
     case 'dmgEachCrP20': {
       const t = LAST16;
       const pid = t?.kind === 'player' ? (t.id as PlayerId) : t?.kind === 'perm' ? findPerm(state, t.id)?.controller : undefined;
       if (pid === undefined) return true;
-      for (const x of state.battlefield.filter((y) => y.controller === pid && isCreature(y.obj))) dealDamage(state, source, { kind: 'perm', id: x.obj.id }, e.n ?? 0);
+      for (const x of state.battlefield.filter((y) => y.controller === pid && (isCreature(y.obj) || (e.m === 1 && y.obj.card.typeLine.includes('Planeswalker'))))) dealDamage(state, source, { kind: 'perm', id: x.obj.id }, e.n ?? 0);
       return true;
     }
     case 'prep20': {
@@ -18198,6 +18205,7 @@ function resolveDig20(state: GameState, player: number, src: CardObject, chosenI
       if (d.d === 'hand') p.hand.push(o);
       else if (d.d === 'grave') p.graveyard.push(o);
       else if (d.d === 'exile') p.exile.push(o);
+      else if (d.d === 'top') p.library.unshift(o);
       else {
         const x = enterBattlefield(state, o, player);
         if (d.d === 'bfT') x.tapped = true;
@@ -18206,6 +18214,7 @@ function resolveDig20(state: GameState, player: number, src: CardObject, chosenI
     if (d.rest === 'grave') p.graveyard.push(...others);
     else if (d.rest === 'exile') p.exile.push(...others);
     else if (d.rest === 'hand') p.hand.push(...others);
+    else if (d.rest === 'top') p.library.unshift(...others);
     else {
       const r = rng(state);
       r.shuffle(others);
