@@ -8471,6 +8471,10 @@ function resolveC11(state: GameState, player: PlayerId, source: CardObject, e: E
       for (const o of q.graveyard.filter((c) => c.card.name === source.card.name)) { q.graveyard.splice(q.graveyard.indexOf(o), 1); enterBattlefield(state, o, player); }
       return true;
     }
+    case 'dblPowAll23': {
+      for (const x of state.battlefield.filter((y) => y.controller === player && isCreature(y.obj) && (e.m !== 1 || y.obj.id !== source.id))) addTemp(x, Math.max(0, power(x)), e.s === 'pt' ? Math.max(0, toughness(x)) : 0);
+      return true;
+    }
     case 'noAtkT23':
       ((st11(state).noAtkT23 ??= {}) as Record<number, boolean>)[player] = true;
       log(state, `Fino al prossimo turno di ${state.players[player].name}, le creature non possono attaccarlo.`, player);
@@ -16084,6 +16088,11 @@ function resolveOpt19(state: GameState, player: PlayerId, c: Choice & { kind: 'o
     else delete src.x11!.dc21;
     return true;
   }
+  if (c.why === 'gyBfN23') {
+    const q = state.players[player];
+    for (const id of picks.map((i) => ids[i])) { const o = q.graveyard.find((x) => x.id === id); if (o) { q.graveyard.splice(q.graveyard.indexOf(o), 1); enterBattlefield(state, o, player); } }
+    return true;
+  }
   if (c.why === 'gyToHandN21') {
     const q = state.players[player];
     for (const id of picks.map((i) => ids[i])) {
@@ -17264,7 +17273,7 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
     }
     case 'distCtr21': {
       const d = JSON.parse(String(e.s)) as { k: string; you: boolean; opp: boolean };
-      bag(source).dc21 = { left: e.n ?? 1, max: e.m ?? 3, hit: [] as number[], ...d };
+      bag(source).dc21 = { left: e.n === X_N ? source.xPaid ?? 0 : e.n ?? 1, max: e.m ?? 3, hit: [] as number[], ...d };
       distAsk21(state, player, source);
       return true;
     }
@@ -17272,6 +17281,7 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       const q = state.players[player];
       const cs = bestFirst(q.graveyard.filter((o) => e.s === 'any' || castSpec16(o, String(e.s))));
       const n = Math.min(Math.max(0, e.n === X_N ? source.xPaid ?? 0 : e.n ?? 1), cs.length);
+      if (n && e.m === 2) { pickCards11(state, player, source, 'gyBfN23', cs, `Quali carte rimetti sul campo dal cimitero? (${n})`, n, n); return true; }
       if (n) pickCards11(state, player, source, 'gyToHandN21', cs, `Quali carte riprendi in mano dal cimitero? (${e.m === 1 ? 'fino a ' : ''}${n})`, e.m === 1 ? 0 : n, n);
       return true;
     }
@@ -18034,7 +18044,9 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       const x = target?.kind === 'perm' ? findPerm(state, target.id) : undefined;
       if (!x) return true;
       const nm0 = x.obj.card.name;
-      for (const y of state.battlefield.filter((z) => z.obj.card.name === nm0 && !z.obj.faceDown)) (e.s === 'exile' ? removePermanent(state, y, 'exile') : destroy(state, y));
+      const pe = (e.inner as Effect[] | undefined)?.[0] as { power: number; toughness: number; keywords: Keyword[] } | undefined;
+      for (const y of state.battlefield.filter((z) => z.obj.card.name === nm0 && !z.obj.faceDown)) (e.s === 'pump' ? (isCreature(y.obj) && pe && addTemp(y, pe.power, pe.toughness, pe.keywords)) : e.s === 'bounce' ? removePermanent(state, y, 'hand') : e.s === 'exile' ? removePermanent(state, y, 'exile') : destroy(state, y));
+      if (e.s === 'pump') { refreshAttachments(state); return true; }
       log(state, `${e.s === 'exile' ? 'Esiliati' : 'Distrutti'} tutti i permanenti chiamati ${nm0}.`, player);
       return true;
     }
