@@ -5567,6 +5567,8 @@ export function parseEffect16(s0: string): Effect[] | undefined {
   if ((m = /^Target (.+?) attacks this turn if able$/.exec(s)) && (f = tf16(m[1]))) return [C9('restrict16', { target: f, s: 'mustAttack' })];
   if ((m = /^Target (.+?) can't block ~ this turn$/.exec(s)) && (f = tf16(m[1]))) return [C9('restrict16', { target: f, s: 'block' })];
   if ((m = /^Target (.+?) loses (flying|trample|deathtouch|lifelink|reach|first strike|vigilance|menace|haste|indestructible) until end of turn$/.exec(s)) && (f = tf16(m[1]))) return [C9('loseKw16', { target: f, s: m[2] })];
+  // Ondata 23: perdite di parole chiave per ~, "it" e qualsiasi parola chiave nota.
+  { const lk = /^(Target .+?|~|It|That creature|That permanent) loses ([a-z ]+?)(?: and ([a-z ]+?))? until end of turn$/.exec(s); const ks = lk ? [lk[2], lk[3]].filter(Boolean) as string[] : []; if (lk && ks.every((k) => (KNOWN_KEYWORDS as readonly string[]).includes(k))) { const tf = /^Target /.test(lk[1]) ? tf16(lk[1].slice(7)) : undefined; if (!/^Target /.test(lk[1]) || tf) return ks.map((k) => C9('loseKw16', { ...(tf ? { target: tf } : { m: lk![1] === '~' ? 1 : 2 }), s: k })); } }
   if ((m = /^Target (.+?) doesn't untap during its controller's next untap step$/.exec(s)) && (f = tf16(m[1]))) return [C9('freeze16', { target: f })];
   if (/^(?:That creature|It) doesn't untap during its controller's next untap step$/.test(s)) return [C9('freezeSame16')];
   if (/^(?:That land|That permanent|That artifact) doesn't untap during its controller's next untap step$/.test(s)) return [C9('freezeSame16')];
@@ -6278,6 +6280,13 @@ function cond22(c: string): string | undefined {
     // Ondata 23: condizioni con conteggi di questo turno.
     { const ne = /^(\w+) or more nonland permanents entered the battlefield under your control this turn$/.exec(c); if (ne && n18(ne[1])) return `nlEnt23:${n18(ne[1])}`; }
     if (/^a card left your graveyard this turn$/.test(c)) return 'gyL23';
+    if (/^another creature died this turn$/.test(c)) return 'died18';
+    if (/^(?:~|it) was cast from (?:a|your) graveyard$/.test(c)) return 'from23:gy';
+    if (/^(?:~|it) was cast from exile$/.test(c)) return 'from23:exile';
+    if (/^you cast (?:~|it) from anywhere other than your hand$/.test(c)) return 'from23:nothand';
+    if (/^you (?:didn't|did not) play a land this turn$/.test(c)) return 'noLand23';
+    if (/^you played a land this turn$/.test(c)) return 'land23x';
+    if (/^you cast (?:~|it) during your main phase$/.test(c)) return 'mainNow23';
     { const sc = /^\{([WUBRGC])\} was spent to cast (?:~|it|this spell|that spell)$/.exec(c); if (sc) return `sc23:${sc[1]}:1`; }
     { const sc = /^at least (\w+) (white|blue|black|red|green) mana was spent to cast (?:~|it|this spell)$/.exec(c); if (sc && n18(sc[1])) return `sc23:${({ white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' } as Record<string, string>)[sc[2]]}:${n18(sc[1])}`; }
     { const lw = /^(a player|an opponent|you|each opponent|that player) lost (\w+) or more life this turn$/.exec(c); if (lw && n18(lw[2])) return `lsN23:${n18(lw[2])}:${lw[1] === 'you' ? 'y' : lw[1] === 'a player' ? 'a' : lw[1] === 'each opponent' ? 'e' : lw[1] === 'that player' ? 't' : 'o'}`; }

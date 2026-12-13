@@ -12998,7 +12998,7 @@ function resolveC16(state: GameState, player: PlayerId, source: CardObject, e: E
       return true;
     }
     case 'loseKw16': {
-      const x = tp();
+      const x = e.m === 1 ? findPerm(state, source.id) : e.m === 2 ? itPerm16(state, source, item) : tp();
       if (x) restrict16(state, x, `lose:${e.s}`);
       return true;
     }
@@ -14939,6 +14939,10 @@ function gate18(state: GameState, player: PlayerId, g: string, perm?: { obj: Car
     case 'fullParty22': return partySize14(state, player) >= 4;
     case 'nlEnt23': { const b = state.players[player].x11?.nlE23 as { t: number; n: number } | undefined; return !!b && b.t === state.turn && b.n >= Number(a); }
     case 'gyL23': return state.players[player].x11?.gyL23 === state.turn;
+    case 'from23': { const f = perm?.obj.x11?.from21; return !!perm?.obj.x11?.cast && (a === 'nothand' ? f !== 'hand' : f === a); }
+    case 'noLand23': return state.active !== player || state.players[player].landsPlayed === 0;
+    case 'land23x': return state.active === player && state.players[player].landsPlayed > 0;
+    case 'mainNow23': return state.active === player && (state.step === 'main1' || state.step === 'main2');
     case 'sc23': { const o = perm?.obj; const sc = String(o?.x11?.sc23 ?? ''); return !!o?.x11?.cast && sc.split('').filter((c) => c === a).length >= Number(b); }
     case 'lsN23': {
       const got = (pid: PlayerId) => { const v = st11(state)[`lsN23:${pid}`] as { t: number; n: number } | undefined; return v?.t === state.turn ? v.n : 0; };
