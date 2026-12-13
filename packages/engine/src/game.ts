@@ -4054,7 +4054,7 @@ function gainLife(state: GameState, player: PlayerId, n: number) {
   }
   p.life += n;
   log(state, `${p.name} guadagna ${n} punti vita.`, player);
-  if (n > 0) fireWatchers(state, 'gainLife', { obj: p.hand[0] ?? p.library[0] ?? { id: -1, card: p.commandZone[0]?.card, owner: player, isCommander: false } as CardObject, controller: player });
+  if (n > 0) fireWatchers(state, 'gainLife', { obj: p.hand[0] ?? p.library[0] ?? { id: -1, card: p.commandZone[0]?.card, owner: player, isCommander: false } as CardObject, controller: player }, undefined, undefined, n);
 }
 
 /** Effetti che usano il bersaglio precedente ("It gains…", "Untap it"). */

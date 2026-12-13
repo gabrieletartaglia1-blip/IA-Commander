@@ -4273,4 +4273,14 @@ describe('ondata 19', () => {
     expect(t.obj.card.power).toBe('1');
     expect(t.obj.card.colors).toEqual(['U']);
   });
+  it('ondata 23: "that many" dopo un guadagno di vita', () => {
+    const g = emptyGame();
+    const a = onField(g, card({ name: 'Entità', typeLine: 'Creature — Elemental', oracleText: 'Whenever you gain life, put that many +1/+1 counters on ~.', power: '4', toughness: '4' }), 0);
+    expect(scriptFor(a.card).unsupported).toEqual([]);
+    const sp = { id: g.nextId++, card: card({ name: 'Cura', typeLine: 'Instant', manaCost: '{0}', cmc: 0, oracleText: 'You gain 3 life.' }), owner: 0, isCommander: false };
+    g.players[0].hand.push(sp);
+    perform(g, 0, { type: 'cast', card: sp.id, targets: [] });
+    resolveAll(g);
+    expect(findPerm(g, a.id)!.counters).toBe(3);
+  });
 });
