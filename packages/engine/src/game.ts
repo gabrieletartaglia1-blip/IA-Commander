@@ -686,6 +686,7 @@ function discardObj(state: GameState, pid: PlayerId, o: CardObject) {
     pushStack(state, { id: state.nextId++, kind: 'trigger', source: o, controller: pid, effects: [], text: `Follia: lancia ${o.card.name} per ${mad} o mettila nel cimitero.`, madness: mad });
   } else pl.graveyard.push(o);
   discarded11(state, pid, o);
+  st11(state)[`disc23:${pid}`] = state.turn;
 }
 
 function resolveMadness(state: GameState, player: PlayerId, item: StackItem, payIt: boolean) {
@@ -2570,6 +2571,8 @@ function enterBattlefield(state: GameState, obj: CardObject, controller: PlayerI
   const s = scriptFor(obj.card);
   void s;
   const perm: Permanent = { obj, controller, tapped: entersTapped(state, obj, controller, payLife), enteredTurn: state.turn, damage: 0, deathtouched: false };
+  if (obj.token) st11(state)[`tok23:${controller}`] = state.turn;
+  if (!isType(obj, 'Land')) { const b = bag(state.players[controller]); const pv = b.nlE23 as { t: number; n: number } | undefined; b.nlE23 = { t: state.turn, n: pv?.t === state.turn ? pv.n + 1 : 1 }; }
   if (isType(obj, 'Planeswalker')) perm.loyalty = parseInt(obj.card.faces?.[0]?.loyalty ?? obj.card.loyalty ?? '0', 10) || 0;
   const ewc = obj.token ? undefined : s.statics.entersWithCounters;
   if (ewc !== undefined) {
@@ -3262,6 +3265,7 @@ function activateAbility(state: GameState, player: PlayerId, permId: number, ind
     perm.loyaltyUsedTurn = state.turn;
   }
   if (ab.oncePerTurn) perm.usedTurn = { ...perm.usedTurn, [index]: state.turn };
+  { const b = bag(perm.obj); const pv = b.actN23 as { t: number; n: number } | undefined; b.actN23 = { t: state.turn, n: pv?.t === state.turn ? pv.n + 1 : 1 }; }
   if (ab.exhaust17) bag(perm).exh17 = { ...(perm.x11?.exh17 ?? {}), [index]: true };
   if (ab.requires10 === "twice16" || ab.requires10 === "thrice16") used16(state, perm, index);
   let effects = ab.loyaltyX || ab.x11 ? withX(ab.effects, xVal) : ab.effects;
@@ -6540,6 +6544,8 @@ function lifeWatch9(state: GameState) {
     w.life[p.id] = p.life;
     const was20 = st11(state)[`ll18:${p.id}`];
     st11(state)[`ll18:${p.id}`] = state.turn;
+    { const k = `lsN23:${p.id}`; const pv = st11(state)[k] as { t: number; n: number } | undefined; st11(state)[k] = { t: state.turn, n: (pv?.t === state.turn ? pv.n : 0) + total }; }
+    { const k = `llTs23:${p.id}`; const pv = (st11(state)[k] as number[] | undefined) ?? []; if (!pv.includes(state.turn)) st11(state)[k] = [...pv.slice(-1), state.turn]; }
     for (const x of state.battlefield) {
       if (x.obj.token || x.obj.faceDown) continue;
       for (const t of scriptFor(x.obj.card).triggers) {
@@ -10179,6 +10185,7 @@ function cast11(state: GameState, player: PlayerId, obj: CardObject, ch: CastCho
   b.kicks = ch.kicks11 && X11OF(obj)?.multikicker ? ch.kicks11 : undefined;
   if (X11OF(obj)?.andOr22) { b.kk22 = ch.kicks11 ?? 0; b.kicks = ((ch.kicks11 ?? 0) & 1) + (((ch.kicks11 ?? 0) >> 1) & 1) || undefined; }
   b.fromHand = fromHand;
+  if (fromHand) s[`fh23:${player}`] = state.turn;
   b.noMana = !plan.tap.length && !plan.pool.length ? true : undefined;
   if (!isCreature(obj)) (s.ncCast ??= {})[player] = { turn: state.turn, n: turnN11(s.ncCast[player], state) + 1 };
   const cc = (s.castColors ??= {});
@@ -14349,6 +14356,7 @@ function resolveC18(state: GameState, player: PlayerId, source: CardObject, e: E
   switch (e.id) {
     case 'gate18': {
       const perm = findPerm(state, source.id) ?? { obj: source, controller: player };
+      if (String(e.s).startsWith('resN23:')) { const b = bag(source); const pv = b.resN23 as { t: number; n: number } | undefined; b.resN23 = { t: state.turn, n: pv?.t === state.turn ? pv.n + 1 : 1 }; }
       if (!gate9Open(state, player, String(e.s), perm)) {
         log(state, `La condizione di ${nm(state, source)} non è più vera: l'abilità non fa nulla.`, player);
         STOP17 = true;
@@ -14912,6 +14920,26 @@ function gate18(state: GameState, player: PlayerId, g: string, perm?: { obj: Car
     case 'atkStep22': return state.step === 'attack' && state.attacks.length > 0;
     case 'not22': return !gate9Open(state, player, g.slice(6), perm);
     case 'fullParty22': return partySize14(state, player) >= 4;
+    case 'nlEnt23': { const b = state.players[player].x11?.nlE23 as { t: number; n: number } | undefined; return !!b && b.t === state.turn && b.n >= Number(a); }
+    case 'gyL23': return state.players[player].x11?.gyL23 === state.turn;
+    case 'lsN23': {
+      const got = (pid: PlayerId) => { const v = st11(state)[`lsN23:${pid}`] as { t: number; n: number } | undefined; return v?.t === state.turn ? v.n : 0; };
+      const N = Number(a);
+      if (b === 'y') return got(player) >= N;
+      if (b === 'a') return state.players.some((q) => got(q.id) >= N);
+      if (b === 'e') return opponents(state, player).every((q) => got(q.id) >= N);
+      if (b === 't') { const tp = THP20 ?? player; return got(tp) >= N; }
+      return opponents(state, player).some((q) => got(q.id) >= N);
+    }
+    case 'llLast23': return ((st11(state)[`llTs23:${player}`] as number[] | undefined) ?? []).includes(state.turn - 1);
+    case 'dOpp23': { const dd = perm?.obj.x11?.dmg22 as { turn: number; to: number[] } | undefined; return !!dd && dd.turn === state.turn && dd.to.some((t) => t >= 0 && (a === 'a' || t !== player)); }
+    case 'tok23': return st11(state)[`tok23:${player}`] === state.turn;
+    case 'disc23': return st11(state)[`disc23:${player}`] === state.turn;
+    case 'both23': { const nc = turnN11(st11(state).ncCast?.[player], state); return nc > 0 && (state.castsThisTurn?.[player] ?? 0) > nc; }
+    case 'firstCb23': return (st11(state).combatN?.turn === state.turn ? st11(state).combatN.n : 1) <= 1;
+    case 'noFH23': return st11(state)[`fh23:${player}`] !== state.turn;
+    case 'actN23': { const b = perm?.obj.x11?.actN23 as { t: number; n: number } | undefined; return !!b && b.t === state.turn && b.n >= Number(a); }
+    case 'resN23': { const b = perm?.obj.x11?.resN23 as { t: number; n: number } | undefined; return !!b && b.t === state.turn && b.n === Number(a); }
     case 'objIs22': { const o = obj22(state); return !!o && castSpec16(o, g.slice(8)); }
     case 'oppMoreHand22': return opponents(state, player).some((o) => o.hand.length > state.players[player].hand.length);
     case 'atkMe22': return state.attacks.some((x) => x.defender === player && x.planeswalker === undefined);
@@ -15125,6 +15153,7 @@ function graveLeave18(state: GameState) {
     const now = new Set(cur[q.id]);
     const left = (prev[q.id] ?? []).filter((id) => !now.has(id));
     if (!left.length || q.lost) continue;
+    bag(q).gyL23 = state.turn;
     const objs = left.map(findObj).filter((o): o is CardObject => !!o);
     for (const w of state.battlefield.filter((x) => x.controller === q.id && !x.obj.token)) {
       for (const t of scriptFor(w.obj.card).triggers) {
@@ -17944,6 +17973,7 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
     }
     case 'if19': {
       const perm = findPerm(state, source.id) ?? { obj: source, controller: player };
+      if (String(d.s).startsWith('resN23:')) { const b = bag(source); const pv = b.resN23 as { t: number; n: number } | undefined; b.resN23 = { t: state.turn, n: pv?.t === state.turn ? pv.n + 1 : 1 }; }
       if (!gate9Open(state, player, String(d.s), perm)) SKIP19 = Number(d.k);
       return true;
     }

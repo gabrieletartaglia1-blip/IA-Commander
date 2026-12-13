@@ -6216,6 +6216,20 @@ function cond22(c: string): string | undefined {
   try {
     let m: RegExpExecArray | null;
     if (/^you have a full party$/.test(c)) return 'fullParty22';
+    // Ondata 23: condizioni con conteggi di questo turno.
+    { const ne = /^(\w+) or more nonland permanents entered the battlefield under your control this turn$/.exec(c); if (ne && n18(ne[1])) return `nlEnt23:${n18(ne[1])}`; }
+    if (/^a card left your graveyard this turn$/.test(c)) return 'gyL23';
+    { const lw = /^(a player|an opponent|you|each opponent|that player) lost (\w+) or more life this turn$/.exec(c); if (lw && n18(lw[2])) return `lsN23:${n18(lw[2])}:${lw[1] === 'you' ? 'y' : lw[1] === 'a player' ? 'a' : lw[1] === 'each opponent' ? 'e' : lw[1] === 'that player' ? 't' : 'o'}`; }
+    if (/^(?:you lost life last turn|you've lost life last turn)$/.test(c)) return 'llLast23';
+    if (/^(?:~|it) dealt damage to an opponent this turn$/.test(c)) return 'dOpp23';
+    if (/^(?:~|it) dealt damage to a player this turn$/.test(c)) return 'dOpp23:a';
+    if (/^you(?:'ve)? created a token this turn$/.test(c)) return 'tok23';
+    if (/^you(?:'ve)? discarded a card this turn$/.test(c)) return 'disc23';
+    if (/^you've cast both a creature spell and a noncreature spell this turn$/.test(c)) return 'both23';
+    if (/^it's the first combat phase of the turn$/.test(c)) return 'firstCb23';
+    if (/^you haven't cast a spell from your hand this turn$/.test(c)) return 'noFH23';
+    { const an = /^this ability has been activated (\w+) or more times this turn$/.exec(c); if (an && n18(an[1])) return `actN23:${n18(an[1])}`; }
+    { const rn = /^this is the (first|second|third|fourth|fifth) time this ability has resolved this turn$/.exec(c); if (rn) return `resN23:${['first', 'second', 'third', 'fourth', 'fifth'].indexOf(rn[1]) + 1}`; }
   if (/^~ is in your graveyard$/.test(c)) return 'inGy22';
   { const hc = /^~ has (?:a|an|one or more) ([+-]1\/[+-]1|[a-z]+) counters? on it$/.exec(c); if (hc) return `hasCtr22:${hc[1]}`; }
   if (/^(?:it|~) was kicked twice$/.test(c)) return 'kk22:3';

@@ -4242,4 +4242,22 @@ describe('ondata 19', () => {
     resolveAll(g3);
     expect(g3.players[0].hand.length).toBe(h3 - 1 + 1);
   });
+  it('ondata 23: condizioni con conteggi del turno (seconda risoluzione, permanenti entrati)', () => {
+    const g = emptyGame();
+    for (let k = 0; k < 5; k++) g.players[0].library.push({ id: g.nextId++, card: c('Forest'), owner: 0, isCommander: false });
+    const el = onField(g, card({ name: 'Saggio', typeLine: 'Creature — Elf', oracleText: '{0}: Put a +1/+1 counter on ~. If this is the second time this ability has resolved this turn, draw a card.', power: '1', toughness: '1' }), 0);
+    expect(scriptFor(el.card).unsupported).toEqual([]);
+    const h = g.players[0].hand.length;
+    perform(g, 0, { type: 'activate', perm: el.id, ability: 0 });
+    resolveAll(g);
+    expect(g.players[0].hand.length).toBe(h);
+    perform(g, 0, { type: 'activate', perm: el.id, ability: 0 });
+    resolveAll(g);
+    expect(g.players[0].hand.length).toBe(h + 1);
+    perform(g, 0, { type: 'activate', perm: el.id, ability: 0 });
+    resolveAll(g);
+    expect(g.players[0].hand.length).toBe(h + 1);
+    const gs = scriptFor(card({ name: 'Ospite', typeLine: 'Creature — Faerie', oracleText: '~ gets +1/+1 as long as two or more nonland permanents entered the battlefield under your control this turn.', power: '1', toughness: '1' }));
+    expect(gs.unsupported).toEqual([]);
+  });
 });
