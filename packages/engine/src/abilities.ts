@@ -7416,6 +7416,12 @@ function parse19b(s: string): Effect[] | undefined {
       return [C9('pun22', { s: cost, inner: inner!, m: m[2] === 'any player' ? 1 : m[2] === 'its controller' ? 2 : 0, ...(tg?.target && { target: tg.target }) })];
     }
   }
+  // Ondata 23: "X unless you <costo>" (sacrifichi due terre, paghi {E}, togli un segnalino…): paghi oppure succede X.
+  if ((m = /^(.+?) unless you (.+)$/.exec(s)) && !/\bunless\b/.test(m[1])) {
+    const mc = rev23(m[2]) ?? mayCost17(m[2]);
+    const inner = mc ? parseEffectSentence(m[1].charAt(0).toUpperCase() + m[1].slice(1)) : undefined;
+    if (mc && inner?.length && !inner.some(effectNeedsTarget) && !inner.some((x) => x.kind === 'c9' && /unless|pun22|unl/i.test(String(x.id)))) return [C9('unlY23', { s: JSON.stringify(mc), n: inner.length }), ...inner];
+  }
   if (/^[Cc]ounter (?:that spell|the spell)$/.test(s)) return [C9('ctrCast22')];
   // Ondata 22.
   if ((m = /^(?:Then )?[Ii]f (?:it|~) has (two|three|four|five) or more \+1\/\+1 counters on (?:it|~), sacrifice ~$/.exec(s))) return [C9('ordeal22', { n: NUM[m[1]] })];

@@ -4345,4 +4345,22 @@ describe('ondata 19', () => {
     expect(findPerm(g, c1.id)).toBeUndefined();
     expect([findPerm(g, c2.id), findPerm(g, c3.id)].filter(Boolean).length).toBe(1);
   });
+
+  it('ondata 23: "X unless you <costo>" e "X. If you do, Y" dopo un\'azione obbligatoria', () => {
+    const g = emptyGame();
+    g.players[0].isHuman = false;
+    const sp = { id: g.nextId++, card: card({ name: 'Patto', typeLine: 'Sorcery', manaCost: '{0}', cmc: 0, oracleText: 'You lose 5 life unless you pay 2 life.' }), owner: 0, isCommander: false };
+    expect(scriptFor(sp.card).unsupported).toEqual([]);
+    g.players[0].hand.push(sp);
+    const life = g.players[0].life;
+    perform(g, 0, { type: 'cast', card: sp.id });
+    resolveAll(g);
+    expect(g.players[0].life).toBe(life - 2);
+    const sp2 = { id: g.nextId++, card: card({ name: 'Rito', typeLine: 'Sorcery', manaCost: '{0}', cmc: 0, oracleText: 'Remove a +1/+1 counter from ~. If you do, you gain 3 life.' }), owner: 0, isCommander: false };
+    expect(scriptFor(sp2.card).unsupported).toEqual([]);
+    g.players[0].hand.push(sp2);
+    perform(g, 0, { type: 'cast', card: sp2.id });
+    resolveAll(g);
+    expect(g.players[0].life).toBe(life - 2);
+  });
 });

@@ -13734,6 +13734,17 @@ function populate17(state: GameState, player: PlayerId, x: Permanent) {
 function resolveOpt17(state: GameState, player: PlayerId, c: Choice & { kind: 'opt' }, picks: number[], src?: CardObject) {
   const ids = (c.ids ?? []) as number[];
   if (c.why.endsWith('18') || c.why.endsWith('19') || c.why.endsWith('20') || c.why.endsWith('21') || c.why.endsWith('22') || c.why.endsWith('23')) return resolveOpt18(state, player, c, picks, ids, src);
+  if (c.why === 'unlY23' && src) {
+    const d = JSON.parse(String(src.x11?.unlY23 ?? '{}')) as { mc?: MayCost17; n?: number };
+    if (d.mc && (picks[0] ?? 0) === 1 && mayOk17(state, player, src, d.mc)) {
+      payMay17(state, player, src, d.mc);
+      for (let i = state.stack.length - 1; i >= 0; i--) {
+        const it = state.stack[i];
+        if (it.source === src && it.kind === 'ability' && it.text.endsWith("il resto dell'effetto")) { it.effects = it.effects.slice(d.n ?? 0); break; }
+      }
+    }
+    return;
+  }
   if (c.why === 'mayPay17' && src) {
     const mc = src.x11?.mayPay17 as MayCost17 | undefined;
     const k = picks[0] ?? 0;
@@ -17756,6 +17767,20 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       }
       bag(source).sacUnl20 = d as never;
       askOpt10(state, player, source, { why: 'sacUnl20', options: [...opts, `Sacrifica ${source.card.name}`], min: 1, max: 1, ai: [0], ids: [...ids, -1] }, `${source.card.name}: paghi il costo o lo sacrifichi?`);
+      return true;
+    }
+    case 'unlY23': {
+      const mc = JSON.parse(String(e.s)) as MayCost17;
+      if (!mayOk17(state, player, source, mc)) return true;
+      const p = state.players[player];
+      const what = [mc.mana, mc.life && `${mc.life} punti vita`, mc.energy && `${mc.energy} energia`, mc.cost17 && 'il costo', mc.rev23 && `rivelare una carta ${mc.rev23}`].filter(Boolean).join(' e ');
+      if (p.isHuman) {
+        bag(source).unlY23 = JSON.stringify({ mc, n: e.n ?? 0 });
+        askOpt10(state, player, source, { why: 'unlY23', options: ['Non pagare', `Paga (${what})`], min: 1, max: 1, ai: [1] }, `paghi ${what} per evitare l'effetto?`);
+        return true;
+      }
+      const heavy = mc.cost17?.some((c) => c.k === 'sac' || c.k === 'bounce' || c.k === 'exileYou' || c.k === 'sacSelf');
+      if ((!mc.life || p.life - mc.life >= 10) && !heavy) { payMay17(state, player, source, mc); SKIP19 = Number(e.n ?? 0); }
       return true;
     }
     case 'mvX23': {
