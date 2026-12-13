@@ -6817,6 +6817,14 @@ export function cnt19(c0: string): { c: string; mul: number; plus: number } | un
   if ((m = /^the number of (.+?) defending player controls$/.exec(c))) { const k = cnt19(`the number of ${m[1]} you control`); return k && !k.c.includes('|thp20') && !k.c.startsWith('def23|') ? { c: `def23|${k.c}`, mul: k.mul * mul, plus: k.plus * mul + plus } : undefined; }
   if (/^the number of creatures attacking you$/.test(c)) return { c: 'atkYou23', mul, plus };
   if (/^the number of (?:players|opponents) being attacked$/.test(c)) return { c: 'atkPl23', mul, plus };
+  if (/^the number of (?:opponents|players) you(?:'ve)? attacked this (?:turn|combat)$/.test(c)) return { c: 'atkO23', mul, plus };
+  if (/^the number of card types among cards in all graveyards$/.test(c)) return { c: 'gyTypesA23', mul, plus };
+  if (/^the spell's mana value$/.test(c)) return cnt19("that spell's mana value");
+  // "A plus B": la somma di due conteggi.
+  if ((m = /^(the (?:number|amount) of .+?) plus (the (?:number|amount) of .+)$/.exec(c))) {
+    const a = cnt19(m[1]), b = cnt19(m[2]);
+    if (a && b && !a.c.includes('§') && !b.c.includes('§')) return { c: `sum23|${JSON.stringify(a)}§${JSON.stringify(b)}`, mul, plus };
+  }
   if (/^the amount of mana spent to cast (?:that spell|it)$/.test(c)) return { c: 'obj21|spent', mul, plus };
   if (c === 'the number of times you descended this turn') return { c: 'desc21', mul, plus };
   if ((m = /^(?:its|that creature's|that permanent's|that card's|the exiled card's|that spell's|the revealed card's|the returned creature's|the destroyed creature's|that artifact's) (power|toughness|mana value)$/.exec(c))) return { c: `obj21|${m[1] === 'power' ? 'pow' : m[1] === 'toughness' ? 'tgh' : 'mv'}`, mul, plus };
