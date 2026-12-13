@@ -981,6 +981,7 @@ export function cardMatches(o: CardObject, f: string): boolean {
 
 /** Il giocatore difensore controlla una terra del tipo richiesto? */
 function attackAllowed(state: GameState, atk: Permanent, defender: PlayerId): boolean {
+  if (state.battlefield.some((w) => w.attachedTo === atk.obj.id && w.controller === defender && !!scriptFor(w.obj.card).equipBonus?.noAtkYou23)) return false;
   const req = statics(atk).attackOnlyIf;
   return !req || state.battlefield.some((x) => x.controller === defender && isLand(x.obj) && frontTypeLine(x.obj.card).includes(req));
 }
@@ -2605,6 +2606,7 @@ function enterBattlefield(state: GameState, obj: CardObject, controller: PlayerI
   }
   if (!obj.token && s.x11?.raid18 && st11(state)[`raid18:${controller}`] === state.turn) perm.counters = (perm.counters ?? 0) + Number(s.x11.raid18);
   obj.colorsSpent = undefined;
+  for (const mm of w9Perms(state, controller, (f) => f.extraCtr23)) { const [sp, ot] = String(W9OF(mm)!.extraCtr23).split('|'); if (castSpec16(obj, sp) && !(ot === '1' && mm.obj === obj)) perm.counters = (perm.counters ?? 0) + 1; }
   if (isCreature(obj)) for (const mm of w9Perms(state, controller, (f) => f.mimic)) if (mm.chosenType && hasSubtype(obj, mm.chosenType)) perm.counters = (perm.counters ?? 0) + 1;
   if ((perm.counters ?? 0) > 0) {
     const k = perm.counters!;
@@ -4761,7 +4763,7 @@ function declareAttackers(state: GameState, player: PlayerId, attacks: Attack[])
   const legal = new Set(possibleAttackers(state, player).map((p) => p.obj.id));
   // "Può attaccare solo se il difensore controlla un'Isola": l'IA rinuncia, a te lo diciamo.
   const bad = attacks.filter((a) => { const x = findPerm(state, a.attacker); return !!x && !attackAllowed(state, x, a.defender); });
-  if (bad.length && state.players[player].isHuman) throw new IllegalAction(`${findPerm(state, bad[0].attacker)!.obj.card.name} può attaccare solo un giocatore che controlla ${statics(findPerm(state, bad[0].attacker)!).attackOnlyIf}.`);
+  if (bad.length && state.players[player].isHuman) { const bp = findPerm(state, bad[0].attacker)!; throw new IllegalAction(statics(bp).attackOnlyIf ? `${bp.obj.card.name} può attaccare solo un giocatore che controlla ${statics(bp).attackOnlyIf}.` : `${bp.obj.card.name} non può attaccare quel giocatore.`); }
   attacks = attacks.filter((a) => !bad.includes(a));
   {
     const keep = alone15(state, player, attacks.map((a) => a.attacker), 'attack');
@@ -17964,6 +17966,8 @@ function prevent19(state: GameState, source: CardObject, target: TargetRef, n: n
       if (sh.by === '@self' && source.id !== sh.self) continue;
       if (sh.by === '@host' && source.id !== sh.host) continue;
       if (sh.by === '@target' && source.id !== sh.tgt) continue;
+      if (sh.by.startsWith('@col:') && !colorsOf(source).includes(sh.by.slice(5) as Color)) continue;
+      if (sh.by === '@opp' && (srcPerm?.controller ?? source.owner) === sh.ctl) continue;
       if (sh.by.startsWith('#') && source.id !== Number(sh.by.slice(1))) continue;
       if (!sh.by.startsWith('@') && !sh.by.startsWith('#')) {
         if (srcPerm ? !specMatches(srcPerm, filterSpec(sh.by), sh.ctl) : !castSpec16(source, sh.by)) continue;

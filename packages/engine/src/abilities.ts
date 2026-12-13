@@ -184,6 +184,8 @@ export interface EquipBonus {
   /** Ondata 15: non può attaccare; è provocata (goad) finché l'Aura resta. */
   cantAttack15?: boolean;
   goad15?: boolean;
+  /** Ondata 23: non può attaccare te (il controllore dell'Aura) né i tuoi planeswalker. */
+  noAtkYou23?: boolean;
   /** Ondata 19: abilità concesse ("~" = la creatura che le riceve). */
   grant19?: string[];
   /** Ondata 19: tipi aggiunti ("is a Wizard in addition to its other types"). */
@@ -323,6 +325,8 @@ export interface W9Flags {
   /** Ondata 23: il danno non porta la tua vita sotto 1. */
   life1_23?: boolean;
   noLose23?: boolean;
+  /** Ondata 23: "Other Xs you control enter with an additional +1/+1 counter on them" (spec|other). */
+  extraCtr23?: string;
   /** Ondata 22: "<Gruppo> you control have ward {N}": 'other|spec|N'. */
   wardG22?: string;
   /** Ondata 22: "Creatures enter tapped" (per tutti): la descrizione. */
@@ -2290,6 +2294,7 @@ export function scriptFor(card: Card): CardScript {
     { const ag = /^((?:Attacking|Untapped|Tapped|Blocking|Other|Nontoken|Legendary|White|Blue|Black|Red|Green) )?([A-Z][a-z]+) (tokens )?you control (have|get|gain) (.+)$/.exec(l);
       if (ag && !/^(?:Creature|Permanent|Artifact|Enchantment|Land|Planeswalker|Token)s?$/.test(ag[2]) && !lineOk20(card, l)) { const sg = ag[3] ? ag[2] : sing23(ag[2]) ?? ag[2]; const l2 = `${ag[1] ?? ''}${sg} creature${ag[3] ? ' tokens' : 's'} you control ${ag[4]} ${ag[5]}`; if (sg !== ag[2] || ag[3]) { if (lineOk20(card, l2)) return [l2]; } } }
     if (/protection from \w+ and from \w+/.test(l) && !lineOk20(card, l)) { const l2 = l.replace(/protection from (\w+) and from (\w+)/g, 'protection from $1 and protection from $2'); if (lineOk20(card, l2)) return [l2]; }
+    { const ca = /^(Enchanted|Equipped) creature (gets [+-]\d+\/[+-]\d+)(?:, has ([a-z ]+?),)? and can't attack you(.*)$/.exec(l); if (ca && !lineOk20(card, l)) { const l1 = `${ca[1]} creature ${ca[2]}${ca[3] ? ` and has ${ca[3]}` : ''}.`; const l2 = `${ca[1]} creature can't attack you${ca[4].replace(/\.$/, '')}.`; if (lineOk20(card, l1) && lineOk20(card, l2)) return [l1, l2]; } }
     // Ondata 23: "Whenever ~ or another X <evento>, E" = due inneschi separati.
     { const oa = /^Whenever ~ or another ([^,]+?) (leaves the battlefield|dies|enters|attacks|blocks|becomes tapped|becomes the target of [^,]+|deals combat damage to a player|is dealt damage), (.+)$/.exec(l); if (oa && !lineOk20(card, l)) { const v1 = oa[2].replace(/^(enters|attacks|blocks|dies)$/, '$1'); let l1 = `Whenever ~ ${v1}, ${oa[3]}`; if (!lineOk20(card, l1)) l1 = `When ~ ${v1}, ${oa[3]}`; const l2 = `Whenever another ${oa[1]} ${oa[2]}, ${oa[3]}`; if (lineOk20(card, l1) && lineOk20(card, l2)) return [l1, l2]; } }
     // Ondata 23: "a X is put into an opponent's graveyard from the battlefield" = "a X an opponent controls dies".
@@ -3196,6 +3201,8 @@ function handleLine9(script: CardScript, l0: string, isSpell: boolean): boolean 
   if (/^Spells you control can't be countered$/.test(l0)) { w9().uncounterableSpells = 'all'; return true; }
   if (/^Creature spells you control can't be countered$/.test(l0)) { w9().uncounterableSpells = 'creature'; return true; }
   if (/^Creatures can't block$/.test(l0)) { w9().noBlk22 = true; return true; }
+  { const ec = /^(?:Each (other )?(.+?) you control enters with an additional \+1\/\+1 counter on it|(Other )?(.+?)s you control enter with an additional \+1\/\+1 counter on them)$/.exec(l0);
+    if (ec) { const sp = (ec[2] ?? ec[4]).replace(/^([A-Z][a-z]+)(?= creature)/, (x) => x).replace(/^(Creature|Legendary creature|Nontoken creature)$/, (x) => x.toLowerCase()); const sp2 = /^[A-Z][a-z]+$/.test(sp) || spec16Ok(sp) ? sp : sp.charAt(0).toLowerCase() + sp.slice(1); if (spec16Ok(sp2)) { w9().extraCtr23 = `${sp2}|${ec[1] || ec[3] ? 1 : 0}`; return true; } } }
   if (/^Damage that would reduce your life total to less than 1 reduces it to 1 instead$/.test(l0)) { w9().life1_23 = true; return true; }
   if (/^You can't lose the game(?: and your opponents can't win the game)?$/.test(l0)) { w9().noLose23 = true; return true; }
   { const et = /^(Permanents|Creatures|Nonbasic lands|Artifacts|Artifacts and creatures|Non-[A-Z][a-z]+ creatures) enter tapped$/.exec(l0); const sp = et ? single16(et[1].charAt(0).toLowerCase() + et[1].slice(1)) : undefined; if (sp) { w9().allEnterT22 = sp; return true; } }
@@ -3268,6 +3275,7 @@ function handleLine9(script: CardScript, l0: string, isSpell: boolean): boolean 
   if (/^Spells with the chosen name can't be cast$/.test(l0)) { script.noCastName21 = 'all'; return true; }
   if (/^Your opponents can't cast spells with the chosen name$/.test(l0)) { script.noCastName21 = 'opp'; return true; }
   if ((m = /^Activated abilities of (artifacts|creatures|lands|artifacts, creatures, and planeswalkers|artifacts and creatures)( your opponents control)? can't be activated( unless they're mana abilities)?$/.exec(l0))) { script.noAct21 = { spec: m[1].replace(/, and |, | and /g, ' or ').replace(/s\b/g, ''), ...(m[2] && { opp: true }), mana: !m[3] }; return true; }
+  if (/^(?:Enchanted|Equipped) creature can't attack you(?: or (?:a )?planeswalkers? you control)?(?: or battles you protect)?$/.test(l0)) { script.equipBonus = { ...(script.equipBonus ?? { power: 0, toughness: 0, keywords: [] }), noAtkYou23: true }; return true; }
   if (/^Enchanted (?:creature|permanent)'s activated abilities can't be activated$/.test(l0) || /^Enchanted creature can't attack or block, and its activated abilities can't be activated$/.test(l0) || /^Enchanted permanent doesn't untap during its controller's untap step and its activated abilities can't be activated$/.test(l0)) {
     script.equipBonus = { ...(script.equipBonus ?? { power: 0, toughness: 0, keywords: [] }), noAct21: true, ...(/can't attack or block/.test(l0) && { cantAttackOrBlock: true }), ...(/doesn't untap/.test(l0) && { noUntap: true }) };
     return true;
@@ -4672,7 +4680,7 @@ function handleLine15(script: CardScript, l0: string, isSpell: boolean): boolean
   }
   if ((m = re(`^Surge ${COST14}$`).exec(l0)) && !script.alt10) { script.alt10 = { kind: 'alt', mana: m[1], cond: 'surge15' }; return true; }
   if (/^As an additional cost to cast ~, exile a creature card from your graveyard$/.test(l0)) return F('exileGraveCreature15');
-  if (/^Prevent /.test(l0)) {
+  if (/^Prevent /.test(l0) || /^If an? [a-z ]*source(?: an opponent controls)? would deal damage to (?:you|~), prevent \d+ of that damage$/.test(l0)) {
     const pv = prev19(l0, true);
     if (pv) return F('prevS19', JSON.stringify([...(JSON.parse(String(script.x11?.prevS19 ?? '[]')) as unknown[]), pv]));
   }
@@ -6411,6 +6419,12 @@ function by19(b: string): string | undefined {
 }
 export function prev19(s0: string, stat: boolean): Prev19 | undefined {
   let m: RegExpExecArray | null;
+  // Ondata 23: "If a green source would deal damage to you, prevent 2 of that damage."
+  if (stat && (m = /^If (?:a|an) (white|blue|black|red|green|)\s?source( an opponent controls)? would deal damage to (you|~), prevent (\d+) of that damage$/.exec(s0))) {
+    const col = { white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' }[m[1]];
+    if (!col && !m[2]) return undefined;
+    return { who: m[3] === 'you' ? 'you' : 'self', by: col ? `@col:${col}` : '@opp', kind: 'all', n: Number(m[4]) };
+  }
   const tt = stat ? '' : ' this turn';
   const s = s0.replace(/^Prevent all (combat )?damage (~|target creature|enchanted creature|equipped creature) would deal\b/, 'Prevent all $1damage that $2 would deal');
   // Ondata 20: "dealt by X" e "dealt to and dealt by X".
