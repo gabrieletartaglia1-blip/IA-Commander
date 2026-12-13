@@ -4151,7 +4151,7 @@ function resolveMore(state: GameState, player: PlayerId, source: CardObject, e: 
       log(state, `${v.name} rivela la mano: ${v.hand.map((o) => o.card.name).join(', ') || 'vuota'}.`, target.id);
       if (!cands.length) return true;
       if (human) {
-        askChoice(state, player, source, { kind: 'card', ids: cands.map((o) => o.id), zone: 'hand', from: target.id, dest: 'discard' }, `${source.card.name}: scegli la carta che ${v.name} scarta.`);
+        askChoice(state, player, source, { kind: 'card', ids: cands.map((o) => o.id), zone: 'hand', from: target.id, dest: 'discard', ...((e as { may23?: boolean }).may23 && { optional: true }) }, `${source.card.name}: scegli la carta che ${v.name} scarta.`);
         return true;
       }
       const pick = [...cands].sort((a, b) => b.card.cmc - a.card.cmc)[0];
@@ -17737,6 +17737,20 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       }
       bag(source).sacUnl20 = d as never;
       askOpt10(state, player, source, { why: 'sacUnl20', options: [...opts, `Sacrifica ${source.card.name}`], min: 1, max: 1, ai: [0], ids: [...ids, -1] }, `${source.card.name}: paghi il costo o lo sacrifichi?`);
+      return true;
+    }
+    case 'selfHand23': {
+      const x = findPerm(state, source.id);
+      if (x) { removePermanent(state, x, 'hand'); return true; }
+      const owner = state.players[source.owner];
+      for (const z of [owner.graveyard, owner.exile]) {
+        const i = z.indexOf(source);
+        if (i < 0) continue;
+        z.splice(i, 1);
+        owner.hand.push(source);
+        log(state, `${source.card.name} torna in mano a ${owner.name}.`, player);
+        break;
+      }
       return true;
     }
     case 'dmgShare23': {

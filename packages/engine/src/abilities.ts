@@ -1610,6 +1610,10 @@ function parseEffectMore(s: string): Effect[] | undefined {
   if ((m = /^Target (opponent|player) reveals (?:their|his or her) hand\. You choose (?:a|an) (.+?) card(?: from it)?( with mana value \d+ or (?:less|greater))?(?: from it)?\. (?:That player|They) discards? that card$/.exec(s)) && spec16Ok(m[2] + (m[3] ?? ''))) {
     return [{ kind: 'chooseDiscard', filter: 'any', spec: m[2] + (m[3] ?? ''), ...(m[1] === 'opponent' && { to: 'opponent' as const }) }];
   }
+  // Ondata 23: "You may choose a nonland card from it. If you do, that player discards that card."
+  if ((m = /^Target (opponent|player) reveals (?:their|his or her) hand\. You may choose (?:a|an) (?:(.+?) )?card from it\. If you do, (?:that player|they) discards? (?:that card|it)$/.exec(s)) && (!m[2] || spec16Ok(m[2]))) {
+    return [{ kind: 'chooseDiscard', filter: 'any', ...(m[2] && { spec: m[2] }), may23: true, ...(m[1] === 'opponent' && { to: 'opponent' as const }) } as Effect];
+  }
   if ((m = /^Target (opponent|player) reveals (?:their|his or her) hand\. You choose a card from it( with mana value \d+ or (?:less|greater))\. (?:That player|They) discards? that card$/.exec(s))) {
     return [{ kind: 'chooseDiscard', filter: 'any', spec: m[2].trim(), ...(m[1] === 'opponent' && { to: 'opponent' as const }) }];
   }
@@ -2073,7 +2077,7 @@ function parseEffects0(text: string): Effect[] | undefined {
   const sentences = text.split(/(?<=\.)\s+/).filter(Boolean);
   // Ondata 23: "X reveals their hand. You choose ... from it. That player discards that card." resta un blocco unico.
   for (let i = 0; i + 2 < sentences.length; i++) {
-    if (/reveals (?:their|his or her) hand\.$/.test(sentences[i]) && /^You choose .+\.$/.test(sentences[i + 1]) && /^(?:That player|They) discards? that card\.$/.test(sentences[i + 2])) sentences.splice(i, 3, `${sentences[i]} ${sentences[i + 1]} ${sentences[i + 2]}`);
+    if (/reveals (?:their|his or her) hand\.$/.test(sentences[i]) && /^You (?:may )?choose .+\.$/.test(sentences[i + 1]) && /^(?:(?:That player|They) discards? that card|Exile that card|If you do, (?:(?:that player|they) discards? (?:that card|it)|exile (?:that card|it)))\.$/.test(sentences[i + 2])) sentences.splice(i, 3, `${sentences[i]} ${sentences[i + 1]} ${sentences[i + 2]}`);
   }
   const out: Effect[] = [];
   let prevS = '';
@@ -3588,6 +3592,8 @@ function parseEffect10(s: string): Effect[] | undefined {
   if ((m = /^Non-Human creatures you control get \+(\d+)\/\+(\d+) until end of turn$/.exec(s))) return [C9('pumpNonHuman', { n: Number(m[1]), m: Number(m[2]) })];
   if (/^Creatures you control gain lifelink, indestructible, and protection from each color until end of turn$/.test(s)) return [C9('akromaProt')];
   if (/^Each creature deals 1 damage to its controller$/.test(s)) return [C9('eachCreatureHitsCtrl')];
+  // Ondata 23: "Return ~ to your hand" (dal campo o dal cimitero, dove si trova).
+  if (/^Return ~ to your hand$/.test(s)) return [C9('selfHand23')];
   if ((m = /^You may pay \{(\d+)\}\. (?:If|When) you do, (.+)$/.exec(s))) {
     const inner = parseEffects(cap(m[2]));
     return inner && [C9('payMay', { n: Number(m[1]), inner })];
@@ -6037,8 +6043,8 @@ export function parseEffect17(s: string): Effect[] | undefined {
     const inner = c1 && c2 && parseEffects(cap16(m[3]));
     if (c1 && c2 && inner) return [C9('mayOr22', { s: JSON.stringify({ c: [c1, c2], t: [m[1], m[2]] }) }), ...inner];
   }
-  if ((m = /^You may (pay [^.]+|sacrifice [^.]+|discard [^.]+|exile [^.]+ from your graveyard|tap [^.]+|return [^.]+ to (?:its|their) owner's hand|remove [^.]+|mill [^.]+|exert [^.]+)\. (?:If|When) you do, (.+)$/.exec(s))) {
-    const c = mayCost17(m[1]);
+  if ((m = /^You may (pay [^.]+|sacrifice [^.]+|discard [^.]+|exile [^.]+ from your graveyard|tap [^.]+|return [^.]+ to (?:its|their) owner's hand|remove [^.]+|mill [^.]+|exert [^.]+|reveal (?:a|an) [^.]+ from your hand|behold (?:a|an) [^.]+)\. (?:If|When) you do, (.+)$/.exec(s))) {
+    const c = rev23(m[1]) ?? mayCost17(m[1]);
     const inner = c && parseEffects(cap16(m[2]));
     return c && inner ? [C9('mayPay17', { s: JSON.stringify(c) }), ...inner] : undefined;
   }
@@ -7119,7 +7125,7 @@ function parse19b(s: string): Effect[] | undefined {
     const c = cnt19(`the number of ${what}`);
     if (c) return [{ kind: 'counter', filter: m[1] as SpellFilter, unless: X_N, x20: `c19:${JSON.stringify({ ...c, mul: c.mul * Number(m[2]) })}` } as unknown as Effect];
   }
-  if ((m = /^Target (opponent|player) reveals (?:their|his or her) hand\. You (?:may )?choose (?:a|an) (?:(.+?) )?card from it( with mana value \d+ or (?:less|greater))?(?:\. That player shuffles that card into their library| and exile that card|\. Exile that card)$/.exec(s)) && (!m[2] || spec16Ok(m[2] + (m[3] ?? '')))) {
+  if ((m = /^Target (opponent|player) reveals (?:their|his or her) hand\. You (?:may )?choose (?:a|an) (?:(.+?) )?card from it( with mana value \d+ or (?:less|greater))?(?:\. That player shuffles that card into their library| and exile that card|\. Exile that card|\. If you do, exile (?:that card|it))$/.exec(s)) && (!m[2] || spec16Ok(m[2] + (m[3] ?? '')))) {
     return [C9('handEx21', { target: m[1] as 'opponent' | 'player', s: (m[2] ?? '') + (m[3] ?? ''), m: /shuffles/.test(s) ? 1 : 0 })];
   }
   if ((m = /^(Destroy|Exile) each (.+?)$/.exec(s)) && !/\b(target|that|those|~|it|them)\b/.test(m[2]) && filterSpec(m[2])) return [{ kind: 'destroyAllFilter', filter: m[2], exile: m[1] === 'Exile' }];
