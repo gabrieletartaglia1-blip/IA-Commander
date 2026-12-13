@@ -1545,7 +1545,7 @@ function settle(state: GameState) {
       case 'mulligan':
         return;
       case 'upkeep':
-        if (!state.battlefield.some((x) => x.controller === state.active && !x.obj.token && scriptFor(x.obj.card).statics.skipDraw)) drawCards(state, state.active, 1);
+        { const ap = state.players[state.active]; const sd = Number(ap.x11?.skipDr23 ?? 0); if (sd > 0) { bag(ap).skipDr23 = sd - 1; log(state, `${ap.name} salta la pescata.`, state.active); } else if (!state.battlefield.some((x) => x.controller === state.active && !x.obj.token && scriptFor(x.obj.card).statics.skipDraw)) drawCards(state, state.active, 1); }
         fireTriggers(state, 'eachDrawStep', [...state.battlefield], undefined, state.active);
         fireTriggers(state, 'yourDraw20', state.battlefield.filter((x) => x.controller === state.active));
         fireTriggers(state, 'oppDraw21', state.battlefield.filter((x) => x.controller !== state.active), undefined, state.active);
@@ -17690,6 +17690,11 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       const pick = [...match].sort((a, b) => a.card.cmc - b.card.cmc)[0];
       log(state, `${p.name} scarta ${pick.card.name}.`, player);
       discardObj(state, player, pick);
+      return true;
+    }
+    case 'skipDr23': {
+      const who = e.target ? (target?.kind === 'player' ? target.id : undefined) : player;
+      if (who !== undefined) { const b = bag(state.players[who]); b.skipDr23 = Number(b.skipDr23 ?? 0) + 1; log(state, `${state.players[who].name} salterà la prossima pescata.`, player); }
       return true;
     }
     case 'skipUn22': {
