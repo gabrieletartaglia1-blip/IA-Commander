@@ -586,7 +586,7 @@ export type Effect =
 /** Quando si innesca un'abilità. */
 export type TriggerEvent =
   /** Ondata 20: inizio di ogni combattimento, tua fase di acquisizione. */
-  | 'anyCombat20' | 'yourDraw20' | 'enchDmg20' | 'enchCDmg20' | 'enchTapped20' | 'unlock20' | 'fullUnlock20' | 'expend20' | 'xform20' | 'dayChange20' | 'permLeaves20' | 'enchLeaves20' | 'plDealt21' | 'oppCombat21' | 'oppDraw21' | 'main2_21' | 'anyMain2_21' | 'anyMain1_21' | 'enchCtlUp21' | 'enchCtlEnd21' | 'enchCtlDraw21' | 'epEnd21' | 'epDraw21' | 'monEnd21' | 'untapSelf21' | 'eoc21' | 'sacSelf21' | 'dealtC21' | 'eqDealt21'
+  | 'permTapped23' | 'tapMana23' | 'anyCombat20' | 'yourDraw20' | 'enchDmg20' | 'enchCDmg20' | 'enchTapped20' | 'unlock20' | 'fullUnlock20' | 'expend20' | 'xform20' | 'dayChange20' | 'permLeaves20' | 'enchLeaves20' | 'plDealt21' | 'oppCombat21' | 'oppDraw21' | 'main2_21' | 'anyMain2_21' | 'anyMain1_21' | 'enchCtlUp21' | 'enchCtlEnd21' | 'enchCtlDraw21' | 'epEnd21' | 'epDraw21' | 'monEnd21' | 'untapSelf21' | 'eoc21' | 'sacSelf21' | 'dealtC21' | 'eqDealt21'
   | 'etb' | 'dies' | 'attacks' | 'upkeep' | 'endStep' | 'combatDamagePlayer'
   /** Eventi su altri oggetti: una terra entra, lanci una magia, una creatura muore o entra. */
   | 'landfall' | 'cast' | 'creatureDies' | 'creatureEtb'
@@ -5051,6 +5051,8 @@ export interface Watch16 {
   x21?: boolean;
   kw21?: string;
   eq21?: boolean;
+  /** Ondata 23: "your first <spec> spell each turn". */
+  firstSp23?: string;
   /** "your first/second instant or sorcery spell each turn". */
   firstIS21?: number;
   adv21?: boolean;
@@ -5175,6 +5177,10 @@ const HEADS16: [RegExp, (m: RegExpExecArray) => { events: TriggerEvent[]; filter
   [/^Whenever you sacrifice (a|an|another) (.+?)$/, (m) => (spec16Ok(m[2]) ? { events: ['sacrifice'], filter: { whose: 'you', ...(m[1] === 'another' && { other: true }), w16: { spec: m[2] } } } : undefined)],
   [/^When(?:ever)? (a|an|another) (.+?) you control leaves the battlefield$/, (m) => (spec16Ok(m[2]) ? { events: ['permLeaves20'], filter: { whose: 'you', ...(m[1] === 'another' && { other: true }), w16: { spec: m[2] } } } : undefined)],
   [/^When(?:ever)? enchanted creature leaves the battlefield$/, () => ({ events: ['enchLeaves20'] })],
+  // Ondata 23: "Whenever a <X> [you control|an opponent controls] becomes tapped", "Whenever another creature leaves the battlefield".
+  [/^Whenever (you|a player|an opponent) taps? (?:a|an) (.+?) for mana$/, (m) => (spec16Ok(m[2]) ? { events: ['tapMana23'], filter: { whose: m[1] === 'you' ? 'you' : m[1] === 'a player' ? 'any' : 'opponent', w16: { spec: m[2] } } } : undefined)],
+  [/^Whenever (a|an|another) (.+?)(?: (you control|an opponent controls))? becomes tapped$/, (m) => { const sp = m[2].replace(/ you control$/, ''); return spec16Ok(sp) ? { events: ['permTapped23'], filter: { whose: m[3] === 'you control' ? 'you' : m[3] ? 'opponent' : 'any', ...(m[1] === 'another' && { other: true }), w16: { spec: sp } } } : undefined; }],
+  [/^When(?:ever)? (a|an|another) (creature|permanent|artifact|enchantment|nontoken creature|land) leaves the battlefield$/, (m) => ({ events: ['permLeaves20'], filter: { whose: 'any', ...(m[1] === 'another' && { other: true }), w16: { spec: m[2] } } })],
   [/^Whenever you expend (\d+)$/, (m) => ({ events: ['expend20'], filter: { whose: 'you', w16: { expend20: Number(m[1]) } } })],
   [/^When(?:ever)? ~ enters or transforms into ~$/, () => ({ events: ['etb', 'xform20'] })],
   [/^Whenever ~ attacks a player$/, () => ({ events: ['attacks'] })],
@@ -5335,6 +5341,7 @@ const HEADS16: [RegExp, (m: RegExpExecArray) => { events: TriggerEvent[]; filter
   [/^Whenever you cycle a card$/, () => ({ events: ['cycleAny16'], filter: { whose: 'you', w16: {} } })],
   [/^Whenever a player cycles a card$/, () => ({ events: ['cycleAny16'], filter: { whose: 'any', w16: {} } })],
   [/^Whenever you cast your second spell each turn$/, () => ({ events: ['cast'], filter: { whose: 'you', second: true } })],
+  [/^Whenever (you cast your|an opponent casts their|a player casts their|each opponent casts their) first (.+?) spell each turn$/, (m) => { const sp = sing23(m[2]) ?? m[2]; return spec16Ok(sp) ? { events: ['cast'], filter: { whose: m[1].startsWith('you') ? 'you' : /opponent/.test(m[1]) ? 'opponent' : 'any', w16: { spec: sp, firstSp23: sp } } } : undefined; }],
   [/^Whenever (you cast your|an opponent casts their|a player casts their) first spell each turn$/, (m) => ({ events: ['cast'], filter: { whose: m[1].startsWith('you') ? 'you' : m[1].startsWith('an') ? 'opponent' : 'any', first21: true } })],
   [/^Whenever you cast your first spell during each opponent's turn$/, () => ({ events: ['cast'], filter: { whose: 'you', w16: { firstOppTurn: true } } })],
   [/^Whenever you cast a spell that targets ~$/, () => ({ events: ['cast'], filter: { whose: 'you', w16: { targetsMe: true } } })],

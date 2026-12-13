@@ -735,6 +735,7 @@ function countCast(state: GameState, player: PlayerId, o?: CardObject) {
   if (o && !isType(o, 'Creature')) st11(state)[`nc18:${player}`] = state.turn;
   const c = (state.castsThisTurn ??= {});
   c[player] = (c[player] ?? 0) + 1;
+  if (o) { const k = `cl23:${player}`; const pv = st11(state)[k] as { t: number; o: CardObject[] } | undefined; st11(state)[k] = { t: state.turn, o: [...(pv?.t === state.turn ? pv.o : []), { id: o.id, card: o.card, owner: o.owner, isCommander: false } as CardObject] }; }
   if (o && (isType(o, 'Instant') || isType(o, 'Sorcery'))) {
     const s = st11(state);
     const k = `is21:${player}`;
@@ -3080,6 +3081,7 @@ function pay(state: GameState, player: PlayerId, plan: PaymentPlan) {
     perm.tapped = true;
     fireTriggers(state, 'becomesTapped', [perm]);
     tapped20(state, perm);
+    fireWatchers(state, 'tapMana23', perm);
     mana11(state, player, perm, plan.tap);
     const sc = scriptFor(perm.obj.card);
     if (sc.manaAbilities.length && sc.manaAbilities.every((a) => a.sacrifice)) sacrifice(state, perm);
@@ -3140,6 +3142,7 @@ function tapForMana(state: GameState, player: PlayerId, perm: Permanent, choice?
   perm.tapped = true;
   fireTriggers(state, 'becomesTapped', [perm]);
   tapped20(state, perm);
+  fireWatchers(state, 'tapMana23', perm);
   mana11(state, player, perm, [perm]);
   if (pick.a.noUntap14) bag(perm).noUntap14 = true;
   if (pick.a.sacrifice) sacrifice(state, perm);
@@ -12657,6 +12660,7 @@ function watch16(state: GameState, w: { obj: CardObject; controller: PlayerId },
   const f = t.filter?.w16;
   if (!f) return true;
   if (f.spec && !castSpec16(subject.obj, f.spec)) return false;
+  if (f.firstSp23) { const v = st11(state)[`cl23:${subject.controller}`] as { t: number; o: CardObject[] } | undefined; if ((v?.t === state.turn ? v.o.filter((x) => castSpec16(x, f.firstSp23!)).length : 0) !== 1) return false; }
   if (f.targetsMe) {
     const it = state.stack.find((s) => s.kind === 'spell' && s.source === subject.obj);
     if (!it?.targets?.some((x) => x.kind === 'perm' && x.id === w.obj.id)) return false;
@@ -18203,6 +18207,7 @@ setLandType21((state, perm) => landType21(state, perm));
 
 /** Ondata 20: "Whenever enchanted creature/land becomes tapped". */
 function tapped20(state: GameState, perm: Permanent) {
+  fireWatchers(state, 'permTapped23', perm);
   fireTriggers(state, 'enchTapped20', state.battlefield.filter((a) => a.attachedTo === perm.obj.id && hasSubtype(a.obj, 'Aura')));
 }
 
