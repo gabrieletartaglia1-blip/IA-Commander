@@ -1654,6 +1654,7 @@ export function drawCards(state: GameState, player: PlayerId, n: number) {
   const draws = (w.draws ??= {});
   const narset = w9Perms(state, undefined, (f) => f.oppOneDraw).some((x) => x.controller !== player);
   const archive = w9Perms(state, player, (f) => f.drawTwoExceptFirst).length;
+  const all23 = w9Perms(state, player, (f) => f.drawTwoAll23).length;
   for (let i = 0; i < n; i++) {
     if (narset && (draws[player] ?? 0) >= 1) {
       log(state, `${p.name} non può pescare più di una carta in questo turno.`, player);
@@ -1661,8 +1662,8 @@ export function drawCards(state: GameState, player: PlayerId, n: number) {
     }
     const exempt = state.step === 'upkeep' && state.active === player && (draws[player] ?? 0) === 0;
     draws[player] = (draws[player] ?? 0) + 1;
-    if (archive && !exempt) {
-      for (let k = 0; k < archive; k++) {
+    if ((archive && !exempt) || all23) {
+      for (let k = 0; k < (exempt ? 0 : archive) + all23; k++) {
         const extra = p.library.shift();
         if (!extra) {
           p.drewFromEmpty = true;
@@ -1908,7 +1909,7 @@ export function playableLands(state: GameState, player: PlayerId): CardObject[] 
 /** Terre giocabili in questo turno: una, più quelle aggiuntive (effetti e permanenti). */
 export function landsAllowed(state: GameState, player: PlayerId): number {
   if (st11(state)[`noLand20:${player}`] === state.turn) return 0;
-  const extra = state.battlefield.filter((x) => x.controller === player && !x.obj.token && !x.obj.faceDown).reduce((n, x) => n + (scriptFor(x.obj.card).statics.extraLand ?? 0), 0);
+  const extra = state.battlefield.filter((x) => x.controller === player && !x.obj.token && !x.obj.faceDown).reduce((n, x) => n + (scriptFor(x.obj.card).statics.extraLand ?? 0), 0) + w9Perms(state, undefined, (f) => !!f.landAll23).length;
   return 1 + extra + (state.players[player].extraLands ?? 0);
 }
 
@@ -2216,12 +2217,12 @@ export function canBlock(blocker: Permanent, attacker: Permanent, state?: GameSt
   if (protectedFrom(a, b)) return false;
   if (hasKw(a, 'flying') && !hasKw(b, 'flying') && !hasKw(b, 'reach')) return false;
   if (hasKw(a, 'horsemanship') && !hasKw(b, 'horsemanship')) return false;
-  if (hasKw(a, 'shadow') !== hasKw(b, 'shadow')) return false;
+  if (hasKw(a, 'shadow') !== hasKw(b, 'shadow') && !(hasKw(a, 'shadow') && W9OF(blocker)?.blkShadow23)) return false;
   if (hasKw(a, 'fear') && !isType(b, 'Artifact') && !colorsOf(b).includes('B')) return false;
   if (hasKw(a, 'intimidate') && !isType(b, 'Artifact') && !colorsOf(b).some((c) => colorsOf(a).includes(c))) return false;
   if (state) {
     for (const [kw, land] of LANDWALK) {
-      if (hasKw(a, kw) && state.battlefield.some((x) => x.controller === blocker.controller && new RegExp(`\\b${land}\\b`).test(typeLine(x.obj)))) return false;
+      if (hasKw(a, kw) && !w9Perms(state, undefined, (f) => !!f.noWalk23?.includes(kw)).length && state.battlefield.some((x) => x.controller === blocker.controller && new RegExp(`\\b${land}\\b`).test(typeLine(x.obj)))) return false;
     }
   }
   return true;
@@ -6676,6 +6677,7 @@ function statics9(state: GameState, add: (id: number, b: EquipBonus) => void) {
       if (f.legendAnthem && cre && mine) add(x.obj.id, isType(x.obj, 'Legendary') ? { power: 2, toughness: 1, keywords: [] } : { power: 1, toughness: 1, keywords: [] });
       if (f.questBonus && cre && mine && ((src.named?.[f.questBonus.name] ?? 0) >= f.questBonus.n)) add(x.obj.id, { power: f.questBonus.power, toughness: f.questBonus.toughness, keywords: [] });
       if (f.othersIndestructible && mine && x !== src) add(x.obj.id, { power: 0, toughness: 0, keywords: ['indestructible'] });
+      if (f.othersKw23 && mine && x !== src) add(x.obj.id, { power: 0, toughness: 0, keywords: f.othersKw23 });
       if (f.commanderBuff && cre && mine && x.obj.isCommander) add(x.obj.id, { power: 2, toughness: 2, keywords: ['indestructible'] });
       if (f.hexproofArtifacts && mine && isType(x.obj, 'Artifact')) add(x.obj.id, { power: 0, toughness: 0, keywords: ['hexproof'] });
     }
@@ -8420,6 +8422,22 @@ function resolveC11(state: GameState, player: PlayerId, source: CardObject, e: E
       const mine = types(atk.obj);
       const n = state.attacks.filter((a) => a.attacker !== atk.obj.id).map((a) => findPerm(state, a.attacker)).filter((x) => x && (hasKw(x.obj, 'changeling') || types(x.obj).some((t) => mine.includes(t)))).length;
       if (n) addTemp(atk, n, 0);
+      return true;
+    }
+    case 'destAllT23': {
+      if (target?.kind !== 'player') return true;
+      for (const x of state.battlefield.filter((y) => y.controller === target.id && castSpec16(y.obj, String(e.s)))) {
+        if (e.m === 1) removePermanent(state, x, 'exile'); else destroy(state, x);
+      }
+      return true;
+    }
+    case 'dblLife23': {
+      const q = state.players[player];
+      if (q.life > 0) gainLife(state, player, q.life);
+      return true;
+    }
+    case 'ownCtl23': {
+      for (const x of state.battlefield) if (x.controller !== x.obj.owner && castSpec16(x.obj, String(e.s)) && !state.players[x.obj.owner].lost) { x.controller = x.obj.owner; log(state, `${state.players[x.obj.owner].name} riprende il controllo di ${nm(state, x.obj)}.`, player); }
       return true;
     }
     case 'discAll23': {

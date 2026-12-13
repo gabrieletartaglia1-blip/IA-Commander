@@ -328,6 +328,11 @@ export interface W9Flags {
   noBlk22?: boolean;
   /** Ondata 23: creature provocate di continuo (spec|solo avversari|forza minore di ~) e provocate che non bloccano. */
   goadS23?: string;
+  othersKw23?: Keyword[];
+  noWalk23?: string[];
+  blkShadow23?: boolean;
+  drawTwoAll23?: boolean;
+  landAll23?: boolean;
   flyBlk23?: boolean;
   nobleH23?: boolean;
   noBlkGoad23?: boolean;
@@ -2689,6 +2694,7 @@ export function scriptFor(card: Card): CardScript {
     if (l0 === 'Skip your draw step') { st.skipDraw = true; return; }
     if ((sm = /^When you control no (Islands|Swamps|Forests|Mountains|Plains), sacrifice ~$/.exec(l0))) { st.sacNoLand = sm[1] === 'Plains' ? 'Plains' : sm[1].slice(0, -1); return; }
     if (l0 === 'Play with the top card of your library revealed') return;
+    if (/^(?:Players play with the top card of their libraries revealed|Players play with their hands revealed|Your opponents play with their hands revealed|You play with your hand revealed)$/.test(l0)) return;
     if ((sm = /^(?:Threshold — )?(?:~ gets \+(\d+)\/\+(\d+)(?: and has (.+?))?|~ has (.+?)) as long as seven or more cards are in your graveyard$/.exec(l0)) || (sm = /^(?:Threshold — )?As long as seven or more cards are in your graveyard, ~ (?:gets \+(\d+)\/\+(\d+)(?: and has (.+))?|has (.+))$/.exec(l0))) {
       const kws = sm[3] ?? sm[4] ? parseKeywordList((sm[3] ?? sm[4])!) : [];
       if (kws) {
@@ -3529,6 +3535,10 @@ function handleLine9(script: CardScript, l0: string, isSpell: boolean): boolean 
   // Ondata 23: provocazione continua.
   if (l0 === 'Commander creatures you own have "When ~ enters and at the beginning of your upkeep, each player may put two +1/+1 counters on a creature they control. For each opponent who does, you gain protection from that player until your next turn."') { w9().nobleH23 = true; return true; }
   if (/^Creatures with flying can block only creatures with flying$/.test(l0)) { w9().flyBlk23 = true; return true; }
+  { const lw = /^Creatures with (islandwalk|swampwalk|forestwalk|mountainwalk|plainswalk) can be blocked as though they didn't have \1$/.exec(l0); if (lw) { w9().noWalk23 = [...(w9().noWalk23 ?? []), lw[1]]; return true; } }
+  if (l0 === "~ can block creatures with shadow as though it had shadow") { w9().blkShadow23 = true; return true; }
+  if (/^If you would draw a card, draw two cards instead$/.test(l0)) { w9().drawTwoAll23 = true; return true; }
+  if (/^Each player may play an additional land on each of their turns$/.test(l0)) { w9().landAll23 = true; return true; }
   if (/^Goaded creatures your opponents control can't block$/.test(l0)) { w9().noBlkGoad23 = true; return true; }
   { const gz = /^(?:All (.+?)|Creatures your opponents control( with power less than ~'s power)?) are goaded$/.exec(l0);
     if (gz) { const sp = gz[1] ? (/^[A-Z][a-z]+s$/.test(gz[1]) ? gz[1].slice(0, -1) : gz[1].replace(/s$/, '')) : 'creature'; if (spec16Ok(sp)) { w9().goadS23 = `${sp}|${gz[1] ? 0 : 1}|${gz[2] ? 1 : 0}`; return true; } } }
@@ -3658,6 +3668,7 @@ function handleLine9(script: CardScript, l0: string, isSpell: boolean): boolean 
   }
   if ((m = /^Creatures can't attack you(?: or planeswalkers you control)? unless their controller pays \{(\d+|X)\} for each (?:creature they control that's attacking you|of those creatures)(?:, where X is the number of enchantments you control)?$/.exec(l0))) { w9().attackTax = m[1] === 'X' ? -1 : Number(m[1]); return true; }
   if (/^Other permanents you control have indestructible$/.test(l0)) { w9().othersIndestructible = true; return true; }
+  { const ok = /^Other permanents you control have (hexproof|shroud|indestructible and hexproof|hexproof and indestructible)$/.exec(l0); if (ok) { w9().othersKw23 = ok[1].split(' and ') as Keyword[]; return true; } }
   if (/^Commander creatures you control get \+2\/\+2 and have indestructible$/.test(l0)) { w9().commanderBuff = true; return true; }
   if (/^Untap ~ during each other player's untap step$/.test(l0)) { w9().untapOthers = 'self'; return true; }
   if (/^Untap all artifacts you control during each other player's untap step$/.test(l0)) { w9().untapOthers = 'artifacts'; return true; }
@@ -7779,6 +7790,10 @@ function parse19b(s: string): Effect[] | undefined {
   { const da = /^(Target player|Target opponent|Each opponent|Each player) reveals (?:their|his or her) hand and discards all (.+?) ?cards(?: with that name)?$/.exec(s);
     const sp = da ? (da[2] || 'card').replace(/ and\/or | or /g, ' or ') : '';
     if (da && (sp === 'card' || spec16Ok(sp))) return [C9('discAll23', { s: sp, m: da[1] === 'Each opponent' ? 1 : da[1] === 'Each player' ? 2 : 0, ...(da[1].startsWith('Target') && { target: da[1] === 'Target opponent' ? 'opponent' : 'player' }) })]; }
+  { const dt = /^(Destroy|Exile) all (creatures|artifacts|enchantments|lands|nonland permanents|permanents) target (opponent|player) controls$/.exec(s);
+    if (dt) return [C9('destAllT23', { s: dt[2].replace(/s$/, ''), m: dt[1] === 'Exile' ? 1 : 0, target: dt[3] as 'opponent' | 'player' })]; }
+  if (/^Double your life total$/.test(s)) return [C9('dblLife23')];
+  if (/^Each player gains control of all (?:creatures|permanents) they own$/.test(s)) return [C9('ownCtl23', { s: /creatures/.test(s) ? 'creature' : 'permanent' })];
   if (/^Remove target creature from combat$/.test(s)) return [C9('unCombat22', { m: 1, target: 'creature' })];
   if ((m = /^Remove target (attacking or blocking|attacking|blocking) creature from combat$/.exec(s))) return [C9('unCombat22', { m: 1, target: `${m[1]} creature` as PermanentFilter })];
   if ((m = /^Each creature you control named ~ gets ([+-]\d+)\/([+-]\d+) until end of turn$/.exec(s))) return [C9('named22', { n: Number(m[1]), m: Number(m[2]) })];
