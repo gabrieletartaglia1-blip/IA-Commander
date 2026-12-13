@@ -1804,6 +1804,7 @@ export function planCast(state: GameState, player: PlayerId, obj: CardObject, ch
 export function maxX(state: GameState, player: PlayerId, obj: CardObject, kicked = false, kicks11 = 0): number {
   const s = scriptFor(obj.card);
   if (s.xLife) return Math.max(0, state.players[player].life - 1);
+  if (s.xDisc23) return state.players[player].hand.filter((o) => o.id !== obj.id).length;
   if (!s.xCount) return 0;
   let x = 0;
   while (x < 40 && planCast(state, player, obj, { x: x + 1, kicked, ...(kicks11 && { kicks11 }) })) x++;
@@ -2796,7 +2797,8 @@ function castSpell(state: GameState, player: PlayerId, obj: CardObject, targets:
     if (!addCostUsable11(state, player, obj, ac11[ch.addCost11!] ?? '')) throw new IllegalAction('Non puoi pagare questo costo aggiuntivo.');
   }
   const s0 = scriptFor(obj.card);
-  const x = s0.xCount || s0.xLife ? Math.max(0, Math.floor(ch.x ?? 0)) : 0;
+  const x = s0.xCount || s0.xLife || s0.xDisc23 ? Math.max(0, Math.floor(ch.x ?? 0)) : 0;
+  if (s0.xDisc23 && x > p.hand.filter((o) => o.id !== obj.id).length) throw new IllegalAction('Non hai abbastanza carte da scartare.');
   if (s0.xLife && x >= p.life) throw new IllegalAction('Non puoi pagare così tanti punti vita.');
   const alt10 = !!ch.alt10 && !!s0.alt10;
   if (alt10) alt10Check(state, player, obj, ch);
@@ -2966,6 +2968,13 @@ function castSpell(state: GameState, player: PlayerId, obj: CardObject, targets:
   for (let i = 0; i < (s0.discardCost ?? 0); i++) {
     const worst = costDiscard13(state, player);
     if (worst) discardObj(state, player, worst);
+  }
+  if (s0.xDisc23 && x > 0) {
+    if (s0.xDisc23 === 2) {
+      const r = rng(state);
+      for (let i = 0; i < x && p.hand.length; i++) discardObj(state, player, p.hand[r.int(p.hand.length)]);
+      saveRng(state, r);
+    } else for (let i = 0; i < x; i++) { const w = costDiscard13(state, player); if (w) discardObj(state, player, w); }
   }
   obj.dashed = dash || undefined;
   obj.warped = warp || undefined;
@@ -10998,6 +11007,7 @@ export function castDiscardNeed13(state: GameState, player: PlayerId, obj: CardO
   if (alt === 'grave11' && X11OF(obj)?.jumpstart) out.push('any');
   if (alt === 'retrace') out.push('land');
   for (let i = 0; i < (s0.discardCost ?? 0); i++) out.push('any');
+  if (s0.xDisc23 === 1) for (let i = 0; i < (ch.x ?? 0); i++) out.push('any');
   const ac = addCostOptions11(obj);
   if (ac && ac[ch.addCost11 ?? addCostDefault11(state, player, obj)] === 'discard') out.push('any');
   return out;

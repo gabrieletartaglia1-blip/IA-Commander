@@ -387,7 +387,7 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
     const sc = scriptFor(o.card);
     const morph = morphable.has(o.id);
     const alt = suspendIds.has(o.id) || plotIds.has(o.id) || foretellIds.has(o.id);
-    const choices = modeCount(castView(s, o)) > 0 || sc.xCount > 0 || !!sc.kicker || !!sc.buyback || morph || !!sc.evoke || !!sc.dash || !!sc.entwine || alt || !!sc.bestow || !!sc.warp || !!sc.blitz || !!sc.offspring || !!sc.casualty || !!sc.bargain || !!sc.alt10 || !!sc.xLife || !!addCostOptions11(o) || transmuteIds.has(o.id);
+    const choices = modeCount(castView(s, o)) > 0 || sc.xCount > 0 || !!sc.kicker || !!sc.buyback || morph || !!sc.evoke || !!sc.dash || !!sc.entwine || alt || !!sc.bestow || !!sc.warp || !!sc.blitz || !!sc.offspring || !!sc.casualty || !!sc.bargain || !!sc.alt10 || !!sc.xLife || !!sc.xDisc23 || !!addCostOptions11(o) || transmuteIds.has(o.id);
     if (castable.has(o.id) && !canCycle && !choices) return castWith(o);
     if (castable.has(o.id) || canCycle || morph || alt || transmuteIds.has(o.id) || channelIds.has(o.id)) setMode({ kind: 'handMenu', obj: o, castable: castable.has(o.id), cyclable: canCycle, x: maxX(s, ME, o), kicked: false, morph });
   };
@@ -962,14 +962,14 @@ function Controls({
     const n = modeCount(mode.obj);
     const cyc = sc.cycling;
     const top = maxX(s, ME, mode.obj, mode.kicked, mode.kicks ?? 0);
-    const opts: CastOpts = { ...((sc.xCount || sc.xLife) && { x: Math.min(mode.x, top) }), ...(mode.kicked && { kicked: true }), ...(mode.kicks && { kicks11: mode.kicks }), ...(mode.buyback && { buyback: true }), ...(mode.offspring && { offspring: true }), ...(mode.casualty && { askCasualty: true }), ...(mode.bargain && { askBargain: true }) };
+    const opts: CastOpts = { ...((sc.xCount || sc.xLife || sc.xDisc23) && { x: Math.min(mode.x, top) }), ...(mode.kicked && { kicked: true }), ...(mode.kicks && { kicks11: mode.kicks }), ...(mode.buyback && { buyback: true }), ...(mode.offspring && { offspring: true }), ...(mode.casualty && { askCasualty: true }), ...(mode.bargain && { askBargain: true }) };
     const inHand = s.players[ME].hand.includes(mode.obj);
     return (
       <>
         <span><b>{mode.obj.card.name}</b>:</span>
-        {mode.castable && (sc.xCount > 0 || !!sc.xLife) && (
+        {mode.castable && (sc.xCount > 0 || !!sc.xLife || !!sc.xDisc23) && (
           <label className="x-pick">
-            X{sc.xLife ? ' (punti vita)' : ''} = <input type="number" min={0} max={top} value={Math.min(mode.x, top)} onChange={(e) => setMode({ ...mode, x: Math.max(0, Math.min(top, Number(e.target.value) || 0)) })} />
+            X{sc.xLife ? ' (punti vita)' : sc.xDisc23 ? ' (carte da scartare)' : ''} = <input type="number" min={0} max={top} value={Math.min(mode.x, top)} onChange={(e) => setMode({ ...mode, x: Math.max(0, Math.min(top, Number(e.target.value) || 0)) })} />
             <span className="muted small">(max {top})</span>
           </label>
         )}

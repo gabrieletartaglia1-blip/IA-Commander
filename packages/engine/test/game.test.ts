@@ -1661,6 +1661,20 @@ describe('ondata 8', () => {
   const bear = (name = 'Orso', pw = '2') => card({ name, typeLine: 'Creature — Bear', oracleText: '', power: pw, toughness: pw });
   const perm = (g: GameState, o: CardObject) => findPerm(g, o.id)!;
 
+  it('costo aggiuntivo "discard X cards": scarta X carte e X vale per gli effetti', () => {
+    const g = emptyGame();
+    g.players[0].hand = [];
+    const sp = inHand(g, card({ name: 'Sogni', manaCost: '{1}{R}', cmc: 2, typeLine: 'Sorcery', oracleText: 'As an additional cost to cast ~, discard X cards.\n~ deals X damage to each creature and each player.' }));
+    for (let k = 0; k < 3; k++) inHand(g, card({ name: `Carta${k}`, typeLine: 'Sorcery', oracleText: '' }));
+    lands(g, 'Mountain', 2);
+    const life = g.players[1].life;
+    expect(maxX(g, 0, sp)).toBe(3);
+    perform(g, 0, { type: 'cast', card: sp.id, x: 2 });
+    expect(g.players[0].hand.length).toBe(1);
+    resolveAll(g);
+    expect(g.players[1].life).toBe(life - 2);
+  });
+
   it('riconosce le nuove righe', () => {
     const lines: [string, string][] = [
       ['Enchantment Creature — Spirit', 'Bestow {3}{W}\nFlying\nEnchanted creature gets +1/+1 and has flying.'],

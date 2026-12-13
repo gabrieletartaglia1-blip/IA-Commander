@@ -857,6 +857,8 @@ export interface CardScript {
   alt10?: Alt10;
   /** Ondata 10: X si paga in punti vita (Toxic Deluge). */
   xLife?: boolean;
+  /** Ondata 23: "As an additional cost to cast ~, discard X cards [at random]" (1 = a scelta, 2 = a caso). */
+  xDisc23?: number;
   /** Ondata 10: entra come copia (Phyrexian Metamorph, Spark Double, Sculpting Steel, Mockingbird). */
   clone10?: { from: 'artifactOrCreature' | 'creatureOrPwYou' | 'artifact' | 'creatureMv' | 'creatureAny' | 'land' | 'spec19'; extra?: 'artifact' | 'counter' | 'bird' | 'hasteEot' | 'tapped'; spec?: string; ctl?: 'you' | 'opp'; add?: string; notLegend?: boolean; kws?: string[]; ctr?: number; pt?: [number, number]; keepName?: boolean; txt20?: string };
   /** Ondata 11: regole varie (vedi X11). */
@@ -1642,6 +1644,14 @@ function parseEffectMore(s: string): Effect[] | undefined {
   if ((m = /^Tap target (.+?)\. Put (a|two) stun counters? on it$/.exec(s))) {
     const f = filterFrom(m[1]);
     return f ? [{ kind: 'tap', target: f }, { kind: 'stun', target: 'permanent', n: num(m[2]), same: true }] : undefined;
+  }
+  // Ondata 23: forme equivalenti ("Look at target player's hand and choose…", "You may choose … That player discards that card").
+  {
+    const s2 = s
+      .replace(/^Look at target (opponent|player)'s hand(?: and|\.) (?:you )?(may )?choose /i, (_x, w: string, may: string) => `Target ${w} reveals their hand. You ${may ? 'may ' : ''}choose `)
+      .replace(/^(Target (?:opponent|player) reveals their hand\. You may choose (?:a|an) [^.]+? from it)\. (?:That player|They) discards? that card$/, '$1. If you do, that player discards that card')
+      .replace(/^(Target (?:opponent|player) reveals their hand\. You (?:may )?choose (?:a|an)) ([a-z]+), ([a-z]+), or ([a-z]+) card/, '$1 $2, $3, or $4 card');
+    if (s2 !== s) { const r = parseEffects(`${s2}.`); if (r) return r; }
   }
   if ((m = /^Target (?:opponent|player) reveals (?:their|his or her) hand\. You choose an? (nonland|noncreature, nonland)? ?card from it\. That player discards that card$/.exec(s))) {
     return [{ kind: 'chooseDiscard', filter: (m[1] ?? 'any') as 'nonland' }];
@@ -3061,7 +3071,7 @@ export function scriptFor(card: Card): CardScript {
   const allEffects = [...script.spellEffects, ...script.triggers.filter((t) => !t.effects.some((e) => e.kind === 'c9' && e.id === 'mayPayX21')).flatMap((t) => t.effects), ...script.activated.filter((a) => !a.x11 && !a.loyaltyX).flatMap((a) => a.effects), ...(script.modes ?? []).flat(), ...(script.kickedEffects ?? [])];
   // Ondata 18: "that many/that much" solo dopo un innesco che porta una quantità (danno).
   if (script.triggers.some((t) => t.effects.some((e) => e.kind === 'c9' && e.id === 'amt17') && !['enchDmg20', 'enchCDmg20', 'enchDmgP22', 'crDealt22', 'dealt16', 'dmgAny16', 'dmgCombat16', 'dmgPlayer16', 'dmgOpp16', 'combatDamagePlayer', 'creatureCombatDamage', 'gainLife', 'loseLife'].includes(t.event)) || script.spellEffects.concat(script.activated.flatMap((a) => a.effects)).some((e) => e.kind === 'c9' && e.id === 'amt17')) script.unsupported.push('Quantità senza innesco');
-  if (!script.hasX && !script.xLife && (usesX(allEffects) || script.statics.entersWithCounters === X_N)) script.unsupported.push('X non pagata');
+  if (!script.hasX && !script.xLife && !script.xDisc23 && (usesX(allEffects) || script.statics.entersWithCounters === X_N)) script.unsupported.push('X non pagata');
   // Ondata 23: "{…}: Return ~ from your graveyard to the battlefield/your hand. [Activate only …]": si attiva dal cimitero.
   if (!script.graveReturn) {
     const i = script.activated.findIndex((a) => a.effects.length === 1 && a.effects[0].kind === 'c9' && a.effects[0].id === 'graveSelf17' && [0, 1, 2].includes(Number(a.effects[0].m ?? 0)) && !a.effects[0].n && !a.tap && !a.sacrifice && !a.payLife && !a.discard && !a.energy && !a.sacCost && !a.removeCounters && !a.exileSelf10 && !a.x11 && !a.cost17?.length && !a.oncePerTurn && a.loyalty === undefined && !a.crew && !a.untap21 && !a.gate && !/^(?:once16|twice16|thrice16|yourTurnOnce16|sorceryOnce16)$/.test(a.requires10 ?? '') && /^(?:\{[^}]+\})+$/.test(a.mana));
@@ -3768,6 +3778,7 @@ function handleLine10(script: CardScript, l0: string, isSpell: boolean): boolean
   // Costi aggiuntivi.
   if (/^As an additional cost to cast ~, sacrifice a land$/.test(l0)) { script.sacrificeCreature = true; script.sacrificeFilter = 'land'; return true; }
   if (/^As an additional cost to cast ~, pay X life$/.test(l0)) { script.xLife = true; return true; }
+  if ((m = /^As an additional cost to cast ~, discard X cards( at random)?$/.exec(l0)) && !script.xCount) { script.xDisc23 = m[1] ? 2 : 1; return true; }
   if (/^Splice onto Arcane \{.+\}$/.test(l0)) return true;
   {
     const dbl: [RegExp, NonNullable<W9Flags['triggerDouble']>][] = [
