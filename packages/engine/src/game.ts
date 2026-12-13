@@ -4147,9 +4147,15 @@ function resolveSame(state: GameState, player: PlayerId, source: CardObject, e: 
 function edictFor(state: GameState, victim: PlayerId, n: number, filter: string, source: CardObject) {
   const v = state.players[victim];
   if (v.lost) return;
+  const gp = /\|gp23:(-?)(pow|tgh|mv)$/.exec(filter);
+  if (gp) filter = filter.slice(0, gp.index);
   const st19 = /^(attacking|blocking|tapped|untapped) (.+)$/.exec(filter);
   if (st19) filter = st19[2];
-  const cands = state.battlefield.filter((x) => x.controller === victim && (!st19 || (st19[1] === 'attacking' ? state.attacks.some((a) => a.attacker === x.obj.id) : st19[1] === 'blocking' ? state.blocks.some((b) => b.blocker === x.obj.id) : st19[1] === 'tapped' ? x.tapped : !x.tapped)) && (filter === 'permanent' || (filter === 'creature' ? isCreature(x.obj) : /^[a-z]+$/.test(filter) ? isType(x.obj, filter.charAt(0).toUpperCase() + filter.slice(1)) : castSpec16(x.obj, filter))));
+  const cands0 = state.battlefield.filter((x) => x.controller === victim && (!st19 || (st19[1] === 'attacking' ? state.attacks.some((a) => a.attacker === x.obj.id) : st19[1] === 'blocking' ? state.blocks.some((b) => b.blocker === x.obj.id) : st19[1] === 'tapped' ? x.tapped : !x.tapped)) && (filter === 'permanent' || (filter === 'creature' ? isCreature(x.obj) : /^[a-z]+$/.test(filter) ? isType(x.obj, filter.charAt(0).toUpperCase() + filter.slice(1)) : castSpec16(x.obj, filter))));
+  // Ondata 23: "with the greatest power / mana value among …": solo quelli col valore estremo (a pari merito sceglie chi sacrifica).
+  const gv = (x: Permanent) => (gp?.[2] === 'pow' ? power(x) : gp?.[2] === 'tgh' ? toughness(x) : cmcOf(x.obj)) * (gp?.[1] ? -1 : 1);
+  const top = gp && cands0.length ? Math.max(...cands0.map(gv)) : 0;
+  const cands = gp ? cands0.filter((x) => gv(x) === top) : cands0;
   if (!cands.length) return;
   if (v.isHuman && cands.length > n) {
     askChoice(state, victim, source, { kind: 'sacrifice', perm: source.id, ids: cands.map((c) => c.obj.id), why: 'edict', n }, `${source.card.name}: scegli ${n === 1 ? 'cosa sacrificare' : `${n} permanenti da sacrificare`}.`);

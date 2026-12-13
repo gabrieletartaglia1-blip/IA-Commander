@@ -3232,6 +3232,9 @@ function parseEffect9(s: string): Effect[] | undefined {
   if ((m = new RegExp(`^Target player draws ${NUMW} cards? and loses ${NUMW} life$`).exec(s))) return [{ kind: 'playerDraw', n: num(m[1]), who: 'target' }, C9('lastPlayerLoses', { n: num(m[2]) })];
   if ((m = new RegExp(`^(?:They|That player) loses? ${NUMW} life$`).exec(s))) return [{ kind: 'thatPlayer', what: 'loses', n: num(m[1]) }];
   if (/^(?:Each other player|Each opponent) sacrifices a creature of their choice$/.test(s)) return [{ kind: 'edict', who: 'eachOpponent', n: 1, filter: 'creature' }];
+  if ((m = /^(Each opponent|Target opponent|Target player|Each player) sacrifices an? (creature|creature or planeswalker|artifact|nonland permanent) (?:they control )?with the (greatest|least) (power|mana value|toughness) among (?:creatures|creatures and planeswalkers|artifacts|nonland permanents) they control$/.exec(s))) {
+    return [{ kind: 'edict', who: m[1] === 'Each player' ? 'each' : m[1] === 'Each opponent' ? 'eachOpponent' : 'target', n: 1, filter: `${m[2]}|gp23:${m[3] === 'least' ? '-' : ''}${m[4] === 'power' ? 'pow' : m[4] === 'toughness' ? 'tgh' : 'mv'}` }];
+  }
   if (/^That player sacrifices a creature of their choice$/.test(s)) return [C9('thatPlayerSacrifices')];
   if ((m = /^Each player sacrifices a (nontoken creature|creature or planeswalker) of their choice$/.exec(s))) return [{ kind: 'edict', who: 'each', n: 1, filter: m[1] === 'nontoken creature' ? 'nontoken creature' : 'creature' }];
   if (/^Target opponent loses that much life$/.test(s)) return [C9('oppLosesThatMuch', { target: 'opponent' })];
@@ -7906,7 +7909,7 @@ function parse19b(s: string): Effect[] | undefined {
     let t = s;
     const o: Record<string, string | boolean> = {};
     t = t.replace(/ (?:that's|that are) tapped and attacking$/, () => ((o.atk = true), ''));
-    t = t.replace(/ (?:with|and) decayed$/, () => ((o.dec = true), ''));
+    t = t.replace(/ (?:with|and) decayed(?=$|, where | for each )/, () => ((o.dec = true), ''));
     t = t.replace(/ named ([A-Z][\w',-]*(?: [A-Z][\w',-]*)*)(?= with|$)/, (_x, n: string) => ((o.nm = n), ''));
     t = t.replace(/ enchantment (creature tokens?)\b/, (_x, c: string) => ((o.pre = 'Enchantment'), ` ${c}`));
     t = t.replace(/ artifact (creature tokens?)\b/, (_x, c: string) => ((o.pre = 'Artifact'), ` ${c}`));
