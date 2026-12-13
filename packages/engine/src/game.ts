@@ -3834,7 +3834,8 @@ function resolveEffects(state: GameState, player: PlayerId, source: CardObject, 
         log(state, 'Tutto il danno da combattimento di questo turno viene prevenuto.', player);
         break;
       case 'enchantedPlayer': {
-        const who = findPerm(state, source.id)?.enchantedPlayer;
+        const ep = findPerm(state, source.id);
+        const who = ep?.enchantedPlayer ?? (ep && hasSubtype(ep.obj, 'Aura') ? undefined : THP20);
         if (who === undefined || state.players[who].lost) break;
         const v = state.players[who];
         if (e.what === 'damage') dealDamage(state, source, { kind: 'player', id: who }, e.n);
@@ -5026,6 +5027,15 @@ function combatDamageStep0(state: GameState, strikes: (p: Permanent) => boolean)
     if (!wasBlocked || atk.x11?.unblockedDmg15 === state.turn) {
       if (pw) dealDamage(state, atk.obj, { kind: 'perm', id: pw.obj.id }, dmg, dt, ll);
       else if (a.planeswalker === undefined) dealCombatToPlayer(state, atk, a.defender, dmg, ll);
+      continue;
+    }
+    // Ondata 23: fasciare (banding). Se blocca una creatura con fasciare, il difensore divide il danno tra i bloccanti
+    // (lo assegna tutto alla creatura che lo regge meglio, senza eccesso al giocatore).
+    if (blockers.length > 1 && blockers.some((b) => hasKw(b.obj, 'banding') && b.controller !== atk.controller)) {
+      const left0 = (b: Permanent) => (hasKw(b.obj, 'indestructible') ? 1e6 : dt ? 0 : toughness(b) - b.damage);
+      const sorted = [...blockers].sort((x, y) => left0(y) - left0(x) || cmcOf(x.obj) - cmcOf(y.obj));
+      const best = sorted[0].obj && left0(sorted[0]) > dmg ? sorted[0] : [...blockers].sort((x, y) => cmcOf(x.obj) - cmcOf(y.obj) || power(x) - power(y))[0];
+      dealDamage(state, atk.obj, { kind: 'perm', id: best.obj.id }, dmg, dt, ll);
       continue;
     }
     // Danno ai bloccanti in ordine: letale a ciascuno, il resto (con travolgere) al giocatore.
@@ -16347,7 +16357,7 @@ function resolveOpt19(state: GameState, player: PlayerId, c: Choice & { kind: 'o
 /** Quanti effetti saltare dopo un "If <condizione>, …" falso. */
 let SKIP19 = 0;
 /** Ondata 23: numeri che dipendono da ciò che è appena successo nella stessa risoluzione ("this way"): calcolati al momento. */
-const LAZY23 = /way23\||destr23|sac21\|/;
+const LAZY23 = /way23\||destr23|sac21\||revMv23/;
 let ENT23: { k: string; n: number; src: number } | undefined;
 /** Ondata 23: "this way": le carte già nei cimiteri / in esilio all'inizio della risoluzione e i permanenti sacrificati finora. */
 let WAY23: { gy: Set<number>; ex: Set<number>; sac: number } | undefined;
@@ -16384,7 +16394,7 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       return true;
     }
     case 'thatP19': {
-      const who = item?.subjectPlayer;
+      const who = item?.subjectPlayer ?? THP20;
       if (who === undefined || state.players[who].lost) return true;
       resolveEffects(state, player, source, e.inner ?? [], [{ kind: 'player', id: who }], item);
       return true;
@@ -17142,6 +17152,16 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       pay(state, player, planPayment(state, player, { generic: mx, pips: [] })!);
       XPAY21 = mx;
       log(state, `${state.players[player].name} paga {${mx}}.`, player);
+      return true;
+    }
+    case 'revRnd23': {
+      const pid = target?.kind === 'player' ? target.id : THP20 ?? player;
+      const h = state.players[pid].hand;
+      const r = rng(state);
+      const o = h.length ? h[r.int(h.length)] : undefined;
+      saveRng(state, r);
+      REVMV23 = o ? cmcOf(o) : 0;
+      log(state, `${state.players[pid].name} rivela a caso ${o?.card.name ?? 'niente'} dalla mano.`, pid);
       return true;
     }
     case 'revTop21': {

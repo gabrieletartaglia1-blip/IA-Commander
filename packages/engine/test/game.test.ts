@@ -1534,6 +1534,28 @@ describe('planeswalker con abilità uniche', () => {
     expect(power(findPerm(g, b2.id)!)).toBe(4);
   });
 
+  it('fasciare: il difensore assegna il danno dell\'attaccante ai bloccanti', () => {
+    const g = emptyGame();
+    const a = onField(g, card({ name: 'Bruto', typeLine: 'Creature — Ogre', oracleText: '', power: '3', toughness: '3' }));
+    const bd = onField(g, card({ name: 'Fante', typeLine: 'Creature — Human Soldier', oracleText: 'Banding', power: '1', toughness: '1' }), 1);
+    const w = onField(g, card({ name: 'Muro', typeLine: 'Creature — Wall', oracleText: '', power: '0', toughness: '5' }), 1);
+    perform(g, 0, { type: 'goToCombat' });
+    perform(g, 0, { type: 'declareAttackers', attacks: [{ attacker: a.id, defender: 1 }] });
+    perform(g, 1, { type: 'declareBlockers', blocks: [{ blocker: bd.id, attacker: a.id }, { blocker: w.id, attacker: a.id }] });
+    expect(findPerm(g, bd.id)).toBeDefined();
+    expect(findPerm(g, w.id)!.damage).toBe(3);
+  });
+
+  it('rivela a caso dalla mano: danno pari al valore di mana', () => {
+    const g = emptyGame();
+    const e = onField(g, pwCard('Rivelatore', '5', "+1: Target player reveals a card at random from their hand. ~ deals damage to that player equal to that card's mana value."));
+    g.players[1].hand = [{ id: g.nextId++, card: card({ name: 'Tre', manaCost: '{2}{R}', cmc: 3, typeLine: 'Sorcery', oracleText: '' }), owner: 1, isCommander: false }];
+    const life = g.players[1].life;
+    perform(g, 0, { type: 'activate', perm: e.id, ability: idx(e, '+1'), targets: [{ kind: 'player', id: 1 }] });
+    resolveAll(g);
+    expect(g.players[1].life).toBe(life - 3);
+  });
+
   it('innescata temporanea: "Whenever X this turn" diventa un emblema fino a fine turno', () => {
     const g = emptyGame();
     const e = onField(g, pwCard('Guida', '5', '+1: Whenever a creature you control attacks this turn, put a +1/+1 counter on it.'));

@@ -13,7 +13,7 @@ export const KNOWN_KEYWORDS = [
   'double strike', 'menace', 'defender', 'indestructible', 'hexproof', 'flash', 'shroud',
   'shadow', 'fear', 'intimidate', 'horsemanship', 'infect', 'wither', 'prowess', 'exalted', 'changeling', 'devoid',
   'swampwalk', 'islandwalk', 'forestwalk', 'mountainwalk', 'plainswalk', 'flanking', 'persist',
-  'undying', 'split second', 'evolve', 'mentor', 'battle cry', 'assist', 'ascend', 'skulk',
+  'undying', 'split second', 'evolve', 'mentor', 'battle cry', 'assist', 'ascend', 'skulk', 'banding',
 ] as const;
 
 /** Da quale soglia in su vale una parte del testo (segnalini carica o livello). */
@@ -1456,6 +1456,16 @@ function split23(s0: string): Effect[] | undefined {
       if (/\btarget\b|\btokens?\b|\bcards?\b|\bspell\b/.test(a) || !/~/.test(a)) continue;
       b = b.replace(/\b[Ii]ts\b/g, "~'s").replace(/\b[Ii]t\b/g, '~');
       if (/\b(?:them|they|their|that creature|those creatures|that player|that card|that spell|that permanent)\b/i.test(b)) continue;
+    }
+    // Ondata 23: verbo sottinteso ("Put A on B and C on D", "Destroy all A and all B", "~ deals N damage to A and M damage to B").
+    { const vb = /^(Put|Destroy|Exile|Return|Tap|Untap|Sacrifice|~ deals|It deals|Create)\b/.exec(a);
+      if (vb && /^(?:a|an|another|target|up to|each|all|\d+|one|two|three|four|five|six|seven|X|half)\b/.test(b) && !/\b(?:may|unless)\b/.test(a) && (vb[1] !== '~ deals' && vb[1] !== 'It deals' || /\bdamage\b/.test(b))) {
+        const wa = W && /\bX\b/.test(a) ? W : '';
+        const wb = W && /\bX\b/.test(b) ? W : '';
+        const ea = parseEffectSentence0(a + wa) ?? parseEffectSentence(a + wa);
+        const eb = ea?.length ? parseEffectSentence(`${vb[1] === 'It deals' ? '~ deals' : vb[1]} ${b}${wb}`) : undefined;
+        if (ea?.length && eb?.length) return [...ea, ...eb];
+      }
     }
     if (!b || /^(?:a|an|another|target|up to|each|all|any|other|\d+|one|two|three|four|five|six|seven|eight|nine|ten|its|their|your|that much|half|those|toughness|power|loses \d+ life|attacking|blocking|planeswalker|creature|land|artifact|enchantment|untapped|tapped|nonland|noncreature|[+-]\d)\b/.test(b)) continue;
     if (/\b(?:may|unless)\b/.test(a)) continue;
@@ -7676,6 +7686,13 @@ function parse19b(s: string): Effect[] | undefined {
   if ((m = /^Add an amount of \{([WUBRGC])\} equal to (.+)$/.exec(s))) {
     const c = cnt19(m[2]);
     if (c) return [{ kind: 'addMana', color: m[1] as ManaSymbol, n: X_N, x20: `c19:${JSON.stringify(c)}` } as unknown as Effect];
+  }
+  // Ondata 23: "Target player reveals a card at random from their hand. <effetto con il valore di mana di quella carta>".
+  if ((m = /^(Target player|Target opponent|That player) reveals a card at random from their hand(?:\. |, then )(.+)$/.exec(s))) {
+    const rest = m[2].charAt(0).toUpperCase() + m[2].slice(1);
+    const a = parseEffects(/^(?:loses|discards|mills|draws)\b/.test(m[2]) ? `That player ${m[2]}.` : `${rest}.`);
+    const js = a ? JSON.stringify(a) : '';
+    if (a?.length && js.includes('obj21|mv') && !a.some((e) => effectNeedsTarget(e) && 'target' in e && (e as { target?: unknown }).target === 'player')) return [C9('revRnd23', m[1] === 'That player' ? {} : { target: m[1] === 'Target player' ? 'player' : 'opponent' }), ...(JSON.parse(js.split('obj21|mv').join('revMv23')) as Effect[])];
   }
   // Ondata 23: "Reveal the top card of your library. You gain life equal to that card's mana value."
   if ((m = /^Reveal the top card of your library\. ([^.]*\b(?:that card's|the revealed card's) mana value[^.]*)$/.exec(s))) {
