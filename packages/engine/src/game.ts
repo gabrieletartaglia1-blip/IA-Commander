@@ -1637,6 +1637,9 @@ export function maxHand20(state: GameState, player: PlayerId): number {
 }
 
 function hasNoMaxHand(state: GameState, player: PlayerId): boolean {
+  if ((w9st(state).noMaxHand as PlayerId[] | undefined)?.includes(player)) return true;
+  const t23 = (st11(state).nmh23 as Record<number, { t: number; next?: boolean }> | undefined)?.[player];
+  if (t23 && (t23.next || t23.t === state.turn)) return true;
   return [...state.battlefield, ...emblemPerms(state)].some((x) => !x.obj.token && ((x.controller === player && !!scriptFor(x.obj.card).statics.noMaxHand) || !!scriptFor(x.obj.card).noMaxAll21));
 }
 
@@ -2194,6 +2197,7 @@ export function canBlock(blocker: Permanent, attacker: Permanent, state?: GameSt
   if (attacker.bonus?.unblockable || statics(attacker).unblockable) return false;
   if (state && !canBlock11(state, blocker, attacker)) return false;
   if (state && state.players.some((q) => w9Perms(state, q.id, (f) => !!f.noBlk22).length > 0)) return false;
+  if (state && hasKw(blocker.obj, 'flying') && !hasKw(attacker.obj, 'flying') && w9Perms(state, undefined, (f) => !!f.flyBlk23).length) return false;
   if (state && (blocker.x11?.goad || goadBy23(state, blocker) !== undefined) && w9Perms(state, undefined, (f) => !!f.noBlkGoad23).some((q) => q.controller !== blocker.controller)) return false;
   if (blocker.x11?.noBlk23) return false;
   if (state && statics(blocker).blkIf20 && !gate9Open(state, blocker.controller, statics(blocker).blkIf20!, blocker)) return false;
@@ -4805,7 +4809,7 @@ function addTemp(perm: Permanent, power: number, toughness: number, keywords: Ke
 function removePermanent(state: GameState, perm: Permanent, to: 'graveyard' | 'exile' | 'hand') {
   const i = state.battlefield.indexOf(perm);
   if (i < 0) return;
-  if (perm.named) { LASTN23.set(perm.obj.id, { ...perm.named }); if (LASTN23.size > 200) LASTN23.clear(); }
+  if (perm.named || perm.counters) { LASTN23.set(perm.obj.id, { ...perm.named, ...((perm.counters ?? 0) > 0 && { '+1/+1': perm.counters! }), ...((perm.counters ?? 0) < 0 && { '-1/-1': -perm.counters! }) }); if (LASTN23.size > 200) LASTN23.clear(); }
   if (to === 'graveyard' && perm.obj.x11?.exDie17 === state.turn) to = 'exile';
   // Ondata 21: segnalino finalità e "If ~ would die, exile it instead".
   if (to === 'graveyard' && isCreature(perm.obj) && ((perm.named?.finality ?? 0) > 0 || (!perm.obj.faceDown && scriptFor(perm.obj.card).dieEx21) || perm.obj.x11?.dmgEx21 === state.turn)) to = 'exile';
@@ -4842,7 +4846,7 @@ function removePermanent(state: GameState, perm: Permanent, to: 'graveyard' | 'e
     }
   }
   if (to === 'graveyard') fireTriggers(state, 'dies', [perm]);
-  if (to === 'graveyard' && isCreature(perm.obj)) dieT22(state, perm);
+  dieT22(state, perm, to === 'graveyard' && isCreature(perm.obj));
   ungrant19(perm.obj);
   leave16(state, perm, to);
   if (to === 'graveyard' && isCreature(perm.obj)) fireWatchers(state, 'creatureDies', perm, undefined, perm);
@@ -6283,6 +6287,9 @@ function resolveC9(state: GameState, player: PlayerId, source: CardObject, e: Ef
     }
     case 'noMaxHandGame':
       (w9st(state).noMaxHand ??= []).push(player);
+      return true;
+    case 'noMaxT23':
+      ((st11(state).nmh23 ??= {}) as Record<number, { t: number; next?: boolean }>)[player] = { t: state.turn, ...(e.m === 1 && { next: true }) };
       return true;
     case 'copyToken': {
       const x = tPerm();
@@ -10249,6 +10256,7 @@ function startTurn11(state: GameState, player: PlayerId) {
   const s = st11(state);
   if (s.protAll?.[player] !== undefined) delete s.protAll[player];
   if (s.pf23?.[player] !== undefined) delete s.pf23[player];
+  if (s.nmh23?.[player] !== undefined) delete s.nmh23[player];
   phasing12(state, player);
   if (s.lifeLock?.[player] !== undefined) delete s.lifeLock[player];
   for (const x of state.battlefield) if (x.x11?.goad && x.x11.goad.by === player && x.x11.goad.turn < state.turn) delete x.x11.goad;
@@ -15259,6 +15267,14 @@ function gate18(state: GameState, player: PlayerId, g: string, perm?: { obj: Car
     case 'oppLifeLe23': return opponents(state, player).some((q) => !q.lost && q.life <= Number(a));
     case 'from23': { const f = perm?.obj.x11?.from21; return !!perm?.obj.x11?.cast && (a === 'nothand' ? f !== 'hand' : f === a); }
     case 'exW23': { const ids = new Set((state.impulse10 ?? []).filter((x) => x.src23 === perm?.obj.id).map((x) => x.obj)); return state.players.some((q) => q.exile.some((o) => ids.has(o.id))); }
+    case 'had23': {
+      const id = ITEM21?.subject ?? perm?.obj.id;
+      const live = id !== undefined ? findPerm(state, id) : undefined;
+      const cs: Record<string, number> = live ? { ...live.named, ...((live.counters ?? 0) > 0 && { '+1/+1': live.counters! }), ...((live.counters ?? 0) < 0 && { '-1/-1': -live.counters! }) } : (id !== undefined ? LASTN23.get(id) ?? {} : {});
+      const n = a === 'any' ? Object.values(cs).reduce((x, y) => x + Math.max(0, y), 0) : cs[a] ?? 0;
+      return b === '0' ? n === 0 : n >= Number(b);
+    }
+    case 'thpHand23': { const q = THP20 !== undefined ? state.players[THP20] : undefined; if (!q) return false; return a === 'le' ? q.hand.length <= Number(b) : q.hand.length >= Number(b); }
     case 'noLand23': return state.active !== player || state.players[player].landsPlayed === 0;
     case 'lost23': return state.players.filter((q) => q.lost).length >= Number(a);
     case 'castSp23': { const v = st11(state)[`cl23:${player}`] as { t: number; o: CardObject[] } | undefined; return (v?.t === state.turn ? v.o.filter((x) => castSpec16(x, g.split(':').slice(1).join(':'))).length : 0) >= 1; }
@@ -17781,7 +17797,7 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       const x = target?.kind === 'perm' ? findPerm(state, target.id) : subj17(state, source, item, false);
       if (!x) return true;
       const l = ((st11(state) as Record<string, unknown>).dieT22 ??= []) as DieT22[];
-      l.push({ id: x.obj.id, turn: state.turn, ctl: player, src: source, eff: e.inner ?? [] });
+      l.push({ id: x.obj.id, turn: state.turn, ctl: player, src: source, eff: e.inner ?? [], ...(e.m === 1 && { lv: true }) });
       return true;
     }
     case 'retEx22': {
@@ -19156,13 +19172,13 @@ function rmCtr22(state: GameState, x: Permanent, k: string, player: PlayerId) {
   log(state, `Tolto un segnalino ${k} da ${nm(state, x.obj)}.`, player);
 }
 
-type DieT22 = { id: number; turn: number; ctl: PlayerId; src: CardObject; eff: Effect[] };
+type DieT22 = { id: number; turn: number; ctl: PlayerId; src: CardObject; eff: Effect[]; lv?: boolean };
 /** Ondata 22: inneschi ritardati "When that creature dies this turn". */
-function dieT22(state: GameState, perm: Permanent) {
+function dieT22(state: GameState, perm: Permanent, died: boolean) {
   const l = (st11(state) as Record<string, unknown>).dieT22 as DieT22[] | undefined;
   if (!l?.length) return;
-  for (const d of l.filter((d) => d.id === perm.obj.id && d.turn === state.turn)) {
-    pushStack(state, { id: state.nextId++, kind: 'trigger', source: d.src, controller: d.ctl, effects: d.eff, text: `Quando ${perm.obj.card.name} muore in questo turno`, subject: perm.obj.id });
+  for (const d of l.filter((d) => d.id === perm.obj.id && d.turn === state.turn && (died || d.lv))) {
+    pushStack(state, { id: state.nextId++, kind: 'trigger', source: d.src, controller: d.ctl, effects: d.eff, text: `Quando ${perm.obj.card.name} ${d.lv ? 'lascia il campo' : 'muore'} in questo turno`, subject: perm.obj.id });
   }
   (st11(state) as Record<string, unknown>).dieT22 = l.filter((d) => d.id !== perm.obj.id && d.turn === state.turn);
 }

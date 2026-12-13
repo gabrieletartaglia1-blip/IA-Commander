@@ -328,6 +328,7 @@ export interface W9Flags {
   noBlk22?: boolean;
   /** Ondata 23: creature provocate di continuo (spec|solo avversari|forza minore di ~) e provocate che non bloccano. */
   goadS23?: string;
+  flyBlk23?: boolean;
   nobleH23?: boolean;
   noBlkGoad23?: boolean;
   /** Ondata 23: il danno non porta la tua vita sotto 1. */
@@ -3365,6 +3366,7 @@ function parseEffect9(s: string): Effect[] | undefined {
   if (/^Choose a creature type\. Return all creatures that aren't of the chosen type to their owners' hands$/.test(s)) return [C9('kindredWipe', { s: 'bounce' })];
   if ((m = /^Draw cards equal to the number of cards in your hand plus one$/.exec(s))) return [C9('drawHandPlusOne')];
   if (/^You have no maximum hand size for the rest of the game$/.test(s)) return [C9('noMaxHandGame')];
+  if (/^You have no maximum hand size (?:until end of turn|this turn|until your next turn)$/.test(s)) return [C9('noMaxT23', { m: /next/.test(s) ? 1 : 0 })];
   if (/^Draw X cards, then discard a card$/.test(s)) return [{ kind: 'draw', n: X_N }, { kind: 'discard', n: 1 }];
   if (/^Draw two cards, then proliferate$/.test(s)) return [{ kind: 'draw', n: 2 }, C9('proliferate')];
   if (/^Draw a card\. Scry 2$/.test(s)) return [{ kind: 'draw', n: 1 }, { kind: 'scry', n: 2 }];
@@ -3499,6 +3501,7 @@ function handleLine9(script: CardScript, l0: string, isSpell: boolean): boolean 
   if (/^Creatures can't block$/.test(l0)) { w9().noBlk22 = true; return true; }
   // Ondata 23: provocazione continua.
   if (l0 === 'Commander creatures you own have "When ~ enters and at the beginning of your upkeep, each player may put two +1/+1 counters on a creature they control. For each opponent who does, you gain protection from that player until your next turn."') { w9().nobleH23 = true; return true; }
+  if (/^Creatures with flying can block only creatures with flying$/.test(l0)) { w9().flyBlk23 = true; return true; }
   if (/^Goaded creatures your opponents control can't block$/.test(l0)) { w9().noBlkGoad23 = true; return true; }
   { const gz = /^(?:All (.+?)|Creatures your opponents control( with power less than ~'s power)?) are goaded$/.exec(l0);
     if (gz) { const sp = gz[1] ? (/^[A-Z][a-z]+s$/.test(gz[1]) ? gz[1].slice(0, -1) : gz[1].replace(/s$/, '')) : 'creature'; if (spec16Ok(sp)) { w9().goadS23 = `${sp}|${gz[1] ? 0 : 1}|${gz[2] ? 1 : 0}`; return true; } } }
@@ -6716,6 +6719,11 @@ function cond22(c: string): string | undefined {
     if (/^(?:~|it) was cast from exile$/.test(c)) return 'from23:exile';
     if (/^you cast (?:~|it) from anywhere other than your hand$/.test(c)) return 'from23:nothand';
     if (/^you (?:didn't|did not) play a land this turn$/.test(c)) return 'noLand23';
+    if (c === "it's renowned") return cond18('~ is renowned');
+    { const sm = /^that spell has mana value (\d+) or (greater|less)$/.exec(c); if (sm) return cond18(`that spell's mana value is ${sm[1]} or ${sm[2]}`); }
+    { const th = /^(?:that player|they) (?:has|have) (no|one or more|(?:a|an|one|two|three|four|five|six|seven|\d+) or (?:more|fewer)) cards? in (?:hand|their hand)$/.exec(c);
+      if (th) { const w = th[1]; const w0 = w.split(' ')[0]; const n = w === 'no' ? 0 : /^\d+$/.test(w0) ? Number(w0) : ({ a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7 } as Record<string, number>)[w0] ?? 1; const k = w === 'no' || / fewer$/.test(w) ? 'le' : 'ge'; return `thpHand23:${k}:${n}`; } }
+    { const hd = /^it had (?:(a|an|one|two|three|\d+|one or more|no) )?(?:([+-]1\/[+-]1|[a-z]+) )?counters? on it$/.exec(c); if (hd) return `had23:${hd[2] ?? 'any'}:${hd[1] === 'no' ? 0 : !hd[1] ? 1 : /^\d+$/.test(hd[1]) ? hd[1] : hd[1] === 'two' ? 2 : hd[1] === 'three' ? 3 : 1}`; }
     if (/^there are (?:one or more )?cards exiled with ~$/.test(c)) return 'exW23';
     { const lg = /^(two|three|\d+) or more players have lost the game$/.exec(c); if (lg) return `lost23:${lg[1] === 'two' ? 2 : lg[1] === 'three' ? 3 : lg[1]}`; }
     { const cs = /^you've cast (?:a|an) (.+?) spell this turn$/.exec(c); if (cs && spec16Ok(cs[1])) return `castSp23:${cs[1]}`; }
@@ -6891,7 +6899,8 @@ function specTarget19(s: string): Effect[] | undefined {
 
 /** Ondata 19: un numero per forza/costituzione definite da caratteristiche ("twice the number of …", "1 plus …"). */
 export function cnt19(c0: string): { c: string; mul: number; plus: number } | undefined {
-  let c = c0.trim();
+  let c = c0.trim().replace(/ as (?:this ability resolves|you cast ~)$/, '');
+  c = c.replace(/^the (mana value|power|toughness) of that (spell|creature|permanent|card|artifact|enchantment)$/, "that $2's $1").replace(/^that (?:enchantment|Saga|artifact|land|Aura|Equipment|Vehicle)'s (mana value|power|toughness)$/, "that creature's $1");
   let mul = 1;
   let plus = 0;
   let m: RegExpExecArray | null;
@@ -7683,9 +7692,10 @@ function parse19b(s: string): Effect[] | undefined {
   { const rd = /^(Target player|Target opponent|Each player|Each opponent|You|Defending player|That player|They) gets? (a|an|one|two|three|four|five|six|\d+) rad counters?$/.exec(s); if (rd) { const n = /^\d/.test(rd[2]) ? Number(rd[2]) : ['a', 'one', 'two', 'three', 'four', 'five', 'six'].indexOf(rd[2]) || 1; const w = { 'Target player': 'tgt', 'Target opponent': 'tgt', 'Each player': 'each', 'Each opponent': 'opp', You: 'you', 'Defending player': 'def', 'That player': 'that', They: 'that' }[rd[1]]!; return [C9('rad22', { n, s: w, ...(w === 'tgt' && { target: rd[1] === 'Target opponent' ? 'opponent' : 'player' }) })]; } }
   if (/^Suspect (?:enchanted|equipped) creature$/.test(s)) return [C9('suspect21', { m: 7 })];
   // Ondata 22: innesco ritardato "When that creature dies this turn, X".
-  if ((m = /^When (that creature|it|the permanent you don't control|the creature an opponent controls|target creature(?: other than ~)?) dies this turn, (.+)$/.exec(s))) {
-    const inner = parseEffects(m[2].charAt(0).toUpperCase() + m[2].slice(1));
-    if (inner?.length) return m[1].startsWith('target') ? [C9('dieT22', { inner, target: (/other than/.test(m[1]) ? 'another creature' : 'creature') as PermanentFilter })] : [C9('dieT22', { inner })];
+  if ((m = /^When (that creature|it|the permanent you don't control|the creature an opponent controls|target creature(?: other than ~)?) (dies|leaves the battlefield) this turn, (.+)$/.exec(s))) {
+    const inner = parseEffects(m[3].charAt(0).toUpperCase() + m[3].slice(1));
+    const lv = m[2] === 'dies' ? {} : { m: 1 };
+    if (inner?.length) return m[1].startsWith('target') ? [C9('dieT22', { inner, ...lv, target: (/other than/.test(m[1]) ? 'another creature' : 'creature') as PermanentFilter })] : [C9('dieT22', { inner, ...lv })];
   }
   if (/^You may choose new targets for the cop(?:y|ies)$/.test(s)) return [C9('none20')];
   if ((m = /^(Target creature(?: you control| an opponent controls| you don't control)?|~|That creature) loses all abilities until end of turn$/.exec(s))) return [C9('blank22', m[1] === '~' ? { m: 1 } : m[1] === 'That creature' ? { m: 2 } : { target: (m[1].replace(/^Target /, '') as PermanentFilter) })];
