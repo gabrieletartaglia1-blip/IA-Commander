@@ -18208,7 +18208,7 @@ setLandType21((state, perm) => landType21(state, perm));
 /** Ondata 20: "Whenever enchanted creature/land becomes tapped". */
 function tapped20(state: GameState, perm: Permanent) {
   fireWatchers(state, 'permTapped23', perm);
-  fireTriggers(state, 'enchTapped20', state.battlefield.filter((a) => a.attachedTo === perm.obj.id && hasSubtype(a.obj, 'Aura')));
+  fireTriggers(state, 'enchTapped20', state.battlefield.filter((a) => a.attachedTo === perm.obj.id && (hasSubtype(a.obj, 'Aura') || hasSubtype(a.obj, 'Equipment'))));
 }
 
 /** Ondata 20: valore di mana totale dei permanenti contati da una descrizione "perm|…". */

@@ -952,7 +952,7 @@ const BASIC_TYPES: Record<string, Color> = { Plains: 'W', Island: 'U', Swamp: 'B
 export function normalizeText(card: Card, text: string, faceName?: string): string[] {
   const legend = /\bLegendary\b/.test(card.typeLine);
   const names = [card.name, faceName, card.name.split(' // ')[0], card.name.split(',')[0], legend && / of (?:the )?/.test(card.name) && card.name.split(' of ')[0].length >= 4 && card.name.split(' of ')[0]].filter(Boolean) as string[];
-  let t = text.replace(/\([^)]*\)/g, '');
+  let t = text.replace(/\([^)]*\)/g, '').replace(/ deals combat damage to a player or battle\b/g, ' deals combat damage to a player').replace(/ deal combat damage to a player or battle\b/g, ' deal combat damage to a player');
   for (const n of names.sort((a, b) => b.length - a.length)) t = t.split(n).join('~');
   // Ondata 22: le leggende chiamate col solo primo nome ("Zurgo attacks", "Acererak the Archlich" -> "Acererak").
   if (legend && /\bCreature\b|\bPlaneswalker\b/.test(card.typeLine)) {
@@ -5176,7 +5176,7 @@ const HEADS16: [RegExp, (m: RegExpExecArray) => { events: TriggerEvent[]; filter
   [/^Whenever you sacrifice ~ or another (.+?)$/, (m) => (spec16Ok(m[1]) ? { events: ['sacSelf21', 'sacrifice'], filter: { whose: 'you', w16: { spec: m[1] } } } : undefined)],
   [/^Whenever you sacrifice (a|an|another) (.+?)$/, (m) => (spec16Ok(m[2]) ? { events: ['sacrifice'], filter: { whose: 'you', ...(m[1] === 'another' && { other: true }), w16: { spec: m[2] } } } : undefined)],
   [/^When(?:ever)? (a|an|another) (.+?) you control leaves the battlefield$/, (m) => (spec16Ok(m[2]) ? { events: ['permLeaves20'], filter: { whose: 'you', ...(m[1] === 'another' && { other: true }), w16: { spec: m[2] } } } : undefined)],
-  [/^When(?:ever)? enchanted creature leaves the battlefield$/, () => ({ events: ['enchLeaves20'] })],
+  [/^When(?:ever)? enchanted (?:creature|permanent|land|artifact|enchantment|planeswalker) leaves the battlefield$/, () => ({ events: ['enchLeaves20'] })],
   // Ondata 23: "Whenever a <X> [you control|an opponent controls] becomes tapped", "Whenever another creature leaves the battlefield".
   [/^Whenever (you|a player|an opponent) taps? (?:a|an) (.+?) for mana$/, (m) => (spec16Ok(m[2]) ? { events: ['tapMana23'], filter: { whose: m[1] === 'you' ? 'you' : m[1] === 'a player' ? 'any' : 'opponent', w16: { spec: m[2] } } } : undefined)],
   [/^Whenever (a|an|another) (.+?)(?: (you control|an opponent controls))? becomes tapped$/, (m) => { const sp = m[2].replace(/ you control$/, ''); return spec16Ok(sp) ? { events: ['permTapped23'], filter: { whose: m[3] === 'you control' ? 'you' : m[3] ? 'opponent' : 'any', ...(m[1] === 'another' && { other: true }), w16: { spec: sp } } } : undefined; }],
@@ -5191,10 +5191,11 @@ const HEADS16: [RegExp, (m: RegExpExecArray) => { events: TriggerEvent[]; filter
   [/^Whenever (?:enchanted|equipped) creature deals damage$/, () => ({ events: ['enchDmg20'] })],
   [/^Whenever (?:enchanted|equipped) creature deals damage to (?:a player|an opponent)$/, () => ({ events: ['enchDmgP22'] })],
   [/^Whenever (?:enchanted|equipped) creature deals combat damage$/, () => ({ events: ['enchCDmg20'] })],
-  [/^When(?:ever)? enchanted (?:creature|land|permanent|artifact) becomes tapped$/, () => ({ events: ['enchTapped20'] })],
+  [/^When(?:ever)? (?:enchanted|equipped) (?:creature|land|permanent|artifact) becomes tapped$/, () => ({ events: ['enchTapped20'] })],
   [/^At the beginning of your draw step$/, () => ({ events: ['yourDraw20'] })],
   [/^Whenever (you cast|a player casts|an opponent casts) (?:a|an) (.+?) spell with (mana value|power|toughness) (\d+) or (greater|less)$/, (m) => (spec16Ok(m[2]) ? { events: ['cast'], filter: { whose: m[1] === 'you cast' ? 'you' : m[1] === 'a player casts' ? 'any' : 'opponent', w16: { spec: `${m[2]} with ${m[3]} ${m[4]} or ${m[5]}` } } } : undefined)],
   [/^Whenever (you cast|a player casts|an opponent casts) (?:a|an) ?(.*?) spell of the chosen color$/, (m) => (!m[2] || spec16Ok(m[2]) ? { events: ['cast'], filter: { whose: m[1] === 'you cast' ? 'you' : m[1] === 'a player casts' ? 'any' : 'opponent', w16: { ...(m[2] && { spec: m[2] }), chosenColor20: true } } } : undefined)],
+  [/^Whenever (a|an|another) (.+?)(?: (an opponent controls))? deals combat damage to a player$/, (m) => (!/ you control$/.test(m[2]) && spec16Ok(m[2]) && !/~/.test(m[2]) ? { events: ['creatureCombatDamage'], filter: { whose: m[3] ? 'opponent' : 'any', ...(m[1] === 'another' && { other: true }), w16: { spec: m[2] } } } : undefined)],
   [/^Whenever (a|an|another) (.+?) you control deals combat damage to a player$/, (m) => (spec16Ok(m[2]) && !/~/.test(m[2]) ? { events: ['creatureCombatDamage'], filter: { whose: 'you', ...(m[1] === 'another' && { other: true }), w16: { spec: m[2] } } } : undefined)],
   [/^Whenever (a|an|another) (.+?) attacks$/, (m) => (spec16Ok(m[2]) && !/~|\b(?:you|opponent|player)\b/.test(m[2]) && /creature|^[A-Z]/.test(m[2]) ? { events: ['creatureAttacks'], filter: { whose: 'any', ...(m[1] === 'another' && { other: true }), w16: { spec: m[2] } } } : undefined)],
   [/^Whenever you commit a crime$/, () => ({ events: ['crime18'] })],
