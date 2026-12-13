@@ -204,6 +204,8 @@ export interface SelfStatics {
   noUntap?: boolean;
   protAll22?: boolean;
   protCh22?: boolean;
+  /** Ondata 23: la seconda magia di ogni turno costa {N} in meno; equipaggiare questa creatura costa {N} in meno. */
+  secondDisc23?: number;
   /** Ondata 23: "<gruppo> have protection from <colore>". */
   protGrp23?: { s: string; all: boolean; other: boolean; c: string }[];
   bushido?: number;
@@ -865,6 +867,8 @@ export interface CardScript {
   xLife?: boolean;
   /** Ondata 23: "As an additional cost to cast ~, discard X cards [at random]" (1 = a scelta, 2 = a caso). */
   xDisc23?: number;
+  /** Ondata 23: costa {N} in meno se patteggiata. */
+  bargDisc23?: number;
   /** Ondata 23: costo aggiuntivo "waterbend {N}" (si può pagare TAPpando artefatti e creature). */
   wb23?: boolean;
   wbAdd23?: number;
@@ -2140,7 +2144,7 @@ function parseEffects0(text: string): Effect[] | undefined {
   // "It deals/gets …" all'inizio è la carta stessa; "… counter on it" solo se non c'è un bersaglio a cui riferirsi.
   text = text.replace(/^[Ii]t (deals|gets|gains|explores|fights)\b/, '~ $1');
   if (!/\btarget\b/.test(text)) text = text.replace(/\b([Rr]eturn) it to (the battlefield|its owner's hand)/g, '$1 ~ to $2');
-  if (!/\btarget\b/.test(text)) text = text.replace(/(with (?:a|an|one or more|no|one|two|three|four|five|six|seven|eight|nine|ten|X|\d+) \S+)? counters? on it\b/g, (x, w) => (w ? x : x.replace(/it$/, '~')));
+  if (!/\btarget\b/.test(text)) text = text.replace(/(with (?:a|an|one or more|no|one|two|three|four|five|six|seven|eight|nine|ten|X|\d+)(?: \S+)?)? counters? on it\b/g, (x, w) => (w ? x : x.replace(/it$/, '~')));
   const whole = parseEffectSentence(text);
   if (whole) return whole;
   // Ondata 22: "Tap any number of untapped X you control. <effetto> for each X tapped this way."
@@ -2526,6 +2530,9 @@ export function scriptFor(card: Card): CardScript {
     // Ondata 22: "Whenever X during your turn, Y" = "Whenever X, if it's your turn, Y".
     { const dt = /^((?:Whenever|When) [^,"]+?) during (your|an opponent's|each opponent's) turn, (?!if )(.+)$/.exec(l); if (dt && !lineOk20(card, l)) { const l2 = `${dt[1]}, if it's ${dt[2] === 'your' ? '' : 'not '}your turn, ${dt[3]}`; if (lineOk20(card, l2.replace(/ This ability triggers only once each turn\.?$/, ''))) return [l2]; } }
     { const dy = /^During your turn, (?!you may|prevent|spells|as long as|if )([^"]+)$/.exec(l); if (dy && !lineOk20(card, l)) return [`As long as it's your turn, ${dy[1]}`]; }
+    // Ondata 23: "~ can't be blocked if C" / "~ can't attack [or block] unless C" = "As long as [not] C, …".
+    { const cb = /^(~ can't be blocked|~ has [a-z ]+|~ gets [+-]\d+\/[+-]\d+) if ([^,"]+?)\.?$/.exec(l); if (cb && !lineOk20(card, l) && cond18(cb[2])) { const l2 = `As long as ${cb[2]}, ${cb[1]}.`; if (lineOk20(card, l2)) return [l2]; } }
+    { const cu = /^(~ can't (?:attack|block|attack or block)) unless ([^,"]+?)\.?$/.exec(l); if (cu && !lineOk20(card, l) && cond18(cu[2])) { const l2 = `As long as NOT⟨${cu[2]}⟩, ${cu[1]}.`; if (lineOk20(card, l2)) return [l2]; } }
  // Ondata 21: "When a creature … enters, …" (non "When ~") si legge come "Whenever …".
     { const wn = /^When (a|an|another|one or more|an opponent|a player|you|equipped creature|enchanted creature) (.+)$/.exec(l); if (wn && !lineOk20(card, l)) { const l2 = `Whenever ${wn[1]} ${wn[2]}`; if (lineOk20(card, l2)) return [l2]; } }
  // Ondata 21: "If you revealed a Dragon card or controlled a Dragon as you cast ~" / "If a Dragon was beheld" = come "if kicked".
@@ -2815,6 +2822,8 @@ export function scriptFor(card: Card): CardScript {
     }
     if ((sm = new RegExp(`^~ enters(?: the battlefield)? with ${NUM_RE} -1/-1 counters? on it$`).exec(l0))) { st.entersWithCounters = -num(sm[1]); return; }
     if (l0 === 'Protection from everything') { st.protAll22 = true; return; }
+    { const sd = /^(?:[A-Z][a-z]+ — )?The second spell you cast each turn costs \{(\d+)\} less to cast$/.exec(l0); if (sd) { st.secondDisc23 = Number(sd[1]); return; } }
+    { const bd = /^~ costs \{(\d+)\} less to cast if it's bargained$/.exec(l0); if (bd) { script.bargain = true; script.bargDisc23 = Number(bd[1]); return; } }
     { const pg = /^(All |Other )?(.+?)( you control)? have protection from (white|blue|black|red|green)(?: and from (white|blue|black|red|green))?$/.exec(l0);
       const sp0 = pg ? sing23(pg[2].replace(/^creatures$/, 'creature')) ?? pg[2] : '';
       if (pg && (pg[1] === 'All ' ? !pg[3] : !!pg[3]) && sp0 && spec16Ok(sp0)) { (st.protGrp23 ??= []).push({ s: sp0, all: pg[1] === 'All ', other: pg[1] === 'Other ', c: [pg[4], pg[5]].filter(Boolean).map((c) => ({ white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' } as Record<string, string>)[c!]).join('') }); return; } }
@@ -4854,8 +4863,8 @@ function parseEffect15(s: string): Effect[] | undefined {
     const rest = parseEffects(m[3]);
     return rest && !rest.some(effectNeedsTarget) ? [first, ...rest] : undefined;
   }
-  if ((m = /^Target creature you control deals damage equal to its power to (?:another )?target (creature or planeswalker|creature) (you don't control|an opponent controls)$/.exec(s)))
-    return [{ kind: 'pump', power: 0, toughness: 0, keywords: [], target: 'creature you control' }, C9('bite15', { target: `${m[1]} you don't control` })];
+  if ((m = /^Target creature you control deals damage equal to (twice )?its power to (?:another )?target (creature or planeswalker|creature) (you don't control|an opponent controls)$/.exec(s)))
+    return [{ kind: 'pump', power: 0, toughness: 0, keywords: [], target: 'creature you control' }, C9('bite15', { target: `${m[2]} you don't control`, ...(m[1] && { n: 2 }) })];
   if ((m = /^Put a \+1\/\+1 counter on target creature you control\. Then that creature deals damage equal to its power to target (creature or planeswalker|creature) (you don't control|an opponent controls)$/.exec(s)))
     return [{ kind: 'counters', n: 1, on: 'target', filter: 'creature you control' }, C9('bite15', { target: `${m[1]} you don't control` })];
   if ((m = /^Target creature you control gets \+(\d+)\/\+(\d+) until end of turn\. (?:It|Then it) deals damage equal to its power to target (creature or planeswalker|creature) (you don't control|an opponent controls)$/.exec(s)))
@@ -6218,6 +6227,12 @@ export function parseEffect17(s: string): Effect[] | undefined {
     if (m[2] === 'It' || m[2] === 'That land') return [{ ...C9('anim17', { s: JSON.stringify(data) }), same: true } as Effect];
     return [C9('anim17', { s: JSON.stringify(data) })];
   }
+  // Ondata 23: "<gruppo> gain <parole chiave> until end of turn" (gruppi con filtri: "with a counter on it", ecc.).
+  if ((m = /^(?:Each )?(.+?) gains? ([a-z ,]+?) until end of turn$/.exec(s)) && !/target|~|\bthat\b|\bthose\b|^It\b/.test(m[1]) && / you control\b/.test(m[1])) {
+    const g = single16(m[1].replace(/^(?:Each|each) /, '').replace(/ with (?:an? )?(\+1\/\+1 |-1\/-1 |)counters? on (?:it|them)$/, ' with a $1counter on it').replace(/^(.+?) you control (with .+)$/, '$1 $2 you control').replace(/^./, (c) => c.toLowerCase()));
+    const kws = kwList(m[2]);
+    if (g && kws?.length) return [C9('groupPump17', { s: g, n: 0, m: 0, inner: kws as never })];
+  }
   if ((m = /^(?:Target (.+?)|~) has base power and toughness (\d+)\/(\d+) until end of turn$/.exec(s))) {
     const f = m[1] ? filterFrom(m[1]) : undefined;
     if (m[1] && !f) return undefined;
@@ -6470,6 +6485,7 @@ const n18 = (w: string) => W18N[w] ?? Number(w);
 /** La condizione a parole in un codice per il motore. */
 export function cond18(c: string): string | undefined {
   let m: RegExpExecArray | null;
+  { const ng = /^NOT⟨(.+)⟩$/.exec(c); if (ng) { const k = cond18(ng[1]); return k && !k.includes('¦') && !k.startsWith('not22:') ? `not22:${k}` : undefined; } }
   // Ondata 21.
   if (c === "you've cast an instant or sorcery spell this turn") return 'isCast21:1';
   if ((m = /^you've cast (two|three|four) or more (?:instant and\/or sorcery |instant and sorcery )?spells this turn$/.exec(c))) return `${/instant/.test(c) ? 'isCast21' : 'casts21'}:${W18N[m[1]]}`;
@@ -6645,6 +6661,9 @@ function cond22(c: string): string | undefined {
     if (/^(?:~|it) was cast from exile$/.test(c)) return 'from23:exile';
     if (/^you cast (?:~|it) from anywhere other than your hand$/.test(c)) return 'from23:nothand';
     if (/^you (?:didn't|did not) play a land this turn$/.test(c)) return 'noLand23';
+    { const cs = /^you've cast (?:a|an) (.+?) spell this turn$/.exec(c); if (cs && spec16Ok(cs[1])) return `castSp23:${cs[1]}`; }
+    { const tb = /^there is (?:a|an) (.+?) on the battlefield$/.exec(c); if (tb && spec16Ok(tb[1])) return `anyBf23:${tb[1]}`; }
+    { const al = /^you control at least (\w+) (.+)$/.exec(c); if (al) { const k = cond18(`you control ${al[1]} or more ${al[2]}`); if (k) return k; } }
     { const gm = /^you control (the|a) creature with the greatest (power|toughness)(?: among creatures on the battlefield)?( or tied for (?:the )?greatest \2)?$/.exec(c); if (gm) return `gMine23:${gm[2] === 'power' ? 'pow' : 'tgh'}:${gm[3] || gm[1] === 'a' ? 't' : 'x'}`; }
     if (/^you played a land this turn$/.test(c)) return 'land23x';
     if (/^you cast (?:~|it) during your main phase$/.test(c)) return 'mainNow23';

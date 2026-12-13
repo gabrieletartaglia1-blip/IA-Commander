@@ -1785,6 +1785,10 @@ export function costOf(state: GameState, obj: CardObject, ch: CastChoices = {}, 
   costAdjust14(state, obj, cost);
   costAdjust15(state, obj, cost);
   tax20(state, obj, cost);
+  // Ondata 23: "The second spell you cast each turn costs {N} less", "~ costs {N} less if it's bargained".
+  { const v = st11(state)[`cl23:${obj.owner}`] as { t: number; o: unknown[] } | undefined; const n0 = v?.t === state.turn ? v.o.length : 0;
+    if (n0 === 1) for (const x of state.battlefield) if (x.controller === obj.owner) { const sd = statics(x).secondDisc23; if (sd) cost.generic = Math.max(0, cost.generic - sd); } }
+  if (s.bargDisc23 && ch.bargain !== undefined) cost.generic = Math.max(0, cost.generic - s.bargDisc23);
   // Ondata 23: "The next [X] spell you cast this turn costs {N} less to cast".
   for (const d of (st11(state).nd23 as { p: PlayerId; turn: number; spec: string; n: number }[] | undefined) ?? []) if (d.turn === state.turn && d.p === obj.owner && (!d.spec || castSpec16(obj, d.spec))) cost.generic = Math.max(0, cost.generic - d.n);
   if (s.affin21) {
@@ -3659,7 +3663,7 @@ function resolveEffects(state: GameState, player: PlayerId, source: CardObject, 
       continue;
     }
     if (e.kind === 'c9' && e.id === 'bite15') {
-      bite15(state, last, targets[ti++], player);
+      bite15(state, last, targets[ti++], player, e.n ?? 1);
       continue;
     }
     if (e.kind === 'fight') {
@@ -12326,12 +12330,12 @@ function resolveC15(state: GameState, player: PlayerId, source: CardObject, e: E
 }
 
 /** "Target creature you control deals damage equal to its power to target …" (il secondo bersaglio). */
-function bite15(state: GameState, last: TargetRef | undefined, t2: TargetRef | undefined, player: PlayerId) {
+function bite15(state: GameState, last: TargetRef | undefined, t2: TargetRef | undefined, player: PlayerId, mul = 1) {
   const a = last && last.kind === 'perm' ? findPerm(state, last.id) : undefined;
   const b = t2 && t2.kind === 'perm' ? findPerm(state, t2.id) : undefined;
   if (!a || !b || !isCreature(a.obj)) return;
   log(state, `${nm(state, a.obj)} infligge danno pari alla sua forza a ${nm(state, b.obj)}.`, player);
-  dealDamage(state, a.obj, { kind: 'perm', id: b.obj.id }, power(a), hasKw(a.obj, 'deathtouch'), hasKw(a.obj, 'lifelink') ? a.controller : undefined);
+  dealDamage(state, a.obj, { kind: 'perm', id: b.obj.id }, Math.max(0, power(a)) * mul, hasKw(a.obj, 'deathtouch'), hasKw(a.obj, 'lifelink') ? a.controller : undefined);
 }
 
 function resolveOpt15(state: GameState, player: PlayerId, c: Choice & { kind: 'opt' }, picks: number[], src: CardObject) {
@@ -15149,6 +15153,9 @@ function gate18(state: GameState, player: PlayerId, g: string, perm?: { obj: Car
     case 'oppLifeLe23': return opponents(state, player).some((q) => !q.lost && q.life <= Number(a));
     case 'from23': { const f = perm?.obj.x11?.from21; return !!perm?.obj.x11?.cast && (a === 'nothand' ? f !== 'hand' : f === a); }
     case 'noLand23': return state.active !== player || state.players[player].landsPlayed === 0;
+    case 'castSp23': { const v = st11(state)[`cl23:${player}`] as { t: number; o: CardObject[] } | undefined; return (v?.t === state.turn ? v.o.filter((x) => castSpec16(x, g.split(':').slice(1).join(':'))).length : 0) >= 1; }
+    case 'poisDef23': return opponents(state, player).some((q) => !q.lost && (q.poison ?? 0) > 0);
+    case 'anyBf23': return state.battlefield.some((x) => castSpec16(x.obj, g.split(':').slice(1).join(':')));
     case 'gMine23': { const f = a === 'tgh' ? toughness : power; const cs = state.battlefield.filter((x) => isCreature(x.obj)); const mx = Math.max(...cs.map(f)); return cs.some((x) => x.controller === player && f(x) === mx && (b === 't' || cs.filter((y) => f(y) === mx).every((y) => y.controller === player))); }
     case 'land23x': return state.active === player && state.players[player].landsPlayed > 0;
     case 'mainNow23': return state.active === player && (state.step === 'main1' || state.step === 'main2');
