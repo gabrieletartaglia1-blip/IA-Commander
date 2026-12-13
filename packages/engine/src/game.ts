@@ -13579,7 +13579,8 @@ function resolveC17(state: GameState, player: PlayerId, source: CardObject, e: E
       const spec = filterSpec(String(e.s));
       const who = e.target && target?.kind === 'player' ? target.id : undefined;
       const xs = state.battlefield.filter((x) => (who === undefined || x.controller === who) && specMatches(x, spec, player, source));
-      for (const x of xs) addTemp(x, e.n ?? 0, e.m ?? 0, (e.inner as unknown as Keyword[] | undefined) ?? []);
+      const mul = (e as { x23?: string }).x23 ? (() => { const sv = SRC17; SRC17 = source; try { return evalCount(state, player, (e as { x23?: string }).x23!); } finally { SRC17 = sv; } })() : 1;
+      for (const x of xs) addTemp(x, (e.n ?? 0) * mul, (e.m ?? 0) * mul, (e.inner as unknown as Keyword[] | undefined) ?? []);
       refreshAttachments(state);
       return true;
     }

@@ -7737,6 +7737,14 @@ function parse19b(s: string): Effect[] | undefined {
     const c = cnt19(m[2]);
     if (c) return [{ kind: 'addMana', color: m[1] as ManaSymbol, n: X_N, x20: `c19:${JSON.stringify(c)}` } as unknown as Effect];
   }
+  // Ondata 23: "<gruppo> get +X/+X until end of turn, where X is …" (X vale per forza e costituzione).
+  if ((m = /^(.+? gets? )([+-])X\/([+-])(X|0)( until end of turn)?, where X is (.+)$/.exec(s)) && !/\bX\b/.test(m[1])) {
+    const c = /^~'s power$/.test(m[6]) ? { c: 'selfPow19', mul: 1, plus: 0 } : cnt19(m[6]);
+    const a = c ? parseEffects(`${m[1]}${m[2]}1/${m[3]}${m[4] === 'X' ? 1 : 0}${m[5] ?? ''}.`) : undefined;
+    if (c && a?.length === 1 && a[0].kind === 'c9' && a[0].id === 'groupPump17') return [{ ...a[0], x23: `c19:${JSON.stringify(c)}` } as unknown as Effect];
+    if (c && a?.length === 1 && a[0].kind === 'pump' && !a[0].target && !a[0].self && !a[0].all && /^Creatures you control get/.test(m[1])) return [C9('groupPump17', { s: 'creature you control', n: a[0].power, m: a[0].toughness, ...(a[0].keywords.length && { inner: a[0].keywords as unknown as Effect[] }), x23: `c19:${JSON.stringify(c)}` } as never)];
+    if (c && a?.length === 1 && a[0].kind === 'c9' && a[0].id === 'oppCreaturesPump') return [C9('groupPump17', { s: 'creature an opponent controls', n: a[0].n, m: a[0].m, x23: `c19:${JSON.stringify(c)}` } as never)];
+  }
   // Ondata 23: "<prevenzione>. You gain life equal to the damage prevented this way."
   if ((m = /^(.+?)\. You gain life equal to the damage prevented this way$/.exec(s))) {
     const a = parseEffects(`${m[1]}.`);
