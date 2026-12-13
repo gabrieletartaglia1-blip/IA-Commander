@@ -863,6 +863,9 @@ export interface CardScript {
   xLife?: boolean;
   /** Ondata 23: "As an additional cost to cast ~, discard X cards [at random]" (1 = a scelta, 2 = a caso). */
   xDisc23?: number;
+  /** Ondata 23: costo aggiuntivo "waterbend {N}" (si può pagare TAPpando artefatti e creature). */
+  wb23?: boolean;
+  wbAdd23?: number;
   /** Ondata 10: entra come copia (Phyrexian Metamorph, Spark Double, Sculpting Steel, Mockingbird). */
   clone10?: { from: 'artifactOrCreature' | 'creatureOrPwYou' | 'artifact' | 'creatureMv' | 'creatureAny' | 'land' | 'spec19'; extra?: 'artifact' | 'counter' | 'bird' | 'hasteEot' | 'tapped'; spec?: string; ctl?: 'you' | 'opp'; add?: string; notLegend?: boolean; kws?: string[]; ctr?: number; pt?: [number, number]; keepName?: boolean; txt20?: string };
   /** Ondata 11: regole varie (vedi X11). */
@@ -1326,8 +1329,8 @@ export function parseEffectSentence(sentence: string): Effect[] | undefined {
   // Ondata 20: "… for each <cosa>" = "…X…, where X is the number of <cosa>".
   {
     const fe = /^(.+?),? for each (.+?)\.?$/s.exec(sentence.trim());
-    if (fe && !/\bX\b|where X|for each/.test(fe[1]) && !/^(?:time(?! (?:it|~) was kicked$| you've cast (?:your|a) commander)|1 life|one|{|mana|color|opponent who)/.test(fe[2])) {
-      const c = cnt19(`the number of ${fe[2]}`) ?? cnt19(`the number of ${fe[2].replace(/^(.*?\b(?:card type|power|mana value|color|card|creature|land|artifact|enchantment|permanent|spell|opponent|player|token|counter|Aura|Equipment|time))(?=$| among| you| in| on| that| attacking| with| dealt| your| they| who| named| other| exiled| discarded| milled| put| sacrificed| destroyed| returned| removed)/, '$1s')}`) ?? (fe[2] === 'basic land type among lands you control' ? { c: 'dom21', mul: 1, plus: 0 } : fe[2] === 'creature in your party' ? { c: 'party21', mul: 1, plus: 0 } : fe[2] === 'color among permanents you control' ? { c: 'cols21', mul: 1, plus: 0 } : undefined) ?? (/^(?:attacking|blocking|tapped|untapped) creatures?$/.test(fe[2]) ? { c: `atk20|${fe[2].split(' ')[0]}`, mul: 1, plus: 0 } : undefined);
+    if (fe && !/\bX\b|where X|for each/.test(fe[1]) && !/^(?:time(?! (?:it|~) was kicked$| you've cast (?:your|a) commander)|1 life|one|{|mana|color(?! of mana spent to cast ~$)|opponent who)/.test(fe[2])) {
+      const c = cnt19(`the number of ${fe[2]}`) ?? cnt19(`the number of ${fe[2].replace(/^(.*?\b(?:card type|power|mana value|color|card|creature|land|artifact|enchantment|permanent|spell|opponent|player|token|counter|Aura|Equipment|time))(?=$| among| you| in| on| that| attacking| with| dealt| your| they| who| named| other| exiled| discarded| milled| put| sacrificed| destroyed| returned| removed)/, '$1s')}`) ?? (fe[2] === 'basic land type among lands you control' ? { c: 'dom21', mul: 1, plus: 0 } : fe[2] === 'creature in your party' ? { c: 'party21', mul: 1, plus: 0 } : fe[2] === 'color among permanents you control' ? { c: 'cols21', mul: 1, plus: 0 } : fe[2] === 'color of mana spent to cast ~' ? { c: 'scN23', mul: 1, plus: 0 } : undefined) ?? (/^(?:attacking|blocking|tapped|untapped) creatures?$/.test(fe[2]) ? { c: `atk20|${fe[2].split(' ')[0]}`, mul: 1, plus: 0 } : undefined);
       let t = fe[1];
       const before = t;
       t = t.replace(/([+-])1\/([+-])1\b(?! counter)/, '$1X/$2X').replace(/([+-])1\/([+-]0)\b(?! counter)/, '$1X/$2').replace(/([+-]0)\/([+-])1\b(?! counter)/, '$1/$2X');
@@ -1438,6 +1441,9 @@ function exc23(t: string): string | undefined {
 }
 /** Ondata 23: "A and B" / "A, then B" / "A, and B" quando A e B sono due frasi complete già gestite. */
 function split23(s0: string): Effect[] | undefined {
+  // Ondata 23: "A, then A again" ("Proliferate, then proliferate again", "It explores, then it explores again").
+  { const ag = /^(.+?), then (?:(?:it|that creature|you) )?(\w+) again\.?$/.exec(s0.trim());
+    if (ag && new RegExp(`\\b${ag[2]}\\b`, 'i').test(ag[1])) { const e = parseEffectSentence(ag[1]); if (e?.length && !e.some(effectNeedsTarget)) return [...e, ...e]; } }
   // Ondata 23: "You draw X cards and you lose X life, where X is …": la X vale per entrambe le parti.
   const wx = /^(.+?)(, where X is [^,]+(?:, rounded (?:up|down))?)\.?$/.exec(s0.trim());
   const s = wx ? wx[1] : s0;
@@ -1460,7 +1466,7 @@ function split23(s0: string): Effect[] | undefined {
         if (ea?.length && eb?.length && eb.filter(effectNeedsTarget).length === 0) return [...ea, ...eb];
       }
     }
-    if (/\b(?:it|its|them|they|their|that creature|those creatures|that player|that card|that spell|that permanent)\b/i.test(b)) {
+    if (/\b(?:it|its|them|they|their|that creature|those creatures|that player|that card|that permanent)\b/i.test(b) || (/\bthat spell\b/i.test(b) && /\bspell\b/.test(a))) {
       if (/\btarget\b|\btokens?\b|\bcards?\b|\bspell\b/.test(a) || !/~/.test(a)) continue;
       b = b.replace(/\b[Ii]ts\b/g, "~'s").replace(/\b[Ii]t\b/g, '~');
       if (/\b(?:them|they|their|that creature|those creatures|that player|that card|that spell|that permanent)\b/i.test(b)) continue;
@@ -3730,6 +3736,11 @@ function parseEffect10(s: string): Effect[] | undefined {
   if (/^Each creature deals 1 damage to its controller$/.test(s)) return [C9('eachCreatureHitsCtrl')];
   // Ondata 23: "Return ~ to your hand" (dal campo o dal cimitero, dove si trova).
   if (/^Return ~ to your hand$/.test(s)) return [C9('selfHand23')];
+  if (/^Destroy ~$/.test(s)) return [C9('destSelf23')];
+  if ((m = /^[Tt]he next (?:(.+?) )?spell you cast this turn costs \{(\d+|X)\} less to cast(?:, where X is (.+?)(?: as this ability resolves)?)?$/.exec(s)) && (!m[1] || spec16Ok(m[1].replace(/ and /, ' or '))) && (m[2] === 'X') === !!m[3]) {
+    const cx = m[3] ? cnt19(m[3]) : undefined;
+    if (!m[3] || cx) return [{ ...C9('nxtDisc23', { n: m[2] === 'X' ? X_N : Number(m[2]), s: (m[1] ?? '').replace(/ and /, ' or ') }), ...(cx && { x20: `c19:${JSON.stringify(cx)}` }) } as Effect];
+  }
   if ((m = /^You may pay \{(\d+)\}\. (?:If|When) you do, (.+)$/.exec(s))) {
     const inner = parseEffects(cap(m[2]));
     return inner && [C9('payMay', { n: Number(m[1]), inner })];
@@ -4160,6 +4171,8 @@ function handleLine11(script: CardScript, l0: string, isSpell: boolean): boolean
       return F('addCost', 'sacArtifact|discard');
     case 'As an additional cost to cast ~, pay 5 life or pay {2}':
       return F('addCost', 'life5|mana2');
+    case 'As an additional cost to cast ~, sacrifice a creature or discard a card':
+      return F('addCost', 'sacCreature|discard');
     case 'As an additional cost to cast ~, discard a card or pay 3 life':
       return F('addCost', 'discard|life3');
     case '~ enters tapped unless you control a legendary creature':
@@ -4942,6 +4955,12 @@ function handleLine15(script: CardScript, l0: string, isSpell: boolean): boolean
   if (/^Prevent /.test(l0) || /^If an? [a-z ]*source(?: an opponent controls)? would deal damage to (?:you|~), prevent \d+ of that damage$/.test(l0)) {
     const pv = prev19(l0, true);
     if (pv) return F('prevS19', JSON.stringify([...(JSON.parse(String(script.x11?.prevS19 ?? '[]')) as unknown[]), pv]));
+  }
+  // Ondata 23: "As an additional cost to cast ~, [you may] waterbend {N|X}".
+  if ((m = /^As an additional cost to cast ~, (you may )?waterbend \{(\d+|X)\}$/.exec(l0))) {
+    if (m[1] && m[2] !== 'X' && !script.kicker) { script.kicker = `{${m[2]}}`; script.wb23 = true; return true; }
+    if (!m[1] && m[2] === 'X' && !script.xCount) { script.xCount = 1; script.wb23 = true; return true; }
+    if (!m[1] && m[2] !== 'X') { script.wbAdd23 = Number(m[2]); script.wb23 = true; return true; }
   }
   if ((m = /^As an additional cost to cast ~, (.+)$/.exec(l0)) && isSpell && !script.x11?.addCost19 && !/^(?:sacrifice an? (?:creature|land|artifact|artifact or creature|creature or artifact)|discard (?:a|an|one|two|three|\d+) cards?|pay X life)$/.test(m[1])) {
     const MANA20 = '((?:\\{(?:\\d+|[WUBRGC])\\})+)';
@@ -5923,7 +5942,7 @@ export function count17(c0: string): string | undefined {
     if (spec && !spec16Ok(spec)) return undefined;
     return `zone|${m[2]}|${spec}`;
   }
-  if ((m = /^(\+1\/\+1|charge|[a-z]+) counters? on (~|it|that creature)$/.exec(c))) return `ctr|${m[1]}`;
+  if ((m = /^(\+1\/\+1|-1\/-1|charge|[a-z]+) counters? on (~|it|that creature)$/.exec(c))) return `ctr|${m[1]}`;
   if ((m = /^(Aura|Equipment|Aura and Equipment|Aura or Equipment) attached to (~|it)$/.exec(c))) return `att|${m[1]}`;
   if (/^opponents? you have$/.test(c)) return 'opps';
   if (/^experience counters? you have$/.test(c)) return 'exp21';
@@ -7672,6 +7691,14 @@ function parse19b(s: string): Effect[] | undefined {
     const e = parseEffects(`${mid}.`);
     if (e && !e.some((x) => effectNeedsTarget(x))) return [{ kind: 'pump', power: 0, toughness: 0, keywords: [], target: 'creature you control' }, ...e, { kind: 'fight', target: "creature you don't control" }];
   }
+  // Ondata 23: punitori con due costi a scelta ("unless they sacrifice a nonland permanent of their choice or discard a card").
+  if ((m = /^(.+?) unless (they|that player|the player|its controller|that creature's controller|that permanent's controller) ((?:pays?|discards?|sacrifices?) [^,]+?) or ((?:pays?|discards?|sacrifices?) .+)$/.exec(s)) && !/\bunless\b/.test(m[1]) && !/^Counter /.test(m[1])) {
+    const r1 = parseEffectSentence(`${m[1]} unless ${m[2]} ${m[3]}`);
+    const r2 = parseEffectSentence(`${m[1]} unless ${m[2]} ${m[4]}`);
+    const p1 = r1?.length === 1 && r1[0].kind === 'c9' && r1[0].id === 'pun22' ? r1[0] : undefined;
+    const p2 = r2?.length === 1 && r2[0].kind === 'c9' && r2[0].id === 'pun22' ? r2[0] : undefined;
+    if (p1 && p2 && p1.m === p2.m) return [{ ...p1, s: `${p1.s}‖${p2.s}` }];
+  }
   // Ondata 22: punitori generici ("~ deals 5 damage to target opponent unless that player sacrifices a creature of their choice").
   if ((m = /^(.+?) unless (they|that player|the player|its controller|that creature's controller|that permanent's controller|any player|a player) (?:pays? \{(\d+)\}|pays? (\d+) life|discards? (a|two) cards?|sacrifices? (?:a|an) (.+?)(?: of their choice)?|ha(?:s|ve) ~ deal (\d+) damage to (?:them|him or her))$/.exec(s)) && !/\bunless\b/.test(m[1]) && !/^Counter /.test(m[1])) {
     const inner = parseEffectSentence(m[1].charAt(0).toUpperCase() + m[1].slice(1));
@@ -7689,15 +7716,20 @@ function parse19b(s: string): Effect[] | undefined {
     if (!sp || sp === 'permanent' || spec16Ok(sp)) return [C9('anyDraw23', { s: /^Discard/.test(m[1]) ? 'disc' : /^Sacrifice/.test(m[1]) ? `sac:${sp === 'permanent' ? '' : sp}` : /any number/.test(m[1]) ? 'shufAny' : 'shufAll' })];
   }
   // Ondata 23: "Exile a creature card from your graveyard" (scelta, obbligatoria se possibile).
+  // Ondata 23: "… card with mana value N or less from your graveyard …": il filtro dopo "card".
+  { const wm = /^((?:You may )?(?:[Rr]eturn|[Pp]ut) (?:a|an|one|two|three|four|five|up to one|up to two|up to three|up to four|up to five) )(.+?) cards? (with (?:mana value|power|toughness) \d+ or (?:less|greater)) (from your graveyard .+)$/.exec(s);
+    if (wm && spec16Ok(`${wm[2]} ${wm[3]}`)) { const r = parseEffectSentence(`${wm[1]}${wm[2]} ${wm[3]} card ${wm[4]}`); if (r) return r; } }
   if ((m = /^(You may )?(?:[Rr]eturn|[Pp]ut) (a|an|one|two|three|four|five|up to one|up to two|up to three|up to four|up to five) (?:(.+?) )?cards? from your graveyard (?:to your hand|on(?:to)? the battlefield( tapped)?|to the battlefield( tapped)?)( under your control)?$/.exec(s)) && (!m[3] || spec16Ok(m[3]))) {
     const dest = /to your hand/.test(s) ? 'hand' : m[4] || m[5] ? 'bfT' : 'bf';
     if (dest !== 'hand' || !m[6]) return [C9('gyRet23', { n: num(m[2].replace('up to ', '')), m: m[1] || /up to/.test(m[2]) ? 0 : 1, s: JSON.stringify({ sp: m[3] ?? '', d: dest }) })];
   }
-  if ((m = /^(You may )?[Pp]ut (a|an|one|two|three|four|five) cards? from your hand on (?:the )?(top|bottom) of your library$/.exec(s))) return [C9('handBot23', { n: num(m[2]), m: m[1] ? 0 : 1, s: m[3] })];
+  if ((m = /^(You may )?[Pp]ut (a|an|one|two|three|four|five) cards? from your hand on (?:the )?(top|bottom) of your library(?: in any order)?$/.exec(s))) return [C9('handBot23', { n: num(m[2]), m: m[1] ? 0 : 1, s: m[3] })];
   if ((m = /^Exile (a|an|one|two|three|four|five) (?:(.+?) )?cards? from your graveyard$/.exec(s)) && (!m[2] || spec16Ok(m[2]))) return [C9('exGy23', { n: num(m[1]), ...(m[2] && { s: m[2] }) })];
   // Ondata 23: "X unless you <costo>" (sacrifichi due terre, paghi {E}, togli un segnalino…): paghi oppure succede X.
   if ((m = /^(.+?) unless you (.+)$/.exec(s)) && !/\bunless\b/.test(m[1])) {
-    const mc = rev23(m[2]) ?? mayCost17(m[2]);
+    let mc: unknown = rev23(m[2]) ?? mayCost17(m[2]);
+    // Ondata 23: due costi a scelta ("unless you sacrifice a creature or discard a card").
+    if (!mc) { const o2 = /^((?:pay|sacrifice|discard|exile|tap|return|remove|mill|put) .+?) or ((?:pay|sacrifice|discard|exile|tap|return|remove|mill|put) .+)$/.exec(m[2]); if (o2) { const c1 = rev23(o2[1]) ?? mayCost17(o2[1]); const c2 = rev23(o2[2]) ?? mayCost17(o2[2]); if (c1 && c2) mc = [c1, c2]; } }
     const inner = mc ? parseEffectSentence(m[1].charAt(0).toUpperCase() + m[1].slice(1)) : undefined;
     if (mc && inner?.length && !inner.some(effectNeedsTarget) && !inner.some((x) => x.kind === 'c9' && /unless|pun22|unl/i.test(String(x.id)))) return [C9('unlY23', { s: JSON.stringify(mc), n: inner.length }), ...inner];
   }
@@ -7742,13 +7774,14 @@ function parse19b(s: string): Effect[] | undefined {
   }
   if (/^Sacrifice that (?:permanent|creature)$/.test(s)) return [C9('subj17', { s: 'sac', m: 0 })];
   if (/^~ becomes an artifact creature$/.test(s)) return [C9('becArtCr22')];
-  if ((m = /^Mill (two|three|four|five|six) cards, then (you may )?(?:put|return) (up to two|up to one|an?) (.+?) cards? (?:milled this way |from among (?:them|the cards milled this way|the milled cards) )(?:in)?to your hand$/.exec(s))) {
+  if ((m = /^Mill (two|three|four|five|six) cards, then (you may )?(?:put|return) (up to two|up to one|an?|all) (.+?) cards? (?:milled this way |from among (?:them|the cards milled this way|the milled cards) )(?:in)?to your hand$/.exec(s))) {
     const r = parseEffectSentence(`Mill ${m[1]} cards. ${m[2] ? 'You may put' : 'Put'} ${m[3]} ${m[4]} card from among them into your hand`);
     if (r) return r;
   }
-  if ((m = /^Mill (two|three|four|five|six) cards\. (You may put|Put) (up to two|up to one|an?) (.+?) cards? (?:milled this way |from among (?:them|the cards milled this way|the milled cards) )?into your hand(\. If you don't, put a \+1\/\+1 counter on ~)?$/.exec(s))) {
-    const sp = / or /.test(m[4]) ? m[4].replace(/,? or /g, ' or ').replace(/, /g, ' or ') : m[4].replace(/, /g, ' ');
-    if (spec16Ok(sp)) return [C9('millPick22', { n: NUM[m[1]], m: m[3] === 'up to two' ? 2 : 1, s: JSON.stringify({ sp, ctr: !!m[5], must: m[2] === 'Put' && !/up to/.test(m[3]) }) })];
+  if ((m = /^Mill (two|three|four|five|six) cards\. (You may put|Put) (up to two|up to one|an?|all) (.+?) cards? (?:milled this way |from among (?:them|the cards milled this way|the milled cards) )?into your hand(\. If you don't, put a \+1\/\+1 counter on ~)?$/.exec(s))) {
+    const sp0 = m[3] === 'all' ? m[4].replace(/^(\w+) and (\w+)$/, '$1 or $2') : m[4];
+    const sp = / or /.test(sp0) ? sp0.replace(/,? or /g, ' or ').replace(/, /g, ' or ') : sp0.replace(/, /g, ' ');
+    if (spec16Ok(sp)) return [C9('millPick22', { n: NUM[m[1]], m: m[3] === 'up to two' ? 2 : 1, s: JSON.stringify({ sp, ctr: !!m[5], must: m[2] === 'Put' && !/up to/.test(m[3]), ...(m[3] === 'all' && { all: 1 }) }) })];
   }
   if ((m = /^You may exile (?:it|~)\. (?:If|When) you do, (.+)$/s.exec(s))) {
     const r = parseEffects(m[1].charAt(0).toUpperCase() + m[1].slice(1));
@@ -7914,6 +7947,9 @@ function parse19b(s: string): Effect[] | undefined {
     const r = parseEffectSentence(s.replace(/\b(target [a-z ]+?) an opponent controls\b/g, "$1 you don't control"));
     if (r) return r;
   }
+  // Ondata 23: "Investigate that many times", "You get that many {E}".
+  { const tm = /^(Investigate|You get) that many( \{E\})?(?: times)?$/.exec(s);
+    if (tm && (tm[1] === 'Investigate') === !tm[2]) { const r = parseEffectSentence(tm[1] === 'Investigate' ? 'Investigate' : 'You get {E}'); if (r?.length === 1 && 'n' in r[0] && r[0].n === 1) return [C9('amt20', { inner: [{ ...r[0], n: X_N } as Effect] })]; } }
   // Ondata 20: "that much / that many" = la quantità dell'evento.
   if ((m = /^((?:[Yy]ou )?[Cc]reate )that many( (?:tapped )?(?:\d+\/\d+ |[A-Z][a-z]+ tokens))(.*)$/.exec(s))) {
     const r = parseEffectSentence(`${m[1]}9999${m[2]}${m[3]}`.replace(/^you c/, 'C'));

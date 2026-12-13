@@ -1756,6 +1756,7 @@ export function costOf(state: GameState, obj: CardObject, ch: CastChoices = {}, 
   if (p.commandZone.includes(obj)) cost.generic += commanderTax(p, obj);
   if (ch.x) cost.generic += ch.x * s.xCount;
   cost.generic += addCostMana11(obj, ch);
+  if (s.wbAdd23) cost.generic += s.wbAdd23;
   const spree = s.modeCosts && ch.mode !== undefined ? (s.modeChoices?.[ch.mode] ?? []).map((i) => s.modeCosts![i]) : [];
   if (ch.kicks11 && s.x11?.andOr22 && s.kicker) {
     for (const [bit, kc] of [[1, s.kicker], [2, String(s.x11.andOr22)]] as const) if (ch.kicks11 & bit) { const k = parseCost(kc); cost.generic += k.generic; cost.pips.push(...k.pips); }
@@ -1784,6 +1785,8 @@ export function costOf(state: GameState, obj: CardObject, ch: CastChoices = {}, 
   costAdjust14(state, obj, cost);
   costAdjust15(state, obj, cost);
   tax20(state, obj, cost);
+  // Ondata 23: "The next [X] spell you cast this turn costs {N} less to cast".
+  for (const d of (st11(state).nd23 as { p: PlayerId; turn: number; spec: string; n: number }[] | undefined) ?? []) if (d.turn === state.turn && d.p === obj.owner && (!d.spec || castSpec16(obj, d.spec))) cost.generic = Math.max(0, cost.generic - d.n);
   if (s.affin21) {
     const n = state.battlefield.filter((x) => x.controller === obj.owner && permSpec18(x, s.affin21!)).length;
     cost.generic = Math.max(0, cost.generic - n);
@@ -1807,7 +1810,7 @@ function delveAmount(state: GameState, obj: CardObject, generic: number): number
 /** Può pagare il costo della carta con queste scelte (convocare compreso)? */
 export function planCast(state: GameState, player: PlayerId, obj: CardObject, ch: CastChoices = {}): PaymentPlan | undefined {
   const s = scriptFor(obj.card);
-  return planPayment(state, player, costOf(state, obj, ch), undefined, { convoke: s.convoke, improvise: s.improvise || (!isType(obj, 'Artifact') && x11Perms(state, 'statuary', player).length > 0), forObj: obj });
+  return planPayment(state, player, costOf(state, obj, ch), undefined, { convoke: s.convoke || s.wb23, improvise: s.improvise || s.wb23 || (!isType(obj, 'Artifact') && x11Perms(state, 'statuary', player).length > 0), forObj: obj });
 }
 
 /** La X più alta che il giocatore può pagare adesso. */
@@ -3022,6 +3025,7 @@ function castSpell(state: GameState, player: PlayerId, obj: CardObject, targets:
   cast14(state, player, obj, ch, plan);
   cast15(state, player, obj, ch);
   nextCopy21(state, player, obj);
+  { const s23 = st11(state); const l23 = (s23.nd23 as { p: PlayerId; turn: number; spec: string; n: number }[] | undefined) ?? []; if (l23.length) s23.nd23 = l23.filter((d) => d.turn === state.turn && !(d.p === player && (!d.spec || castSpec16(obj, d.spec)))); }
   addCost19(state, player, obj);
   // Tempesta: una copia per ogni magia lanciata prima in questo turno.
   if (s0.storm) {
@@ -10333,6 +10337,8 @@ export function addCostUsable11(state: GameState, player: PlayerId, obj: CardObj
   switch (kind) {
     case 'sacArtifact':
       return state.battlefield.some((x) => x.controller === player && isType(x.obj, 'Artifact'));
+    case 'sacCreature':
+      return state.battlefield.some((x) => x.controller === player && isCreature(x.obj));
     case 'discard':
       return p.hand.filter((o) => o !== obj).length > 0;
     case 'life5':
@@ -10352,7 +10358,7 @@ export function addCostOptions11(obj: CardObject): string[] | undefined {
 function addCostDefault11(state: GameState, player: PlayerId, obj: CardObject): number {
   const opts = addCostOptions11(obj) ?? [];
   const pref = opts.map((k, i) => ({ k, i })).filter((x) => addCostUsable11(state, player, obj, x.k) && (x.k !== 'mana2' || !!planCast(state, player, obj, { addCost11: x.i })));
-  const order = ['life5', 'life3', 'mana2', 'sacArtifact', 'discard'];
+  const order = ['life5', 'life3', 'mana2', 'sacArtifact', 'discard', 'sacCreature'];
   pref.sort((a, b) => (state.players[player].life < 15 ? order.indexOf(b.k) - order.indexOf(a.k) : order.indexOf(a.k) - order.indexOf(b.k)));
   return pref[0]?.i ?? 0;
 }
@@ -10363,6 +10369,15 @@ function addCostPay11(state: GameState, player: PlayerId, obj: CardObject, kind:
     case 'sacArtifact': {
       const arts = state.battlefield.filter((x) => x.controller === player && isType(x.obj, 'Artifact'));
       const a = arts.find((x) => x.obj.id === COST13?.sacrifice) ?? cheapest(state, arts);
+      if (a) {
+        log(state, `${p.name} sacrifica ${nm(state, a.obj)} (costo aggiuntivo).`, player);
+        sacrifice(state, a);
+      }
+      return;
+    }
+    case 'sacCreature': {
+      const crs = state.battlefield.filter((x) => x.controller === player && isCreature(x.obj));
+      const a = crs.find((x) => x.obj.id === COST13?.sacrifice) ?? cheapest(state, crs);
       if (a) {
         log(state, `${p.name} sacrifica ${nm(state, a.obj)} (costo aggiuntivo).`, player);
         sacrifice(state, a);
@@ -11037,6 +11052,11 @@ export function castDiscardNeed13(state: GameState, player: PlayerId, obj: CardO
 }
 
 /** Il costo aggiuntivo scelto è "sacrifica un artefatto"? */
+/** Ondata 23: il costo aggiuntivo scelto è "sacrifica una creatura"? */
+export function addCostSacCreature23(obj: CardObject, ch: CastChoices = {}): boolean {
+  const ac = addCostOptions11(obj);
+  return !!ac && ch.addCost11 !== undefined && ac[ch.addCost11] === 'sacCreature';
+}
 export function addCostSacArtifact13(obj: CardObject, ch: CastChoices = {}): boolean {
   const ac = addCostOptions11(obj);
   return !!ac && ch.addCost11 !== undefined && ac[ch.addCost11] === 'sacArtifact';
@@ -13419,7 +13439,7 @@ function evalCount17(state: GameState, player: PlayerId, c: string): number {
   if (parts[0] === 'ctr') {
     const x = SRC17 ? findPerm(state, SRC17.id) : undefined;
     if (!x) return 0;
-    return parts[1] === '+1/+1' ? Math.max(0, x.counters ?? 0) : parts[1] === 'charge' ? x.obj.charge ?? 0 : x.named?.[parts[1]] ?? 0;
+    return parts[1] === '+1/+1' ? Math.max(0, x.counters ?? 0) : parts[1] === '-1/-1' ? Math.max(0, -(x.counters ?? 0)) : parts[1] === 'charge' ? x.obj.charge ?? 0 : x.named?.[parts[1]] ?? 0;
   }
   if (parts[0] === 'att') {
     const x = SRC17 ? findPerm(state, SRC17.id) : undefined;
@@ -13811,9 +13831,10 @@ function resolveOpt17(state: GameState, player: PlayerId, c: Choice & { kind: 'o
   const ids = (c.ids ?? []) as number[];
   if (c.why.endsWith('18') || c.why.endsWith('19') || c.why.endsWith('20') || c.why.endsWith('21') || c.why.endsWith('22') || c.why.endsWith('23')) return resolveOpt18(state, player, c, picks, ids, src);
   if (c.why === 'unlY23' && src) {
-    const d = JSON.parse(String(src.x11?.unlY23 ?? '{}')) as { mc?: MayCost17; n?: number };
-    if (d.mc && (picks[0] ?? 0) === 1 && mayOk17(state, player, src, d.mc)) {
-      payMay17(state, player, src, d.mc);
+    const d = JSON.parse(String(src.x11?.unlY23 ?? '{}')) as { mc?: MayCost17; mcs?: MayCost17[]; n?: number };
+    const ch = (picks[0] ?? 0) >= 1 ? (d.mcs?.[(picks[0] ?? 1) - 1] ?? d.mc) : undefined;
+    if (ch && mayOk17(state, player, src, ch)) {
+      payMay17(state, player, src, ch);
       for (let i = state.stack.length - 1; i >= 0; i--) {
         const it = state.stack[i];
         if (it.source === src && it.kind === 'ability' && it.text.endsWith("il resto dell'effetto")) { it.effects = it.effects.slice(d.n ?? 0); break; }
@@ -14266,6 +14287,7 @@ function unlessTxt21(k: string): string {
 }
 /** Ondata 22: il punitore generico. q può pagare il costo; se nessuno paga, l'effetto avviene. */
 function pun22Can(state: GameState, q: PlayerId, k: string): boolean {
+  if (k.includes('‖')) return k.split('‖').some((x) => pun22Can(state, q, x));
   const pl = state.players[q];
   if (!pl || pl.lost) return false;
   const [a, b] = k.split(':');
@@ -14284,6 +14306,20 @@ function pun22Next(state: GameState, ctl: PlayerId, source: CardObject, q: Playe
     resolveEffects(state, ctl, source, d.inner, d.t ? [d.t] : []);
     return;
   }
+  // Ondata 23: due costi a scelta.
+  if (d.s.includes('‖')) {
+    const alts = d.s.split('‖').filter((x) => pun22Can(state, q, x));
+    const tx = (k: string) => { const [a1, b1] = k.split(':'); return a1 === 'mana' ? `paga {${b1}}` : a1 === 'life' ? `paga ${b1} punti vita` : a1 === 'dmg' ? `subisci ${b1} danni da ${source.card.name}` : a1 === 'disc' ? `scarta ${b1 === '2' ? 'due carte' : 'una carta'}` : `sacrifica un permanente (${b1})`; };
+    bag(source).pun23alts = JSON.stringify(alts);
+    if (state.players[q].isHuman) {
+      askOpt10(state, q, source, { why: 'pun22', options: ['Non pagare', ...alts.map((k) => { const x = tx(k); return x.charAt(0).toUpperCase() + x.slice(1); })], min: 1, max: 1, ai: [1], ids: [ctl] }, `vuoi pagare uno dei costi? Altrimenti l'effetto avviene.`);
+      return;
+    }
+    const pl0 = state.players[q];
+    const good = q === ctl ? undefined : alts.find((k) => { const [a1, b1] = k.split(':'); return a1 === 'mana' ? Number(b1) <= 3 : a1 === 'life' || a1 === 'dmg' ? pl0.life > Number(b1) * 3 + 5 : a1 === 'disc' ? pl0.hand.length > 2 : state.battlefield.filter((x) => x.controller === q).length > 4; });
+    pun22Pay(state, ctl, q, source, !!good, good);
+    return;
+  }
   const [a, b] = d.s.split(':');
   const txt = a === 'mana' ? `paga {${b}}` : a === 'life' ? `paga ${b} punti vita` : a === 'dmg' ? `subisci ${b} danni da ${source.card.name}` : a === 'disc' ? `scarta ${b === '2' ? 'due carte' : 'una carta'}` : `sacrifica un permanente (${b})`;
   if (state.players[q].isHuman) {
@@ -14296,11 +14332,11 @@ function pun22Next(state: GameState, ctl: PlayerId, source: CardObject, q: Playe
   const worth = self ? (a === 'mana' ? Number(b) <= 3 : a === 'life' ? pl.life > Number(b) * 3 + 5 : false) : q === ctl ? false : a === 'mana' ? Number(b) <= 3 : a === 'life' || a === 'dmg' ? pl.life > Number(b) * 3 + 5 : a === 'disc' ? pl.hand.length > 2 : state.battlefield.filter((x) => x.controller === q).length > 4;
   pun22Pay(state, ctl, q, source, worth);
 }
-function pun22Pay(state: GameState, ctl: PlayerId, q: PlayerId, source: CardObject, payIt: boolean) {
+function pun22Pay(state: GameState, ctl: PlayerId, q: PlayerId, source: CardObject, payIt: boolean, alt?: string) {
   const d = JSON.parse(String(bag(source).pun22 ?? '{}')) as { inner: Effect[]; t: TargetRef | null; s: string; rest: PlayerId[] };
   if (!payIt) return pun22Next(state, ctl, source, undefined);
   const pl = state.players[q];
-  const [a, b] = d.s.split(':');
+  const [a, b] = (alt ?? d.s).split(':');
   if (a === 'mana') { const plan = planPayment(state, q, { generic: Number(b), pips: [] }); if (plan) pay(state, q, plan); log(state, `${pl.name} paga {${b}}.`, q); }
   else if (a === 'life') { pl.life -= Number(b); log(state, `${pl.name} paga ${b} punti vita.`, q); lifeLost(state, q); }
   else if (a === 'dmg') { log(state, `${pl.name} sceglie di subire ${b} danni.`, q); dealDamage(state, source, { kind: 'player', id: q }, Number(b)); }
@@ -16220,6 +16256,8 @@ function resolveOpt19(state: GameState, player: PlayerId, c: Choice & { kind: 'o
     return true;
   }
   if (c.why === 'pun22' && src) {
+    const alts = String(bag(src).pun22 ?? '').includes('‖') ? (JSON.parse(String(bag(src).pun23alts ?? '[]')) as string[]) : [];
+    if (alts.length) { pun22Pay(state, ids[0] ?? player, player, src, (picks[0] ?? 0) >= 1, alts[(picks[0] ?? 1) - 1]); return true; }
     pun22Pay(state, ids[0] ?? player, player, src, picks[0] === 1);
     return true;
   }
@@ -17600,8 +17638,14 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       const milled = q.library.splice(0, e.n ?? 3);
       q.graveyard.push(...milled);
       log(state, `${q.name} macina ${milled.length} carte.`, player);
-      const d = JSON.parse(String(e.s)) as { sp: string; ctr: boolean; must: boolean };
+      const d = JSON.parse(String(e.s)) as { sp: string; ctr: boolean; must: boolean; all?: number };
       const cs = bestFirst(milled.filter((o) => castSpec16(o, d.sp)));
+      // Ondata 23: "put all X cards from among them into your hand".
+      if (d.all) {
+        for (const o of cs) { const i = q.graveyard.indexOf(o); if (i >= 0) { q.graveyard.splice(i, 1); q.hand.push(o); } }
+        if (cs.length) log(state, `${q.name} prende in mano ${cs.map((o) => o.card.name).join(', ')}.`, player);
+        return true;
+      }
       bag(source).mp22 = d.ctr ? 1 : 0;
       if (!cs.length) { if (d.ctr) { const me = findPerm(state, source.id); if (me) addPlusCounters(state, me, 1); } return true; }
       pickCards11(state, player, source, 'millPick22', cs, `quale carta macinata prendi in mano?${d.ctr ? ' (nessuna = segnalino +1/+1)' : ''}`, d.must ? 1 : 0, e.m ?? 1);
@@ -18020,17 +18064,18 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       return true;
     }
     case 'unlY23': {
-      const mc = JSON.parse(String(e.s)) as MayCost17;
-      if (!mayOk17(state, player, source, mc)) return true;
+      const raw = JSON.parse(String(e.s)) as MayCost17 | MayCost17[];
+      const mcs = (Array.isArray(raw) ? raw : [raw]).filter((x) => mayOk17(state, player, source, x));
+      if (!mcs.length) return true;
       const p = state.players[player];
-      const what = [mc.mana, mc.life && `${mc.life} punti vita`, mc.energy && `${mc.energy} energia`, mc.cost17 && 'il costo', mc.rev23 && `rivelare una carta ${mc.rev23}`].filter(Boolean).join(' e ');
+      const whatOf = (mc: MayCost17) => [mc.mana, mc.life && `${mc.life} punti vita`, mc.energy && `${mc.energy} energia`, mc.cost17 && (mc.cost17.map((c) => (c.k === 'sac' ? `sacrificare (${c.spec ?? 'permanente'})` : c.k === 'discard' ? `scartare ${c.n ?? 1}` : null)).filter(Boolean).join(', ') || 'il costo'), mc.rev23 && `rivelare una carta ${mc.rev23}`].filter(Boolean).join(' e ');
       if (p.isHuman) {
-        bag(source).unlY23 = JSON.stringify({ mc, n: e.n ?? 0 });
-        askOpt10(state, player, source, { why: 'unlY23', options: ['Non pagare', `Paga (${what})`], min: 1, max: 1, ai: [1] }, `paghi ${what} per evitare l'effetto?`);
+        bag(source).unlY23 = JSON.stringify({ mc: mcs[0], mcs, n: e.n ?? 0 });
+        askOpt10(state, player, source, { why: 'unlY23', options: ['Non pagare', ...mcs.map((mc) => `Paga (${whatOf(mc)})`)], min: 1, max: 1, ai: [1] }, `paghi ${mcs.map(whatOf).join(' oppure ')} per evitare l'effetto?`);
         return true;
       }
-      const heavy = mc.cost17?.some((c) => c.k === 'sac' || c.k === 'bounce' || c.k === 'exileYou' || c.k === 'sacSelf');
-      if ((!mc.life || p.life - mc.life >= 10) && !heavy) { payMay17(state, player, source, mc); SKIP19 = Number(e.n ?? 0); }
+      const good = mcs.find((mc) => { const heavy = mc.cost17?.some((c) => c.k === 'sac' || c.k === 'bounce' || c.k === 'exileYou' || c.k === 'sacSelf'); return (!mc.life || p.life - mc.life >= 10) && !heavy; });
+      if (good) { payMay17(state, player, source, good); SKIP19 = Number(e.n ?? 0); }
       return true;
     }
     case 'revDisc23': {
@@ -18085,6 +18130,17 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       const picks: Permanent[] = [];
       for (const pid of opps) { const best = [...cands.filter((x) => x.controller === pid)].sort((a, b) => permValue0(b) - permValue0(a))[0]; if (best) picks.push(best); }
       eachOpp23(state, player, source, picks);
+      return true;
+    }
+    case 'nxtDisc23': {
+      const s23 = st11(state);
+      ((s23.nd23 ??= []) as { p: PlayerId; turn: number; spec: string; n: number }[]).push({ p: player, turn: state.turn, spec: String(e.s ?? ''), n: Math.max(0, e.n ?? 1) });
+      log(state, `${state.players[player].name}: la prossima magia di questo turno costa {${Math.max(0, e.n ?? 1)}} in meno.`, player);
+      return true;
+    }
+    case 'destSelf23': {
+      const x = findPerm(state, source.id);
+      if (x) destroy(state, x);
       return true;
     }
     case 'selfHand23': {

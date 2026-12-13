@@ -72,6 +72,7 @@ import {
   castDiscardNeed13,
   delveNeed13,
   addCostSacArtifact13,
+  addCostSacCreature23,
   addCostUsable11,
   maxActX11,
   costSteps17,
@@ -249,7 +250,7 @@ const PITCH20: Record<string, string> = { W: 'bianca', U: 'blu', B: 'nera', R: '
 const COST20: Record<string, string> = { sac: 'sacrifica', tap: 'TAPpa', bounce: 'fai tornare in mano', exileGrave: 'esilia dal cimitero', discard: 'scarta', exileYou: 'esilia' };
 const ALT14: Record<string, string> = { freerun: 'Corsa libera', prowl: 'Aggirarsi', proto: 'Prototipo', awaken: 'Risveglio', surge15: 'Impeto', mutate15: 'Mutare' };
 const UNDERCITY = ['Entrata segreta', 'Forgia', 'Pozzo perduto', 'Trappola!', 'Arena', 'Nascondiglio', 'Archivi', 'Catacombe', 'Trono dei Tre Morti'];
-const ADD_COST11: Record<string, string> = { sacArtifact: 'sacrificando un artefatto', discard: 'scartando una carta', life5: 'pagando 5 punti vita', life3: 'pagando 3 punti vita', mana2: 'pagando {2} in più' };
+const ADD_COST11: Record<string, string> = { sacCreature: 'sacrificando una creatura', sacArtifact: 'sacrificando un artefatto', discard: 'scartando una carta', life5: 'pagando 5 punti vita', life3: 'pagando 3 punti vita', mana2: 'pagando {2} in più' };
 
 /** Le scelte del lancio come campi dell'azione 'cast'. */
 function castFields(castMode: number | undefined, o: CastOpts) {
@@ -407,6 +408,10 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
       const cands = additionalSacrifice(s, ME, o).map((p) => p.obj.id);
       const what = scriptFor(o.card).sacrificeFilter === 'land' ? 'la terra' : scriptFor(o.card).sacrificeFilter === 'artifact or creature' ? "l'artefatto o la creatura" : 'la creatura';
       return setMode({ kind: 'pick', title: `${o.card.name}: scegli ${what} da sacrificare`, cands, chosen: [], done: ([id]) => castWith(o, castMode, { ...opts, sacrifice: id }) });
+    }
+    if (addCostSacCreature23(o, opts) && opts.sacrifice === undefined) {
+      const cands = s.battlefield.filter((p) => p.controller === ME && isCreature(p.obj)).map((p) => p.obj.id);
+      return setMode({ kind: 'pick', title: `${o.card.name}: scegli la creatura da sacrificare`, cands, chosen: [], done: ([id]) => castWith(o, castMode, { ...opts, sacrifice: id }) });
     }
     if (addCostSacArtifact13(o, opts) && opts.sacrifice === undefined) {
       const cands = s.battlefield.filter((p) => p.controller === ME && isType(p.obj, 'Artifact')).map((p) => p.obj.id);
