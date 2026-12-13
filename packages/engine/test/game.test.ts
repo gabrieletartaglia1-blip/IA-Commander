@@ -4391,4 +4391,17 @@ describe('ondata 19', () => {
     expect(findPerm(g, big.id)).toBeUndefined();
     expect(findPerm(g, small.id)).toBeDefined();
   });
+
+  it('ondata 23: "for each … this way" contato dopo l\'effetto', () => {
+    const g = emptyGame();
+    g.players[0].isHuman = false;
+    g.players[0].library.unshift(...[0, 1, 2, 3].map((i) => ({ id: g.nextId++, card: card({ name: `C${i}`, typeLine: i < 3 ? 'Creature — Bear' : 'Instant', oracleText: '', power: '2', toughness: '2' }), owner: 0, isCommander: false })));
+    const sp = { id: g.nextId++, card: card({ name: 'Rito', typeLine: 'Sorcery', manaCost: '{0}', cmc: 0, oracleText: 'Mill four cards, then you gain 2 life for each creature card milled this way.' }), owner: 0, isCommander: false };
+    expect(scriptFor(sp.card).unsupported).toEqual([]);
+    g.players[0].hand.push(sp);
+    const life = g.players[0].life;
+    perform(g, 0, { type: 'cast', card: sp.id });
+    resolveAll(g);
+    expect(g.players[0].life).toBe(life + 6);
+  });
 });

@@ -6684,6 +6684,14 @@ export function cnt19(c0: string): { c: string; mul: number; plus: number } | un
     return { c: `died23|${m[3] || /your graveyard/.test(c) ? 'you' : 'any'}|${sp}|${m[1] ? 1 : 0}`, mul, plus };
   }
   if (/^the number of cards you've discarded this turn$/.test(c)) return { c: 'discN23', mul, plus };
+  if ((m = /^the number of (nontoken )?(.+?) (discarded|milled|put into (?:your|their|a|that player's|its owner's|their owners') graveyards?(?: from (?:the top of )?(?:your|their|that player's) library)?|exiled|sacrificed) this way$/.exec(c))) {
+    let sp = m[2].replace(/ cards?$/, '').replace(/^cards?$/, '');
+    if (sp) sp = sing17(sp);
+    if (m[1]) sp = `nontoken ${sp || 'permanent'}`;
+    if (sp && !spec16Ok(sp)) return undefined;
+    if (m[1] && m[3] !== 'sacrificed') return undefined;
+    return { c: `way23|${m[3] === 'sacrificed' ? 'sac' : m[3] === 'exiled' ? 'ex' : 'gy'}|${sp}`, mul, plus };
+  }
   if (/^the number of (?:creature|permanent|artifact|enchantment|land|nonland permanent|nontoken creature|nonartifact creature)s? destroyed this way$/.test(c)) return { c: 'destr23', mul, plus };
   if ((m = /^the number of (.+?) defending player controls$/.exec(c))) { const k = cnt19(`the number of ${m[1]} you control`); return k && !k.c.includes('|thp20') && !k.c.startsWith('def23|') ? { c: `def23|${k.c}`, mul: k.mul * mul, plus: k.plus * mul + plus } : undefined; }
   if (/^the number of creatures attacking you$/.test(c)) return { c: 'atkYou23', mul, plus };
