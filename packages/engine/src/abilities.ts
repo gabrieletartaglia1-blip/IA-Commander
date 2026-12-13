@@ -6357,7 +6357,7 @@ function dig17(s0: string): Effect[] | undefined {
   }
   const s = s0.replace(' TEN23 ', ' ten ');
   const N = '(a|an|one|two|three|four|five|six|seven|eight|nine|ten|X|\\d+)';
-  let m = new RegExp(`^Look at the top (?:${N} )?cards? of your library\\. (You may reveal|You may put|Reveal|Put) (a|an|one|two|three|up to (?:one|two|three|four|five|X|\\d+)|any number of) (.+?) from among them(?: and put (?:it|that card|them|those cards|the revealed cards?) (into your hand)| (onto the battlefield(?: tapped and attacking(?: that player)?| tapped)?|into your hand|into your graveyard))\\. Put the rest (on the bottom of your library in (?:a random|any) order|into your graveyard)$`).exec(s);
+  let m = new RegExp(`^Look at the top (?:${N} )?cards? of your library\\. (You may reveal|You may put|Reveal|Put) (a|an|one|two|three|up to (?:one|two|three|four|five|X|\\d+)|any number of) (.+?) from among them(?: and put (?:it|that card|them|those cards|the revealed cards?) (into your hand)| (onto the battlefield(?: tapped and attacking(?: that player)?| tapped)?|into your hand|into your graveyard))\\. Put the rest (on the bottom(?: of your library)? in (?:a random|any) order|into your graveyard|(?:back )?on top of your library in any order)$`).exec(s);
   let n: number, min: number, max: number, spec: string, dest: string, rest: string;
   if (m) {
     n = m[1] ? (m[1] === 'X' ? -1 : num(m[1])) : 1;
@@ -6371,17 +6371,20 @@ function dig17(s0: string): Effect[] | undefined {
     dest = m[5] ?? m[6];
     rest = m[7];
   } else {
-    m = new RegExp(`^Look at the top ${N} cards of your library\\. Put ${N} of (?:them|those cards|those) into your hand and the (?:rest|other|others) (on the bottom of your library in (?:a random|any) order|into your graveyard)$`).exec(s);
+    m = new RegExp(`^Look at the top ${N} cards of your library\\. Put (up to )?${N} of (?:them|those cards|those) into your hand and the (?:rest|other|others) (on the bottom(?: of your library)? in (?:a random|any) order|into your graveyard|(?:back )?on top of your library in any order)$`).exec(s);
     if (!m) return dig20(s);
-    n = num(m[1]);
-    min = max = num(m[2]);
+    n = m[1] === 'X' ? -1 : num(m[1]);
+    if (m[3] === 'X') return undefined;
+    max = num(m[3]);
+    min = m[2] ? 0 : max;
+    m = [m[0], m[1], m[3], m[4]] as unknown as RegExpExecArray;
     spec = '';
     dest = 'into your hand';
     rest = m[3];
   }
   if (max === -1) return undefined;
   const d = dest === 'into your hand' ? 'hand' : dest === 'into your graveyard' ? 'grave' : /attacking/.test(dest) ? 'bfTA' : dest.endsWith('tapped') ? 'bfT' : 'bf';
-  return [C9('dig17', { n: n === -1 ? X_N : n, s: JSON.stringify({ spec, min, max, d, rest: rest.startsWith('into') ? 'grave' : 'bottom' }) })];
+  return [C9('dig17', { n: n === -1 ? X_N : n, s: JSON.stringify({ spec, min, max, d, rest: rest.startsWith('into') ? 'grave' : /\btop\b/.test(rest) ? 'top' : 'bottom' }) })];
 }
 
 // ————— Ondata 18: inneschi con condizione ("When ~ enters, if you attacked this turn, …") —————
@@ -7800,6 +7803,9 @@ function parse19b(s: string): Effect[] | undefined {
     const f = filterFrom(m[2] === 'another' ? `another ${m[3]}` : m[3]);
     if (f) return [C9('role21', { target: f, s: m[1], ...(m[2] === 'up to one' && { optional: true }) })];
   }
+  if ((m = /^Create an? (Cursed|Monster|Royal|Sorcerer|Wicked|Young Hero|Virtuous) Role token attached to (~|it|that creature)$/.exec(s))) return [C9('role21', { s: m[1], m: m[2] === '~' ? 1 : 2 })];
+  if (/^Return that card to your hand$/.test(s)) return [C9('retThat18', { s: JSON.stringify({ dest: 'hand' }) })];
+  if ((m = /^That creature deals damage equal to its power to (any target|target creature|target player|target opponent)$/.exec(s))) { const f = m[1] === 'any target' ? 'any' : filterFrom(m[1].replace(/^target /, '')); if (f) return [C9('subjPow23', { target: f as PermanentFilter })]; }
   if ((m = /^[Cc]ounter that spell or ability(?: unless its controller pays \{(\d+)\})?$/.exec(s))) return [C9('ward21', { n: m[1] ? Number(m[1]) : 0, m: m[1] ? 1 : 0 })];
   // Ondata 21: "Copy target activated or triggered ability you control [from a creature source]."
   if ((m = /^Copy target (activated or triggered|triggered|activated) ability you control(?: from an? (colorless|creature|artifact) source)?(?:\. You may choose new targets for the copy)?$/.exec(s))) {

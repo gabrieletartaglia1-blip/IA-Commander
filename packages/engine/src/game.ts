@@ -13612,7 +13612,7 @@ function resolveC17(state: GameState, player: PlayerId, source: CardObject, e: E
     }
     case 'dig17': {
       const d = JSON.parse(String(e.s)) as { spec: string; min: number; max: number; d: string; rest: string };
-      const top = p.library.slice(0, Math.max(0, e.n ?? 1));
+      const top = p.library.slice(0, Math.max(0, e.n === X_N ? source.xPaid ?? 0 : e.n ?? 1));
       if (!top.length) return true;
       const cands = bestFirst(top.filter((o) => castSpec16(o, d.spec)));
       bag(source).dig17 = { top: top.map((o) => o.id), d: d.d, rest: d.rest, ...((d as { each?: string[] }).each && { each: (d as { each?: string[] }).each }) } as never;
@@ -14506,6 +14506,12 @@ function resolveC18(state: GameState, player: PlayerId, source: CardObject, e: E
       const top = p.library.slice(0, 2);
       if (!top.length) return true;
       pickCards11(state, player, source, 'dread18', top, 'quale carta manifesti? (l\'altra va nel cimitero)', 1, 1, [top.findIndex((o) => /\bCreature\b/.test(o.card.typeLine)) >= 0 ? top.findIndex((o) => /\bCreature\b/.test(o.card.typeLine)) : 0]);
+      return true;
+    }
+    case 'subjPow23': {
+      const x = item?.subject !== undefined ? findPerm(state, item.subject) : undefined;
+      const n = x ? power(x) : 0;
+      if (x && target && n > 0) dealDamage(state, x.obj, target, n);
       return true;
     }
     case 'powDmg18': {
@@ -16998,7 +17004,7 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
     }
     case 'role21': {
       // Pedina Ruolo: Aura attaccata alla creatura bersaglio; i Ruoli più vecchi dello stesso giocatore su quella creatura vanno nel cimitero.
-      const host = target?.kind === 'perm' ? findPerm(state, target.id) : undefined;
+      const host = target?.kind === 'perm' ? findPerm(state, target.id) : e.m === 1 ? findPerm(state, source.id) : e.m === 2 ? findPerm(state, item?.subject ?? source.id) : undefined;
       if (!host) return true;
       const r = ROLES21[String(e.s)];
       if (!r) return true;
