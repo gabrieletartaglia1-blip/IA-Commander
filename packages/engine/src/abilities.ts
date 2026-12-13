@@ -328,6 +328,7 @@ export interface W9Flags {
   noBlk22?: boolean;
   /** Ondata 23: creature provocate di continuo (spec|solo avversari|forza minore di ~) e provocate che non bloccano. */
   goadS23?: string;
+  nobleH23?: boolean;
   noBlkGoad23?: boolean;
   /** Ondata 23: il danno non porta la tua vita sotto 1. */
   life1_23?: boolean;
@@ -614,7 +615,7 @@ export type TriggerEvent =
   /** Ondata 17: per ogni creatura che blocca o da cui è bloccata (soggetto = l'altra creatura). */
   | 'blockedBy17' | 'blocksCr17' | 'unatt22' | 'att22' | 'auraAtt22' | 'dmgCreature17' | 'scry17' | 'surveil17'
   /** Ondata 18. */
-  | 'tempt21' | 'anyAttack21' | 'atkEach22' | 'prolif22' | 'roll22' | 'crDealt22' | 'enchDmgP22' | 'ctrOn21' | 'gyEnter21' | 'oppDisc21' | 'selfDisc21' | 'enchBlocked21' | 'evolves21' | 'energy21'
+  | 'tempt21' | 'unblkYou23' | 'anyAttack21' | 'atkEach22' | 'prolif22' | 'roll22' | 'crDealt22' | 'enchDmgP22' | 'ctrOn21' | 'gyEnter21' | 'oppDisc21' | 'selfDisc21' | 'enchBlocked21' | 'evolves21' | 'energy21'
   | 'crime18' | 'graveLeave18' | 'eachEnd18' | 'oppEnd18' | 'targeted18' | 'attacksYou18' | 'yourBlocked18' | 'unblocked18' | 'dungeonDone18' | 'dmgAnyCr18' | 'enchDealt18' | 'dmgPw18' | 'explores18' | 'anyBlocks18' | 'enchBlocks18' | 'anyFaceUp18';
 
 /** Per gli eventi su altri oggetti: di chi devono essere e se contano anche questo permanente. */
@@ -785,6 +786,8 @@ export interface CardScript {
   noUntapCtr21?: string;
   /** Ondata 21: "Activated abilities of artifacts can't be activated" (spec, solo avversari, anche mana). */
   noAct21?: { spec: string; opp?: boolean; mana: boolean };
+  /** Ondata 23: Assedi di Tarkir ("As ~ enters, choose Khans or Dragons" + righe "• Khans — …"). */
+  siege23?: string[];
   /** Ondata 21: "As ~ enters, choose a [nonland] card name". */
   chooseName21?: string;
   /** Ondata 21: le magie con il nome scelto non si possono lanciare ('all' o 'opp'). */
@@ -2586,6 +2589,25 @@ export function scriptFor(card: Card): CardScript {
   const isSpell = /\b(Instant|Sorcery)\b/.test(typeLine);
   const handleLine = (raw: string): void => {
     const line = raw.replace(/\s+/g, ' ');
+    // Ondata 23: righe di un Assedio ("• Khans — <abilità>"): inneschi validi solo con la scelta fatta.
+    { const sg = /^• ([A-Z][a-z]+) — (.+)$/.exec(line);
+      if (sg && script.siege23?.includes(sg[1])) {
+        const snap = JSON.stringify({ ...script, triggers: undefined });
+        const nT = script.triggers.length;
+        const nU = script.unsupported.length;
+        handleLine(sg[2]);
+        const added = script.triggers.slice(nT);
+        if (script.unsupported.length > nU) return;
+        if (JSON.stringify({ ...script, triggers: undefined }) !== snap || !added.length) {
+          const old = JSON.parse(snap) as CardScript;
+          for (const k of Object.keys(script)) if (k !== 'triggers') delete (script as unknown as Record<string, unknown>)[k];
+          Object.assign(script, old, { triggers: script.triggers.slice(0, nT) });
+          script.unsupported.push(line);
+          return;
+        }
+        for (const t of added) t.gate9 = `siege23:${sg[1]}${t.gate9 ? `¤${t.gate9}` : ''}`;
+        return;
+      } }
     // Parole chiave: "Flying, vigilance"
     const kws = line.toLowerCase().split(/,\s*/);
     if (kws.every((k) => (KNOWN_KEYWORDS as readonly string[]).includes(k) || /^ward \{\d+\}$/.test(k) || /^ward—/.test(k))) {
@@ -3475,6 +3497,7 @@ function handleLine9(script: CardScript, l0: string, isSpell: boolean): boolean 
   if (/^Creature spells you control can't be countered$/.test(l0)) { w9().uncounterableSpells = 'creature'; return true; }
   if (/^Creatures can't block$/.test(l0)) { w9().noBlk22 = true; return true; }
   // Ondata 23: provocazione continua.
+  if (l0 === 'Commander creatures you own have "When ~ enters and at the beginning of your upkeep, each player may put two +1/+1 counters on a creature they control. For each opponent who does, you gain protection from that player until your next turn."') { w9().nobleH23 = true; return true; }
   if (/^Goaded creatures your opponents control can't block$/.test(l0)) { w9().noBlkGoad23 = true; return true; }
   { const gz = /^(?:All (.+?)|Creatures your opponents control( with power less than ~'s power)?) are goaded$/.exec(l0);
     if (gz) { const sp = gz[1] ? (/^[A-Z][a-z]+s$/.test(gz[1]) ? gz[1].slice(0, -1) : gz[1].replace(/s$/, '')) : 'creature'; if (spec16Ok(sp)) { w9().goadS23 = `${sp}|${gz[1] ? 0 : 1}|${gz[2] ? 1 : 0}`; return true; } } }
@@ -3550,6 +3573,7 @@ function handleLine9(script: CardScript, l0: string, isSpell: boolean): boolean 
     script.triggers.push({ event: 'oppDisc21', effects: [C9('graveSelf17', { m: 1 }), ...(m[1] ? [{ kind: 'counters', n: NUM[m[1]], on: 'self' } as Effect] : [])], text: l0, supported: true });
     return true;
   }
+  if ((m = /^As ~ enters, choose ([A-Z][a-z]+) or ([A-Z][a-z]+)$/.exec(l0)) && !isSpell) { script.siege23 = [m[1], m[2]]; return true; }
   if ((m = /^As ~ enters(?: the battlefield)?, choose a (nonland |creature |noncreature |nonartifact, nonland )?card name$/.exec(l0))) { script.chooseName21 = (m[1] ?? '').trim().replace(/,/, ''); return true; }
   if ((m = /^Activated abilities of sources with the chosen name can't be activated( unless they're mana abilities)?$/.exec(l0))) { script.noAct21 = { spec: 'name21', mana: !m[1] }; return true; }
   if (/^Spells with the chosen name can't be cast$/.test(l0)) { script.noCastName21 = 'all'; return true; }
@@ -4043,6 +4067,15 @@ function handleLine11(script: CardScript, l0: string, isSpell: boolean): boolean
   if ((m = /^Eternalize ((?:\{[^}]+\})+)$/.exec(l0))) { script.graveReturn = { cost: m[1], sorcery: true, eternalize11: true }; return true; }
   if (/^Whenever you discard a card, choose one that hasn't been chosen this turn —/.test(l0)) return F('monument');
   if (/^• (Draw a card|Create a Treasure token|Each opponent loses 3 life)\.?$/.test(l0) && script.x11?.monument) return true;
+  // Ondata 23: Tempting offer generico ("A. Each opponent may B. For each opponent who does, C").
+  { const to = /^Tempting [Oo]ffer — (.+?)\. (?:Then )?[Ee]ach opponent may (.+?)\. For each opponent who does, (.+)$/.exec(l0);
+    if (to) {
+      const cap = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
+      const a = parseEffects(to[1]);
+      const b = parseEffects(cap(to[2].replace(/\btheir\b/g, 'your').replace(/\bthey\b/g, 'you')));
+      const c = parseEffects(cap(to[3].replace(/^you /, '').replace(/ and you /g, ' and ')));
+      if (a?.length && b?.length && c?.length && ![...b, ...c].some(effectNeedsTarget)) return S(C9('tempt23', { inner: a, s: JSON.stringify({ b, c }) }));
+    } }
   // ——— carte ———
   switch (l0) {
     case 'Whenever this creature attacks, the Ring tempts you':
@@ -5472,6 +5505,7 @@ const HEADS16: [RegExp, (m: RegExpExecArray) => { events: TriggerEvent[]; filter
   [/^When(?:ever)? (a|an|another) (.+?) you control (dies|leaves the battlefield)$/, (m) => (spec16Ok(m[2]) && m[3] === 'dies' ? { events: ['permDies'], filter: { whose: 'you', ...(m[1] === 'another' && { other: true }), w16: { spec: m[2] } } } : undefined)],
   [/^Whenever you complete a dungeon$/, () => ({ events: ['dungeonDone18'] })],
   [/^Whenever ~ attacks and isn't blocked$/, () => ({ events: ['unblocked18'] })],
+  [/^Whenever one or more creatures an opponent controls attack you and aren't blocked$/, () => ({ events: ['unblkYou23'] })],
   [/^When ~ blocks$/, () => ({ events: ['blocks15'] })],
   [/^When you cycle ~ and when ~ dies$/, () => ({ events: ['cycled16', 'dies'] })],
   [/^Whenever enchanted creature deals combat damage to a player$/, () => ({ events: ['equippedCombatDamage'] })],
@@ -6679,6 +6713,7 @@ function cond22(c: string): string | undefined {
     if (/^(?:~|it) was cast from exile$/.test(c)) return 'from23:exile';
     if (/^you cast (?:~|it) from anywhere other than your hand$/.test(c)) return 'from23:nothand';
     if (/^you (?:didn't|did not) play a land this turn$/.test(c)) return 'noLand23';
+    if (/^there are (?:one or more )?cards exiled with ~$/.test(c)) return 'exW23';
     { const lg = /^(two|three|\d+) or more players have lost the game$/.exec(c); if (lg) return `lost23:${lg[1] === 'two' ? 2 : lg[1] === 'three' ? 3 : lg[1]}`; }
     { const cs = /^you've cast (?:a|an) (.+?) spell this turn$/.exec(c); if (cs && spec16Ok(cs[1])) return `castSp23:${cs[1]}`; }
     { const tb = /^there is (?:a|an) (.+?) on the battlefield$/.exec(c); if (tb && spec16Ok(tb[1])) return `anyBf23:${tb[1]}`; }
@@ -7597,6 +7632,9 @@ function parse19b(s: string): Effect[] | undefined {
   if (/ each opponent controls$/.test(s) && / each [a-z]+ each opponent controls$/.test(s)) { const r = parseEffectSentence(s.replace(/ each opponent controls$/, ' an opponent controls')); if (r) return r; }
   { const ru = /^Return up to (one|two|three|four|five|X) (?!target)(.+? cards? from your graveyard to your hand)$/.exec(s); if (ru) { const r = parseEffectSentence(`Return up to ${ru[1]} target ${ru[2]}`); if (r) return r; } }
   if (/^As long as ~ remains on the battlefield, (?:that creature|it) is (?:also )?goaded$/.test(s)) return [C9('goadS22', { m: 0, n: 1 })];
+  if (/^Exile the top card of your library\. You may play (?:that card|it) for as long as it remains exiled$/.test(s)) return [C9('impEver23', { n: 1 })];
+  if (/^Put them into their owner's graveyard, then ~ deals that much damage to each opponent$/.test(s)) return [C9('valakut23')];
+  { const ld = /^~ deals damage to each of those creatures equal to the number of attacking creatures$/.test(s); if (ld) return parseEffectSentence('~ deals damage to each attacking creature equal to the number of attacking creatures'); }
   { const el = /^[Tt]hat attacking player creates a tapped (\d+)\/(\d+) (white|blue|black|red|green) ((?:[A-Z][a-z]+ )+)creature token named ([A-Z][\w',]*(?: [A-Z][\w',]*)*) that's attacking that opponent$/.exec(s);
     if (el) return [C9('ellie23', { s: JSON.stringify({ p: Number(el[1]), t: Number(el[2]), c: ({ white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' } as Record<string, string>)[el[3]], ty: el[4].trim(), nm: el[5] }) })]; }
   if (/^(?:Goad (?:that creature|it)|Untap and goad that creature)$/.test(s)) return [...(s.startsWith('Untap') ? [C9('subj17', { s: 'untap', m: 0 })] : []), C9('goadS22', { m: /it$/.test(s) ? 1 : 0 })];

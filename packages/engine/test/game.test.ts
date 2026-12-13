@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Card } from '@iac/cards';
 import {
   dealDamage, costOf, costSteps17, transmutableCards, preparedSpells, initiative12, destroy, hasKw, isLand, isType, refreshAttachments, faceOptions15,
-  activatableAbilities, maxHand20, canTurnFaceUp, possibleAttackers, canBlock, landsAllowed, checkStateBased, keywords, legalTargets, castableCards, createGame, creaturesOf, decide, findPerm, isCreature, manaChoices, maxX, modeCount, perform, planPayment, parseCost, power, randomDeck, runAI, scriptFor,
+  activatableAbilities, maxHand20, mustAttack, canTurnFaceUp, possibleAttackers, canBlock, landsAllowed, checkStateBased, keywords, legalTargets, castableCards, createGame, creaturesOf, decide, findPerm, isCreature, manaChoices, maxX, modeCount, perform, planPayment, parseCost, power, randomDeck, runAI, scriptFor,
   type CardObject, type GameState, type PlayerSetup,
 } from '../src/index.ts';
 import { testIndex as idx } from './abilities.test.ts';
@@ -4507,5 +4507,33 @@ describe('ondata 19', () => {
     }
     expect(g.players[1].hand.length).toBe(3);
     expect(g.players[1].hand.map((o) => o.card.name)).toContain('M4');
+  });
+
+  it('ondata 23: provocazione continua, danno doppio, Assedi', () => {
+    const g = emptyGame();
+    const b = onField(g, card({ name: 'Intrattenitore', typeLine: 'Legendary Creature — Elf', oracleText: "Creatures your opponents control with power less than ~'s power are goaded.", power: '3', toughness: '3' }), 0);
+    const q = onField(g, card({ name: 'Diavoletto', typeLine: 'Creature — Imp', oracleText: "Goaded creatures your opponents control can't block.", power: '1', toughness: '1' }), 0);
+    const small = onField(g, card({ name: 'Orso', typeLine: 'Creature — Bear', oracleText: '', power: '2', toughness: '2' }), 1);
+    const big = onField(g, card({ name: 'Gigante', typeLine: 'Creature — Giant', oracleText: '', power: '5', toughness: '5' }), 1);
+    expect(scriptFor(b.card).unsupported).toEqual([]);
+    expect(scriptFor(q.card).unsupported).toEqual([]);
+    resolveAll(g);
+    checkStateBased(g);
+    expect(mustAttack(findPerm(g, small.id)!)).toBe(true);
+    expect(mustAttack(findPerm(g, big.id)!)).toBe(false);
+    expect(canBlock(findPerm(g, small.id)!, findPerm(g, b.id)!, g)).toBe(false);
+    expect(canBlock(findPerm(g, big.id)!, findPerm(g, b.id)!, g)).toBe(true);
+    const d = onField(g, card({ name: 'Duo', typeLine: 'Creature — Demon', oracleText: 'If a source would deal damage to an opponent, it deals double that damage to that player instead.', power: '1', toughness: '1' }), 0);
+    expect(scriptFor(d.card).unsupported).toEqual([]);
+    const l2 = g.players[2].life;
+    dealDamage(g, findPerm(g, big.id)!.obj, { kind: 'player', id: 2 }, 3);
+    expect(g.players[2].life).toBe(l2 - 6);
+    const l0 = g.players[0].life;
+    dealDamage(g, findPerm(g, big.id)!.obj, { kind: 'player', id: 0 }, 3);
+    expect(g.players[0].life).toBe(l0 - 3);
+    const s = onField(g, card({ name: 'Assedio', typeLine: 'Enchantment', oracleText: 'As ~ enters, choose Khans or Dragons.\n• Khans — At the beginning of your upkeep, you gain 3 life.\n• Dragons — At the beginning of your upkeep, you lose 1 life.' }), 0);
+    expect(scriptFor(s.card).unsupported).toEqual([]);
+    const tr = scriptFor(s.card).triggers;
+    expect(tr.map((t) => t.gate9)).toEqual(['siege23:Khans', 'siege23:Dragons']);
   });
 });
