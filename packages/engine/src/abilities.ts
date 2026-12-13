@@ -1306,7 +1306,7 @@ export function parseEffectSentence(sentence: string): Effect[] | undefined {
   // Ondata 20: "… for each <cosa>" = "…X…, where X is the number of <cosa>".
   {
     const fe = /^(.+?),? for each (.+?)\.?$/s.exec(sentence.trim());
-    if (fe && !/\bX\b|where X|for each/.test(fe[1]) && !/^(?:time(?! (?:it|~) was kicked$)|1 life|one|{|mana|color|opponent who)/.test(fe[2])) {
+    if (fe && !/\bX\b|where X|for each/.test(fe[1]) && !/^(?:time(?! (?:it|~) was kicked$| you've cast (?:your|a) commander)|1 life|one|{|mana|color|opponent who)/.test(fe[2])) {
       const c = cnt19(`the number of ${fe[2]}`) ?? (fe[2] === 'basic land type among lands you control' ? { c: 'dom21', mul: 1, plus: 0 } : fe[2] === 'creature in your party' ? { c: 'party21', mul: 1, plus: 0 } : fe[2] === 'color among permanents you control' ? { c: 'cols21', mul: 1, plus: 0 } : undefined) ?? (/^(?:attacking|blocking|tapped|untapped) creatures?$/.test(fe[2]) ? { c: `atk20|${fe[2].split(' ')[0]}`, mul: 1, plus: 0 } : undefined);
       let t = fe[1];
       const before = t;
@@ -1314,7 +1314,7 @@ export function parseEffectSentence(sentence: string): Effect[] | undefined {
       if (t === before) {
         t = t.replace(/\b(?:gains?|loses?) 1 life\b/, (x) => x.replace('1', 'X'))
           .replace(/\bdeals 1 damage\b/, 'deals X damage')
-          .replace(/^Draw a card$/, 'Draw X cards').replace(/ draws a card$/, ' draws X cards')
+          .replace(/^Draw a card$/, 'Draw X cards').replace(/ draws a card$/, ' draws X cards').replace(/ discards a card$/, ' discards X cards')
           .replace(/\bmills? a card\b/, (x) => x.replace('a card', 'X cards'))
           .replace(/^Put a ([+-]1\/[+-]1|[a-z]+) counter on /, 'Put X $1 counters on ')
           .replace(/^Scry 1$/, 'Scry X').replace(/^Surveil 1$/, 'Surveil X')
@@ -6620,6 +6620,14 @@ export function cnt19(c0: string): { c: string; mul: number; plus: number } | un
   if (/^the (?:amount|total amount) of mana spent to cast (?:~|it|this spell)$/.test(c)) return { c: 'spentSelf23', mul, plus };
   if (/^the number of (?:other )?spells you've cast this turn$/.test(c)) return { c: 'casts23', mul, plus: /other/.test(c) ? plus - mul : plus };
   if (/^the number of cards in your library$/.test(c)) return { c: 'lib23', mul, plus };
+  if ((m = /^the number of (nontoken )?(creatures?|[A-Z][a-z]+(?:s|es)?|Zubera|creature cards?) (?:that )?(?:died|(?:were |was )?put into (?:your|a) graveyard from the battlefield)( under your control)? this turn$/.exec(c))) {
+    const sp = m[2].startsWith('creature') ? 'creature' : sing17(m[2]);
+    if (sp !== 'creature' && !spec16Ok(sp)) return undefined;
+    return { c: `died23|${m[3] || /your graveyard/.test(c) ? 'you' : 'any'}|${sp}|${m[1] ? 1 : 0}`, mul, plus };
+  }
+  if (/^the number of cards you've discarded this turn$/.test(c)) return { c: 'discN23', mul, plus };
+  if (/^the number of (?:creature|permanent|artifact|enchantment|land|nonland permanent|nontoken creature|nonartifact creature)s? destroyed this way$/.test(c)) return { c: 'destr23', mul, plus };
+  if ((m = /^the number of (.+?) defending player controls$/.exec(c))) { const k = cnt19(`the number of ${m[1]} you control`); return k && !k.c.includes('|thp20') && !k.c.startsWith('def23|') ? { c: `def23|${k.c}`, mul: k.mul * mul, plus: k.plus * mul + plus } : undefined; }
   if (/^the number of creatures attacking you$/.test(c)) return { c: 'atkYou23', mul, plus };
   if (/^the number of (?:players|opponents) being attacked$/.test(c)) return { c: 'atkPl23', mul, plus };
   if (/^the amount of mana spent to cast (?:that spell|it)$/.test(c)) return { c: 'obj21|spent', mul, plus };
