@@ -204,6 +204,8 @@ export interface SelfStatics {
   noUntap?: boolean;
   protAll22?: boolean;
   protCh22?: boolean;
+  /** Ondata 23: "<gruppo> have protection from <colore>". */
+  protGrp23?: { s: string; all: boolean; other: boolean; c: string }[];
   bushido?: number;
   toxic?: number;
   /** "Entra con N segnalini +1/+1" (X_N = la X pagata; negativo = segnalini -1/-1). */
@@ -963,6 +965,8 @@ export function normalizeText(card: Card, text: string, faceName?: string): stri
   const names = [card.name, faceName, card.name.split(' // ')[0], card.name.split(',')[0], legend && / of (?:the )?/.test(card.name) && card.name.split(' of ')[0].length >= 4 && card.name.split(' of ')[0]].filter(Boolean) as string[];
   let t = text.replace(/\([^)]*\)/g, '').replace(/ deals combat damage to a player or battle\b/g, ' deals combat damage to a player').replace(/ deal combat damage to a player or battle\b/g, ' deal combat damage to a player');
   for (const n of names.sort((a, b) => b.length - a.length)) t = t.split(n).join('~');
+  // Ondata 23: nomi plurali ("Dark Leo & Shredder deal combat damage", "Bebop & Rocksteady attack or block").
+  t = t.replace(/(?<!\b(?:[Hh]ave|[Hh]as|had|make|makes|let|lets|could|would|can|can't|may|must|might|to) )~ deal (combat )?damage\b/g, '~ deals $1damage').replace(/(?<!\b(?:[Hh]ave|[Hh]as|had|make|makes|let|lets|could|would|can|can't|may|must|might|to) )~ attack or block\b/g, '~ attacks or blocks').replace(/(?<!\b(?:[Hh]ave|[Hh]as|had|make|makes|let|lets|could|would|can|can't|may|must|might|to) )~ attack\b(?! or)/g, '~ attacks').replace(/(?<!\b(?:[Hh]ave|[Hh]as|had|make|makes|let|lets|could|would|can|can't|may|must|might|to) )~ enter\b/g, '~ enters').replace(/(?<!\b(?:[Hh]ave|[Hh]as|had|make|makes|let|lets|could|would|can|can't|may|must|might|to) )~ die\b/g, '~ dies');
   // Ondata 23: Two-Headed Giant: in Commander la "squadra" sei solo tu.
   t = t.replace(/\byour team controls\b/g, 'you control').replace(/\beach player on your team\b/g, 'you').replace(/\beach of your teammates\b/g, 'you');
   // Ondata 22: le leggende chiamate col solo primo nome ("Zurgo attacks", "Acererak the Archlich" -> "Acererak").
@@ -2811,6 +2815,9 @@ export function scriptFor(card: Card): CardScript {
     }
     if ((sm = new RegExp(`^~ enters(?: the battlefield)? with ${NUM_RE} -1/-1 counters? on it$`).exec(l0))) { st.entersWithCounters = -num(sm[1]); return; }
     if (l0 === 'Protection from everything') { st.protAll22 = true; return; }
+    { const pg = /^(All |Other )?(.+?)( you control)? have protection from (white|blue|black|red|green)(?: and from (white|blue|black|red|green))?$/.exec(l0);
+      const sp0 = pg ? sing23(pg[2].replace(/^creatures$/, 'creature')) ?? pg[2] : '';
+      if (pg && (pg[1] === 'All ' ? !pg[3] : !!pg[3]) && sp0 && spec16Ok(sp0)) { (st.protGrp23 ??= []).push({ s: sp0, all: pg[1] === 'All ', other: pg[1] === 'Other ', c: [pg[4], pg[5]].filter(Boolean).map((c) => ({ white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' } as Record<string, string>)[c!]).join('') }); return; } }
     if (l0 === '~ has protection from the chosen color') { st.protCh22 = true; script.chooseColor = true; return; }
     if ((sm = /^Protection from (white|blue|black|red|green)(?: and from (white|blue|black|red|green))?$/.exec(l0))) {
       const map: Record<string, Color> = { white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' };
@@ -3147,6 +3154,12 @@ function parseEffect9(s: string): Effect[] | undefined {
   if ((m = /^Its controller may draw up to (one|two) cards? at the beginning of the next turn's upkeep$/.exec(s))) return [C9('delayedDrawCtrl', { n: m[1] === 'one' ? 1 : 2 })];
   if (/^You draw a card at the beginning of the next turn's upkeep$/.test(s)) return [C9('delayedDrawMe', { n: 1 })];
   if ((m = /^(?:You may )?[Aa]ttach it to target (legendary )?creature you control$/.exec(s))) return [C9('attachIt', { target: `${m[1] ?? ''}creature you control` })];
+  // Ondata 23: "Search …, put it into your hand, shuffle, then discard a card at random".
+  if ((m = /^((?:You may )?[Ss]earch your library for .+?), shuffle, then (.+)$/.exec(s))) {
+    const a1 = parseEffectSentence(`${m[1]}, then shuffle`);
+    const b1 = a1 ? parseEffectSentence(cap16(m[2])) : undefined;
+    if (a1 && b1) return [...a1, ...b1];
+  }
   // Ondata 23: "Search your library for up to N X cards with different names, …": candidati con nomi distinti.
   if ((m = /^((?:You may )?[Ss]earch your library for .+?) with different names(,.+)$/.exec(s))) {
     const r = parseEffectSentence(`${m[1]}${m[2]}`);
@@ -6625,6 +6638,7 @@ function cond22(c: string): string | undefined {
     if (/^(?:~|it) was cast from exile$/.test(c)) return 'from23:exile';
     if (/^you cast (?:~|it) from anywhere other than your hand$/.test(c)) return 'from23:nothand';
     if (/^you (?:didn't|did not) play a land this turn$/.test(c)) return 'noLand23';
+    { const gm = /^you control (the|a) creature with the greatest (power|toughness)(?: among creatures on the battlefield)?( or tied for (?:the )?greatest \2)?$/.exec(c); if (gm) return `gMine23:${gm[2] === 'power' ? 'pow' : 'tgh'}:${gm[3] || gm[1] === 'a' ? 't' : 'x'}`; }
     if (/^you played a land this turn$/.test(c)) return 'land23x';
     if (/^you cast (?:~|it) during your main phase$/.test(c)) return 'mainNow23';
     { const sc = /^\{([WUBRGC])\} was spent to cast (?:~|it|this spell|that spell)$/.exec(c); if (sc) return `sc23:${sc[1]}:1`; }

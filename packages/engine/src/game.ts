@@ -10078,6 +10078,12 @@ function statics11(state: GameState, add: (id: number, b: EquipBonus) => void) {
       else if (src.obj.x11) delete src.obj.x11.tl;
     }
   }
+  // Ondata 23: protezione di gruppo ("Creatures you control have protection from black").
+  for (const g of state.battlefield) {
+    const pg = statics(g).protGrp23;
+    if (!pg?.length) continue;
+    for (const d of pg) for (const x of state.battlefield) if ((d.all || x.controller === g.controller) && (!d.other || x !== g) && castSpec16(x.obj, d.s)) bag(x.obj).prot = `${x.obj.x11?.prot ?? ''}${d.c}`;
+  }
   // Protezione dai colori data da Equipaggiamenti e Aure (Sword of …).
   for (const e of state.battlefield) {
     if (e.attachedTo === undefined || e.obj.token) continue;
@@ -15137,6 +15143,7 @@ function gate18(state: GameState, player: PlayerId, g: string, perm?: { obj: Car
     case 'oppLifeLe23': return opponents(state, player).some((q) => !q.lost && q.life <= Number(a));
     case 'from23': { const f = perm?.obj.x11?.from21; return !!perm?.obj.x11?.cast && (a === 'nothand' ? f !== 'hand' : f === a); }
     case 'noLand23': return state.active !== player || state.players[player].landsPlayed === 0;
+    case 'gMine23': { const f = a === 'tgh' ? toughness : power; const cs = state.battlefield.filter((x) => isCreature(x.obj)); const mx = Math.max(...cs.map(f)); return cs.some((x) => x.controller === player && f(x) === mx && (b === 't' || cs.filter((y) => f(y) === mx).every((y) => y.controller === player))); }
     case 'land23x': return state.active === player && state.players[player].landsPlayed > 0;
     case 'mainNow23': return state.active === player && (state.step === 'main1' || state.step === 'main2');
     case 'sc23': { const o = perm?.obj; const sc = String(o?.x11?.sc23 ?? ''); return !!o?.x11?.cast && sc.split('').filter((c) => c === a).length >= Number(b); }
