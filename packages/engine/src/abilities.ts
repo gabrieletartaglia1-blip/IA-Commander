@@ -4516,6 +4516,8 @@ const N12 = (w: string) => num(w);
 
 /** Righe dell'ondata 12: parole chiave e formule comuni in tutto il pool. */
 function handleLine12(script: CardScript, l0: string, isSpell: boolean): boolean {
+  // Ondata 23: tributo con un effetto a bersaglio (prima delle condizioni generiche).
+  { const tw = /^When ~ enters(?: the battlefield)?, if tribute wasn't paid, (.+)$/.exec(l0); if (tw && script.x11?.tribute) { const inner = parseEffects(cap(tw[1].replace(/^it (gets|gains)/, '~ $1'))); if (inner?.length) { script.triggers.push({ ...trig11('etb', [C9('tribute12', { n: Number(script.x11.tribute), inner })], l0) }); return true; } } }
   if (handleLine14(script, l0, isSpell)) return true;
   let m: RegExpExecArray | null;
   const x = (): X11 => (script.x11 ??= {});
@@ -4536,7 +4538,7 @@ function handleLine12(script: CardScript, l0: string, isSpell: boolean): boolean
   if ((m = /^Tribute (\d+)$/.exec(l0))) return F('tribute', Number(m[1]));
   if ((m = /^When ~ enters(?: the battlefield)?, if tribute wasn't paid, (.+)$/.exec(l0))) {
     const inner = parseEffects(m[1].replace(/^it (gets|gains)/, '~ $1'));
-    if (!inner || inner.some(effectNeedsTarget)) return false;
+    if (!inner) return false;
     return T(trig11('etb', [C9('tribute12', { n: Number(script.x11?.tribute ?? 1), inner })], l0));
   }
   if (/^At the beginning of your upkeep, if ~ is tapped, put a storage counter on it$/.test(l0)) return T(trig11('upkeep', [C9('storageAdd12')], l0));
@@ -4710,7 +4712,8 @@ function handleLine14(script: CardScript, l0: string, isSpell: boolean): boolean
   if (script.x11?.gift14) {
     const gift = (s: string, not: boolean): Effect[] | undefined => {
       const inner = parseEffects(s) ?? parseEffects(s.charAt(0).toUpperCase() + s.slice(1));
-      return inner && !inner.some(effectNeedsTarget) ? [C9(not ? 'ifNoGift14' : 'ifGift14', { inner })] : undefined;
+      if (inner?.some(effectNeedsTarget)) return [C9('if19', { s: JSON.stringify({ s: not ? 'not22:gift23' : 'gift23', k: inner.length }) }), ...inner];
+      return inner ? [C9(not ? 'ifNoGift14' : 'ifGift14', { inner })] : undefined;
     };
     if ((m = /^If the gift (was|wasn't) promised, (.+)$/.exec(l0)) && isSpell) {
       const g = gift(m[2], m[1] === "wasn't");
@@ -4723,7 +4726,8 @@ function handleLine14(script: CardScript, l0: string, isSpell: boolean): boolean
     }
     if ((m = /^When ~ enters(?: the battlefield)?, if the gift was promised, (.+)$/.exec(l0)) && !isSpell) {
       const inner = parseEffects(m[1]);
-      return inner && !inner.some(effectNeedsTarget) ? T(trig11('etb', [C9('ifGift14', { inner })], l0)) : false;
+      if (inner?.some(effectNeedsTarget)) return T(trig11('etb', [C9('if19', { s: JSON.stringify({ s: 'gift23', k: inner.length }) }), ...inner], l0));
+      return inner ? T(trig11('etb', [C9('ifGift14', { inner })], l0)) : false;
     }
   }
   if ((m = re(`^Sneak ${COST14}$`).exec(l0)) && !isSpell && !script.ninjutsu) return F('sneak14', m[1]);
@@ -6358,6 +6362,8 @@ export function cond18(c: string): string | undefined {
   if (/^an opponent (?:was|has been) dealt damage this turn$/.test(c)) return 'oppLost18';
   if ((m = /^(?:there are (two|three|four|five|six|seven|eight|nine|ten|\d+) or more ([a-z]+|\+1\/\+1|-1\/-1) counters on (?:~|it)|(?:~|it) has (a|an|one|two|three|four|five|six|seven|eight|nine|ten|\d+) or more ([a-z]+|\+1\/\+1|-1\/-1) counters on (?:~|it))$/.exec(c))) return `nctr21:${n18(m[1] ?? m[3])}:${m[2] ?? m[4]}`;
   if (c === '~ is blocked') return 'blocked21';
+  if (c === 'the gift was promised') return 'gift23';
+  if (c === "the gift wasn't promised") return 'not22:gift23';
   // Ondata 22.
   if (c === "it's the declare attackers step") return 'atkStep22';
   if (c === '~ is untapped') return 'untapped22';

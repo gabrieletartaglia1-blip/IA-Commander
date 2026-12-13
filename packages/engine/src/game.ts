@@ -15017,6 +15017,7 @@ function gate18(state: GameState, player: PlayerId, g: string, perm?: { obj: Car
       return !!x && (b === '+1/+1' ? Math.max(0, x.counters ?? 0) : b === '-1/-1' ? Math.max(0, -(x.counters ?? 0)) : b === 'time' ? x.time ?? 0 : b === 'oil' ? x.oil ?? 0 : b === 'stun' ? x.stun ?? 0 : x.named?.[b] ?? (b === 'charge' ? x.obj.charge ?? 0 : 0)) >= Number(a);
     }
     case 'atkStep22': return state.step === 'attack' && state.attacks.length > 0;
+    case 'gift23': return (perm?.obj ?? undefined)?.x11?.giftTo !== undefined;
     case 'not22': return !gate9Open(state, player, g.slice(6), perm);
     case 'fullParty22': return partySize14(state, player) >= 4;
     case 'nlEnt23': { const b = state.players[player].x11?.nlE23 as { t: number; n: number } | undefined; return !!b && b.t === state.turn && b.n >= Number(a); }
