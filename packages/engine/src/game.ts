@@ -17869,12 +17869,12 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       return true;
     }
     case 'unCombat22': {
-      const me = findPerm(state, source.id);
+      const me = e.target ? (target?.kind === 'perm' ? findPerm(state, target.id) : undefined) : findPerm(state, source.id);
       if (!me) return true;
       if (!e.m) me.tapped = false;
       state.attacks = state.attacks.filter((a) => a.attacker !== me.obj.id);
       state.blocks = state.blocks.filter((b) => b.attacker !== me.obj.id && b.blocker !== me.obj.id);
-      log(state, `${source.card.name} ${e.m ? '' : 'si STAPpa e '}viene rimosso dal combattimento.`, player);
+      log(state, `${me.obj.card.name} ${e.m ? '' : 'si STAPpa e '}viene rimosso dal combattimento.`, player);
       return true;
     }
     case 'lookTop22': {

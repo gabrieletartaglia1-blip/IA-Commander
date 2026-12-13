@@ -1414,7 +1414,7 @@ export function parseEffectSentence(sentence: string): Effect[] | undefined {
   if (DEPTH18 > 2) return undefined;
   DEPTH18++;
   try {
-    return parseEffect16(s0) ?? parseEffect17(s0) ?? (n !== sentence ? parseEffectSentence(n) : undefined) ?? split23(s0);
+    return parseEffect16(s0) ?? parseEffect17(s0) ?? (n !== sentence ? parseEffectSentence(n) : undefined) ?? split23(s0) ?? tokQ23(s0);
   } finally {
     DEPTH18--;
   }
@@ -1455,6 +1455,22 @@ function exc23(t: string): string | undefined {
   return out.length ? out.join(',') : undefined;
 }
 /** Ondata 23: "A and B" / "A, then B" / "A, and B" quando A e B sono due frasi complete già gestite. */
+/** Ondata 23: pedine con abilità a parola chiave con parametro ("with firebending 1", "with flying and devour 2") = abilità tra virgolette. */
+function tokQ23(s0: string): Effect[] | undefined {
+  const m = /^(.*?\bCreate .+? tokens? with )([^"]+?)((?: that (?:are|is|'s) [a-z ]+)?)$/.exec(s0);
+  if (!m) return undefined;
+  const parts = m[2].split(/, and |, | and /);
+  const kws: string[] = [];
+  const q: string[] = [];
+  for (const p of parts) {
+    if (kwList(p)) kws.push(p);
+    else if (/^[a-z]+(?: [a-z]+)? (?:\d+|\{[^}]+\})$/.test(p)) q.push(`"${p.charAt(0).toUpperCase()}${p.slice(1)}"`);
+    else return undefined;
+  }
+  if (!q.length || q.length > 1) return undefined;
+  return parseEffectSentence(`${m[1]}${[...kws, ...q].join(' and ')}${m[3]}`);
+}
+
 function split23(s0: string): Effect[] | undefined {
   // Ondata 23: "A, then A again" ("Proliferate, then proliferate again", "It explores, then it explores again").
   { const ag = /^(.+?), then (?:(?:it|that creature|you) )?(\w+) again\.?$/.exec(s0.trim());
@@ -1482,6 +1498,15 @@ function split23(s0: string): Effect[] | undefined {
       }
     }
     if (/\b(?:it|its|them|they|their|that creature|those creatures|that player|that card|that permanent)\b/i.test(b) || (/\bthat spell\b/i.test(b) && /\bspell\b/.test(a))) {
+      // Ondata 23: "<A con un bersaglio> and <B su it/that creature>": B colpisce lo stesso bersaglio.
+      if (/\btarget (?:[a-z]+ )*creature\b/.test(a) && (a.match(/\btarget\b/g) ?? []).length === 1 && !/\b(?:them|they|their|those creatures|that player|that card|that spell|that permanent|its)\b/i.test(b) && !/\bup to\b/.test(a)) {
+        const b2 = b.replace(/\b(?:it|that creature)\b/, 'target creature');
+        if (!/\b(?:it|that creature)\b/.test(b2)) {
+          const ea = parseEffectSentence0(a + (W && /\bX\b/.test(a) ? W : '')) ?? parseEffectSentence(a + (W && /\bX\b/.test(a) ? W : ''));
+          const eb = ea?.length && ea.filter(effectNeedsTarget).length === 1 ? parseEffectSentence(b2.charAt(0).toUpperCase() + b2.slice(1) + (W && /\bX\b/.test(b) ? W : '')) : undefined;
+          if (ea?.length && eb?.length && eb.filter(effectNeedsTarget).length === 1) return [...ea, C9('thatC23', { inner: eb })];
+        }
+      }
       if (/\btarget\b|\btokens?\b|\bcards?\b|\bspell\b/.test(a) || !/~/.test(a)) continue;
       b = b.replace(/\b[Ii]ts\b/g, "~'s").replace(/\b[Ii]t\b/g, '~');
       if (/\b(?:them|they|their|that creature|those creatures|that player|that card|that spell|that permanent)\b/i.test(b)) continue;
@@ -7747,6 +7772,7 @@ function parse19b(s: string): Effect[] | undefined {
   if ((m = /^Tap ~ unless you pay (?:(\d+) life|\{(\d+)\})$/.exec(s))) return [C9('pun22', { s: m[1] ? `life:${m[1]}` : `mana:${m[2]}`, inner: [C9('tapSelf22')], m: 3 })];
   if ((m = /^(?:Sacrifice ~|Return ~ to its owner's hand|Exile ~) unless you pay (?:(\d+) life|\{(\d+)\})$/.exec(s))) { const inner = parseEffectSentence(s.split(' unless ')[0]); if (inner) return [C9('pun22', { s: m[1] ? `life:${m[1]}` : `mana:${m[2]}`, inner, m: 3 })]; }
   if ((m = /^Tap all (lands|creatures|permanents|artifacts|nonland permanents) target (player|opponent) controls$/.exec(s))) return [C9('tapAllT22', { s: m[1].replace(/s$/, ''), target: m[2] as 'player' })];
+  if (/^Remove target creature from combat$/.test(s)) return [C9('unCombat22', { m: 1, target: 'creature' })];
   if ((m = /^Remove target (attacking or blocking|attacking|blocking) creature from combat$/.exec(s))) return [C9('unCombat22', { m: 1, target: `${m[1]} creature` as PermanentFilter })];
   if ((m = /^Each creature you control named ~ gets ([+-]\d+)\/([+-]\d+) until end of turn$/.exec(s))) return [C9('named22', { n: Number(m[1]), m: Number(m[2]) })];
   if ((m = /^(Its controller|Defending player|That player|Target player) may draw (a|two|three) cards?$/.exec(s))) return [C9('mayDraw22', { n: num(m[2]), m: m[1] === 'Target player' ? 0 : 1, ...(m[1] === 'Target player' && { target: 'player' }) })];
