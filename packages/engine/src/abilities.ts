@@ -1368,6 +1368,40 @@ export function parseEffectSentence(sentence: string): Effect[] | undefined {
   }
 }
 let DEPTH18 = 0;
+/** Ondata 23: le eccezioni di una copia ("except it's a 1/1 green Frog", "except it has \"...\"", "except it's an artifact in addition to its other types"). */
+function exc23(t: string): string | undefined {
+  const out: string[] = [];
+  const COL: Record<string, string> = { white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' };
+  const parts = t.replace(/\.$/, '').split(/, and (?=it|the token)|, (?=it|the token)| and (?=it(?:'s| has| isn't| is| enters)|the token)/);
+  for (let p of parts) {
+    p = p.trim().replace(/^(?:it|the token) (?:isn't|is not) /, "it's not ");
+    let m: RegExpExecArray | null;
+    if (/^it's not legendary$/.test(p)) { out.push('nl'); continue; }
+    if ((m = /^(?:it|the token) has "At the beginning of (?:the|your) (?:next )?end step, (sacrifice|exile) (?:~|it|this (?:creature|token|permanent))\.?"$/.exec(p))) { out.push(m[1] === 'exile' ? 'exEnd' : 'sacEnd'); continue; }
+    if ((m = /^(?:it|the token) has (.+?)(?: and "At the beginning of (?:the|your) (?:next )?end step, (sacrifice|exile) (?:~|it)\.?")?$/.exec(p)) && !/"/.test(m[1])) {
+      const k = kwList(m[1]);
+      if (!k) return undefined;
+      out.push(...k.map((x) => `kw=${x}`));
+      if (m[2]) out.push(m[2] === 'exile' ? 'exEnd' : 'sacEnd');
+      continue;
+    }
+    if ((m = /^(?:it|the token) enters with an additional \+1\/\+1 counter on it$/.exec(p))) { out.push('ctr=1'); continue; }
+    if ((m = /^(?:it's|the token is|it is) (\d+)\/(\d+)$/.exec(p))) { out.push(`pt=${m[1]}/${m[2]}`); continue; }
+    if ((m = /^(?:it's|it is) (?:a|an) (?:(\d+)\/(\d+) )?((?:(?:white|blue|black|red|green)(?:,? and |, | ))*)((?:[A-Z][a-z]+ )*)((?:(?:legendary |artifact |enchantment |creature )+)?)(in addition to its other (?:colors and )?types)?$/.exec(`${p} `.replace(/ $/, ' ').replace(/(\S) $/, '$1 ').replace(/ in addition/, ' in addition').trim() + ' ')) || (m = /^(?:it's|it is) (?:a|an) (?:(\d+)\/(\d+) )?((?:(?:white|blue|black|red|green)(?:,? and |, | ))*)((?:[A-Z][a-z]+ ?)*)((?:(?:legendary |artifact |enchantment |creature ?)+)?)(in addition to its other (?:colors and )?types)?$/.exec(p))) {
+      const subs = (m[4] ?? '').trim();
+      const types = (m[5] ?? '').trim();
+      if (!m[1] && !subs && !types && !m[3]) return undefined;
+      if (m[1]) out.push(`pt=${m[1]}/${m[2]}`);
+      const cols = (m[3] ?? '').split(/,? and |, | /).filter(Boolean).map((c) => COL[c]).join('');
+      if (cols) out.push(`col=${cols}${m[6] && /colors/.test(m[6]) ? '+' : ''}`);
+      if (types) out.push(`ty=${types.split(' ').map((x) => x.charAt(0).toUpperCase() + x.slice(1)).join(' ')}`);
+      if (subs) out.push(`${m[6] ? 'sub' : 'setSub'}=${subs}`);
+      continue;
+    }
+    return undefined;
+  }
+  return out.length ? out.join(',') : undefined;
+}
 /** Ondata 23: "A and B" / "A, then B" / "A, and B" quando A e B sono due frasi complete già gestite. */
 function split23(s: string): Effect[] | undefined {
   if (/^(?:If|Unless|You may|Each player may|Any player may|Choose|For each)\b/.test(s) || /\bX\b|\binstead\b|"/.test(s)) return undefined;
@@ -6878,8 +6912,14 @@ function parse19b(s: string): Effect[] | undefined {
     const ex = /^(Create a token that's a copy of .+?), except (?:it|the token) (isn't legendary|has haste|has haste and (?:it )?isn't legendary|isn't legendary and has haste|has flying and (?:it )?isn't legendary)$/.exec(s);
     if (ex) { ex22 = ex[2]; s = ex[1]; }
   }
+  let ex23 = '';
+  if (!ex22) {
+    const ex = /^(Create a token that's a copy of [^"]+?), except (.+)$/.exec(s);
+    const f = ex ? exc23(ex[2]) : undefined;
+    if (ex && f) { ex23 = f; ex22 = 'x'; s = ex[1]; }
+  }
   if ((m = /^Create a token that's a copy of (?:(target|another target|up to one target|up to one other target) (.+)|that creature|it|that permanent|that artifact|enchanted creature|equipped creature)$/.exec(s))) {
-    const flags = { ...(ex22 && { s: [/legendary/.test(ex22) ? 'nl' : '', /haste/.test(ex22) ? 'haste' : '', /flying/.test(ex22) ? 'flying' : ''].filter(Boolean).join(',') }) };
+    const flags = { ...(ex22 && { s: ex23 || [/legendary/.test(ex22) ? 'nl' : '', /haste/.test(ex22) ? 'haste' : '', /flying/.test(ex22) ? 'flying' : ''].filter(Boolean).join(',') }) };
     if (/ (?:enchanted|equipped) creature$/.test(s)) return [C9('cpTok21', { ...flags, m: 3 })];
     if (!m[1]) return [C9('cpTok21', flags)];
     const f = filterFrom(/another|other/.test(m[1]) ? `another ${m[2]}` : m[2]) ?? filterFrom(m[2]);

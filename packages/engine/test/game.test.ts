@@ -4260,4 +4260,17 @@ describe('ondata 19', () => {
     const gs = scriptFor(card({ name: 'Ospite', typeLine: 'Creature — Faerie', oracleText: '~ gets +1/+1 as long as two or more nonland permanents entered the battlefield under your control this turn.', power: '1', toughness: '1' }));
     expect(gs.unsupported).toEqual([]);
   });
+  it('ondata 23: copie di pedine con eccezioni', () => {
+    const g = emptyGame();
+    const b = onField(g, card({ name: 'Orso', typeLine: 'Creature — Bear', oracleText: '', power: '2', toughness: '2', colors: ['G'] }), 0);
+    const sp = { id: g.nextId++, card: card({ name: 'Rana', typeLine: 'Sorcery', manaCost: '{0}', cmc: 0, oracleText: "Create a token that's a copy of target creature, except it's a 1/1 blue Frog and it's an artifact in addition to its other types." }), owner: 0, isCommander: false };
+    expect(scriptFor(sp.card).unsupported).toEqual([]);
+    g.players[0].hand.push(sp);
+    perform(g, 0, { type: 'cast', card: sp.id, targets: [{ kind: 'perm', id: b.id }] });
+    resolveAll(g);
+    const t = g.battlefield.find((x) => x.obj.isToken)!;
+    expect(t.obj.card.typeLine).toBe('Artifact Creature — Frog');
+    expect(t.obj.card.power).toBe('1');
+    expect(t.obj.card.colors).toEqual(['U']);
+  });
 });

@@ -16464,10 +16464,15 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       if (!o) return true;
       const fl = String(e.s ?? '').split(',');
       if (fl.includes('nl')) { const base = o.front ?? o.card; o = { ...o, card: { ...base, typeLine: base.typeLine.replace(/^Legendary /, '') }, front: undefined }; }
+      o = exc23Card(o, fl);
       const n = tokenMultiplier(state, player);
       for (let i = 0; i < n; i++) {
         const t = tokenCopy(state, player, o);
         for (const k of ['haste', 'flying'] as Keyword[]) if (fl.includes(k)) t.permKw = [...(t.permKw ?? []), k];
+        for (const f of fl) if (f.startsWith('kw=')) t.permKw = [...(t.permKw ?? []), f.slice(3) as Keyword];
+        if (fl.includes('ctr=1')) addPlusCounters(state, t, 1);
+        if (fl.includes('sacEnd')) (st11(state).sacAtEnd ??= []).push(t.obj.id);
+        if (fl.includes('exEnd')) (st11(state).exileAtEnd ??= []).push(t.obj.id);
       }
       log(state, `${state.players[player].name} crea una copia di ${nm(state, o)}.`, player);
       return true;
@@ -18423,4 +18428,25 @@ function hexFrom23(p: Permanent, source?: CardObject): boolean {
   if (!h || !source || p.obj.faceDown) return false;
   const cs = colorsOf(source);
   return h.split('|').some((k) => (k === 'mono' ? cs.length === 1 : k === 'multi' ? cs.length > 1 : k.length === 1 ? cs.includes(k as Color) : isType(source, k)));
+}
+
+/** Ondata 23: applica le eccezioni di una copia (forza/costituzione, colori, tipi) alla carta copiata. */
+function exc23Card(o: CardObject, fl: string[]): CardObject {
+  if (!fl.some((f) => /^(?:pt|col|ty|sub|setSub)=/.test(f))) return o;
+  const base = o.front ?? o.card;
+  let [sup, sub] = base.typeLine.split(' — ');
+  let subs = (sub ?? '').split(' ').filter(Boolean);
+  let power = base.power, toughness = base.toughness;
+  let colors = [...(base.colors ?? [])];
+  for (const f of fl) {
+    const [k, v] = f.split('=');
+    if (k === 'pt') { [power, toughness] = v.split('/'); }
+    else if (k === 'col') { const c = v.replace('+', '').split('') as Color[]; colors = v.endsWith('+') ? [...new Set([...colors, ...c])] : c; }
+    else if (k === 'ty') { for (const t of v.split(' ')) if (t !== 'Legendary' && !new RegExp(`\\b${t}\\b`).test(sup)) sup = t === 'Creature' ? `${sup} Creature` : sup.replace(/^((?:Legendary |Basic |Snow )*)/, `$1${t} `); }
+    else if (k === 'sub') subs = [...new Set([...subs, ...v.split(' ')])];
+    else if (k === 'setSub') { subs = v.split(' '); }
+  }
+  if (fl.some((f) => f.startsWith('setSub=')) && !/\bCreature\b/.test(sup)) sup = `${sup} Creature`;
+  const typeLine = subs.length ? `${sup} — ${subs.join(' ')}` : sup;
+  return { ...o, card: { ...base, typeLine, power, toughness, colors }, front: undefined };
 }
