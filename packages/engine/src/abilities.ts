@@ -6049,7 +6049,6 @@ export function parseEffect16(s0: string): Effect[] | undefined {
   if (/^Each player shuffles their graveyard into their library$/.test(s)) return [C9('graveShuffleAll16')];
   // Sacrifici e ritorni propri.
   if ((m = /^Sacrifice (?:a|an) ([a-z]+) other than ~$/.exec(s)) && spec16Ok(m[1])) return [C9('sacYou16', { n: 1, s: m[1], m: 1 })];
-  if ((m = /^Sacrifice another ([a-z]+)$/.exec(s)) && spec16Ok(m[1])) return [C9('sacYou16', { n: 1, s: m[1], m: 1 })];
   if ((m = new RegExp(`^Sacrifice ${NUM_RE} (.+?)s?$`).exec(s)) && spec16Ok(m[2].replace(/s$/, '')) && !/\b(you|target|with|that)\b/.test(m[2])) return [C9('sacYou16', { n: num(m[1]), s: m[2].replace(/s$/, '') })];
   if ((m = new RegExp(`^Return ${NUM_RE} (.+?)s? you control to (?:its|their) owner's hand$`).exec(s)) && spec16Ok(m[2])) return [C9('bounceYou16', { n: num(m[1]), s: m[2] })];
   // Giocatori.
