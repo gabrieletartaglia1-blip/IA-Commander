@@ -5685,7 +5685,9 @@ function resolve9(state: GameState, player: PlayerId, source: CardObject, e: Eff
   switch (e.kind) {
     case 'search': {
       const x = item?.x ?? 0;
-      const cands = p.library.filter((o) => searchMatch(o, e.filter, x));
+      const cands0 = p.library.filter((o) => searchMatch(o, e.filter, x));
+      // Ondata 23: "with different names": un solo candidato per nome.
+      const cands = e.s === 'diff23' ? cands0.filter((o, i) => cands0.findIndex((q) => q.card.name === o.card.name) === i) : cands0;
       opponentSearched(state, player);
       if (human) {
         if (cands.length) {
@@ -18888,6 +18890,10 @@ function count21(state: GameState, player: PlayerId, c: string): number {
   if (k === 'spent') {
     const so = state.stack.find((i) => i.source.id === id)?.source ?? findPerm(state, id)?.obj;
     return Number(so?.x11?.spent21 ?? 0);
+  }
+  if (k === 'gyName') {
+    const so = state.stack.find((i) => i.source.id === id)?.source ?? findPerm(state, id)?.obj ?? state.players.flatMap((q) => [...q.graveyard, ...q.exile, ...q.hand]).find((y) => y.id === id);
+    return so ? state.players.reduce((t, q) => t + q.graveyard.filter((o) => o.card.name === so.card.name).length, 0) : 0;
   }
   const x = findPerm(state, id);
   if (x) return k === 'pow' ? Math.max(0, power(x)) : k === 'tgh' ? Math.max(0, toughness(x)) : cmcOf(x.obj);
