@@ -17175,7 +17175,8 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       return true;
     }
     case 'dblCtr22': {
-      const x = target?.kind === 'perm' ? findPerm(state, target.id) : e.m === 1 ? findPerm(state, source.id) : undefined;
+      const t0 = item?.targets?.[0];
+      const x = target?.kind === 'perm' ? findPerm(state, target.id) : e.m === 1 ? findPerm(state, source.id) : e.m === 2 && t0?.kind === 'perm' ? findPerm(state, t0.id) : undefined;
       if (x && (x.counters ?? 0) > 0) addPlusCounters(state, x, x.counters ?? 0);
       return true;
     }

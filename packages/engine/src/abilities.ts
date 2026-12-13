@@ -6519,7 +6519,14 @@ export function prev19(s0: string, stat: boolean): Prev19 | undefined {
     return { who: m[3] === 'you' ? 'you' : 'self', by: col ? `@col:${col}` : '@opp', kind: 'all', n: Number(m[4]) };
   }
   const tt = stat ? '' : ' this turn';
-  const s = s0.replace(/^Prevent all (combat )?damage (~|target creature|enchanted creature|equipped creature) would deal\b/, 'Prevent all $1damage that $2 would deal');
+  const s = s0.replace(/^Prevent all (combat )?damage (~|target creature|enchanted creature|equipped creature) would deal\b/, 'Prevent all $1damage that $2 would deal')
+    .replace(/^Prevent all (combat |noncombat )?damage that would be dealt this turn (by|to) (.+)$/, 'Prevent all $1damage that would be dealt $2 $3 this turn')
+    .replace(/^Prevent all (combat )?damage (?!that\b)((?:[A-Za-z-]+ )*?creatures(?: [a-z0-9 +/-]+?)?) would deal this turn$/, 'Prevent all $1damage that would be dealt by $2 this turn');
+  // Ondata 23: "dealt by <gruppo> this turn" (creature con forza 3 o meno, non-Elfi, creature attaccanti…).
+  if (!stat && (m = /^Prevent all (combat )?damage that would be dealt by ((?:[A-Za-z-]+ )*?(?:creatures|sources)(?: .+?)?) this turn$/.exec(s))) {
+    const b = by19(m[2]) ?? (() => { const sp = sing23(m![2].replace(/\bsources\b/, 'permanents').replace(/ with no \+1\/\+1 counters on them$/, ' without a +1/+1 counter on it')); return sp && filterSpec(sp) ? sp : undefined; })();
+    if (b) return { who: 'any', by: b, kind: m[1] ? 'combat' : 'all' };
+  }
   // Ondata 20: "dealt by X" e "dealt to and dealt by X".
   if (!stat && (m = /^Prevent all (combat )?damage that would be dealt (to and dealt by|to|by) (it|that creature) this turn$/.exec(s))) {
     return { who: m[2] === 'by' ? 'any' : 'target', ...(m[2] !== 'to' && { by: '@target' }), kind: m[1] ? 'combat' : 'all', subj20: true, ...(m[2] === 'to and dealt by' && { both20: true }) };
@@ -7117,6 +7124,7 @@ function parse19b(s: string): Effect[] | undefined {
   { const th = /^Then ([a-z~].+)$/.exec(s); if (th && !/^Then you may /.test(s)) { const t1 = `${th[1].charAt(0).toUpperCase()}${th[1].slice(1)}`; const r = parseEffectSentence(t1) ?? parseEffects(`${t1}.`); if (r?.length) return r; } }
   if (/^[Rr]eturn (?:those cards|the exiled cards|that card|the exiled card|it) to the battlefield under (?:their owner's|their owners'|its owner's) control$/.test(s)) return [C9('retEx22', { s: 'now' })];
   if (/^(?:[Rr]eturn (?:those cards|the exiled cards|that card|the exiled card|it) to the battlefield under (?:their owner's|their owners'|its owner's) control at the beginning of the next end step|At the beginning of the next end step, return (?:those cards|the exiled cards|that card|the exiled card|it) to the battlefield under (?:their owner's|their owners'|its owner's) control)$/.test(s)) return [C9('retEx22', { s: 'end' })];
+  if (/^Double the number of \+1\/\+1 counters on (?:it|that creature)$/.test(s)) return [C9('dblCtr22', { m: 2 })];
   { const dc = /^Double the number of \+1\/\+1 counters on (target .+|~)$/.exec(s); const df = dc && dc[1] !== '~' ? tf16(dc[1].slice(7)) : undefined; if (dc && (dc[1] === '~' || df)) return [C9('dblCtr22', df ? { target: df } : { m: 1 })]; }
   // Ondata 22: terre animate in gruppo ("All lands you control become 1/1 creatures until end of turn. They're still lands").
   { const ga = /^(Until end of turn, )?(All lands|All lands you control|Lands you control|All (?:Forests|Islands|Swamps|Mountains|Plains)(?: you control)?|(?:Forests|Islands|Swamps|Mountains|Plains) you control) become (\d+\/\d+ .*?creatures.*?)( until end of turn)?\. They're still lands$/.exec(s);
@@ -7230,6 +7238,8 @@ function parse19b(s: string): Effect[] | undefined {
   if ((m = new RegExp(`^(Each opponent|Target opponent|Target player|Each player) exiles (${N}) cards? from their hand$`).exec(s))) return [C9('handEx23', { n: num(m[2]), m: m[1] === 'Each opponent' ? 1 : m[1] === 'Each player' ? 2 : 0, ...(m[1].startsWith('Target') && { target: (m[1] === 'Target opponent' ? 'opponent' : 'player') as 'opponent' }) })];
   if ((m = /^(Destroy|Exile) target (.+?) and all other (?:.+?) with the same name as that (?:.+?)$/.exec(s))) { const f = filterFrom(m[2]); if (f) return [C9('sameName23', { s: m[1].toLowerCase(), target: f })]; }
   if ((m = /^Destroy each nonland permanent with mana value equal to the number of (\w+) counters on ~$/.exec(s))) return [C9('destMvCtr23', { s: m[1] })];
+  // Ondata 23: "Put N +1/+1 (o -1/-1) counters on each <descrizione>" in forma generale.
+  { const pe = new RegExp(`^Put ${NUM_RE} ([+-])1/[+-]1 counters? on each (other )?(.+)$`).exec(s); if (pe && pe[1] !== 'X' && !/\b(?:target|of|for each|where)\b/.test(pe[4])) { const sp = sing23(pe[4]) ?? pe[4]; if (filterSpec(sp)) return [C9('plusEach16', { n: (pe[2] === '-' ? -1 : 1) * num(pe[1]), s: `${pe[3] ? 'other ' : ''}${sp}` })]; } }
   if ((m = /^Attach ~ to target (creature(?: an opponent controls| you control)?)$/.exec(s))) return [C9('attachSelf22', { target: m[1] as PermanentFilter })];
   if ((m = /^Attach (?:up to one )?target (Equipment|Aura) you control to (?:target|another target) (creature(?: you control)?)$/.exec(s))) { const f1 = filterFrom(`${m[1]} you control`); if (f1) return [C9('noteT23', { target: f1 }), C9('attachT23', { target: m[2] as PermanentFilter })]; }
   if (/^Return the top creature card of your graveyard to the battlefield\. That creature gains haste until end of turn\. Exile it at the beginning of the next end step$/.test(s)) return [C9('topRean22', { m: 1 })];
