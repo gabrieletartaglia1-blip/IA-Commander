@@ -6321,9 +6321,18 @@ function mayCost17(x: string): MayCost17 | undefined {
 }
 
 /** "Look at the top N cards of your library. You may reveal a creature card from among them and put it into your hand. Put the rest on the bottom…" */
-function dig17(s: string): Effect[] | undefined {
+function dig17(s0: string): Effect[] | undefined {
+  // Ondata 23: "Look at the top X cards of your library, where X is …. …".
+  const wx = /^((?:Look at|Reveal) the top X cards of your library), where X is ([^.]+?)\. (.+)$/.exec(s0);
+  if (wx) {
+    const c = /^~'s power$|^its power$/.test(wx[2]) ? { c: 'selfPow19', mul: 1, plus: 0 } : cnt19(wx[2]);
+    const r = c && !/\bX\b/.test(wx[3]) ? dig17(`${wx[1].replace(' X ', ' TEN23 ')}. ${wx[3]}`) : undefined;
+    if (r?.length === 1 && r[0].kind === 'c9') return [{ ...r[0], n: 1, count: `c19:${JSON.stringify(c)}` } as Effect];
+    return undefined;
+  }
+  const s = s0.replace(' TEN23 ', ' ten ');
   const N = '(a|an|one|two|three|four|five|six|seven|eight|nine|ten|X|\\d+)';
-  let m = new RegExp(`^Look at the top (?:${N} )?cards? of your library\\. (You may reveal|You may put|Reveal|Put) (a|an|one|two|three|up to (?:one|two|three|four|five|X|\\d+)|any number of) (.+?) from among them(?: and put (?:it|that card|them|those cards|the revealed cards?) (into your hand)| (onto the battlefield(?: tapped)?|into your hand|into your graveyard))\\. Put the rest (on the bottom of your library in (?:a random|any) order|into your graveyard)$`).exec(s);
+  let m = new RegExp(`^Look at the top (?:${N} )?cards? of your library\\. (You may reveal|You may put|Reveal|Put) (a|an|one|two|three|up to (?:one|two|three|four|five|X|\\d+)|any number of) (.+?) from among them(?: and put (?:it|that card|them|those cards|the revealed cards?) (into your hand)| (onto the battlefield(?: tapped and attacking(?: that player)?| tapped)?|into your hand|into your graveyard))\\. Put the rest (on the bottom of your library in (?:a random|any) order|into your graveyard)$`).exec(s);
   let n: number, min: number, max: number, spec: string, dest: string, rest: string;
   if (m) {
     n = m[1] ? (m[1] === 'X' ? -1 : num(m[1])) : 1;
@@ -6346,7 +6355,7 @@ function dig17(s: string): Effect[] | undefined {
     rest = m[3];
   }
   if (max === -1) return undefined;
-  const d = dest === 'into your hand' ? 'hand' : dest === 'into your graveyard' ? 'grave' : dest.endsWith('tapped') ? 'bfT' : 'bf';
+  const d = dest === 'into your hand' ? 'hand' : dest === 'into your graveyard' ? 'grave' : /attacking/.test(dest) ? 'bfTA' : dest.endsWith('tapped') ? 'bfT' : 'bf';
   return [C9('dig17', { n: n === -1 ? X_N : n, s: JSON.stringify({ spec, min, max, d, rest: rest.startsWith('into') ? 'grave' : 'bottom' }) })];
 }
 
@@ -7934,13 +7943,19 @@ function dig20(s0: string): Effect[] | undefined {
   if (parts.length === 1) parts[0] = parts[0].replace(/^([Pp]ut|You may put) (one|two|three|a) (into|onto)/, '$1 $2 of them $3');
   if (parts.length !== 1 || !rest) return undefined;
   const Q = '(a|an|one|two|three|four|five|up to (?:one|two|three|four|five|\\d+)|any number of)';
-  const DEST = '(into your hand|onto the battlefield(?: tapped)?|into your graveyard|into exile|(?:back )?on top of your library)';
+  const DEST = '(into your hand|onto the battlefield(?: tapped and attacking(?: that player)?| tapped)?|into your graveyard|into exile|(?:back )?on top of your library)';
   let q: string, spec = '', dest: string, may = false;
   let each: string[] | undefined;
   {
     // Ondata 21: "You may put a creature card and/or a land card from among them into your hand".
     const e2 = new RegExp(`^(You may )?(?:[Rr]eveal |[Pp]ut )(?:a|an) (\\w+) card and/or (?:a|an) (\\w+) card from among (?:them|those cards)(?: and put (?:it|them|those cards|the revealed cards) | )${DEST}$`).exec(parts[0]);
     if (e2 && spec16Ok(e2[2]) && spec16Ok(e2[3])) parts[0] = `${e2[1] ?? ''}put up to two ${e2[2]} or ${e2[3]} cards from among them ${e2[4]}`.replace(/^put/, e2[1] ? 'put' : 'Put'), each = [e2[2], e2[3]];
+  }
+  {
+    // Ondata 23: "an Angel card, a Demon card, and/or a Dragon card".
+    const e3 = new RegExp(`^(You may )?(?:[Rr]eveal |[Pp]ut )((?:(?:a|an) [\\w-]+ card(?:, |,? and\\/or ))+(?:a|an) [\\w-]+ card) from among (?:them|those cards)(?: and put (?:it|them|those cards|the revealed cards) | )${DEST}$`).exec(parts[0]);
+    const ts = e3 ? e3[2].split(/,? and\/or |, /).map((x) => x.replace(/^(?:a|an) /, '').replace(/ card$/, '')) : [];
+    if (e3 && !each && ts.length >= 2 && ts.every(spec16Ok)) { parts[0] = `${e3[1] ? 'You may put' : 'Put'} up to ${['', '', 'two', 'three', 'four', 'five'][ts.length] ?? 'five'} ${ts.join(' or ')} cards from among them ${e3[3]}`; each = ts; }
   }
   let m = new RegExp(`^(You may )?(?:[Rr]eveal |[Pp]ut |[Ee]xile )?${Q} (.+?) from among (?:them|those cards)(?: and put (?:it|that card|them|those cards) | )${DEST}$`).exec(parts[0]);
   if (m) { may = !!m[1]; q = m[2]; spec = m[3]; dest = m[4]; }
@@ -7952,7 +7967,7 @@ function dig20(s0: string): Effect[] | undefined {
   const min = q === 'all' ? -2 : may || /^(up to|any number)/.test(q) ? 0 : max;
   const sp = spec.replace(/ cards?(?= with|$)/, '').replace(/^cards?$/, '').replace(/^(?:permanent|nonland|nonland permanent|land|creature)s$/, (x) => x.slice(0, -1));
   if (sp && !spec16Ok(sp)) return undefined;
-  const d = dest === 'into your hand' ? 'hand' : dest === 'into your graveyard' ? 'grave' : dest === 'into exile' ? 'exile' : /top of your library$/.test(dest) ? 'top' : dest.endsWith('tapped') ? 'bfT' : 'bf';
+  const d = dest === 'into your hand' ? 'hand' : dest === 'into your graveyard' ? 'grave' : dest === 'into exile' ? 'exile' : /top of your library$/.test(dest) ? 'top' : /attacking/.test(dest) ? 'bfTA' : dest.endsWith('tapped') ? 'bfT' : 'bf';
   return [C9('dig17', { n: n === -1 ? X_N : n, s: JSON.stringify({ spec: sp, min, max, d, rest, ...(each && { each }) }) })];
 }
 

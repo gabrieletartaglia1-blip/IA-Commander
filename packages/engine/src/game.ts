@@ -18450,7 +18450,12 @@ function resolveDig20(state: GameState, player: number, src: CardObject, chosenI
       else if (d.d === 'top') p.library.unshift(o);
       else {
         const x = enterBattlefield(state, o, player);
-        if (d.d === 'bfT') x.tapped = true;
+        if (d.d === 'bfT' || d.d === 'bfTA') x.tapped = true;
+        if (d.d === 'bfTA' && state.active === player) {
+          const a = state.attacks.find((y) => y.attacker === src.id) ?? state.attacks.find((y) => findPerm(state, y.attacker)?.controller === player);
+          const def = a?.defender ?? opponents(state, player)[0]?.id;
+          if (def !== undefined) state.attacks.push({ attacker: x.obj.id, defender: def, ...(a?.planeswalker !== undefined && { planeswalker: a.planeswalker }) });
+        }
       }
     }
     if (d.rest === 'grave') p.graveyard.push(...others);
