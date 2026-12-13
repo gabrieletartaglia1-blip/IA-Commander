@@ -17747,6 +17747,15 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       askOpt10(state, player, source, { why: 'sacUnl20', options: [...opts, `Sacrifica ${source.card.name}`], min: 1, max: 1, ai: [0], ids: [...ids, -1] }, `${source.card.name}: paghi il costo o lo sacrifichi?`);
       return true;
     }
+    case 'mvX23': {
+      const t = item?.targets?.[0];
+      const x = item?.x ?? 0;
+      const o = t?.kind === 'perm' ? findPerm(state, t.id)?.obj : t?.kind === 'stack' ? state.stack.find((y) => y.id === t.id)?.source : undefined;
+      if (!o) return true;
+      const v = cmcOf(o);
+      if (e.s === 'eq' ? v !== x : e.s === 'less' ? v > x : v < x) { SKIP19 = Number(e.n ?? 0); log(state, `${nm(state, o)} non ha il valore di mana richiesto (X = ${x}).`, player); }
+      return true;
+    }
     case 'eachOpp23': {
       const d = JSON.parse(String(e.s)) as { sp: string; v: string; min: number };
       const opps = opponents(state, player).filter((q) => !q.lost).map((q) => q.id);
