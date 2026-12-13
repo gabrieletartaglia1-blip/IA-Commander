@@ -5240,7 +5240,7 @@ export interface Watch16 {
   myTurn18?: boolean;
 }
 
-const SPEC16_WORDS = new Set(['nonwhite', 'nonblue', 'nonblack', 'nonred', 'nongreen', 'white', 'blue', 'black', 'red', 'green', 'multicolored', 'monocolored', 'colorless', 'historic', 'creature', 'noncreature', 'instant', 'sorcery', 'artifact', 'nonartifact', 'enchantment', 'nonenchantment', 'planeswalker', 'land', 'nonland', 'legendary', 'nonlegendary', 'token', 'nontoken', 'permanent', 'kindred', 'battle', 'snow', 'outlaw', 'basic', 'nonbasic', 'modified', 'attacking', 'blocking', 'tapped', 'untapped', 'commander', 'face-down', 'goaded', 'equipped', 'enchanted', 'transformed', 'blocked', 'unblocked', 'double-faced', 'nonbattle', 'suspected', 'colorles', 'stickered']);
+const SPEC16_WORDS = new Set(['nonwhite', 'nonblue', 'nonblack', 'nonred', 'nongreen', 'white', 'blue', 'black', 'red', 'green', 'multicolored', 'monocolored', 'colorless', 'historic', 'creature', 'noncreature', 'instant', 'sorcery', 'artifact', 'nonartifact', 'enchantment', 'nonenchantment', 'planeswalker', 'land', 'nonland', 'legendary', 'nonlegendary', 'token', 'nontoken', 'permanent', 'kindred', 'battle', 'snow', 'outlaw', 'basic', 'nonbasic', 'modified', 'attacking', 'blocking', 'tapped', 'untapped', 'commander', 'face-down', 'goaded', 'equipped', 'enchanted', 'transformed', 'blocked', 'unblocked', 'double-faced', 'nonbattle', 'suspected', 'colorles', 'stickered', 'chcol23']);
 
 /** La descrizione a parole è di quelle che il motore sa confrontare? */
 export const KW20 = 'flying|trample|deathtouch|defender|reach|first strike|haste|lifelink|menace|vigilance|shadow|horsemanship|fear|intimidate|double strike|indestructible|hexproof|infect|wither|flash|ward|toxic|prowess';
@@ -7692,6 +7692,8 @@ function parse19b(s: string): Effect[] | undefined {
     if (f) return [C9('tapPump22', { target: f as PermanentFilter, s: JSON.stringify({ p: Number(m[2] ?? 0), t: Number(m[3] ?? 0), kw: m[4] ?? '' }) })];
   }
   if ((m = /^Exile the top (two|three|four|five) cards of your library(?:\. Choose one(?: of them)?|, then choose one of them)\. (?:You may play that card this turn|Until end of turn, you may play that card)$/.exec(s))) return [C9('impCh22', { n: NUM[m[1]] })];
+  if ((m = /^Exile the top (two|three|four|five) cards of your library(?:\. Choose one(?: of them)?|, then choose one of them)\. (?:You may play that card until the end of your next turn|Until the end of your next turn, you may play that card)$/.exec(s))) return [C9('impCh22', { n: NUM[m[1]], m: 1 })];
+  if ((m = new RegExp(`^Exile the top (?:${NUM_RE} )?cards? of your library\\. You may play (?:those cards|them|that card|it) until end of turn$`).exec(s))) return [C9('impulse', { n: m[1] ? num(m[1]) : 1 })];
   if ((m = /^(Untap (?:up to two|one or two|two) target creatures)\. They each get ([+-]\d+)\/([+-]\d+) until end of turn$/.exec(s))) {
     return [C9('multiT18', { s: JSON.stringify({ v: 'pump', n: 2, f: 'creature', upTo: !/^Untap two/.test(m[1]), p: Number(m[2]), t: Number(m[3]), un21: 1 }) })];
   }
@@ -7757,6 +7759,15 @@ function parse19b(s: string): Effect[] | undefined {
     const tg = r?.filter(effectNeedsTarget) ?? [];
     const k = m[3] === 'blocking' ? 'b' : m[3] === 'blocked by' ? 'a' : 'ba';
     if (r && f && tg.length === 1 && (tg[0] as { target?: string }).target === f) return r.map((e) => (e === tg[0] ? ({ ...e, target: `${f} blk22:${k}` } as Effect) : e));
+  }
+  // Ondata 23: "Choose a color. <effetto con 'of that color'/'of the chosen color'>" (anche "choose a color, then …").
+  if ((m = /^Choose a color(?:\. |, then )(.+)$/.exec(s)) && /\b(?:of (?:that|the chosen) color|that color|the chosen color)\b/.test(m[1])) {
+    const r = m[1].charAt(0).toUpperCase() + m[1].slice(1);
+    const t = r.replace(/\b(cards?|creatures?|permanents?|spells?|lands?|artifacts?|nonland permanents?)( [^.]*?)? of (?:that|the chosen) color\b/g, (_x, a: string, b: string) => `chcol23 ${a}${b ?? ''}`);
+    if (!/\b(?:that|the chosen) color\b/.test(t)) {
+      const a = parseEffects(/\.$/.test(t) ? t : `${t}.`);
+      if (a?.length) return [C9('chCol23'), ...a];
+    }
   }
   // Ondata 21: "Choose a color. <gruppo> gain protection from the chosen color until end of turn."
   if ((m = /^Choose a color\. (.+?) gains? protection from the chosen color until end of turn$/.exec(s))) {

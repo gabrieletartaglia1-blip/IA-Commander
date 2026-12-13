@@ -12630,6 +12630,7 @@ function note16(state: GameState, t: TargetRef | undefined) {
 }
 
 const COLOR16: Record<string, Color> = { white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' };
+let CHCOL23: Color | undefined;
 
 /** Confronta una carta con una descrizione a parole ("red", "historic", "Spirit or Arcane", "creature with mana value 4 or greater"). */
 export function castSpec16(o: CardObject, spec: string): boolean {
@@ -12659,6 +12660,7 @@ export function castSpec16(o: CardObject, spec: string): boolean {
   const word = (w: string): boolean => {
     const cs = colorsOf(o);
     if (COLOR16[w]) return cs.includes(COLOR16[w]);
+    if (w === 'chcol23') return !!CHCOL23 && cs.includes(CHCOL23);
     switch (w) {
       case 'multicolored': return cs.length > 1;
       case 'monocolored': return cs.length === 1;
@@ -16016,9 +16018,9 @@ function resolveOpt19(state: GameState, player: PlayerId, c: Choice & { kind: 'o
     log(state, `${p.name} aggiunge ${a} {${cols[0]}} e ${(c.n ?? 0) - a} {${cols[1]}}.`, player);
     return true;
   }
-  if (c.why === 'impCh22') {
+  if (c.why === 'impCh22' || c.why === 'impChN23') {
     const o = state.players[player].exile.find((x) => x.id === ids[picks[0] ?? 0]);
-    if (o) impulse10(state, player, [o]);
+    if (o) impulse10(state, player, [o], false, c.why === 'impChN23');
     return true;
   }
   if (c.why === 'mayDraw22') {
@@ -16142,6 +16144,11 @@ function resolveOpt19(state: GameState, player: PlayerId, c: Choice & { kind: 'o
     const q = state.players[d.q];
     const o = q?.hand.find((x) => x.id === ids[picks[0] ?? -1]);
     if (o) { log(state, `${q.name} scarta ${o.card.name}.`, d.q); discardObj(state, d.q, o); }
+    return true;
+  }
+  if (c.why === 'chCol23') {
+    CHCOL23 = (['W', 'U', 'B', 'R', 'G'] as Color[])[picks[0] ?? 0];
+    log(state, `${state.players[player].name} sceglie il colore ${CHCOL23}.`, player);
     return true;
   }
   if (c.why === 'exGy23' && src) {
@@ -17160,6 +17167,16 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       log(state, `${state.players[player].name} paga {${mx}}.`, player);
       return true;
     }
+    case 'chCol23': {
+      // L'IA sceglie il colore più presente tra i permanenti e le mani degli avversari.
+      const cnt: Record<string, number> = { W: 0, U: 0, B: 0, R: 0, G: 0 };
+      for (const q of opponents(state, player)) for (const o of [...state.battlefield.filter((x) => x.controller === q.id).map((x) => x.obj), ...q.hand]) for (const k of colorsOf(o)) cnt[k] = (cnt[k] ?? 0) + 1;
+      const order: Color[] = ['W', 'U', 'B', 'R', 'G'];
+      const best = order.reduce((b, k, i) => (cnt[k] > cnt[order[b]] ? i : b), 0);
+      CHCOL23 = order[best];
+      askOpt10(state, player, source, { why: 'chCol23', options: ['Bianco', 'Blu', 'Nero', 'Rosso', 'Verde'], min: 1, max: 1, ai: [best] }, 'scegli un colore.');
+      return true;
+    }
     case 'revRnd23': {
       const pid = target?.kind === 'player' ? target.id : THP20 ?? player;
       const h = state.players[pid].hand;
@@ -17697,7 +17714,7 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       if (!cs.length) return true;
       for (const o of cs) { p.library.splice(p.library.indexOf(o), 1); p.exile.push(o); }
       log(state, `${p.name} esilia ${cs.map((o) => o.card.name).join(', ')} dalla cima del grimorio.`, player);
-      pickCards11(state, player, source, 'impCh22', bestFirst(cs), 'quale carta potrai giocare in questo turno?', 1, 1);
+      pickCards11(state, player, source, e.m === 1 ? 'impChN23' : 'impCh22', bestFirst(cs), e.m === 1 ? 'quale carta potrai giocare fino alla fine del tuo prossimo turno?' : 'quale carta potrai giocare in questo turno?', 1, 1);
       return true;
     }
     case 'ctrCast22': {
