@@ -5129,6 +5129,7 @@ function ctl20Check(state: GameState) {
 export function checkStateBased(state: GameState) {
   ST11 = state;
   BATCH23++;
+  stateTrig23(state);
   ctl20Check(state);
   lifeLock11(state);
   lifeWatch9(state);
@@ -14954,6 +14955,9 @@ function gate18(state: GameState, player: PlayerId, g: string, perm?: { obj: Car
     case 'fullParty22': return partySize14(state, player) >= 4;
     case 'nlEnt23': { const b = state.players[player].x11?.nlE23 as { t: number; n: number } | undefined; return !!b && b.t === state.turn && b.n >= Number(a); }
     case 'gyL23': return state.players[player].x11?.gyL23 === state.turn;
+    case 'ctrN23': { const x = perm ? findPerm(state, perm.obj.id) : undefined; const k = g.split(':').slice(2).join(':'); return !!x && (k === 'charge' ? (x.obj.charge ?? 0) : k === '+1/+1' ? Math.max(0, x.counters ?? 0) : Number(x.named?.[k] ?? 0)) >= Number(a); }
+    case 'anyHand0_23': return state.players.some((q) => !q.lost && q.hand.length === 0);
+    case 'oppLifeLe23': return opponents(state, player).some((q) => !q.lost && q.life <= Number(a));
     case 'from23': { const f = perm?.obj.x11?.from21; return !!perm?.obj.x11?.cast && (a === 'nothand' ? f !== 'hand' : f === a); }
     case 'noLand23': return state.active !== player || state.players[player].landsPlayed === 0;
     case 'land23x': return state.active === player && state.players[player].landsPlayed > 0;
@@ -18502,4 +18506,19 @@ function usedModes23(state: GameState, obj: CardObject, un: 'game' | 'turn'): nu
   const v = obj.x11?.mc23 as { t: number; m: number[] } | undefined;
   if (!v) return [];
   return un === 'turn' && v.t !== state.turn ? [] : v.m;
+}
+
+/** Ondata 23: gli inneschi di stato vanno in pila quando la condizione è vera (una volta finché non si risolvono). */
+function stateTrig23(state: GameState) {
+  for (const x of state.battlefield) {
+    if (x.obj.faceDown) continue;
+    for (const t of scriptFor(x.obj.card).triggers) {
+      if (t.event !== 'state23' || !t.gate9) continue;
+      const k = `st23:${t.text}`;
+      if (!gate9Open(state, x.controller, t.gate9, x)) { if (x.obj.x11?.[k]) delete x.obj.x11[k]; continue; }
+      if (x.obj.x11?.[k] || state.stack.some((it) => it.source.id === x.obj.id && it.text === t.text)) continue;
+      bag(x.obj)[k] = 1;
+      pushStack(state, { id: state.nextId++, kind: 'trigger', source: x.obj, controller: x.controller, effects: t.effects, text: t.text, ...(!t.supported && { unsupported: true }) });
+    }
+  }
 }

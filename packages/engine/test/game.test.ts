@@ -4300,4 +4300,17 @@ describe('ondata 19', () => {
     perform(g, 0, { type: 'cast', card: mk().id, targets: [] });
     expect(g.stack[g.stack.length - 1].modal).toBeUndefined();
   });
+  it('ondata 23: inneschi di stato', () => {
+    const g = emptyGame();
+    const a = onField(g, card({ name: 'Drago', typeLine: 'Creature — Dragon', oracleText: 'When you control no artifacts, sacrifice ~.', power: '6', toughness: '5' }), 0);
+    const art = onField(g, card({ name: 'Manufatto', typeLine: 'Artifact', oracleText: '' }), 0);
+    expect(scriptFor(a.card).unsupported).toEqual([]);
+    resolveAll(g);
+    expect(findPerm(g, a.id)).toBeDefined();
+    const kill = { id: g.nextId++, card: card({ name: 'Rompi', typeLine: 'Instant', manaCost: '{0}', cmc: 0, oracleText: 'Destroy target artifact.' }), owner: 0, isCommander: false };
+    g.players[0].hand.push(kill);
+    perform(g, 0, { type: 'cast', card: kill.id, targets: [{ kind: 'perm', id: art.id }] });
+    resolveAll(g);
+    expect(findPerm(g, a.id)).toBeUndefined();
+  });
 });

@@ -586,7 +586,7 @@ export type Effect =
 /** Quando si innesca un'abilità. */
 export type TriggerEvent =
   /** Ondata 20: inizio di ogni combattimento, tua fase di acquisizione. */
-  | 'permTapped23' | 'tapMana23' | 'anyCombat20' | 'yourDraw20' | 'enchDmg20' | 'enchCDmg20' | 'enchTapped20' | 'unlock20' | 'fullUnlock20' | 'expend20' | 'xform20' | 'dayChange20' | 'permLeaves20' | 'enchLeaves20' | 'plDealt21' | 'oppCombat21' | 'oppDraw21' | 'main2_21' | 'anyMain2_21' | 'anyMain1_21' | 'enchCtlUp21' | 'enchCtlEnd21' | 'enchCtlDraw21' | 'epEnd21' | 'epDraw21' | 'monEnd21' | 'untapSelf21' | 'eoc21' | 'sacSelf21' | 'dealtC21' | 'eqDealt21'
+  | 'permTapped23' | 'tapMana23' | 'state23' | 'anyCombat20' | 'yourDraw20' | 'enchDmg20' | 'enchCDmg20' | 'enchTapped20' | 'unlock20' | 'fullUnlock20' | 'expend20' | 'xform20' | 'dayChange20' | 'permLeaves20' | 'enchLeaves20' | 'plDealt21' | 'oppCombat21' | 'oppDraw21' | 'main2_21' | 'anyMain2_21' | 'anyMain1_21' | 'enchCtlUp21' | 'enchCtlEnd21' | 'enchCtlDraw21' | 'epEnd21' | 'epDraw21' | 'monEnd21' | 'untapSelf21' | 'eoc21' | 'sacSelf21' | 'dealtC21' | 'eqDealt21'
   | 'etb' | 'dies' | 'attacks' | 'upkeep' | 'endStep' | 'combatDamagePlayer'
   /** Eventi su altri oggetti: una terra entra, lanci una magia, una creatura muore o entra. */
   | 'landfall' | 'cast' | 'creatureDies' | 'creatureEtb'
@@ -5496,6 +5496,7 @@ function fallback16b(script: CardScript, line: string, isSpell: boolean): boolea
   if (isSpell && /^When a spell or ability an opponent controls causes you to discard ~, /.test(l0)) return fallback16b(script, line, false);
   if (isSpell) return false;
   if (ifTrig18(script, line, l0)) return true;
+  if (stateTrig23(script, line, l0)) return true;
   if (orTrig19(script, line, l0)) return true;
   {
     // Ondata 21: Licid. "{cost}: ~ loses this ability and becomes an Aura enchantment with enchant creature. Attach it to target creature. You may pay {X} to end this effect."
@@ -6304,6 +6305,12 @@ function cond22(c: string): string | undefined {
     // Ondata 23: condizioni con conteggi di questo turno.
     { const ne = /^(\w+) or more nonland permanents entered the battlefield under your control this turn$/.exec(c); if (ne && n18(ne[1])) return `nlEnt23:${n18(ne[1])}`; }
     if (/^a card left your graveyard this turn$/.test(c)) return 'gyL23';
+    if (/^~ has no \+1\/\+1 counters on it$/.test(c)) return 'not22:hasCtr22:+1/+1';
+    if (/^~ has no (\w+) counters on it$/.test(c)) { const k = /^~ has no (\w+) counters on it$/.exec(c)![1]; return `not22:hasCtr22:${k}`; }
+    { const tc = /^~ has (twenty|fifteen|twelve|eleven|ten|\d+) or more (\w+) counters on it$/.exec(c); if (tc) return `ctrN23:${({ twenty: 20, fifteen: 15, twelve: 12, eleven: 11, ten: 10 } as Record<string, number>)[tc[1]] ?? Number(tc[1])}:${tc[2]}`; }
+    if (/^a player has no cards in hand$/.test(c)) return 'anyHand0_23';
+    if (/^there are no creatures on the battlefield$/.test(c)) return 'noCr18';
+    { const ol = /^an opponent has (\d+) or less life$/.exec(c); if (ol) return `oppLifeLe23:${ol[1]}`; }
     if (/^another creature died this turn$/.test(c)) return 'died18';
     if (/^(?:~|it) was cast from (?:a|your) graveyard$/.test(c)) return 'from23:gy';
     if (/^(?:~|it) was cast from exile$/.test(c)) return 'from23:exile';
@@ -6372,6 +6379,18 @@ function cond22(c: string): string | undefined {
   } finally { COND22_DEPTH--; }
 }
 
+/** Ondata 23: inneschi di stato ("When you control no artifacts, sacrifice ~"). */
+function stateTrig23(script: CardScript, line: string, l0: string): boolean {
+  const m = /^When ([^,]+), (.+)$/.exec(l0);
+  if (!m || /^(?:~|you|an opponent|a player|there|it) (?:cast|casts|attack|attacks|block|blocks|enters|dies|draw|draws|play|plays|deal|deals|is dealt|becomes|leaves|gain|gains|lose|loses)\b/.test(m[1])) return false;
+  if (!/^(?:you control|you have|an opponent (?:has|controls)|a player has|there (?:are|is)|~ has)\b/.test(m[1])) return false;
+  const g = cond18(m[1]);
+  if (!g) return false;
+  const sub = sub16(`When ~ enters, ${m[2]}.`, false);
+  if (!sub || sub.triggers.length !== 1 || sub.activated.length || !sub.triggers[0].supported || sub.triggers[0].gate9 || sub.triggers[0].modal) return false;
+  script.triggers.push({ ...sub.triggers[0], event: 'state23', gate9: g, text: line });
+  return true;
+}
 function ifTrig18(script: CardScript, line: string, l0: string): boolean {
   const m = /^((?:When|Whenever|At) [^,]+), if (.+?), (.+)$/.exec(l0);
   if (!m) return false;
