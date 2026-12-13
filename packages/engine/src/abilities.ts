@@ -899,7 +899,7 @@ export interface CardScript {
   /** Costo aggiuntivo: scarta N carte. */
   discardCost?: number;
   /** "{…}: Return ~ from your graveyard to your hand." */
-  graveReturn?: { cost: string; sorcery: boolean; battlefield?: boolean; disc22?: number; eternalize11?: boolean; encore12?: boolean; embalm14?: boolean; scavenge15?: boolean; effects15?: Effect[] };
+  graveReturn?: { cost: string; sorcery: boolean; battlefield?: boolean; req23?: string; untapped23?: boolean; disc22?: number; eternalize11?: boolean; encore12?: boolean; embalm14?: boolean; scavenge15?: boolean; effects15?: Effect[] };
   /** Ondata 9: costo ridotto della carta stessa ("costs {1} less for each creature on the battlefield"). */
   selfCost?: string;
   /** "If you control a commander, you may cast ~ without paying its mana cost". */
@@ -3034,6 +3034,16 @@ export function scriptFor(card: Card): CardScript {
   // Ondata 18: "that many/that much" solo dopo un innesco che porta una quantità (danno).
   if (script.triggers.some((t) => t.effects.some((e) => e.kind === 'c9' && e.id === 'amt17') && !['enchDmg20', 'enchCDmg20', 'enchDmgP22', 'crDealt22', 'dealt16', 'dmgAny16', 'dmgCombat16', 'dmgPlayer16', 'dmgOpp16', 'combatDamagePlayer', 'creatureCombatDamage', 'gainLife', 'loseLife'].includes(t.event)) || script.spellEffects.concat(script.activated.flatMap((a) => a.effects)).some((e) => e.kind === 'c9' && e.id === 'amt17')) script.unsupported.push('Quantità senza innesco');
   if (!script.hasX && !script.xLife && (usesX(allEffects) || script.statics.entersWithCounters === X_N)) script.unsupported.push('X non pagata');
+  // Ondata 23: "{…}: Return ~ from your graveyard to the battlefield/your hand. [Activate only …]": si attiva dal cimitero.
+  if (!script.graveReturn) {
+    const i = script.activated.findIndex((a) => a.effects.length === 1 && a.effects[0].kind === 'c9' && a.effects[0].id === 'graveSelf17' && [0, 1, 2].includes(Number(a.effects[0].m ?? 0)) && !a.effects[0].n && !a.tap && !a.sacrifice && !a.payLife && !a.discard && !a.energy && !a.sacCost && !a.removeCounters && !a.exileSelf10 && !a.x11 && !a.cost17?.length && !a.oncePerTurn && a.loyalty === undefined && !a.crew && !a.untap21 && !a.gate && !/^(?:once16|twice16|thrice16|yourTurnOnce16|sorceryOnce16)$/.test(a.requires10 ?? '') && /^(?:\{[^}]+\})+$/.test(a.mana));
+    if (i >= 0) {
+      const a = script.activated[i];
+      const m = Number((a.effects[0] as { m?: number }).m ?? 0);
+      script.graveReturn = { cost: a.mana, sorcery: a.sorcery, ...(m > 0 && { battlefield: true }), ...(m === 1 && { untapped23: true }), ...(a.requires10 && { req23: a.requires10 }) };
+      script.activated.splice(i, 1);
+    }
+  }
   if (script.hasX && script.flashback) script.unsupported.push('Costo con X e costo alternativo');
   script.fullySupported = script.unsupported.length === 0;
   cache.set(card, script);
@@ -5512,16 +5522,32 @@ function tail16(script: CardScript, line: string, isSpell: boolean): boolean {
     [/^(.+)\. Activate only if there are seven or more cards in your graveyard$/, 'threshold16'],
     [/^(.+)\. Activate only if a creature died this turn$/, 'died16'],
     [/^(.+)\. Activate only if ~ is attacking$/, 'attacking16'],
+    [/^(.+)\. Activate only if (.+)$/, 'cond23'],
+    [/^(.+)\. Activate only during your upkeep and only if (.+)$/, 'upCond23'],
+    [/^(.+)\. Activate only during your turn and only if (.+)$/, 'ytCond23'],
   ];
   for (const [re, req] of REQ) {
     if (!(m = re.exec(line)) || isSpell) continue;
     const s = sub16(m[1], false);
+    // Ondata 23: "{…}: Return ~ from your graveyard …" con una restrizione: si attiva dal cimitero.
+    if (s && !s.activated.length && s.graveReturn && !s.triggers.length && !script.graveReturn && !/once|twice|thrice/i.test(req) && !s.graveReturn.req23) {
+      let r: string | undefined = req;
+      if (req === 'ctrl16') r = filterSpec(m[2]) ? `ctrl16:${m[2]}` : undefined;
+      else if (req === 'cond23' || req === 'upCond23' || req === 'ytCond23') { const g = cond18(m[2]); r = g ? (req === 'cond23' ? `g18:${g}` : req === 'upCond23' ? `upk23:${g}` : `g18:and21:${g}`) : undefined; }
+      if (r) { script.graveReturn = { ...s.graveReturn, req23: r }; return true; }
+    }
     if (!s || s.activated.length !== 1 || s.triggers.length || s.manaAbilities.length) continue;
     const a = { ...s.activated[0], text: line };
     if (req === 'once16') a.oncePerTurn = true;
     else if (req === 'sorceryOnce16') { a.oncePerTurn = true; a.sorcery = true; }
     else if (req === 'yourTurnOnce16') { a.oncePerTurn = true; a.requires10 = 'yourTurn'; }
     else if (req === 'ctrl16') { if (!filterSpec(m[2])) continue; a.requires10 = `ctrl16:${m[2]}`; }
+    else if (req === 'cond23' || req === 'upCond23' || req === 'ytCond23') {
+      const g = cond18(m[2]);
+      if (!g) continue;
+      a.requires10 = req === 'cond23' ? `g18:${g}` : `g18:and21:${g}`;
+      if (req !== 'cond23') a.requires10 = req === 'upCond23' ? `upk23:${g}` : `g18:and21:${g}`;
+    }
     else a.requires10 = req;
     script.activated.push(a);
     return true;

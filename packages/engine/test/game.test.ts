@@ -4425,4 +4425,21 @@ describe('ondata 19', () => {
     const c = { id: g.nextId++, card: card({ name: 'Tormento', typeLine: 'Sorcery', manaCost: '{0}', cmc: 0, oracleText: 'Destroy target creature unless its controller has Tormento deal 2 damage to them.' }), owner: 0, isCommander: false };
     expect(scriptFor(c.card).unsupported).toEqual([]);
   });
+
+  it('ondata 23: "{…}: Return ~ from your graveyard …" si attiva dal cimitero, con le sue restrizioni', () => {
+    const g = emptyGame();
+    g.players[0].isHuman = false;
+    put(g, 0, 'Forest');
+    const fen = { id: g.nextId++, card: card({ name: 'Fenice', typeLine: 'Creature — Phoenix', manaCost: '{2}{R}', cmc: 3, oracleText: '{1}: Return ~ from your graveyard to the battlefield. Activate only as a sorcery.', power: '2', toughness: '2' }), owner: 0, isCommander: false };
+    expect(scriptFor(fen.card).unsupported).toEqual([]);
+    expect(scriptFor(fen.card).graveReturn?.battlefield).toBe(true);
+    g.players[0].graveyard.push(fen);
+    g.step = 'main1';
+    perform(g, 0, { type: 'graveReturn', card: fen.id });
+    expect(findPerm(g, fen.id)?.tapped).toBe(false);
+    const sp = { id: g.nextId++, card: card({ name: 'Spirito', typeLine: 'Creature — Spirit', manaCost: '{1}', cmc: 1, oracleText: '{1}: Return ~ from your graveyard to your hand. Activate only if you attacked this turn.', power: '1', toughness: '1' }), owner: 0, isCommander: false };
+    expect(scriptFor(sp.card).unsupported).toEqual([]);
+    g.players[0].graveyard.push(sp);
+    expect(() => perform(g, 0, { type: 'graveReturn', card: sp.id })).toThrow();
+  });
 });

@@ -731,6 +731,7 @@ export function graveReturnable(state: GameState, player: PlayerId): CardObject[
   const sorcery = isSorcerySpeed(state, player);
   return state.players[player].graveyard.filter((o) => {
     const g = scriptFor(o.card).graveReturn;
+    if (g?.req23) { const fp = { obj: o, controller: player, tapped: false, damage: 0, enteredTurn: -1, deathtouched: false } as Permanent; if (!requires11(state, player, fp, g.req23) || !requires16(state, player, fp, g.req23, -1)) return false; }
     return !!g && (sorcery || (!g.sorcery && canRespond(state, player))) && state.players[player].hand.length >= (g.disc22 ?? 0) && !!planPayment(state, player, parseCost(g.cost));
   });
 }
@@ -2369,7 +2370,7 @@ export function perform(state: GameState, player: PlayerId, action: Action): voi
         return;
       }
       if (scriptFor(obj.card).graveReturn!.battlefield) {
-        enterBattlefield(state, obj, player).tapped = true;
+        enterBattlefield(state, obj, player).tapped = !scriptFor(obj.card).graveReturn!.untapped23;
         log(state, `${p.name} rimette ${obj.card.name} sul campo dal cimitero.`, player);
         return;
       }
@@ -9757,6 +9758,7 @@ function gate11(state: GameState, player: PlayerId, g: string, perm?: { obj: Car
 /** Requisiti nuovi per attivare un'abilità. */
 function requires11(state: GameState, player: PlayerId, perm: Permanent, r: string): boolean {
   if (r.startsWith('g18:')) return gate9Open(state, player, r.slice(4), perm);
+  if (r.startsWith('upk23:')) return state.active === player && state.step === 'upkeep' && gate9Open(state, player, r.slice(6), perm);
   const n = (pred: (x: Permanent) => boolean) => mineN11(state, player, pred);
   switch (r) {
     case 'tokenThisTurn':
