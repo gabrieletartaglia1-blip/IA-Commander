@@ -2370,6 +2370,8 @@ export function scriptFor(card: Card): CardScript {
     { const ca = /^(Enchanted|Equipped) creature (gets [+-]\d+\/[+-]\d+)(?:, has ([a-z ]+?),)? and can't attack you(.*)$/.exec(l); if (ca && !lineOk20(card, l)) { const l1 = `${ca[1]} creature ${ca[2]}${ca[3] ? ` and has ${ca[3]}` : ''}.`; const l2 = `${ca[1]} creature can't attack you${ca[4].replace(/\.$/, '')}.`; if (lineOk20(card, l1) && lineOk20(card, l2)) return [l1, l2]; } }
     { const pk = /^((?:[A-Za-z ]+, )*[A-Za-z ]+), protection from (white|blue|black|red|green) and from (white|blue|black|red|green)$/.exec(l.replace(/\.$/, '')); if (pk && !lineOk20(card, l)) { const ls = [pk[1], `Protection from ${pk[2]} and from ${pk[3]}`]; if (ls.every((x) => lineOk20(card, x))) return ls; } }
     { const kp = /^((?:[A-Za-z ]+, )*[A-Za-z ]+), ((?:protection|hexproof) from .+)$/.exec(l.replace(/\.$/, '')); if (kp && !/ and from /.test(kp[2]) && !lineOk20(card, l)) { const ls = [kp[1], kp[2].charAt(0).toUpperCase() + kp[2].slice(1)]; if (ls.every((x) => lineOk20(card, x))) return ls; } }
+    { const ao = /^Whenever ~ and at least one other ([^,]+?) attack, (.+)$/.exec(l); if (ao && !lineOk20(card, l)) { const sp = ao[1] === 'creature' ? 'creature' : (sing23(ao[1]) ?? ao[1]); const l2 = `Whenever ~ attacks, if you control another attacking ${sp}, ${ao[2]}`; if (lineOk20(card, l2)) return [l2]; } }
+    { const od = /^Whenever ~ (deals combat damage to a player|attacks|blocks|becomes blocked|is dealt damage) or (dies|deals combat damage to a player|attacks|blocks), (.+)$/.exec(l); if (od && !lineOk20(card, l)) { const a1 = `Whenever ~ ${od[1]}, ${od[3]}`; const a2 = `${od[2] === 'dies' ? 'When' : 'Whenever'} ~ ${od[2]}, ${od[3]}`; if (lineOk20(card, a1) && lineOk20(card, a2)) return [a1, a2]; } }
     // Ondata 23: "Whenever you cast a X spell or a Y you control enters, E", "When ~ enters and whenever it ..., E", "enters or dies" = due inneschi.
     if (!lineOk20(card, l)) {
       const cs = /^Whenever (you cast [^,]+?) or (an? [^,]+? enters(?: [^,]*?)?), (.+)$/.exec(l);
@@ -5236,6 +5238,7 @@ const HEADS16: [RegExp, (m: RegExpExecArray) => { events: TriggerEvent[]; filter
   [/^When(?:ever)? enchanted creature is dealt damage$/, () => ({ events: ['enchDealt18'] })],
   [/^Whenever you cycle another card$/, () => ({ events: ['cycleAny16'], filter: { whose: 'you', other: true, w16: {} } })],
   [/^Whenever ~ deals damage to a creature$/, () => ({ events: ['dmgAnyCr18'], filter: { whose: 'any', w16: {} } })],
+  [/^Whenever ~ deals damage to (?:a|an) ([A-Z][a-z]+(?: or [A-Z][a-z]+)?|creature with [a-z ]+)$/, (m) => (spec16Ok(m[1]) ? { events: ['dmgAnyCr18'], filter: { whose: 'any', w16: { spec: m[1] } } } : undefined)],
   [/^When(?:ever)? (a|an|another) (.+?) you control (dies|leaves the battlefield)$/, (m) => (spec16Ok(m[2]) && m[3] === 'dies' ? { events: ['permDies'], filter: { whose: 'you', ...(m[1] === 'another' && { other: true }), w16: { spec: m[2] } } } : undefined)],
   [/^Whenever you complete a dungeon$/, () => ({ events: ['dungeonDone18'] })],
   [/^Whenever ~ attacks and isn't blocked$/, () => ({ events: ['unblocked18'] })],
