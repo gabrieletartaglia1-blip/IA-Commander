@@ -1938,7 +1938,7 @@ function parseAnthem(line: string): Anthem | undefined {
 }
 
 function parseAnthemBase(l: string): Anthem | undefined {
-  const m = /^(Other )?[Cc]reatures you control get \+(\d+)\/\+(\d+)(?: and have (.+))?$/.exec(l) ?? /^(Other )?[Cc]reatures you control have (.+)$/.exec(l);
+  const m = /^(Other )?[Cc]reatures you control get ([+-]\d+)\/([+-]\d+)(?: and have (.+))?$/.exec(l) ?? /^(Other )?[Cc]reatures you control have (.+)$/.exec(l);
   if (!m) return undefined;
   if (m.length === 3) {
     const kws = parseKeywordList(m[2]);
@@ -6039,6 +6039,13 @@ function fallback17(script: CardScript, l0: string, isSpell: boolean): boolean {
         x().dyn17 = JSON.stringify({ who: m[1] === '~' ? 'self' : 'att', p: m[2] === '-' ? -1 : 1, t: m[4] === 'X' ? (m[3] === '-' ? -1 : 1) : 0, cnt, kws });
         return true;
       }
+    }
+    // Ondata 23: "(Other) <X> creatures you control get +1/+1 for each …".
+    if ((m = /^(Other )?(?:(.+?) )?[Cc]reatures you control get ([+-]\d+)\/([+-]\d+) for each (.+?)$/.exec(l0)) && !script.x11?.dyn17) {
+      const sp0 = m[2] ? `${m[2]} creature` : 'creature';
+      const c19 = count17(m[5]) ? undefined : cnt19(`the number of ${m[5]}`) ?? cnt19(`the number of ${m[5].replace(/^(\S+)/, '$1s')}`);
+      const cnt = count17(m[5]) ?? (c19 ? `c19:${JSON.stringify(c19)}` : undefined);
+      if (cnt && spec16Ok(sp0)) { x().dyn17 = JSON.stringify({ who: 'grp', sp: sp0, oth: !!m[1], p: Number(m[3]), t: Number(m[4]), cnt, kws: [] }); return true; }
     }
     // Forza dinamica: "~ gets +1/+1 for each …", "Equipped creature gets +1/+1 for each …".
     if ((m = /^(~|Equipped creature|Enchanted creature) gets ([+-]\d+)\/([+-]\d+) for each (.+?)(?: and has (.+))?$/.exec(l0))) {

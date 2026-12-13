@@ -13473,6 +13473,12 @@ function statics17(state: GameState, add: (id: number, b: EquipBonus) => void) {
       if (!DYN22) { DYN22 = true; try { n = evalCount(state, src.controller, o.cnt); } finally { DYN22 = false; } }
     } else n = evalCount17(state, src.controller, o.cnt);
     SRC17 = prev;
+    // Ondata 23: "<gruppo> you control get +1/+1 for each …".
+    if (o.who === 'grp') {
+      const g = o as unknown as { sp: string; oth?: boolean };
+      for (const x of state.battlefield) if (x.controller === src.controller && isCreature(x.obj) && (!g.oth || x !== src) && castSpec16(x.obj, g.sp)) add(x.obj.id, { power: o.p * n, toughness: o.t * n, keywords: o.kws });
+      continue;
+    }
     const host = o.who === 'self' ? src : src.attachedTo !== undefined ? findPerm(state, src.attachedTo) : undefined;
     if (host) add(host.obj.id, { power: o.p * n, toughness: o.t * n, keywords: o.kws });
   }
