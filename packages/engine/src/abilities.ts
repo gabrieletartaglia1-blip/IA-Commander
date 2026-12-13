@@ -7257,6 +7257,11 @@ function parse19b(s: string): Effect[] | undefined {
   if ((m = /^You may cast target ((?:red |blue |black |white |green )?(?:instant or sorcery|instant|sorcery)) card( with mana value \d+ or less)? from your graveyard( without paying its mana cost| this turn)\. If that spell would be put into (?:your|a) graveyard, exile it instead$/.exec(s))) {
     return [C9('gyCast21', { s: m[1] + (m[2] ?? ''), n: / this turn/.test(m[3]) ? 0 : 1 })];
   }
+  // Ondata 23: la stessa cosa con una descrizione qualsiasi e da qualunque cimitero ("from a graveyard", "from that player's graveyard").
+  if ((m = /^You may cast (?:target (.+?) card|an? (.+?) spell)( with [^.]+?)? from (your|a|that player's) graveyard( with [^.]+?)?( without paying its mana cost| this turn)\. If that spell would be put into (?:your|a) graveyard, exile it instead$/.exec(s))) {
+    const spec = (m[1] ?? m[2]) + (m[3] ?? '') + (m[5] ?? '');
+    if (spec16Ok(spec) && !/\bX\b/.test(spec) && (m[4] === 'your' || !/ this turn/.test(m[6]))) return [C9('gyCast21', { s: spec, n: / this turn/.test(m[6]) ? 0 : 1, ...(m[4] !== 'your' && { m: m[4] === 'a' ? 1 : 2 }) })];
+  }
   if (/^Target opponent exiles a card from their hand$/.test(s)) return [C9('oppExHand21', { target: 'opponent' })];
   if ((m = /^~ deals (\d+) damage to target creature\. Excess damage is dealt to that creature's controller instead$/.exec(s))) return [C9('excess21', { n: Number(m[1]), target: 'creature' })];
   if (/^Suspect (?:it|that creature)$/.test(s)) return [C9('suspect21')];
@@ -7770,6 +7775,11 @@ function parse19b(s: string): Effect[] | undefined {
     const tg = r?.filter(effectNeedsTarget) ?? [];
     const k = m[3] === 'blocking' ? 'b' : m[3] === 'blocked by' ? 'a' : 'ba';
     if (r && f && tg.length === 1 && (tg[0] as { target?: string }).target === f) return r.map((e) => (e === tg[0] ? ({ ...e, target: `${f} blk22:${k}` } as Effect) : e));
+  }
+  // Ondata 23: "Exile target instant or sorcery card from your graveyard. Copy it. You may cast the copy without paying its mana cost."
+  if ((m = /^Exile (up to one )?target (.+?) card(?: (with [^.]+?))? from (your|a|an opponent's|defending player's) graveyard(?: and copy it|\. (?:Copy (?:it|that card)|If you do, copy it))\. You may cast the copy without paying its mana cost$/.exec(s))) {
+    const spec = m[2].replace(/ cards?$/, '') + (m[3] ? ` ${m[3]}` : '');
+    if (spec16Ok(spec)) return [C9('exCopy23', { s: JSON.stringify({ spec, upTo: !!m[1], w: m[4] === 'your' ? 'you' : m[4] === 'a' ? 'any' : 'opp' }) })];
   }
   // Ondata 23: "Choose a color. <effetto con 'of that color'/'of the chosen color'>" (anche "choose a color, then …").
   if ((m = /^Choose a color(?:\. |, then )(.+)$/.exec(s)) && /\b(?:of (?:that|the chosen) color|that color|the chosen color)\b/.test(m[1])) {

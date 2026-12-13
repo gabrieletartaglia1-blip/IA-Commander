@@ -15656,9 +15656,9 @@ function resolveOpt19(state: GameState, player: PlayerId, c: Choice & { kind: 'o
     return true;
   }
   if (c.why === 'gyCast21') {
-    const p = state.players[player];
-    const o = p.graveyard.find((x) => x.id === ids[picks[0] ?? -1]);
+    const o = state.players.flatMap((q) => q.graveyard).find((x) => x.id === ids[picks[0] ?? -1]);
     if (!o) return true;
+    const p = state.players[o.owner];
     p.graveyard.splice(p.graveyard.indexOf(o), 1);
     bag(o).exSelf20 = state.turn;
     if (!castFreeAsAbility(state, player, o, src?.card.name ?? 'Cimitero')) p.graveyard.push(o);
@@ -16156,6 +16156,21 @@ function resolveOpt19(state: GameState, player: PlayerId, c: Choice & { kind: 'o
     if (o) { log(state, `${q.name} scarta ${o.card.name}.`, d.q); discardObj(state, d.q, o); }
     return true;
   }
+  if (c.why === 'exCopy23' && src) {
+    const o = state.players.flatMap((q) => q.graveyard).find((x) => x.id === ids[picks[0] ?? -1]);
+    if (!o) return true;
+    const q = state.players[o.owner];
+    q.graveyard.splice(q.graveyard.indexOf(o), 1);
+    q.exile.push(o);
+    log(state, `${state.players[player].name} esilia ${o.card.name} dal cimitero.`, player);
+    askOpt10(state, player, src, { why: 'exCpC23', options: [`Lancia una copia di ${o.card.name} gratis`, 'Non lanciarla'], min: 1, max: 1, ai: [isPlayable(o.card) ? 0 : 1], ids: [o.id] }, `lanci una copia di ${o.card.name} senza pagarne il costo?`);
+    return true;
+  }
+  if (c.why === 'exCpC23') {
+    const o = state.players.flatMap((q) => q.exile).find((x) => x.id === ids[0]);
+    if (picks[0] === 0 && o) castCopy12(state, player, o);
+    return true;
+  }
   if (c.why === 'chCol23') {
     CHCOL23 = (['W', 'U', 'B', 'R', 'G'] as Color[])[picks[0] ?? 0];
     log(state, `${state.players[player].name} sceglie il colore ${CHCOL23}.`, player);
@@ -16648,7 +16663,8 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       return true;
     }
     case 'gyCast21': {
-      const cs = state.players[player].graveyard.filter((o) => castSpec16(o, String(e.s)));
+      const zs = e.m === 1 ? alivePlayers(state) : e.m === 2 ? (item?.subjectPlayer !== undefined ? [state.players[item.subjectPlayer]] : THP20 !== undefined ? [state.players[THP20]] : []) : [state.players[player]];
+      const cs = zs.flatMap((q) => q.graveyard).filter((o) => o !== source && castSpec16(o, String(e.s)));
       if (!cs.length) return true;
       pickCards11(state, player, source, e.n === 1 ? 'gyCast21' : 'fb21', bestFirst(cs), e.n === 1 ? 'quale carta del cimitero lanci gratis (poi va in esilio)?' : 'quale carta del cimitero puoi lanciare in questo turno (poi va in esilio)?', 0, 1);
       return true;
@@ -17175,6 +17191,14 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       pay(state, player, planPayment(state, player, { generic: mx, pips: [] })!);
       XPAY21 = mx;
       log(state, `${state.players[player].name} paga {${mx}}.`, player);
+      return true;
+    }
+    case 'exCopy23': {
+      const d2 = JSON.parse(String(e.s)) as { spec: string; upTo: boolean; w: string };
+      const graves = d2.w === 'you' ? [state.players[player]] : d2.w === 'opp' ? opponents(state, player) : alivePlayers(state);
+      const cs = graves.flatMap((q) => q.graveyard).filter((o) => o !== source && castSpec16(o, d2.spec));
+      if (!cs.length) return true;
+      pickCards11(state, player, source, 'exCopy23', bestFirst(cs), 'quale carta esili dal cimitero (potrai lanciarne una copia gratis)?', d2.upTo ? 0 : 1, 1);
       return true;
     }
     case 'chCol23': {
