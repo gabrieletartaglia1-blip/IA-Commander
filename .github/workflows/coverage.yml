@@ -31,6 +31,7 @@ jobs:
       - name: Tempo di avvio partita
         run: |
           node packages/engine/scripts/startup.ts "$RUNNER_TEMP/cards.json"
+          node packages/engine/scripts/startup.ts "$RUNNER_TEMP/cards.json" --warm 1
           node packages/engine/scripts/startup.ts "$RUNNER_TEMP/cards.json" --slowest 30
       - name: Stessa lettura delle carte su main e sul branch
         run: |
