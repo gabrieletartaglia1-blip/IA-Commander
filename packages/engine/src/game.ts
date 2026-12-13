@@ -4815,6 +4815,7 @@ function addTemp(perm: Permanent, power: number, toughness: number, keywords: Ke
 function removePermanent(state: GameState, perm: Permanent, to: 'graveyard' | 'exile' | 'hand') {
   const i = state.battlefield.indexOf(perm);
   if (i < 0) return;
+  if (perm.attachedTo !== undefined) ATT23.set(perm.obj.id, perm.attachedTo);
   if (perm.named || perm.counters) { LASTN23.set(perm.obj.id, { ...perm.named, ...((perm.counters ?? 0) > 0 && { '+1/+1': perm.counters! }), ...((perm.counters ?? 0) < 0 && { '-1/-1': -perm.counters! }) }); if (LASTN23.size > 200) LASTN23.clear(); }
   if (to === 'graveyard' && perm.obj.x11?.exDie17 === state.turn) to = 'exile';
   // Ondata 21: segnalino finalità e "If ~ would die, exile it instead".
@@ -8451,6 +8452,23 @@ function resolveC11(state: GameState, player: PlayerId, source: CardObject, e: E
       const who = e.m === 0 ? (target?.kind === 'player' ? [target.id] : []) : state.players.filter((q) => e.m === 2 || q.id !== player).map((q) => q.id);
       for (const q of who) ((st11(state).noCastT23 ??= []) as { p: PlayerId; t: number; s: string }[]).push({ p: q, t: state.turn, s: String(e.s) });
       log(state, `${who.map((q) => state.players[q].name).join(', ')} non può lanciare magie (${e.s}) in questo turno.`, player);
+      return true;
+    }
+    case 'crown23': {
+      const me = state.battlefield.find((x) => x.obj.id === source.id);
+      const en = findPerm(state, me?.attachedTo ?? ATT23.get(source.id) ?? -1);
+      const pe = (e.inner as Effect[] | undefined)?.[0] as { power: number; toughness: number; keywords: Keyword[] } | undefined;
+      if (!en || !pe) return true;
+      const sub = (o: CardObject) => (frontTypeLine(o.card).split(/[—-]/)[1] ?? '').trim().split(/\s+/).filter(Boolean);
+      const ts = sub(en.obj);
+      for (const x of state.battlefield.filter((y) => isCreature(y.obj) && (y === en || ts.some((t) => hasSubtype(y.obj, t))))) addTemp(x, pe.power, pe.toughness, pe.keywords);
+      refreshAttachments(state);
+      log(state, `${nm(state, en.obj)} e le creature che condividono un tipo con essa ricevono l'effetto.`, player);
+      return true;
+    }
+    case 'retNamed23': {
+      const q = state.players[player];
+      for (const o of q.graveyard.filter((c) => c.card.name === source.card.name)) { q.graveyard.splice(q.graveyard.indexOf(o), 1); enterBattlefield(state, o, player); }
       return true;
     }
     case 'noAtkT23':
@@ -12096,10 +12114,13 @@ function statics15(state: GameState, add: (id: number, b: EquipBonus) => void) {
       for (const c of state.battlefield) if (isCreature(c.obj) && hasSubtype(c.obj, sub)) add(c.obj.id, { power: Number(pw), toughness: Number(tg), keywords: (kws ? kws.split(',') : []) as Keyword[] });
     }
     for (const part of String(f.anth18 ?? '').split(';').filter(Boolean)) {
-      const [spec, pw, tg, kws, cond] = part.split('|');
+      const [spec0, pw, tg, kws, cond] = part.split('|');
       if (cond && !condSelf15(state, w, cond)) continue;
+      const ep23 = spec0.endsWith(' ep23');
+      if (ep23) { if (w.enchantedPlayer === undefined) continue; for (const c of state.battlefield) if (isCreature(c.obj) && c.controller === w.enchantedPlayer && castSpec16(c.obj, spec0.slice(0, -5))) add(c.obj.id, { power: Number(pw), toughness: Number(tg), keywords: (kws ? kws.split(',') : []) as Keyword[] }); continue; }
+      const spec = spec0;
       const sp = filterSpec(spec);
-      for (const c of state.battlefield) if (isCreature(c.obj) && specMatches(c, sp, w.controller, w.obj)) add(c.obj.id, { power: Number(pw), toughness: Number(tg), keywords: (kws ? kws.split(',') : []) as Keyword[] });
+      for (const c of state.battlefield) if (isCreature(c.obj) && specMatches(c, sp, w.controller, w.obj)) add(c.obj.id, kws === 'unbl23' ? { power: 0, toughness: 0, keywords: [], unblockable: true } : { power: Number(pw), toughness: Number(tg), keywords: (kws ? kws.split(',') : []) as Keyword[] });
     }
     for (const part of String(f.condSelf15 ?? '').split(';').filter(Boolean)) {
       const [cond, pw, tg, kws] = part.split('|');
@@ -14877,6 +14898,7 @@ function resolveC18(state: GameState, player: PlayerId, source: CardObject, e: E
         else if (d.v === 'bounce21') removePermanent(state, x, 'hand');
         else if (d.v === 'bottom22') { const ow = state.players[x.obj.owner]; removePermanent(state, x, 'hand'); const i = ow.hand.indexOf(x.obj); if (i >= 0) { ow.hand.splice(i, 1); ow.library.push(x.obj); } }
         else if (d.v === 'noAttack') restrict16(state, x, 'attack');
+        else if (d.v === 'sac23' && x.controller === player) sacrifice(state, x);
       }
       if (xs.length) log(state, `${nm(state, source)}: effetto su ${xs.length} permanenti.`, player);
       return true;
@@ -17250,7 +17272,7 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       const q = state.players[player];
       const cs = bestFirst(q.graveyard.filter((o) => e.s === 'any' || castSpec16(o, String(e.s))));
       const n = Math.min(Math.max(0, e.n === X_N ? source.xPaid ?? 0 : e.n ?? 1), cs.length);
-      if (n) pickCards11(state, player, source, 'gyToHandN21', cs, `Quali carte riprendi in mano dal cimitero? (${n})`, n, n);
+      if (n) pickCards11(state, player, source, 'gyToHandN21', cs, `Quali carte riprendi in mano dal cimitero? (${e.m === 1 ? 'fino a ' : ''}${n})`, e.m === 1 ? 0 : n, n);
       return true;
     }
     case 'oppTop21': {
@@ -18169,6 +18191,16 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       if (x) {
         x.named = { ...(x.named ?? {}), finality: (x.named?.finality ?? 0) + 1 };
         log(state, `${nm(state, x.obj)} riceve un segnalino finalità.`, player);
+      }
+      return true;
+    }
+    case 'exGyAll23': {
+      const who = e.m === 0 ? (target?.kind === 'player' ? [state.players[target.id]] : []) : e.m === 1 ? opponents(state, player) : e.m === 3 ? [state.players[player]] : state.players;
+      for (const q of who) {
+        const out = q.graveyard.filter((o) => e.s === 'card' || castSpec16(o, String(e.s)));
+        q.graveyard = q.graveyard.filter((o) => !out.includes(o));
+        q.exile.push(...out);
+        if (out.length) log(state, `${q.name} esilia ${out.length} carte dal cimitero.`, player);
       }
       return true;
     }
@@ -19255,6 +19287,7 @@ function dieT22(state: GameState, perm: Permanent, died: boolean) {
 
 /** Ondata 23: segnalini con nome dell'ultimo permanente uscito (per i costi "Sacrifice ~"). */
 const LASTN23 = new Map<number, Record<string, number>>();
+const ATT23 = new Map<number, number>();
 
 /** Ondata 23: "You can't lose the game" (Platinum Angel). */
 function noLose23(state: GameState, pid: PlayerId): boolean {
