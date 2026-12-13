@@ -3867,7 +3867,7 @@ function resolveEffects(state: GameState, player: PlayerId, source: CardObject, 
       }
       case 'raiseDead': {
         const ok = (o: CardObject) => e.filter === 'card' || (e.filter === 'permanent' ? !isType(o, 'Instant') && !isType(o, 'Sorcery') : e.filter === 'instant or sorcery' ? isType(o, 'Instant') || isType(o, 'Sorcery') : e.filter === 'creature' ? isCreature(o) : isType(o, e.filter.charAt(0).toUpperCase() + e.filter.slice(1)));
-        const cands = p.graveyard.filter((o) => o !== source && ok(o) && (e.maxCmc === undefined || o.card.cmc <= e.maxCmc) && (!e.subtype || hasSubtype(o, e.subtype)));
+        const cands = p.graveyard.filter((o) => o !== source && ok(o) && (e.maxCmc === undefined || o.card.cmc <= e.maxCmc) && (e.minCmc === undefined || o.card.cmc >= e.minCmc) && (!e.subtype || hasSubtype(o, e.subtype)));
         if (p.isHuman) {
           if (cands.length) askChoice(state, player, source, { kind: 'card', ids: cands.map((o) => o.id), zone: 'graveyard', dest: 'hand', optional: !!e.optional }, `${source.card.name}: scegli una carta dal cimitero.`);
           break;
@@ -4221,7 +4221,7 @@ function resolveMore(state: GameState, player: PlayerId, source: CardObject, e: 
     case 'raiseDead': {
       if (e.dest !== 'battlefield') return false;
       const ok = (o: CardObject) => (e.filter === 'permanent' ? !isType(o, 'Instant') && !isType(o, 'Sorcery') : e.filter === 'creature' ? /\bCreature\b/.test(frontTypeLine(o.card)) : isType(o, e.filter.charAt(0).toUpperCase() + e.filter.slice(1)));
-      const cands = p.graveyard.filter((o) => ok(o) && (e.maxCmc === undefined || cmcOf(o) <= e.maxCmc));
+      const cands = p.graveyard.filter((o) => ok(o) && (e.maxCmc === undefined || cmcOf(o) <= e.maxCmc) && (e.minCmc === undefined || cmcOf(o) >= e.minCmc));
       if (human) {
         if (cands.length) askChoice(state, player, source, { kind: 'card', ids: cands.map((o) => o.id), zone: 'graveyard', dest: 'battlefield', optional: !!e.optional }, `${source.card.name}: scegli la carta da rimettere sul campo.`);
         return true;
@@ -4665,6 +4665,7 @@ function addTemp(perm: Permanent, power: number, toughness: number, keywords: Ke
 function removePermanent(state: GameState, perm: Permanent, to: 'graveyard' | 'exile' | 'hand') {
   const i = state.battlefield.indexOf(perm);
   if (i < 0) return;
+  if (perm.named) { LASTN23.set(perm.obj.id, { ...perm.named }); if (LASTN23.size > 200) LASTN23.clear(); }
   if (to === 'graveyard' && perm.obj.x11?.exDie17 === state.turn) to = 'exile';
   // Ondata 21: segnalino finalità e "If ~ would die, exile it instead".
   if (to === 'graveyard' && isCreature(perm.obj) && ((perm.named?.finality ?? 0) > 0 || (!perm.obj.faceDown && scriptFor(perm.obj.card).dieEx21) || perm.obj.x11?.dmgEx21 === state.turn)) to = 'exile';
@@ -17302,6 +17303,24 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       log(state, `${o.card.name} torna dal cimitero con rapidità: sarà esiliata alla fine del turno.`, player);
       return true;
     }
+    case 'noteT23':
+      return true;
+    case 'attachT23': {
+      const eq = LAST16?.kind === 'perm' ? findPerm(state, LAST16.id) : undefined;
+      const x = target?.kind === 'perm' ? findPerm(state, target.id) : undefined;
+      if (!eq || !x || x === eq || !isCreature(x.obj)) return true;
+      eq.attachedTo = x.obj.id;
+      refreshAttachments(state);
+      log(state, `${nm(state, eq.obj)} viene assegnato a ${nm(state, x.obj)}.`, player);
+      return true;
+    }
+    case 'destMvCtr23': {
+      const me = findPerm(state, source.id);
+      const n = (me ? me.named?.[String(e.s)] : LASTN23.get(source.id)?.[String(e.s)]) ?? 0;
+      for (const y of [...state.battlefield]) if (!isType(y.obj, 'Land') && cmcOf(y.obj) === n) destroy(state, y);
+      log(state, `Distrutti i permanenti non terra con valore di mana ${n}.`, player);
+      return true;
+    }
     case 'attachSelf22': {
       const me = findPerm(state, source.id);
       const x = target?.kind === 'perm' ? findPerm(state, target.id) : undefined;
@@ -18290,3 +18309,6 @@ function dieT22(state: GameState, perm: Permanent) {
   }
   (st11(state) as Record<string, unknown>).dieT22 = l.filter((d) => d.id !== perm.obj.id && d.turn === state.turn);
 }
+
+/** Ondata 23: segnalini con nome dell'ultimo permanente uscito (per i costi "Sacrifice ~"). */
+const LASTN23 = new Map<number, Record<string, number>>();

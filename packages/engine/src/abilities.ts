@@ -494,7 +494,7 @@ export type Effect =
   | { kind: 'playerDiscard'; n: number; who: 'target' | 'opponent' | 'eachOpponent' | 'each' }
   | { kind: 'playerMill'; n: number; who: 'target' | 'opponent' }
   /** Riprende una carta dal tuo cimitero (la migliore del tipo indicato). */
-  | { kind: 'raiseDead'; filter: 'creature' | 'card' | 'artifact' | 'enchantment' | 'instant or sorcery' | 'permanent'; maxCmc?: number; subtype?: string; optional?: boolean; dest?: 'battlefield' }
+  | { kind: 'raiseDead'; filter: 'creature' | 'card' | 'artifact' | 'enchantment' | 'instant or sorcery' | 'permanent'; maxCmc?: number; minCmc?: number; subtype?: string; optional?: boolean; dest?: 'battlefield' }
   /** Aggiunge mana alla riserva (Dominare il fuoco). */
   | { kind: 'addMana'; color: ManaSymbol; n: number; choice?: ManaSymbol[]; symbols?: ManaSymbol[] }
   /** Esplorare. */
@@ -1583,6 +1583,11 @@ function parseEffectMore(s: string): Effect[] | undefined {
     return [{ kind: 'tutor', top: false, filter: `${m[1] ?? ''}${m[2]}`, dest: m[4] === 'into your hand' ? 'hand' : 'battlefield', tapped: !!m[5], ...(m[3] && { maxMv: m[3] === 'X' ? X_N : Number(m[3]) }) }];
   }
   if ((m = /^Return target (creature|artifact|enchantment|permanent) card from your graveyard to the battlefield$/.exec(s))) return [{ kind: 'raiseDead', filter: m[1] as 'creature', dest: 'battlefield' }];
+  // Ondata 23: "with mana value N|X [or greater]".
+  if ((m = /^Return (?:up to one )?target (creature|artifact|enchantment|permanent) card with mana value (\d+|X)( or greater)? from your graveyard to (the battlefield|your hand)$/.exec(s))) {
+    const v = m[2] === 'X' ? X_N : Number(m[2]);
+    return [{ kind: 'raiseDead', filter: m[1] as 'creature', minCmc: v, ...(!m[3] && { maxCmc: v }), ...(m[4] === 'the battlefield' && { dest: 'battlefield' as const }) }];
+  }
   if ((m = /^Return target (creature|artifact|enchantment|permanent) card with mana value (X|\d+) or less from your graveyard to the battlefield$/.exec(s))) return [{ kind: 'raiseDead', filter: m[1] as 'creature', dest: 'battlefield', maxCmc: m[2] === 'X' ? X_N : Number(m[2]) }];
   if (/^That creature is an? [a-z ]*[A-Z][a-z]+ in addition to its other (?:colors and )?types$/.test(s)) return [];
   // Distruzioni con filtro.
@@ -2194,6 +2199,7 @@ export function withX(effects: Effect[], x: number, x20 = false): Effect[] {
     if ('maxMv' in r && r.maxMv === X_N) r = { ...r, maxMv: x } as Effect;
     if (r.kind === 'counter' && r.unless === X_N) r = { ...r, unless: x };
     if ('maxCmc' in r && r.maxCmc === X_N) r = { ...r, maxCmc: x } as Effect;
+    if ('minCmc' in r && r.minCmc === X_N) r = { ...r, minCmc: x } as Effect;
     if (r.kind === 'destroyAllFilter') r = { ...r, x };
     if (r.kind === 'token' && (r.power === X_N || r.toughness === X_N)) r = { ...r, power: r.power === X_N ? x : r.power, toughness: r.toughness === X_N ? x : r.toughness };
     if (r.kind === 'pump' && (Math.abs(r.power) === -X_N || Math.abs(r.toughness) === -X_N)) {
@@ -2255,6 +2261,9 @@ export function scriptFor(card: Card): CardScript {
     { const ma = /^(All creatures|Creatures|Creatures your opponents control|Creatures you control|Other creatures you control|Creatures target opponent controls) (attack|block|attack or block) each combat if able\.?$/.exec(l); if (ma && !lineOk20(card, l)) { const l2 = `${ma[1] === 'Creatures' ? 'All creatures' : ma[1]} have "~ ${ma[2] === 'attack' ? 'attacks' : ma[2] === 'block' ? 'blocks' : 'attacks or blocks'} each combat if able."`; if (lineOk20(card, l2)) return [l2]; } }
     // Ondata 22: "Whenever X while ~ has a C counter on it, Y" = "Whenever X, if ~ has a C counter on it, Y".
     { const wh = /^((?:Whenever|When) [^,"]+?) while (~ has (?:a|an|one or more) [^,"]+? counters? on it), (.+)$/.exec(l); if (wh && !lineOk20(card, l)) { const l2 = `${wh[1]}, if ${wh[2]}, ${wh[3]}`; if (lineOk20(card, l2)) return [l2]; } }
+    { const ew = /^(~ enters with .+ counters? on) ~(\.?)$/.exec(l); if (ew && !lineOk20(card, l)) { const l2 = `${ew[1]} it${ew[2]}`; if (lineOk20(card, l2)) return [l2]; } }
+    // Ondata 23: "... attack, they gain X" = le creature attaccanti.
+    if (/^Whenever (?:one or more creatures you control|~ and at least \w+ other creatures|you) attack/.test(l) && /(?:, t|\. T)hey (?:gain|get) /.test(l) && !lineOk20(card, l)) { const l2 = l.replace(/, they (gain|get) /, ', attacking creatures you control $1 ').replace(/\. They (gain|get) /, '. Attacking creatures you control $1 '); if (lineOk20(card, l2)) return [l2]; }
     // Ondata 23: "Whenever ~ or another X <evento>, E" = due inneschi separati.
     { const oa = /^Whenever ~ or another ([^,]+?) (leaves the battlefield|dies|enters|attacks|blocks|becomes tapped|becomes the target of [^,]+|deals combat damage to a player|is dealt damage), (.+)$/.exec(l); if (oa && !lineOk20(card, l)) { const v1 = oa[2].replace(/^(enters|attacks|blocks|dies)$/, '$1'); let l1 = `Whenever ~ ${v1}, ${oa[3]}`; if (!lineOk20(card, l1)) l1 = `When ~ ${v1}, ${oa[3]}`; const l2 = `Whenever another ${oa[1]} ${oa[2]}, ${oa[3]}`; if (lineOk20(card, l1) && lineOk20(card, l2)) return [l1, l2]; } }
     // Ondata 23: "a X is put into an opponent's graveyard from the battlefield" = "a X an opponent controls dies".
@@ -7056,7 +7065,9 @@ function parse19b(s: string): Effect[] | undefined {
   if ((m = /^(?:All )?([A-Z][a-z]+) creatures get (.+? until end of turn)$/.exec(s))) return parseEffectSentence(`Each ${m[1]} creature gets ${m[2]}`);
   if ((m = /^([A-Z][a-z]+) creatures you control get (.+?) and gain (.+? until end of turn)$/.exec(s))) return parseEffectSentence(`Each ${m[1]} creature you control gets ${m[2]} and gains ${m[3]}`);
   if (s === "The damage can't be prevented") return [C9('none20')];
+  if ((m = /^Destroy each nonland permanent with mana value equal to the number of (\w+) counters on ~$/.exec(s))) return [C9('destMvCtr23', { s: m[1] })];
   if ((m = /^Attach ~ to target (creature(?: an opponent controls| you control)?)$/.exec(s))) return [C9('attachSelf22', { target: m[1] as PermanentFilter })];
+  if ((m = /^Attach (?:up to one )?target (Equipment|Aura) you control to (?:target|another target) (creature(?: you control)?)$/.exec(s))) { const f1 = filterFrom(`${m[1]} you control`); if (f1) return [C9('noteT23', { target: f1 }), C9('attachT23', { target: m[2] as PermanentFilter })]; }
   if (/^Return the top creature card of your graveyard to the battlefield\. That creature gains haste until end of turn\. Exile it at the beginning of the next end step$/.test(s)) return [C9('topRean22', { m: 1 })];
   if (s === 'Put any number of creature cards from your hand onto the battlefield') return [C9('handDrop22')];
   if ((m = /^Exchange control of ~ and target (nonland permanent|creature|artifact|permanent)$/.exec(s))) return [C9('exch22', { target: m[1] as PermanentFilter })];
