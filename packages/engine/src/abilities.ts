@@ -1419,7 +1419,7 @@ function exc23(t: string): string | undefined {
 /** Ondata 23: "A and B" / "A, then B" / "A, and B" quando A e B sono due frasi complete già gestite. */
 function split23(s: string): Effect[] | undefined {
   if (/^(?:If|Unless|You may|Each player may|Any player may|Choose|For each)\b/.test(s) || /\bX\b|\binstead\b|"/.test(s)) return undefined;
-  const re = /(?:, then | and |, and )/g;
+  const re = /(?:, then | and |, and |, (?!then |and ))/g;
   let m: RegExpExecArray | null;
   while ((m = re.exec(s))) {
     const a = s.slice(0, m.index).trim();
@@ -1429,11 +1429,11 @@ function split23(s: string): Effect[] | undefined {
       b = b.replace(/\b[Ii]ts\b/g, "~'s").replace(/\b[Ii]t\b/g, '~');
       if (/\b(?:them|they|their|that creature|those creatures|that player|that card|that spell|that permanent)\b/i.test(b)) continue;
     }
-    if (!b || /^(?:a|an|another|target|up to|each|all|any|other|\d+|one|two|three|four|five|six|seven|eight|nine|ten|its|their|your|that much|half|those|toughness|power|loses? \d+ life|attacking|blocking|planeswalker|creature|land|artifact|enchantment|untapped|tapped|nonland|noncreature|[+-]\d)\b/.test(b)) continue;
+    if (!b || /^(?:a|an|another|target|up to|each|all|any|other|\d+|one|two|three|four|five|six|seven|eight|nine|ten|its|their|your|that much|half|those|toughness|power|loses \d+ life|attacking|blocking|planeswalker|creature|land|artifact|enchantment|untapped|tapped|nonland|noncreature|[+-]\d)\b/.test(b)) continue;
     if (/\b(?:may|unless)\b/.test(a)) continue;
     const ea = parseEffectSentence0(a) ?? parseEffectSentence(a);
     if (!ea?.length) continue;
-    const eb = parseEffectSentence(`${b.charAt(0).toUpperCase()}${b.slice(1)}`);
+    const eb = parseEffectSentence(`${b.charAt(0).toUpperCase()}${b.slice(1)}`) ?? (/^You /.test(a) && /^[a-z]/.test(b) && !/^you /.test(b) ? parseEffectSentence(`You ${b}`) : undefined);
     if (!eb?.length) continue;
     return [...ea, ...eb];
   }
@@ -7130,6 +7130,10 @@ function parse19b(s: string): Effect[] | undefined {
     const tail = / with (power|toughness) (\d+) or (greater|less)$/.exec(m[1]);
     if (sp !== undefined && !/ with mana value/.test(m[1])) return [C9('ctlAll21', { s: (sp || 'creature') + (tail ? tail[0] : ''), ...(m[2] && m[2] !== 'your opponents' && { target: m[2].slice(7) as 'opponent' | 'player' }), m: m[2] === 'your opponents' ? 1 : 0 })];
   }
+  // Ondata 23: "For each opponent, destroy/exile/tap/goad/return up to one target X that player controls".
+  if ((m = /^For each opponent, (destroy|exile|tap|goad|return|gain control of) (up to one )?target (.+?) that player controls( to its owner's hand)?$/.exec(s)) && (m[1] === 'return') === !!m[4] && spec16Ok(m[3])) {
+    return [C9('eachOpp23', { s: JSON.stringify({ sp: m[3], v: m[1] === 'gain control of' ? 'ctl' : m[1], min: m[2] ? 0 : 1 }) })];
+  }
   if ((m = /^For each opponent, gain control of up to one target (creature|artifact|creature or artifact|artifact or creature) that player controls( with mana value \d+ or less| with power \d+ or less)? until end of turn\. Untap (?:those creatures|them|those permanents)\. (?:They|Those creatures) gain haste until end of turn$/.exec(s))) {
     return [C9('ctlEach21', { s: m[1].replace('creature or artifact', 'artifact or creature') + (m[2] ?? '') })];
   }
@@ -7287,6 +7291,8 @@ function parse19b(s: string): Effect[] | undefined {
     if (k && inner?.length) return [C9('if19', { s: JSON.stringify({ s: `not22:${k}`, k: inner.length }) }), ...inner]; } }
   // Ondata 22: "Draw a card if you control a Zombie" = "If you control a Zombie, draw a card".
   { const xi = /^((?:Then )?[A-Z][^,"]+?) if ([^,"]+)$/.exec(s); if (xi && !/\bif\b/.test(xi[1]) && !/^(?:Then )?(?:Counter target|You may)/.test(xi[1]) && cond18(xi[2])) { const body = xi[1].replace(/^Then /, ''); const r = parseEffectSentence(`If ${xi[2]}, ${body.charAt(0).toLowerCase()}${body.slice(1)}`); if (r) return r; } }
+  // Ondata 23: "For each land you control, create a Treasure token" = "Create a Treasure token for each land you control".
+  { const fe = /^For each ([^,"]+), ([a-z].+)$/.exec(s); if (fe && !/\b(?:it|its|that|those|them|they|their)\b/.test(fe[2]) && !/\bfor each\b/.test(fe[2])) { const r = parseEffectSentence(`${fe[2].charAt(0).toUpperCase()}${fe[2].slice(1)} for each ${fe[1]}`); if (r) return r; } }
   // Ondata 22: "Then <frase>" come frase autonoma.
   { const th = /^Then ([a-z~].+)$/.exec(s); if (th && !/^Then you may /.test(s)) { const t1 = `${th[1].charAt(0).toUpperCase()}${th[1].slice(1)}`; const r = parseEffectSentence(t1) ?? parseEffects(`${t1}.`); if (r?.length) return r; } }
   if (/^[Rr]eturn (?:those cards|the exiled cards|that card|the exiled card|it) to the battlefield under (?:their owner's|their owners'|its owner's) control$/.test(s)) return [C9('retEx22', { s: 'now' })];

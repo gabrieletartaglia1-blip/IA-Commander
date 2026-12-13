@@ -16018,6 +16018,13 @@ function resolveOpt19(state: GameState, player: PlayerId, c: Choice & { kind: 'o
     if (x) { const k = ctrKinds22(x)[picks[0] ?? 0]; if (k) rmCtr22(state, x, k, player); }
     return true;
   }
+  if (c.why === 'eachOpp23' && src) {
+    const seen = new Set<PlayerId>();
+    const xs: Permanent[] = [];
+    for (const i of picks) { const x = findPerm(state, ids[i] ?? -1); if (x && !seen.has(x.controller)) { seen.add(x.controller); xs.push(x); } }
+    eachOpp23(state, player, src, xs);
+    return true;
+  }
   if (c.why === 'ctrChoose23' && src) {
     const x = findPerm(state, ids[picks[0] ?? 0] ?? -1);
     if (x) ctrChoose23(state, player, src, x);
@@ -17740,6 +17747,22 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       askOpt10(state, player, source, { why: 'sacUnl20', options: [...opts, `Sacrifica ${source.card.name}`], min: 1, max: 1, ai: [0], ids: [...ids, -1] }, `${source.card.name}: paghi il costo o lo sacrifichi?`);
       return true;
     }
+    case 'eachOpp23': {
+      const d = JSON.parse(String(e.s)) as { sp: string; v: string; min: number };
+      const opps = opponents(state, player).filter((q) => !q.lost).map((q) => q.id);
+      const cands = state.battlefield.filter((x) => opps.includes(x.controller) && castSpec16(x.obj, d.sp));
+      if (!cands.length) return true;
+      bag(source).eo23 = d.v;
+      const n = new Set(cands.map((x) => x.controller)).size;
+      if (state.players[player].isHuman) {
+        pickPerms11(state, player, source, 'eachOpp23', cands, `scegli al massimo un permanente per ogni avversario (${d.v === 'destroy' ? 'distruggi' : d.v === 'exile' ? 'esilia' : d.v === 'tap' ? 'TAPpa' : d.v === 'goad' ? 'provoca' : d.v === 'return' ? 'fai tornare in mano' : 'prendi il controllo'})`, d.min ? n : 0, n);
+        return true;
+      }
+      const picks: Permanent[] = [];
+      for (const pid of opps) { const best = [...cands.filter((x) => x.controller === pid)].sort((a, b) => permValue0(b) - permValue0(a))[0]; if (best) picks.push(best); }
+      eachOpp23(state, player, source, picks);
+      return true;
+    }
     case 'selfHand23': {
       const x = findPerm(state, source.id);
       if (x) { removePermanent(state, x, 'hand'); return true; }
@@ -18432,6 +18455,25 @@ function blkSubj22(state: GameState, source: CardObject, item?: StackItem): numb
   return source.id;
 }
 let REVMV23 = 0;
+/** Ondata 23: "For each opponent, <azione> up to one target X that player controls". */
+function eachOpp23(state: GameState, player: PlayerId, src: CardObject, xs: Permanent[]) {
+  const v = String(src.x11?.eo23 ?? '');
+  for (const x of xs) {
+    if (!findPerm(state, x.obj.id)) continue;
+    if (v === 'destroy') destroy(state, x);
+    else if (v === 'exile') removePermanent(state, x, 'exile');
+    else if (v === 'tap') x.tapped = true;
+    else if (v === 'return') removePermanent(state, x, 'hand');
+    else if (v === 'goad') bag(x.obj).goad = { by: player, turn: state.turn };
+    else if (v === 'ctl') {
+      x.controller = player;
+      state.attacks = state.attacks.filter((a) => a.attacker !== x.obj.id);
+      state.blocks = state.blocks.filter((b) => b.blocker !== x.obj.id);
+      log(state, `${state.players[player].name} prende il controllo di ${nm(state, x.obj)}.`, player);
+    }
+  }
+  refreshAttachments(state);
+}
 /** Ondata 23: un'impronta della partita per capire se un'azione obbligatoria ha fatto qualcosa ("If you do"). */
 function snap23(state: GameState): string {
   const bf = state.battlefield.map((x) => `${x.obj.id}:${x.tapped ? 1 : 0}:${x.counters ?? 0}:${JSON.stringify(x.named ?? {})}:${x.obj.charge ?? 0}:${x.controller}:${x.attachedTo ?? ''}`).join(',');

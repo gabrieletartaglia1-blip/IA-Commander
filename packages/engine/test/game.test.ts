@@ -4328,4 +4328,21 @@ describe('ondata 19', () => {
     expect(findPerm(g, b.id)!.counters).toBe(1);
     expect(g.players[0].life).toBe(life + 3);
   });
+
+  it('ondata 23: "For each opponent, destroy up to one target creature that player controls"', () => {
+    const g = emptyGame();
+    const c1 = onField(g, card({ name: 'Orso A', typeLine: 'Creature — Bear', oracleText: '', power: '2', toughness: '2' }), 1);
+    const c2 = onField(g, card({ name: 'Orso B', typeLine: 'Creature — Bear', oracleText: '', power: '2', toughness: '2' }), 2);
+    const c3 = onField(g, card({ name: 'Orso C', typeLine: 'Creature — Bear', oracleText: '', power: '2', toughness: '2' }), 2);
+    const mine = onField(g, card({ name: 'Orso D', typeLine: 'Creature — Bear', oracleText: '', power: '2', toughness: '2' }), 0);
+    const sp = { id: g.nextId++, card: card({ name: 'Purga', typeLine: 'Sorcery', manaCost: '{0}', cmc: 0, oracleText: 'For each opponent, destroy up to one target creature that player controls.' }), owner: 0, isCommander: false };
+    expect(scriptFor(sp.card).unsupported).toEqual([]);
+    g.players[0].isHuman = false;
+    g.players[0].hand.push(sp);
+    perform(g, 0, { type: 'cast', card: sp.id });
+    resolveAll(g);
+    expect(findPerm(g, mine.id)).toBeDefined();
+    expect(findPerm(g, c1.id)).toBeUndefined();
+    expect([findPerm(g, c2.id), findPerm(g, c3.id)].filter(Boolean).length).toBe(1);
+  });
 });
