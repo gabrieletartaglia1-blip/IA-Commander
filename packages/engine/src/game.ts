@@ -4577,6 +4577,7 @@ export function dealDamage(state: GameState, source: CardObject, target: TargetR
       log(state, `${nm(state, source)} dà ${n} segnalini veleno a ${pl.name}.`);
     } else {
       pl.life -= n;
+      if (pl.life < 1 && n > 0 && state.battlefield.some((w) => w.controller === pl.id && !w.obj.faceDown && scriptFor(w.obj.card).statics.w9?.life1_23)) pl.life = Math.min(Math.max(1, pl.life), pl.life + n);
       log(state, `${nm(state, source)} infligge ${n} danni a ${pl.name}.`);
     }
   } else {
@@ -12622,6 +12623,22 @@ function watch16(state: GameState, w: { obj: CardObject; controller: PlayerId },
     const it = state.stack.find((s) => s.kind === 'spell' && s.source === subject.obj);
     if (!it?.targets?.some((x) => { if (x.kind !== 'perm') return false; const y = findPerm(state, x.id); return !!y && y.controller === w.controller && permSpec18(y, f.tm21!); })) return false;
   }
+  if (f.tm23) {
+    const [who, only, spec] = f.tm23.split('|');
+    const it = state.stack.find((s) => s.kind === 'spell' && s.source === subject.obj);
+    const ok = (x: TargetRef) => {
+      if (spec === 'player') return x.kind === 'player';
+      if (x.kind !== 'perm') return false;
+      const y = findPerm(state, x.id);
+      if (!y) return false;
+      if (who === 'self') return y.obj.id === w.obj.id;
+      if (who === 'you' && y.controller !== w.controller) return false;
+      if (who === 'opp' && y.controller === w.controller) return false;
+      return spec === 'nonland permanent' ? !isType(y.obj, 'Land') : permSpec18(y, spec);
+    };
+    const ts = it?.targets ?? [];
+    if (!ts.length || (only === '1' ? !ts.every(ok) : !ts.some(ok))) return false;
+  }
   if (f.kicked18 && !subject.obj.kicked) return false;
   if (f.chosenColor20) {
     const cc = (w as Permanent).chosenColor;
@@ -13349,7 +13366,7 @@ function subj17(state: GameState, source: CardObject, item: StackItem | undefine
 function resolveC17(state: GameState, player: PlayerId, source: CardObject, e: Effect & { kind: 'c9' }, target: TargetRef | undefined, item: StackItem | undefined): boolean {
   const p = state.players[player];
   const tp = () => (target?.kind === 'perm' ? findPerm(state, target.id) : undefined);
-  if (e.id.endsWith('18') || e.id.endsWith('19') || e.id.endsWith('20') || e.id.endsWith('21') || e.id.endsWith('22')) return resolveC18(state, player, source, e, target, item);
+  if (e.id.endsWith('18') || e.id.endsWith('19') || e.id.endsWith('20') || e.id.endsWith('21') || e.id.endsWith('22') || e.id.endsWith('23')) return resolveC18(state, player, source, e, target, item);
   switch (e.id) {
     case 'mayPay17':
       mayPay17(state, player, source, JSON.parse(String(e.s)) as MayCost17);
@@ -13625,7 +13642,7 @@ function populate17(state: GameState, player: PlayerId, x: Permanent) {
 
 function resolveOpt17(state: GameState, player: PlayerId, c: Choice & { kind: 'opt' }, picks: number[], src?: CardObject) {
   const ids = (c.ids ?? []) as number[];
-  if (c.why.endsWith('18') || c.why.endsWith('19') || c.why.endsWith('20') || c.why.endsWith('21') || c.why.endsWith('22')) return resolveOpt18(state, player, c, picks, ids, src);
+  if (c.why.endsWith('18') || c.why.endsWith('19') || c.why.endsWith('20') || c.why.endsWith('21') || c.why.endsWith('22') || c.why.endsWith('23')) return resolveOpt18(state, player, c, picks, ids, src);
   if (c.why === 'mayPay17' && src) {
     const mc = src.x11?.mayPay17 as MayCost17 | undefined;
     const k = picks[0] ?? 0;
@@ -14009,6 +14026,7 @@ function castOnly21(state: GameState, player: PlayerId, co: string): boolean {
     case 'myTurn': return state.active === player;
     case 'oppTurn': return state.active !== player;
     case 'another': return (state.castsThisTurn?.[player] ?? 0) > 0;
+    case 'revCr23': return state.players[player].hand.some((c) => isCreature(c));
   }
   if (co.startsWith('g18:')) return gate9Open(state, player, co.slice(4));
   return true;
@@ -14306,7 +14324,7 @@ function crime18(state: GameState, player: PlayerId, targets: TargetRef[]) {
 
 // ————— Ondata 18: effetti generali —————
 function resolveC18(state: GameState, player: PlayerId, source: CardObject, e: Effect & { kind: 'c9' }, target: TargetRef | undefined, item: StackItem | undefined): boolean {
-  if (e.id.endsWith('19') || e.id.endsWith('20') || e.id.endsWith('21') || e.id.endsWith('22')) return resolveC19(state, player, source, e, target, item);
+  if (e.id.endsWith('19') || e.id.endsWith('20') || e.id.endsWith('21') || e.id.endsWith('22') || e.id.endsWith('23')) return resolveC19(state, player, source, e, target, item);
   const p = state.players[player];
   const tp = () => (target?.kind === 'perm' ? findPerm(state, target.id) : undefined);
   void tp;
@@ -14603,7 +14621,7 @@ function resolveC18(state: GameState, player: PlayerId, source: CardObject, e: E
 }
 
 function resolveOpt18(state: GameState, player: PlayerId, c: Choice & { kind: 'opt' }, picks: number[], ids: number[], src?: CardObject) {
-  if ((c.why.endsWith('19') || c.why.endsWith('20') || c.why.endsWith('21') || c.why.endsWith('22')) && resolveOpt19(state, player, c, picks, ids, src)) return;
+  if ((c.why.endsWith('19') || c.why.endsWith('20') || c.why.endsWith('21') || c.why.endsWith('22') || c.why.endsWith('23')) && resolveOpt19(state, player, c, picks, ids, src)) return;
   const p = state.players[player];
   const chosen = picks.map((i) => ids[i]);
   if (c.why === 'attachSubj18' && src) {

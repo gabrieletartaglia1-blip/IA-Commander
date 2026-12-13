@@ -320,6 +320,8 @@ export interface W9Flags {
   uncounterableSpells?: 'all' | 'creature';
   unctr22?: string;
   noBlk22?: boolean;
+  /** Ondata 23: il danno non porta la tua vita sotto 1. */
+  life1_23?: boolean;
   /** Ondata 22: "<Gruppo> you control have ward {N}": 'other|spec|N'. */
   wardG22?: string;
   /** Ondata 22: "Creatures enter tapped" (per tutti): la descrizione. */
@@ -2253,6 +2255,10 @@ export function scriptFor(card: Card): CardScript {
     { const ma = /^(All creatures|Creatures|Creatures your opponents control|Creatures you control|Other creatures you control|Creatures target opponent controls) (attack|block|attack or block) each combat if able\.?$/.exec(l); if (ma && !lineOk20(card, l)) { const l2 = `${ma[1] === 'Creatures' ? 'All creatures' : ma[1]} have "~ ${ma[2] === 'attack' ? 'attacks' : ma[2] === 'block' ? 'blocks' : 'attacks or blocks'} each combat if able."`; if (lineOk20(card, l2)) return [l2]; } }
     // Ondata 22: "Whenever X while ~ has a C counter on it, Y" = "Whenever X, if ~ has a C counter on it, Y".
     { const wh = /^((?:Whenever|When) [^,"]+?) while (~ has (?:a|an|one or more) [^,"]+? counters? on it), (.+)$/.exec(l); if (wh && !lineOk20(card, l)) { const l2 = `${wh[1]}, if ${wh[2]}, ${wh[3]}`; if (lineOk20(card, l2)) return [l2]; } }
+    // Ondata 23: "Whenever ~ or another X <evento>, E" = due inneschi separati.
+    { const oa = /^Whenever ~ or another ([^,]+?) (leaves the battlefield|dies|enters|attacks|blocks|becomes tapped|becomes the target of [^,]+|deals combat damage to a player|is dealt damage), (.+)$/.exec(l); if (oa && !lineOk20(card, l)) { const v1 = oa[2].replace(/^(enters|attacks|blocks|dies)$/, '$1'); let l1 = `Whenever ~ ${v1}, ${oa[3]}`; if (!lineOk20(card, l1)) l1 = `When ~ ${v1}, ${oa[3]}`; const l2 = `Whenever another ${oa[1]} ${oa[2]}, ${oa[3]}`; if (lineOk20(card, l1) && lineOk20(card, l2)) return [l1, l2]; } }
+    // Ondata 23: "a X is put into an opponent's graveyard from the battlefield" = "a X an opponent controls dies".
+    { const og = /^When(?:ever)? (a|an|another) ([^,]+?) (?:is put into an opponent's graveyard from the battlefield|an opponent controls is put into a graveyard from the battlefield), (.+)$/.exec(l); if (og && !lineOk20(card, l)) { const l2 = `Whenever ${og[1]} ${og[2]} an opponent controls dies, ${og[3]}`; if (lineOk20(card, l2)) return [l2]; } }
     // Ondata 22: trigger riflessivo "When you do, Y" ~ "If you do, Y"
     if (/\bWhen you do, /.test(l) && !lineOk20(card, l)) { const l2 = l.replace(/\bWhen you do, /g, 'If you do, '); if (lineOk20(card, l2)) return [l2]; const l3 = l.replace(/([.]) When you do, /g, '$1 Then '); if (l3 !== l && lineOk20(card, l3)) return [l3]; }
     // Ondata 22: "Equip—<costo non di mana>" = "<costo>: Attach ~ to target creature you control. Activate only as a sorcery."
@@ -3153,6 +3159,7 @@ function handleLine9(script: CardScript, l0: string, isSpell: boolean): boolean 
   if (/^Spells you control can't be countered$/.test(l0)) { w9().uncounterableSpells = 'all'; return true; }
   if (/^Creature spells you control can't be countered$/.test(l0)) { w9().uncounterableSpells = 'creature'; return true; }
   if (/^Creatures can't block$/.test(l0)) { w9().noBlk22 = true; return true; }
+  if (/^Damage that would reduce your life total to less than 1 reduces it to 1 instead$/.test(l0)) { w9().life1_23 = true; return true; }
   { const et = /^(Permanents|Creatures|Nonbasic lands|Artifacts|Artifacts and creatures|Non-[A-Z][a-z]+ creatures) enter tapped$/.exec(l0); const sp = et ? single16(et[1].charAt(0).toLowerCase() + et[1].slice(1)) : undefined; if (sp) { w9().allEnterT22 = sp; return true; } }
   { const wg = /^Each (other )?(.+?) you control has ward \{(\d+)\}$/.exec(l0) ?? /^(?:(Other) )?(.+?) you control (?:have|has) ward \{(\d+)\}$/.exec(l0); const sp = wg ? (/^Each/.test(l0) ? (spec16Ok(wg[2].toLowerCase()) ? wg[2].toLowerCase() : undefined) : single16(wg[2].charAt(0).toLowerCase() + wg[2].slice(1)) ?? (/^[A-Z][a-z]+s$/.test(wg[2]) ? wg[2].slice(0, -1) : undefined)) : undefined; if (wg && sp) { w9().wardG22 = `${wg[1] ? 1 : 0}|${sp}|${wg[3]}`; return true; } }
   if (/^Creatures without flying can't attack$/.test(l0)) { w9().moat22 = true; return true; }
@@ -4373,6 +4380,7 @@ function handleLine14(script: CardScript, l0: string, isSpell: boolean): boolean
   {
     const co = ({ 'during combat': 'combat', 'during combat before blockers are declared': 'preBlk', 'during the declare blockers step': 'blk', 'during combat after blockers are declared': 'blk', 'during the declare attackers step': 'atk', 'during combat on an opponent\'s turn': 'oppCombat', 'before the combat damage step': 'combat', 'after combat': 'after', 'during your turn': 'myTurn', 'if you\'ve cast another spell this turn': 'another', 'during an opponent\'s turn': 'oppTurn' } as Record<string, string>)[l0.replace(/^Cast ~ only /, '')];
     if (co && /^Cast ~ only /.test(l0)) { script.castOnly21 = co; return true; }
+    if (/^As an additional cost to cast ~, reveal a creature card from your hand$/.test(l0)) { script.castOnly21 = 'revCr23'; return true; }
     const ci = /^Cast ~ only if (.+)$/.exec(l0);
     const g = ci && !/\bthis spell\b/.test(ci[1]) ? cond18(ci[1]) : undefined;
     if (g) { script.castOnly21 = `g18:${g}`; return true; }
@@ -4899,6 +4907,8 @@ export interface Watch16 {
   firstIS21?: number;
   adv21?: boolean;
   tm21?: string;
+  /** Ondata 23: la magia lanciata bersaglia "who|only|spec" (who any/you/opp/self). */
+  tm23?: string;
   /** Prima magia durante il turno di un avversario. */
   firstOppTurn?: boolean;
   /** Ondata 18: solo durante il turno di un avversario / il tuo turno. */
@@ -5179,6 +5189,7 @@ const HEADS16: [RegExp, (m: RegExpExecArray) => { events: TriggerEvent[]; filter
   [/^Whenever (you cast your|an opponent casts their|a player casts their) first spell each turn$/, (m) => ({ events: ['cast'], filter: { whose: m[1].startsWith('you') ? 'you' : m[1].startsWith('an') ? 'opponent' : 'any', first21: true } })],
   [/^Whenever you cast your first spell during each opponent's turn$/, () => ({ events: ['cast'], filter: { whose: 'you', w16: { firstOppTurn: true } } })],
   [/^Whenever you cast a spell that targets ~$/, () => ({ events: ['cast'], filter: { whose: 'you', w16: { targetsMe: true } } })],
+  [/^Whenever you cast (?:a|an) (?:(.+?) )?spell that targets (only )?(?:(?:a|an|one or more|a single) )?(~|creature|permanent|artifact|land|planeswalker|creature or planeswalker|artifact or land|nonland permanent|player)s?( you control| an opponent controls| you don't control)?$/, (m) => (!m[1] || spec16Ok(m[1]) ? { events: ['cast'], filter: { whose: 'you', w16: { ...(m[1] && { spec: m[1] }), tm23: `${m[3] === '~' ? 'self' : m[4] === ' you control' ? 'you' : m[4] ? 'opp' : 'any'}|${m[2] ? 1 : 0}|${m[3]}` } } } : undefined)],
   [/^Whenever (you cast|a player casts|an opponent casts) (?:a|an) (.+?) spell$/, (m) => (spec16Ok(m[2]) ? { events: ['cast'], filter: { whose: m[1] === 'you cast' ? 'you' : m[1] === 'a player casts' ? 'any' : 'opponent', w16: { spec: m[2] } } } : undefined)],
   [/^Whenever (you cast|a player casts|an opponent casts) a spell with mana value (\d+) or (greater|less)$/, (m) => ({ events: ['cast'], filter: { whose: m[1] === 'you cast' ? 'you' : m[1] === 'a player casts' ? 'any' : 'opponent', w16: { spec: `with mana value ${m[2]} or ${m[3]}` } } })],
   [/^Whenever (a|an|another) (.+?) (?:(you control|an opponent controls) )?(enters|dies|is put into a graveyard from the battlefield)$/, (m) => {
@@ -6935,8 +6946,8 @@ function parse19b(s: string): Effect[] | undefined {
   { const xi = /^((?:Then )?[A-Z][^,"]+?) if ([^,"]+)$/.exec(s); if (xi && !/\bif\b/.test(xi[1]) && !/^(?:Then )?(?:Counter target|You may)/.test(xi[1]) && cond18(xi[2])) { const body = xi[1].replace(/^Then /, ''); const r = parseEffectSentence(`If ${xi[2]}, ${body.charAt(0).toLowerCase()}${body.slice(1)}`); if (r) return r; } }
   // Ondata 22: "Then <frase>" come frase autonoma.
   { const th = /^Then ([a-z~].+)$/.exec(s); if (th && !/^Then you may /.test(s)) { const t1 = `${th[1].charAt(0).toUpperCase()}${th[1].slice(1)}`; const r = parseEffectSentence(t1) ?? parseEffects(`${t1}.`); if (r?.length) return r; } }
-  if (/^[Rr]eturn (?:those cards|the exiled cards) to the battlefield under (?:their owner's|their owners'|its owner's) control$/.test(s)) return [C9('retEx22', { s: 'now' })];
-  if (/^(?:[Rr]eturn (?:those cards|the exiled cards) to the battlefield under (?:their owner's|their owners'|its owner's) control at the beginning of the next end step|At the beginning of the next end step, return (?:those cards|the exiled cards) to the battlefield under (?:their owner's|their owners'|its owner's) control)$/.test(s)) return [C9('retEx22', { s: 'end' })];
+  if (/^[Rr]eturn (?:those cards|the exiled cards|that card|the exiled card|it) to the battlefield under (?:their owner's|their owners'|its owner's) control$/.test(s)) return [C9('retEx22', { s: 'now' })];
+  if (/^(?:[Rr]eturn (?:those cards|the exiled cards|that card|the exiled card|it) to the battlefield under (?:their owner's|their owners'|its owner's) control at the beginning of the next end step|At the beginning of the next end step, return (?:those cards|the exiled cards|that card|the exiled card|it) to the battlefield under (?:their owner's|their owners'|its owner's) control)$/.test(s)) return [C9('retEx22', { s: 'end' })];
   { const dc = /^Double the number of \+1\/\+1 counters on (target .+|~)$/.exec(s); const df = dc && dc[1] !== '~' ? tf16(dc[1].slice(7)) : undefined; if (dc && (dc[1] === '~' || df)) return [C9('dblCtr22', df ? { target: df } : { m: 1 })]; }
   // Ondata 22: terre animate in gruppo ("All lands you control become 1/1 creatures until end of turn. They're still lands").
   { const ga = /^(Until end of turn, )?(All lands|All lands you control|Lands you control|All (?:Forests|Islands|Swamps|Mountains|Plains)(?: you control)?|(?:Forests|Islands|Swamps|Mountains|Plains) you control) become (\d+\/\d+ .*?creatures.*?)( until end of turn)?\. They're still lands$/.exec(s);
