@@ -2196,6 +2196,7 @@ export function perform(state: GameState, player: PlayerId, action: Action): voi
       p.landsPlayed++;
       log(state, `${p.name} gioca ${nm(state, obj)}.`, player);
       if (!clone10Enter(state, player, obj)) enterBattlefield(state, obj, player, action.payLife);
+      { const lp = findPerm(state, obj.id); fireWatchers(state, 'playLand23', lp ?? { obj, controller: player }); }
       break;
     }
     case 'activateMana': {
@@ -2739,6 +2740,7 @@ function enterBattlefield(state: GameState, obj: CardObject, controller: PlayerI
   if (isLand(obj)) for (const g of state.players[controller].graveyard.filter((o) => X11OF(o)?.bloodghast)) pushStack(state, { id: state.nextId++, kind: 'trigger', source: g, controller, effects: [{ kind: 'c9', id: 'may', inner: [C11('ghostform11', g.id)] } as Effect], text: `${g.card.name}: puoi riportarlo sul campo dal cimitero.` });
   if (isCreature(obj) && !torp21) fireWatchers(state, 'creatureEtb', perm);
   if (!torp21) fireWatchers(state, 'permEtb', perm);
+  if (obj.token || obj.isToken) fireWatchers(state, 'tokCreate23', perm);
   return perm;
 }
 

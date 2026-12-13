@@ -586,7 +586,7 @@ export type Effect =
 /** Quando si innesca un'abilità. */
 export type TriggerEvent =
   /** Ondata 20: inizio di ogni combattimento, tua fase di acquisizione. */
-  | 'permTapped23' | 'tapMana23' | 'state23' | 'anyCombat20' | 'yourDraw20' | 'enchDmg20' | 'enchCDmg20' | 'enchTapped20' | 'unlock20' | 'fullUnlock20' | 'expend20' | 'xform20' | 'dayChange20' | 'permLeaves20' | 'enchLeaves20' | 'plDealt21' | 'oppCombat21' | 'oppDraw21' | 'main2_21' | 'anyMain2_21' | 'anyMain1_21' | 'enchCtlUp21' | 'enchCtlEnd21' | 'enchCtlDraw21' | 'epEnd21' | 'epDraw21' | 'monEnd21' | 'untapSelf21' | 'eoc21' | 'sacSelf21' | 'dealtC21' | 'eqDealt21'
+  | 'permTapped23' | 'tapMana23' | 'state23' | 'playLand23' | 'tokCreate23' | 'anyCombat20' | 'yourDraw20' | 'enchDmg20' | 'enchCDmg20' | 'enchTapped20' | 'unlock20' | 'fullUnlock20' | 'expend20' | 'xform20' | 'dayChange20' | 'permLeaves20' | 'enchLeaves20' | 'plDealt21' | 'oppCombat21' | 'oppDraw21' | 'main2_21' | 'anyMain2_21' | 'anyMain1_21' | 'enchCtlUp21' | 'enchCtlEnd21' | 'enchCtlDraw21' | 'epEnd21' | 'epDraw21' | 'monEnd21' | 'untapSelf21' | 'eoc21' | 'sacSelf21' | 'dealtC21' | 'eqDealt21'
   | 'etb' | 'dies' | 'attacks' | 'upkeep' | 'endStep' | 'combatDamagePlayer'
   /** Eventi su altri oggetti: una terra entra, lanci una magia, una creatura muore o entra. */
   | 'landfall' | 'cast' | 'creatureDies' | 'creatureEtb'
@@ -2370,6 +2370,15 @@ export function scriptFor(card: Card): CardScript {
     { const ca = /^(Enchanted|Equipped) creature (gets [+-]\d+\/[+-]\d+)(?:, has ([a-z ]+?),)? and can't attack you(.*)$/.exec(l); if (ca && !lineOk20(card, l)) { const l1 = `${ca[1]} creature ${ca[2]}${ca[3] ? ` and has ${ca[3]}` : ''}.`; const l2 = `${ca[1]} creature can't attack you${ca[4].replace(/\.$/, '')}.`; if (lineOk20(card, l1) && lineOk20(card, l2)) return [l1, l2]; } }
     { const pk = /^((?:[A-Za-z ]+, )*[A-Za-z ]+), protection from (white|blue|black|red|green) and from (white|blue|black|red|green)$/.exec(l.replace(/\.$/, '')); if (pk && !lineOk20(card, l)) { const ls = [pk[1], `Protection from ${pk[2]} and from ${pk[3]}`]; if (ls.every((x) => lineOk20(card, x))) return ls; } }
     { const kp = /^((?:[A-Za-z ]+, )*[A-Za-z ]+), ((?:protection|hexproof) from .+)$/.exec(l.replace(/\.$/, '')); if (kp && !/ and from /.test(kp[2]) && !lineOk20(card, l)) { const ls = [kp[1], kp[2].charAt(0).toUpperCase() + kp[2].slice(1)]; if (ls.every((x) => lineOk20(card, x))) return ls; } }
+    // Ondata 23: "Whenever you cast a X spell or a Y you control enters, E", "When ~ enters and whenever it ..., E", "enters or dies" = due inneschi.
+    if (!lineOk20(card, l)) {
+      const cs = /^Whenever (you cast [^,]+?) or (an? [^,]+? enters(?: [^,]*?)?), (.+)$/.exec(l);
+      if (cs) { const a1 = `Whenever ${cs[1]}, ${cs[3]}`; const a2 = `Whenever ${cs[2]}, ${cs[3]}`; if (lineOk20(card, a1) && lineOk20(card, a2)) return [a1, a2]; }
+      const ew = /^When ~ enters(?: the battlefield)? and whenever (?:it|~) ([^,]+), (.+)$/.exec(l);
+      if (ew) { const a1 = `When ~ enters, ${ew[2]}`; const a2 = `Whenever ~ ${ew[1]}, ${ew[2]}`; if (lineOk20(card, a1) && lineOk20(card, a2)) return [a1, a2]; }
+      const ed = /^Whenever ((?:another |a |an )[^,]+?) (enters|dies|attacks|blocks) or (enters|dies|attacks|blocks|leaves the battlefield), (.+)$/.exec(l);
+      if (ed) { const a1 = `Whenever ${ed[1]} ${ed[2]}, ${ed[4]}`; const a2 = `Whenever ${ed[1]} ${ed[3]}, ${ed[4]}`; if (lineOk20(card, a1) && lineOk20(card, a2)) return [a1, a2]; }
+    }
     // Ondata 23: "Whenever ~ or another X <evento>, E" = due inneschi separati.
     { const oa = /^Whenever ~ or another ([^,]+?) (leaves the battlefield|dies|enters|attacks|blocks|becomes tapped|becomes the target of [^,]+|deals combat damage to a player|is dealt damage), (.+)$/.exec(l); if (oa && !lineOk20(card, l)) { const v1 = oa[2].replace(/^(enters|attacks|blocks|dies)$/, '$1'); let l1 = `Whenever ~ ${v1}, ${oa[3]}`; if (!lineOk20(card, l1)) l1 = `When ~ ${v1}, ${oa[3]}`; const l2 = `Whenever another ${oa[1]} ${oa[2]}, ${oa[3]}`; if (lineOk20(card, l1) && lineOk20(card, l2)) return [l1, l2]; } }
     // Ondata 23: "a X is put into an opponent's graveyard from the battlefield" = "a X an opponent controls dies".
@@ -5178,6 +5187,8 @@ const HEADS16: [RegExp, (m: RegExpExecArray) => { events: TriggerEvent[]; filter
   [/^When(?:ever)? (a|an|another) (.+?) you control leaves the battlefield$/, (m) => (spec16Ok(m[2]) ? { events: ['permLeaves20'], filter: { whose: 'you', ...(m[1] === 'another' && { other: true }), w16: { spec: m[2] } } } : undefined)],
   [/^When(?:ever)? enchanted (?:creature|permanent|land|artifact|enchantment|planeswalker) leaves the battlefield$/, () => ({ events: ['enchLeaves20'] })],
   // Ondata 23: "Whenever a <X> [you control|an opponent controls] becomes tapped", "Whenever another creature leaves the battlefield".
+  [/^Whenever (you|an opponent|a player) creates? (a|an|one or more) ?(.*?) tokens?$/, (m) => { const sp = m[3] ? (sing23(m[3]) ?? m[3]) : 'permanent'; const sp2 = /^(?:creature|artifact|enchantment|land|permanent|nontoken|[a-z]+ creature)$/.test(sp) || spec16Ok(sp) ? sp : spec16Ok(`${sp} permanent`) ? sp : undefined; return sp2 && spec16Ok(sp2) ? { events: ['tokCreate23'], filter: { whose: m[1] === 'you' ? 'you' : m[1] === 'a player' ? 'any' : 'opponent', w16: { spec: sp2 }, ...(m[2] === 'one or more' && { batch23: true }) } } : undefined; }],
+  [/^Whenever (you play|a player plays|an opponent plays) (?:a|an) (land|nonbasic land|basic land|[A-Z][a-z]+)$/, (m) => (spec16Ok(m[2]) ? { events: ['playLand23'], filter: { whose: m[1] === 'you play' ? 'you' : m[1] === 'a player plays' ? 'any' : 'opponent', w16: { spec: m[2] } } } : undefined)],
   [/^Whenever (you|a player|an opponent) taps? (?:a|an) (.+?) for mana$/, (m) => (spec16Ok(m[2]) ? { events: ['tapMana23'], filter: { whose: m[1] === 'you' ? 'you' : m[1] === 'a player' ? 'any' : 'opponent', w16: { spec: m[2] } } } : undefined)],
   [/^Whenever (a|an|another) (.+?)(?: (you control|an opponent controls))? becomes tapped$/, (m) => { const sp = m[2].replace(/ you control$/, ''); return spec16Ok(sp) ? { events: ['permTapped23'], filter: { whose: m[3] === 'you control' ? 'you' : m[3] ? 'opponent' : 'any', ...(m[1] === 'another' && { other: true }), w16: { spec: sp } } } : undefined; }],
   [/^When(?:ever)? (a|an|another) (creature|permanent|artifact|enchantment|nontoken creature|land) leaves the battlefield$/, (m) => ({ events: ['permLeaves20'], filter: { whose: 'any', ...(m[1] === 'another' && { other: true }), w16: { spec: m[2] } } })],
