@@ -5543,6 +5543,8 @@ const HEADS16: [RegExp, (m: RegExpExecArray) => { events: TriggerEvent[]; filter
     if (!spec16Ok(m[2]) || /\b(you|opponent|player)\b/.test(m[2])) return undefined;
     return { events: [m[4] === 'enters' ? 'permEtb' : 'permDies'], filter: { whose: m[3] === 'you control' ? 'you' : m[3] ? 'opponent' : 'any', ...(m[1] === 'another' && { other: true }), w16: { spec: m[2] } } };
   }],
+  // Ondata 23: "is put into your graveyard / a player's graveyard from the battlefield".
+  [/^Whenever (a|an|another) (.+?) is put into (your|a player's) graveyard from the battlefield$/, (m) => (spec16Ok(m[2]) && !/\b(you|opponent|player)\b/.test(m[2]) ? { events: ['permDies'], filter: { whose: m[3] === 'your' ? 'you' : 'any', ...(m[1] === 'another' && { other: true }), w16: { spec: m[2] } } } : undefined)],
   [/^Whenever (a|an|another) (.+?) you control is put into a graveyard from the battlefield$/, (m) => (spec16Ok(m[2]) ? { events: ['permDies'], filter: { whose: 'you', ...(m[1] === 'another' && { other: true }), w16: { spec: m[2] } } } : undefined)],
 ];
 
