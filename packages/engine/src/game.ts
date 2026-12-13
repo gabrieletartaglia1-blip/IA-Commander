@@ -11641,6 +11641,7 @@ function discountTarget15(state: GameState, t: TargetRef, what: string, player: 
   if (t.kind !== 'perm') return false;
   const x = findPerm(state, t.id);
   if (!x) return false;
+  if (what.startsWith('spec23:')) { const f = filterSpec(what.slice(7)); return !!f && specMatches(x, f, player); }
   switch (what) {
     case 'tapped creature':
       return isCreature(x.obj) && x.tapped;

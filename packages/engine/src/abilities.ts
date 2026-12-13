@@ -1362,12 +1362,35 @@ export function parseEffectSentence(sentence: string): Effect[] | undefined {
   if (DEPTH18 > 2) return undefined;
   DEPTH18++;
   try {
-    return parseEffect16(s0) ?? parseEffect17(s0) ?? (n !== sentence ? parseEffectSentence(n) : undefined);
+    return parseEffect16(s0) ?? parseEffect17(s0) ?? (n !== sentence ? parseEffectSentence(n) : undefined) ?? split23(s0);
   } finally {
     DEPTH18--;
   }
 }
 let DEPTH18 = 0;
+/** Ondata 23: "A and B" / "A, then B" / "A, and B" quando A e B sono due frasi complete già gestite. */
+function split23(s: string): Effect[] | undefined {
+  if (/^(?:If|Unless|You may|Each player may|Any player may|Choose|For each)\b/.test(s) || /\bX\b|\binstead\b|"/.test(s)) return undefined;
+  const re = /(?:, then | and |, and )/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(s))) {
+    const a = s.slice(0, m.index).trim();
+    let b = s.slice(m.index + m[0].length).trim();
+    if (/\b(?:it|its|them|they|their|that creature|those creatures|that player|that card|that spell|that permanent)\b/i.test(b)) {
+      if (/\btarget\b|\btokens?\b|\bcards?\b|\bspell\b/.test(a) || !/~/.test(a)) continue;
+      b = b.replace(/\b[Ii]ts\b/g, "~'s").replace(/\b[Ii]t\b/g, '~');
+      if (/\b(?:them|they|their|that creature|those creatures|that player|that card|that spell|that permanent)\b/i.test(b)) continue;
+    }
+    if (!b || /^(?:a|an|another|target|up to|each|all|any|other|\d+|one|two|three|four|five|six|seven|eight|nine|ten|its|their|your|that much|half|those|toughness|power|loses? \d+ life|attacking|blocking|planeswalker|creature|land|artifact|enchantment|untapped|tapped|nonland|noncreature|[+-]\d)\b/.test(b)) continue;
+    if (/\b(?:may|unless)\b/.test(a)) continue;
+    const ea = parseEffectSentence0(a) ?? parseEffectSentence(a);
+    if (!ea?.length) continue;
+    const eb = parseEffectSentence(`${b.charAt(0).toUpperCase()}${b.slice(1)}`);
+    if (!eb?.length) continue;
+    return [...ea, ...eb];
+  }
+  return undefined;
+}
 
 function parseEffectSentence0(sentence: string): Effect[] | undefined {
   const s = sentence.trim().replace(/\.$/, '').replace(/\b[Uu]p to one target\b/g, (x) => (x[0] === 'U' ? 'Target' : 'target'));
@@ -2030,7 +2053,7 @@ function parseEffects0(text: string): Effect[] | undefined {
     }
     // Ondata 20: "You may X. If you do, Y": Y solo se hai fatto X.
     // Ondata 22: "A. If COND, B instead." (B al posto di A se la condizione vale).
-    const ins = /^If (.+?), (.+?) instead\.?$/.exec(s);
+    const ins = /^If (.+?), (.+?) instead\.?$/.exec(s.replace(/^If ([^,]+), instead (.+?)\.?$/, 'If $1, $2 instead.'));
     if (ins && out.length && grpStart22 < out.length && !/^you do|^you don't|^they do|^it was kicked|^~ was kicked/.test(ins[1])) {
       const cd = cond18(ins[1]);
       const A = out.slice(grpStart22);
@@ -4734,6 +4757,7 @@ function handleLine15(script: CardScript, l0: string, isSpell: boolean): boolean
     if (c) { script.selfCost = `c20|${JSON.stringify(c)}`; return true; }
   }
   if ((m = /^~ costs \{X\} less to cast, where X is your devotion to (white|blue|black|red|green)$/.exec(l0))) { script.selfCost = `each19|devotion~${({ white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' } as Record<string, string>)[m[1]]}`; return true; }
+  if ((m = /^~ costs \{(\d+)\} (less|more) to cast if it targets (?:an? )?(.+?)$/.exec(l0)) && isSpell && !/^(?:tapped creature|creature that was dealt damage this turn|attacking creature|blocking creature|legendary creature you control|black permanent|white permanent|red permanent|green permanent|blue permanent)$/.test(m[3]) && filterSpec(m[3])) return F('targetDiscount15', `${m[2] === 'more' ? -Number(m[1]) : m[1]}|spec23:${m[3]}`);
   if ((m = /^~ costs \{(\d+)\} less to cast if it targets an? (tapped creature|creature that was dealt damage this turn|attacking creature|blocking creature|legendary creature you control|black permanent|white permanent|red permanent|green permanent|blue permanent)$/.exec(l0)) && isSpell) return F('targetDiscount15', `${m[1]}|${m[2]}`);
   if ((m = /^(?:((?:[a-z ]+, )*[a-z ]+), )?[Hh]exproof from (white|blue|black|red|green|monocolored|multicolored|instants|sorceries|planeswalkers|artifacts|creatures|enchantments)(?: and from (white|blue|black|red|green))?$/.exec(l0))) {
     const kws = m[1] ? m[1].toLowerCase().split(/,\s*/) : [];
