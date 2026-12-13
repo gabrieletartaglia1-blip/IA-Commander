@@ -4033,7 +4033,7 @@ function resolveEffects(state: GameState, player: PlayerId, source: CardObject, 
       case 'energy':
         p.energy = (p.energy ?? 0) + e.n;
         log(state, `${p.name} ottiene ${e.n} energia (totale ${p.energy}).`, player);
-        if (e.n > 0) fireTriggers(state, 'energy21', state.battlefield.filter((x) => x.controller === player));
+        if (e.n > 0) { AMT17 = e.n; try { fireTriggers(state, 'energy21', state.battlefield.filter((x) => x.controller === player)); } finally { AMT17 = undefined; } }
         break;
       case 'tapEnchanted': {
         const aura = findPerm(state, source.id);
@@ -6679,7 +6679,8 @@ function damageMult9(state: GameState, source: CardObject, target: TargetRef, n:
   const tCtrl = target.kind === 'player' ? target.id : findPerm(state, target.id)?.controller;
   for (const w of w9Perms(state, undefined, (f) => f.damageMult)) {
     const d = W9OF(w)!.damageMult!;
-    if (d.anySrc23) { if (target.kind !== 'player' || target.id === w.controller || state.players[w.controller].lost) continue; }
+    if (d.all23) { /* qualsiasi fonte, qualsiasi bersaglio */ }
+    else if (d.anySrc23) { if (target.kind !== 'player' || target.id === w.controller || state.players[w.controller].lost) continue; }
     else if (w.controller !== ctrl) continue;
     else if (d.oppOnly && (tCtrl === undefined || tCtrl === ctrl)) continue;
     if (d.cr23) { const sp = findPerm(state, source.id); if (!sp || !isCreature(sp.obj)) continue; }
@@ -8410,6 +8411,14 @@ function resolveC11(state: GameState, player: PlayerId, source: CardObject, e: E
       const mine = types(atk.obj);
       const n = state.attacks.filter((a) => a.attacker !== atk.obj.id).map((a) => findPerm(state, a.attacker)).filter((x) => x && (hasKw(x.obj, 'changeling') || types(x.obj).some((t) => mine.includes(t)))).length;
       if (n) addTemp(atk, n, 0);
+      return true;
+    }
+    case 'curseSame23': {
+      const attacked = findPerm(state, source.id)?.enchantedPlayer ?? item?.subjectPlayer;
+      const inner = (e as { inner?: Effect[] }).inner ?? [];
+      const atkPlayers = new Set(state.attacks.filter((a) => a.defender === attacked).map((a) => findPerm(state, a.attacker)?.controller).filter((v): v is PlayerId => v !== undefined));
+      resolveEffects(state, player, source, inner, [], item);
+      for (const q of atkPlayers) if (q !== player && q !== attacked && !state.players[q].lost) resolveEffects(state, q, source, inner, [], item);
       return true;
     }
     case 'opulence11': {
@@ -13097,7 +13106,7 @@ function counters16(state: GameState) {
     }
     if (b === now) continue;
     bag(x.obj).c21 = now;
-    if (b !== undefined && now > b && isCreature(x.obj)) fireWatchers(state, 'ctrOn21', x);
+    if (b !== undefined && now > b && isCreature(x.obj)) fireWatchers(state, 'ctrOn21', x, undefined, undefined, now - b);
   }
   // Ondata 23: segnalini di qualsiasi tipo ("Whenever a counter is put on a creature you control", "… on ~").
   const any23 = state.battlefield.some((w) => !w.obj.token && scriptFor(w.obj.card).triggers.some((t) => t.event === 'ctrAny23' || t.event === 'ctrSelf23'));
@@ -13815,8 +13824,9 @@ function resolveC17(state: GameState, player: PlayerId, source: CardObject, e: E
       return true;
     }
     case 'sacLater17': {
-      const x = findPerm(state, source.id);
+      const x = e.m === 1 ? subj17(state, source, item, true) : findPerm(state, source.id);
       if (!x) return true;
+      if (e.m) { const s = st11(state); s.end17 = [...((s.end17 ?? []) as unknown[]), { id: x.obj.id, act: e.s === 'exileEnd' ? 'exile' : 'sac', player }]; return true; }
       const s = st11(state);
       if (e.s === 'eoc') s.eoc17 = [...((s.eoc17 ?? []) as unknown[]), { id: x.obj.id, act: 'sac', player }];
       else s.end17 = [...((s.end17 ?? []) as unknown[]), { id: x.obj.id, act: e.s === 'exileEnd' ? 'exile' : 'sac', player: state.active }];

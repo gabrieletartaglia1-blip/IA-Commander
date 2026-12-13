@@ -360,7 +360,7 @@ export interface W9Flags {
   /** Mana extra quando una terra di quel tipo (o qualsiasi) viene TAPpata per mana. */
   extraManaOnTap?: { land: string; add: ManaSymbol | 'same' | 'chosen' | 'any'; enchanted?: boolean; each?: boolean; n?: number; all?: boolean };
   /** I danni dei tuoi oggetti agli avversari sono raddoppiati/triplicati. */
-  damageMult?: { n: number; oppOnly: boolean; noncombat?: boolean; anySrc23?: boolean; cr23?: boolean };
+  damageMult?: { n: number; oppOnly: boolean; noncombat?: boolean; anySrc23?: boolean; cr23?: boolean; all23?: boolean };
   /** Gli avversari perdono il doppio della vita nel tuo turno. */
   doubleOppLifeLoss?: boolean;
   /** Il guadagno di punti vita è raddoppiato. */
@@ -2146,6 +2146,7 @@ export function parseEffects(text: string): Effect[] | undefined {
   return fixMay22(parseEffects0(text));
 }
 function parseEffects0(text: string): Effect[] | undefined {
+  { const sm = /^(.+?)\.? Each opponent attacking that player does the same\.?$/.exec(text); if (sm) { const inner = parseEffects(sm[1].replace(/^[Yy]ou (draw|gain)/, (_x, v: string) => v.charAt(0).toUpperCase() + v.slice(1))); return inner?.length && !inner.some(effectNeedsTarget) ? [C9('curseSame23', { inner })] : undefined; } }
   // Prima prova la riga intera (alcune forme contengono più frasi), poi frase per frase.
   // "It deals/gets …" all'inizio è la carta stessa; "… counter on it" solo se non c'è un bersaglio a cui riferirsi.
   text = text.replace(/^[Ii]t (deals|gets|gains|explores|fights)\b/, '~ $1');
@@ -3129,7 +3130,7 @@ export function scriptFor(card: Card): CardScript {
   // Una X che non viene dal costo ("dove X è…") non la sappiamo ancora calcolare.
   const allEffects = [...script.spellEffects, ...script.triggers.filter((t) => !t.effects.some((e) => e.kind === 'c9' && e.id === 'mayPayX21')).flatMap((t) => t.effects), ...script.activated.filter((a) => !a.x11 && !a.loyaltyX).flatMap((a) => a.effects), ...(script.modes ?? []).flat(), ...(script.kickedEffects ?? [])];
   // Ondata 18: "that many/that much" solo dopo un innesco che porta una quantità (danno).
-  if (script.triggers.some((t) => t.effects.some((e) => e.kind === 'c9' && e.id === 'amt17') && !['enchDmg20', 'enchCDmg20', 'enchDmgP22', 'crDealt22', 'dealt16', 'dmgAny16', 'dmgCombat16', 'dmgPlayer16', 'dmgOpp16', 'combatDamagePlayer', 'creatureCombatDamage', 'gainLife', 'loseLife'].includes(t.event)) || script.spellEffects.concat(script.activated.flatMap((a) => a.effects)).some((e) => e.kind === 'c9' && e.id === 'amt17')) script.unsupported.push('Quantità senza innesco');
+  if (script.triggers.some((t) => t.effects.some((e) => e.kind === 'c9' && e.id === 'amt17') && !['enchDmg20', 'enchCDmg20', 'enchDmgP22', 'crDealt22', 'dealt16', 'dmgAny16', 'dmgCombat16', 'dmgPlayer16', 'dmgOpp16', 'combatDamagePlayer', 'creatureCombatDamage', 'gainLife', 'loseLife', 'plDealt21', 'eqDealt21', 'dealtC21', 'ctrOn21', 'energy21'].includes(t.event)) || script.spellEffects.concat(script.activated.flatMap((a) => a.effects)).some((e) => e.kind === 'c9' && e.id === 'amt17')) script.unsupported.push('Quantità senza innesco');
   if (!script.hasX && !script.xLife && !script.xDisc23 && (usesX(allEffects) || script.statics.entersWithCounters === X_N)) script.unsupported.push('X non pagata');
   // Ondata 23: "{…}: Return ~ from your graveyard to the battlefield/your hand. [Activate only …]": si attiva dal cimitero.
   if (!script.graveReturn) {
@@ -3550,6 +3551,7 @@ function handleLine9(script: CardScript, l0: string, isSpell: boolean): boolean 
   if (/^If a source you control would deal damage to an opponent or a permanent an opponent controls, it deals double that damage instead$/.test(l0)) { w9().damageMult = { n: 2, oppOnly: true }; return true; }
   if (/^If a source you control would deal noncombat damage to an opponent or a permanent an opponent controls, it deals double that damage to that player or permanent instead$/.test(l0)) { w9().damageMult = { n: 2, oppOnly: true, noncombat: true }; return true; }
   if (/^If a source you control would deal damage to a permanent or player, it deals triple that damage(?: to that permanent or player)? instead$/.test(l0)) { w9().damageMult = { n: 3, oppOnly: false }; return true; }
+  if (/^If a source would deal damage to a permanent or player, it deals (double|triple) that damage(?: to that permanent or player)? instead$/.test(l0)) { w9().damageMult = { n: /triple/.test(l0) ? 3 : 2, oppOnly: false, all23: true }; return true; }
   if (/^If a source would deal damage to an opponent, it deals double that damage to that player instead$/.test(l0)) { w9().damageMult = { n: 2, oppOnly: true, anySrc23: true }; return true; }
   if (/^If a creature you control would deal damage to a permanent or player, it deals double that damage(?: to that permanent or player)? instead$/.test(l0)) { w9().damageMult = { n: 2, oppOnly: false, cr23: true }; return true; }
   if (/^If a source you control would deal damage to a permanent or player, it deals double that damage(?: to that permanent or player)? instead$/.test(l0)) { w9().damageMult = { n: 2, oppOnly: false }; return true; }
@@ -6352,6 +6354,7 @@ export function parseEffect17(s: string): Effect[] | undefined {
   if ((m = /^(Destroy|Exile|Tap|Untap) (that artifact|that enchantment|that land|that token|that planeswalker)$/.exec(s))) return [C9('subj17', { s: m[1].toLowerCase(), m: 0 })];
   if ((m = /^Sacrifice (?:it|~)( at end of combat| at the beginning of the next end step)$/.exec(s))) return [C9('sacLater17', { s: m[1].includes('combat') ? 'eoc' : 'end' })];
   if ((m = /^Exile (?:it|~) at the beginning of the next end step$/.exec(s))) return [C9('sacLater17', { s: 'exileEnd' })];
+  if ((m = /^(Sacrifice|Exile) (it|~|that creature|that token|the token) at the beginning of your next end step$/.exec(s))) return [C9('sacLater17', { s: m[1] === 'Exile' ? 'exileEnd' : 'end', m: m[2] === '~' ? 2 : 1 })];
   // "… for each …": lo stesso effetto moltiplicato.
   if ((m = /^(.+) for each (.+)$/.exec(s))) {
     const cnt = count17(m[2]);
