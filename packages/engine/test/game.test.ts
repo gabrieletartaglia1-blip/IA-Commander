@@ -4230,5 +4230,16 @@ describe('ondata 19', () => {
     perform(g2, 0, { type: 'resolve', targets: [{ kind: 'perm', id: foe.id }] } as never);
     resolveAll(g2);
     expect(findPerm(g2, foe.id)).toBeUndefined();
+    // Ondata 23: "Whenever one or more creatures you control die" = una volta per gruppo.
+    const g3 = emptyGame();
+    onField(g3, card({ name: 'Lutto', typeLine: 'Enchantment', oracleText: 'Whenever one or more creatures you control die, draw a card.' }), 0);
+    for (let k = 0; k < 3; k++) onField(g3, card({ name: `Orso ${k}`, typeLine: 'Creature — Bear', oracleText: '', power: '2', toughness: '2' }), 0);
+    for (let k = 0; k < 5; k++) g3.players[0].library.push({ id: g3.nextId++, card: c('Forest'), owner: 0, isCommander: false });
+    const wr = { id: g3.nextId++, card: card({ name: 'Ira', typeLine: 'Sorcery', manaCost: '{0}', cmc: 0, oracleText: 'Destroy all creatures.' }), owner: 0, isCommander: false };
+    g3.players[0].hand.push(wr);
+    const h3 = g3.players[0].hand.length;
+    perform(g3, 0, { type: 'cast', card: wr.id, targets: [] });
+    resolveAll(g3);
+    expect(g3.players[0].hand.length).toBe(h3 - 1 + 1);
   });
 });

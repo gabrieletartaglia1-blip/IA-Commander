@@ -638,6 +638,8 @@ export interface TriggerFilter {
   mvMax?: number;
   color?: string;
   once?: boolean;
+  /** Ondata 23: "one or more": una volta per gruppo di eventi simultanei. */
+  batch23?: boolean;
   second?: boolean;
   first21?: boolean;
   /** Ondata 16. */
@@ -1987,6 +1989,10 @@ function parseEffects0(text: string): Effect[] | undefined {
   // Ondata 22: "If COND, A. Otherwise, B." = "If COND, A. B unless COND."
   { const t2 = text.replace(/(^|\. )If ([^,."]+), ([^."]+)\. Otherwise, ([^,."]+)\./g, (x, pre, c, a, b) => (cond18(c) && !/^(?:you do|you don't|they do|it was kicked|~ was kicked)$/.test(c) ? `${pre}If ${c}, ${a}. ${b.charAt(0).toUpperCase()}${b.slice(1)} unless ${c}.` : x)); if (t2 !== text) return parseEffects0(t2); }
   const sentences = text.split(/(?<=\.)\s+/).filter(Boolean);
+  // Ondata 23: "X reveals their hand. You choose ... from it. That player discards that card." resta un blocco unico.
+  for (let i = 0; i + 2 < sentences.length; i++) {
+    if (/reveals (?:their|his or her) hand\.$/.test(sentences[i]) && /^You choose .+\.$/.test(sentences[i + 1]) && /^(?:That player|They) discards? that card\.$/.test(sentences[i + 2])) sentences.splice(i, 3, `${sentences[i]} ${sentences[i + 1]} ${sentences[i + 2]}`);
+  }
   const out: Effect[] = [];
   let prevS = '';
   let grpStart22 = 0;
@@ -5184,6 +5190,7 @@ const HEADS16: [RegExp, (m: RegExpExecArray) => { events: TriggerEvent[]; filter
   [/^Whenever a player attacks enchanted player with (one|two|three) or more creatures$/, (m) => ({ events: ['anyAttack21'], filter: { whose: 'any', w16: { atkEp21: true, attackN: NUM[m[1]] } } })],
   [/^Whenever (?:a player|an opponent) attacks$/, (m) => ({ events: ['anyAttack21'], filter: { whose: 'any', w16: { ...(/opponent/.test(m[0]) && { atkOpp21: true }) } } })],
   [new RegExp(`^Whenever you attack with ${NUM_RE} or more creatures$`), (m) => ({ events: ['youAttack16'], filter: { whose: 'you', w16: { attackN: num(m[1]) } } })],
+  [new RegExp(`^Whenever you attack with ${NUM_RE} or more (.+)$`), (m) => { const sp = sing23(m[2]); return sp && spec16Ok(sp) ? { events: ['youAttack16'], filter: { whose: 'you', w16: { attackN: num(m[1]), spec: sp } } } : undefined; }],
   [new RegExp(`^Whenever you attack with ${NUM_RE} or more ([a-zA-Z]+) creatures$`), (m) => (spec16Ok(`${m[2]} creature`) ? { events: ['youAttack16'], filter: { whose: 'you', w16: { attackN: num(m[1]), spec: `${m[2]} creature` } } } : undefined)],
   [new RegExp(`^Whenever ${NUM_RE} or more creatures you control attack$`), (m) => ({ events: ['youAttack16'], filter: { whose: 'you', w16: { attackN: num(m[1]) } } })],
   [/^Whenever a creature you control attacks alone$/, () => ({ events: ['alone16'], filter: { whose: 'you', w16: {} } })],
@@ -5308,6 +5315,14 @@ function tail16(script: CardScript, line: string, isSpell: boolean): boolean {
         script.triggers.push({ ...t, text: line, filter: t.filter ? { ...t.filter, once: true } : undefined, once16: true });
         if (t.event === 'etb') script.etbEffects.push(...t.effects);
       }
+      return true;
+    }
+  }
+  // Ondata 23: "Whenever one or more X <evento>, E" = una volta per gruppo di eventi simultanei.
+  if (/^Whenever [^,]*\bone or more\b/.test(line) && !isSpell && !/only once each turn/.test(line)) {
+    const s = sub16(once20(line), false);
+    if (s && s.triggers.length >= 1 && !s.activated.length && s.triggers.every((t) => t.filter && t.supported !== false)) {
+      for (const t of s.triggers) script.triggers.push({ ...t, text: line, filter: { ...t.filter!, batch23: true } });
       return true;
     }
   }
@@ -7070,6 +7085,8 @@ function parse19b(s: string): Effect[] | undefined {
   if ((m = /^(?:All )?([A-Z][a-z]+) creatures get (.+? until end of turn)$/.exec(s))) return parseEffectSentence(`Each ${m[1]} creature gets ${m[2]}`);
   if ((m = /^([A-Z][a-z]+) creatures you control get (.+?) and gain (.+? until end of turn)$/.exec(s))) return parseEffectSentence(`Each ${m[1]} creature you control gets ${m[2]} and gains ${m[3]}`);
   if (s === "The damage can't be prevented") return [C9('none20')];
+  // Ondata 23: "Put a +1/+1 counter on a creature you control" (scelta alla risoluzione, senza bersaglio).
+  if ((m = new RegExp(`^Put (${N}) (\\+1/\\+1|-1/-1|[a-z]+) counters? on (a|an|another|one|up to one other) (.+?) you control$`).exec(s)) && spec16Ok(m[4])) return [C9('ctrChoose23', { n: num(m[1]), m: /another|other/.test(m[3]) ? 1 : 0, s: JSON.stringify({ k: m[2], spec: m[4] }) })];
   if ((m = /^Destroy each nonland permanent with mana value equal to the number of (\w+) counters on ~$/.exec(s))) return [C9('destMvCtr23', { s: m[1] })];
   if ((m = /^Attach ~ to target (creature(?: an opponent controls| you control)?)$/.exec(s))) return [C9('attachSelf22', { target: m[1] as PermanentFilter })];
   if ((m = /^Attach (?:up to one )?target (Equipment|Aura) you control to (?:target|another target) (creature(?: you control)?)$/.exec(s))) { const f1 = filterFrom(`${m[1]} you control`); if (f1) return [C9('noteT23', { target: f1 }), C9('attachT23', { target: m[2] as PermanentFilter })]; }
@@ -7449,4 +7466,13 @@ function top21(x: string): string | undefined {
   if (/^put (?:it|that card) on the bottom of your library$/.test(x)) return 'bottom';
   if (/^draw a card$/.test(x)) return 'draw';
   return undefined;
+}
+
+/** Ondata 23: descrizione al plurale -> singolare ("Goblins and/or Orcs" -> "Goblin or Orc"). */
+function sing23(s: string): string | undefined {
+  const irr: Record<string, string> = { Elves: 'Elf', Dwarves: 'Dwarf', Wolves: 'Wolf', Faeries: 'Faerie', Allies: 'Ally', Mercenaries: 'Mercenary', Fungi: 'Fungus', Sphinxes: 'Sphinx', Foxes: 'Fox', Ponies: 'Pony', Zombies: 'Zombie' };
+  const t = s.replace(/ and\/or /g, ' or ').replace(/\b([A-Z][a-z]+)\b/g, (w) => irr[w] ?? (/(?:ss|us)$/.test(w) ? w : w.replace(/s$/, '')))
+    .replace(/\bcreatures\b/g, 'creature').replace(/\bartifacts\b/g, 'artifact').replace(/\btokens\b/g, 'token').replace(/\bpermanents\b/g, 'permanent')
+    .replace(/ with counters on them$/, ' with a counter on it').replace(/ with \+1\/\+1 counters on them$/, ' with a +1/+1 counter on it');
+  return t === s && !/s$/.test(s) ? t : t;
 }

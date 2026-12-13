@@ -1342,6 +1342,7 @@ export function stackTargetsNeeded(item: StackItem, mode?: number): Effect[] {
 }
 
 function resolveTop(state: GameState, player: PlayerId, targets: TargetRef[] | undefined, mode?: number) {
+  BATCH23++;
   const item = state.stack[state.stack.length - 1];
   if (!item) throw new IllegalAction('La pila è vuota.');
   if (item.controller !== player) throw new IllegalAction('Non controlli questo oggetto in pila.');
@@ -2163,6 +2164,7 @@ export class IllegalAction extends Error {}
 
 export function perform(state: GameState, player: PlayerId, action: Action): void {
   ST11 = state;
+  BATCH23++;
   if (state.step === 'gameOver') throw new IllegalAction('La partita è finita.');
   if (state.waitingFor !== player) throw new IllegalAction('Non è il tuo momento di agire.');
   const p = state.players[player];
@@ -5105,6 +5107,7 @@ function ctl20Check(state: GameState) {
 
 export function checkStateBased(state: GameState) {
   ST11 = state;
+  BATCH23++;
   ctl20Check(state);
   lifeLock11(state);
   lifeWatch9(state);
@@ -6464,6 +6467,12 @@ function watch9(state: GameState, w: { obj: CardObject; controller: PlayerId }, 
   if (f.second && (state.castsThisTurn?.[subject.controller] ?? 0) !== 2) return false;
   if (f.first21 && (state.castsThisTurn?.[subject.controller] ?? 0) !== 1) return false;
   if (!watch11(state, w, t, event, subject)) return false;
+  if (f.batch23) {
+    const k = `b23:${w.obj.id}:${t.text}`;
+    if (BATCH_SEEN23.get(k) === BATCH23) return false;
+    BATCH_SEEN23.set(k, BATCH23);
+    if (BATCH_SEEN23.size > 500) BATCH_SEEN23.clear();
+  }
   if (f.once) {
     const once = (w9st(state).once ??= {});
     const k = `${w.obj.id}:${t.text}`;
@@ -15900,6 +15909,11 @@ function resolveOpt19(state: GameState, player: PlayerId, c: Choice & { kind: 'o
     if (x) { const k = ctrKinds22(x)[picks[0] ?? 0]; if (k) rmCtr22(state, x, k, player); }
     return true;
   }
+  if (c.why === 'ctrChoose23' && src) {
+    const x = findPerm(state, ids[picks[0] ?? 0] ?? -1);
+    if (x) ctrChoose23(state, player, src, x);
+    return true;
+  }
   if (c.why === 'pun22' && src) {
     pun22Pay(state, ids[0] ?? player, player, src, picks[0] === 1);
     return true;
@@ -17322,6 +17336,15 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       log(state, `Distrutti i permanenti non terra con valore di mana ${n}.`, player);
       return true;
     }
+    case 'ctrChoose23': {
+      const d = JSON.parse(String(e.s)) as { k: string; spec: string };
+      const cands = state.battlefield.filter((x) => x.controller === player && permSpec18(x, d.spec) && !(e.m === 1 && x.obj.id === source.id));
+      if (!cands.length) return true;
+      (bag(source) as Record<string, unknown>).ctr23 = { k: d.k, n: e.n ?? 1 };
+      if (cands.length === 1) ctrChoose23(state, player, source, cands[0]);
+      else pickPerms11(state, player, source, 'ctrChoose23', d.k === '-1/-1' ? worstFirst(cands).reverse() : [...cands].sort((a, b) => permValue0(b) - permValue0(a)), `su quale permanente metti ${e.n ?? 1} segnalino/i ${d.k}?`, 1, 1);
+      return true;
+    }
     case 'attachSelf22': {
       const me = findPerm(state, source.id);
       const x = target?.kind === 'perm' ? findPerm(state, target.id) : undefined;
@@ -18318,3 +18341,15 @@ const LASTN23 = new Map<number, Record<string, number>>();
 function noLose23(state: GameState, pid: PlayerId): boolean {
   return state.battlefield.some((w) => w.controller === pid && !w.obj.faceDown && !!scriptFor(w.obj.card).statics.w9?.noLose23);
 }
+
+function ctrChoose23(state: GameState, player: PlayerId, source: CardObject, x: Permanent) {
+  const c = (bag(source) as Record<string, unknown>).ctr23 as { k: string; n: number } | undefined;
+  if (!c) return;
+  if (c.k === '+1/+1') addPlusCounters(state, x, c.n);
+  else addCtr17(x, c.k, c.n);
+  log(state, `${state.players[player].name} mette ${c.n} segnalino/i ${c.k} su ${nm(state, x.obj)}.`, player);
+}
+
+/** Ondata 23: gruppo di eventi simultanei (azione, risoluzione, azioni di stato). */
+let BATCH23 = 0;
+const BATCH_SEEN23 = new Map<string, number>();
