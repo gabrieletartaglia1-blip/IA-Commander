@@ -328,6 +328,8 @@ export interface W9Flags {
   noBlk22?: boolean;
   /** Ondata 23: creature provocate di continuo (spec|solo avversari|forza minore di ~) e provocate che non bloccano. */
   goadS23?: string;
+  noAtkMe23?: 'you' | 'pw';
+  flyNoBlk23?: boolean;
   noLandW23?: 'you' | 'all' | 'opp';
   noCastW23?: string;
   othersKw23?: Keyword[];
@@ -368,7 +370,7 @@ export interface W9Flags {
   /** Mana extra quando una terra di quel tipo (o qualsiasi) viene TAPpata per mana. */
   extraManaOnTap?: { land: string; add: ManaSymbol | 'same' | 'chosen' | 'any'; enchanted?: boolean; each?: boolean; n?: number; all?: boolean };
   /** I danni dei tuoi oggetti agli avversari sono raddoppiati/triplicati. */
-  damageMult?: { n: number; oppOnly: boolean; noncombat?: boolean; anySrc23?: boolean; cr23?: boolean; all23?: boolean };
+  damageMult?: { n: number; oppOnly: boolean; noncombat?: boolean; anySrc23?: boolean; cr23?: boolean; all23?: boolean; self23?: boolean; combat23?: boolean };
   /** Gli avversari perdono il doppio della vita nel tuo turno. */
   doubleOppLifeLoss?: boolean;
   /** Il guadagno di punti vita è raddoppiato. */
@@ -3547,6 +3549,8 @@ function handleLine9(script: CardScript, l0: string, isSpell: boolean): boolean 
   { const nl = /^(You|Players|Your opponents) can't play lands$/.exec(l0); if (nl) { w9().noLandW23 = nl[1] === 'You' ? 'you' : nl[1] === 'Players' ? 'all' : 'opp'; return true; } }
   { const nc = /^(?:(Creature|Noncreature|Instant|Sorcery|Artifact|Enchantment|Instant and sorcery|Planeswalker) spells can't be cast|Your opponents can't cast (creature|noncreature|instant|sorcery|artifact|enchantment|instant or sorcery) spells)$/.exec(l0);
     if (nc) { const sp = (nc[1] ?? nc[2]).toLowerCase().replace(' and ', ' or '); if (spec16Ok(sp)) { w9().noCastW23 = `${nc[1] ? 'all' : 'opp'}|${sp}`; return true; } } }
+  { const na = /^Creatures can't attack you( or planeswalkers you control)?$/.exec(l0); if (na) { w9().noAtkMe23 = na[1] ? 'pw' : 'you'; return true; } }
+  if (/^Creatures with flying can't block creatures you control$/.test(l0)) { w9().flyNoBlk23 = true; return true; }
   if (/^If you would draw a card, draw two cards instead$/.test(l0)) { w9().drawTwoAll23 = true; return true; }
   if (/^Each player may play an additional land on each of their turns$/.test(l0)) { w9().landAll23 = true; return true; }
   if (/^Goaded creatures your opponents control can't block$/.test(l0)) { w9().noBlkGoad23 = true; return true; }
@@ -3602,6 +3606,7 @@ function handleLine9(script: CardScript, l0: string, isSpell: boolean): boolean 
   if (/^If a source you control would deal noncombat damage to an opponent or a permanent an opponent controls, it deals double that damage to that player or permanent instead$/.test(l0)) { w9().damageMult = { n: 2, oppOnly: true, noncombat: true }; return true; }
   if (/^If a source you control would deal damage to a permanent or player, it deals triple that damage(?: to that permanent or player)? instead$/.test(l0)) { w9().damageMult = { n: 3, oppOnly: false }; return true; }
   if (/^If a source would deal damage to a permanent or player, it deals (double|triple) that damage(?: to that permanent or player)? instead$/.test(l0)) { w9().damageMult = { n: /triple/.test(l0) ? 3 : 2, oppOnly: false, all23: true }; return true; }
+  if (/^If ~ would deal (?:combat )?damage to a player, it deals double that damage to that player instead$/.test(l0)) { w9().damageMult = { n: 2, oppOnly: true, self23: true, ...(/combat/.test(l0) && { combat23: true }) } as never; return true; }
   if (/^If a source would deal damage to an opponent, it deals double that damage to that player instead$/.test(l0)) { w9().damageMult = { n: 2, oppOnly: true, anySrc23: true }; return true; }
   if (/^If a creature you control would deal damage to a permanent or player, it deals double that damage(?: to that permanent or player)? instead$/.test(l0)) { w9().damageMult = { n: 2, oppOnly: false, cr23: true }; return true; }
   if (/^If a source you control would deal damage to a permanent or player, it deals double that damage(?: to that permanent or player)? instead$/.test(l0)) { w9().damageMult = { n: 2, oppOnly: false }; return true; }
@@ -7810,7 +7815,7 @@ function parse19b(s: string): Effect[] | undefined {
   if (/^Each player's life total becomes the (highest|lowest) life total among all players$/.test(s)) return [C9('lifeAll23', { m: /highest/.test(s) ? 1 : 0 })];
   if (/^Double (?:your|target player's) life total$/.test(s)) return [C9('dblLife23', /target/.test(s) ? { target: 'player' } : {})];
   { const ga = /^(?:You gain|Gain) control of all (creatures|artifacts|enchantments|lands|permanents|nonland permanents)(?: you don't control)?$/.exec(s); if (ga) return [C9('ctlAllP23', { s: ga[1].replace(/s$/, '') })]; }
-  if (/^Each player gains control of all (?:creatures|permanents) they own$/.test(s)) return [C9('ownCtl23', { s: /creatures/.test(s) ? 'creature' : 'permanent' })];
+  { const oc = /^(?:Each player gains|(Gain)) control of all (creatures|permanents|nontoken permanents) (?:they|you) own$/.exec(s); if (oc) return [C9('ownCtl23', { s: oc[2].replace(/s$/, ''), ...(oc[1] && { m: 1 }) })]; }
   if (/^Remove target creature from combat$/.test(s)) return [C9('unCombat22', { m: 1, target: 'creature' })];
   if ((m = /^Remove target (attacking or blocking|attacking|blocking) creature from combat$/.exec(s))) return [C9('unCombat22', { m: 1, target: `${m[1]} creature` as PermanentFilter })];
   if ((m = /^Each creature you control named ~ gets ([+-]\d+)\/([+-]\d+) until end of turn$/.exec(s))) return [C9('named22', { n: Number(m[1]), m: Number(m[2]) })];

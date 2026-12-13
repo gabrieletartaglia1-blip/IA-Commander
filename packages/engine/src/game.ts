@@ -2202,6 +2202,7 @@ export function canBlock(blocker: Permanent, attacker: Permanent, state?: GameSt
   if (state && !canBlock11(state, blocker, attacker)) return false;
   if (state && state.players.some((q) => w9Perms(state, q.id, (f) => !!f.noBlk22).length > 0)) return false;
   if (state && hasKw(blocker.obj, 'flying') && !hasKw(attacker.obj, 'flying') && w9Perms(state, undefined, (f) => !!f.flyBlk23).length) return false;
+  if (state && hasKw(blocker.obj, 'flying') && w9Perms(state, attacker.controller, (f) => !!f.flyNoBlk23).length) return false;
   if (state && (blocker.x11?.goad || goadBy23(state, blocker) !== undefined) && w9Perms(state, undefined, (f) => !!f.noBlkGoad23).some((q) => q.controller !== blocker.controller)) return false;
   if (blocker.x11?.noBlk23) return false;
   if (state && statics(blocker).blkIf20 && !gate9Open(state, blocker.controller, statics(blocker).blkIf20!, blocker)) return false;
@@ -6692,7 +6693,8 @@ function damageMult9(state: GameState, source: CardObject, target: TargetRef, n:
   const tCtrl = target.kind === 'player' ? target.id : findPerm(state, target.id)?.controller;
   for (const w of w9Perms(state, undefined, (f) => f.damageMult)) {
     const d = W9OF(w)!.damageMult!;
-    if (d.all23) { /* qualsiasi fonte, qualsiasi bersaglio */ }
+    if (d.self23) { if (w.obj.id !== source.id || target.kind !== 'player' || (d.combat23 && !COMBAT_DMG)) continue; }
+    else if (d.all23) { /* qualsiasi fonte, qualsiasi bersaglio */ }
     else if (d.anySrc23) { if (target.kind !== 'player' || target.id === w.controller || state.players[w.controller].lost) continue; }
     else if (w.controller !== ctrl) continue;
     else if (d.oppOnly && (tCtrl === undefined || tCtrl === ctrl)) continue;
@@ -8451,7 +8453,7 @@ function resolveC11(state: GameState, player: PlayerId, source: CardObject, e: E
       return true;
     }
     case 'ownCtl23': {
-      for (const x of state.battlefield) if (x.controller !== x.obj.owner && castSpec16(x.obj, String(e.s)) && !state.players[x.obj.owner].lost) { x.controller = x.obj.owner; log(state, `${state.players[x.obj.owner].name} riprende il controllo di ${nm(state, x.obj)}.`, player); }
+      for (const x of state.battlefield) if (x.controller !== x.obj.owner && (e.m !== 1 || x.obj.owner === player) && castSpec16(x.obj, String(e.s)) && !state.players[x.obj.owner].lost) { x.controller = x.obj.owner; log(state, `${state.players[x.obj.owner].name} riprende il controllo di ${nm(state, x.obj)}.`, player); }
       return true;
     }
     case 'discAll23': {
@@ -10377,6 +10379,15 @@ function combatCount11(state: GameState) {
 
 /** Controlli sugli attacchi: le creature provocate non attaccano chi le ha provocate, se possono. */
 function attacksCheck11(state: GameState, player: PlayerId, attacks: Attack[]) {
+  // Ondata 23: "Creatures can't attack you [or planeswalkers you control]".
+  const noAtk23 = (pid: PlayerId, pw: boolean) => w9Perms(state, pid, (f) => !!f.noAtkMe23).some((w) => !pw || W9OF(w)!.noAtkMe23 === 'pw');
+  for (let i = attacks.length - 1; i >= 0; i--) {
+    const a = attacks[i];
+    if (!noAtk23(a.defender, a.planeswalker !== undefined)) continue;
+    if (state.players[player].isHuman) throw new IllegalAction(`Le creature non possono attaccare ${state.players[a.defender].name}.`);
+    const alt = opponents(state, player).find((o) => !o.lost && !noAtk23(o.id, false));
+    if (alt) { a.defender = alt.id; a.planeswalker = undefined; } else attacks.splice(i, 1);
+  }
   const others = (by: PlayerId) => opponents(state, player).filter((o) => o.id !== by);
   for (const a of attacks) {
     const x = findPerm(state, a.attacker);
