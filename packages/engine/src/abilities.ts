@@ -7552,6 +7552,13 @@ function parse19b(s: string): Effect[] | undefined {
     else if ((q = /^(?:it|that creature) has (flying|trample|deathtouch|defender|reach|first strike|haste|lifelink|menace|vigilance|flash)$/.exec(head))) pr = { a: 'kw', sp: q[1] };
     if (pr && inner?.length && inner.filter(effectNeedsTarget).length === 1 && effectNeedsTarget(inner[0])) return [C9('tgtIf23', { s: JSON.stringify(pr), n: inner.length }), ...inner];
   }
+  // Ondata 23: "Target player reveals N cards from their hand and you choose one of them. That player discards that card."
+  if ((m = /^Target (player|opponent) reveals (X|a|one|two|three|four|five|a number of) cards? from their hand(?: equal to (.+?))?(?:, where X is (.+?))?(?:,? and you choose one of (?:them|those cards)|\. You choose one of (?:them|those cards))\. That player discards that card$/.exec(s))) {
+    const cs = m[3] ?? m[4];
+    const c = cs ? cnt19(cs) : undefined;
+    if ((m[2] === 'X' || m[2] === 'a number of') !== !!cs || (cs && !c)) return undefined;
+    return [C9('revDisc23', { target: m[1] as 'player', n: c ? 1 : m[2] === 'X' ? X_N : num(m[2]), ...(c && { count: `c19:${JSON.stringify(c)}` }) })];
+  }
   // Ondata 22: punitori generici ("~ deals 5 damage to target opponent unless that player sacrifices a creature of their choice").
   if ((m = /^(.+?) unless (they|that player|the player|its controller|that creature's controller|that permanent's controller|any player|a player) (?:pays? \{(\d+)\}|pays? (\d+) life|discards? (a|two) cards?|sacrifices? (?:a|an) (.+?)(?: of their choice)?|ha(?:s|ve) ~ deal (\d+) damage to (?:them|him or her))$/.exec(s)) && !/\bunless\b/.test(m[1]) && !/^Counter /.test(m[1])) {
     const inner = parseEffectSentence(m[1].charAt(0).toUpperCase() + m[1].slice(1));

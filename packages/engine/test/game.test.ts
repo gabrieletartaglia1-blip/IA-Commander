@@ -4442,4 +4442,24 @@ describe('ondata 19', () => {
     g.players[0].graveyard.push(sp);
     expect(() => perform(g, 0, { type: 'graveReturn', card: sp.id })).toThrow();
   });
+
+  it('ondata 23: "reveals N cards from their hand and you choose one of them"', () => {
+    const g = emptyGame();
+    g.players[0].isHuman = false;
+    g.players[1].isHuman = false;
+    g.players[1].hand = [1, 2, 3, 4].map((i) => ({ id: g.nextId++, card: card({ name: `M${i}`, typeLine: 'Sorcery', manaCost: `{${i}}`, cmc: i, oracleText: '' }), owner: 1, isCommander: false }));
+    const sp = { id: g.nextId++, card: card({ name: 'Ricatto', typeLine: 'Sorcery', manaCost: '{0}', cmc: 0, oracleText: 'Target player reveals three cards from their hand and you choose one of them. That player discards that card.' }), owner: 0, isCommander: false };
+    expect(scriptFor(sp.card).unsupported).toEqual([]);
+    g.players[0].hand.push(sp);
+    perform(g, 0, { type: 'cast', card: sp.id, targets: [{ kind: 'player', id: 1 }] });
+    for (let i = 0; i < 10; i++) {
+      resolveAll(g);
+      const top = g.stack.at(-1);
+      if (!top?.choice) break;
+      const ch = top.choice as { ai?: number[] };
+      perform(g, top.controller, { type: 'resolve', pick: ch.ai ?? [0] });
+    }
+    expect(g.players[1].hand.length).toBe(3);
+    expect(g.players[1].hand.map((o) => o.card.name)).toContain('M4');
+  });
 });

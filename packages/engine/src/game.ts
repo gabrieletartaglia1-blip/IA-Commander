@@ -7756,6 +7756,15 @@ function tl11(o: CardObject): string {
 }
 
 /** Opzioni "nessuna" + carte: per l'umano, l'IA prende la prima. */
+/** Ondata 23: le carte rivelate; chi ha lanciato ne sceglie una da far scartare. */
+function revDisc23b(state: GameState, caster: PlayerId, src: CardObject, revealed: number[]) {
+  const d = JSON.parse(String(bag(src).rd23 ?? '{}')) as { q: number; c: number };
+  const q = state.players[d.q];
+  const cs = revealed.map((id) => q.hand.find((x) => x.id === id)).filter((o): o is CardObject => !!o);
+  if (!cs.length) return;
+  log(state, `${q.name} rivela ${cs.map((o) => o.card.name).join(', ')}.`, d.q);
+  pickCards11(state, caster, src, 'rdB23', bestFirst(cs), `quale carta fai scartare a ${q.name}?`, 1, 1, [0]);
+}
 function pickCards11(state: GameState, player: PlayerId, source: CardObject, why: string, cards: CardObject[], text: string, min = 0, max = 1, ai?: number[], n?: number) {
   askOpt10(state, player, source, { why, options: cards.map((o) => o.card.name), min: Math.min(min, cards.length), max: Math.min(max, cards.length), ai: ai ?? (cards.length ? [...Array(Math.min(max, cards.length)).keys()] : []), ids: cards.map((o) => o.id), ...(n !== undefined && { n }) }, text);
 }
@@ -16103,6 +16112,18 @@ function resolveOpt19(state: GameState, player: PlayerId, c: Choice & { kind: 'o
     if (picks.length) log(state, `${q.name} mette ${picks.length} carte dalla mano ${top ? 'in cima' : 'in fondo'} al grimorio.`, player);
     return true;
   }
+  if (c.why === 'rdA23' && src) {
+    const d = JSON.parse(String(bag(src).rd23 ?? '{}')) as { q: number; c: number };
+    revDisc23b(state, d.c, src, picks.map((i) => ids[i]));
+    return true;
+  }
+  if (c.why === 'rdB23' && src) {
+    const d = JSON.parse(String(bag(src).rd23 ?? '{}')) as { q: number; c: number };
+    const q = state.players[d.q];
+    const o = q?.hand.find((x) => x.id === ids[picks[0] ?? -1]);
+    if (o) { log(state, `${q.name} scarta ${o.card.name}.`, d.q); discardObj(state, d.q, o); }
+    return true;
+  }
   if (c.why === 'exGy23' && src) {
     const q = state.players[player];
     for (const i of picks) { const o = q.graveyard.find((x) => x.id === ids[i]); if (o) { q.graveyard.splice(q.graveyard.indexOf(o), 1); q.exile.push(o); log(state, `${q.name} esilia ${o.card.name} dal cimitero.`, player); } }
@@ -17896,6 +17917,17 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       }
       const heavy = mc.cost17?.some((c) => c.k === 'sac' || c.k === 'bounce' || c.k === 'exileYou' || c.k === 'sacSelf');
       if ((!mc.life || p.life - mc.life >= 10) && !heavy) { payMay17(state, player, source, mc); SKIP19 = Number(e.n ?? 0); }
+      return true;
+    }
+    case 'revDisc23': {
+      const q = target?.kind === 'player' ? state.players[target.id] : undefined;
+      if (!q || !q.hand.length) return true;
+      const n = Math.max(0, e.n ?? 1);
+      if (!n) return true;
+      bag(source).rd23 = JSON.stringify({ q: q.id, c: player });
+      if (q.hand.length <= n) { revDisc23b(state, player, source, q.hand.map((o) => o.id)); return true; }
+      const ord = [...q.hand].sort((a, b) => cmcOf(a) - cmcOf(b));
+      pickCards11(state, q.id, source, 'rdA23', ord, `quali ${n} carte della mano riveli? (${state.players[player].name} ne sceglierà una da farti scartare)`, n, n, [...Array(n).keys()]);
       return true;
     }
     case 'tgtIf23': {
