@@ -1321,7 +1321,7 @@ export function parseEffectSentence(sentence: string): Effect[] | undefined {
   {
     const fe = /^(.+?),? for each (.+?)\.?$/s.exec(sentence.trim());
     if (fe && !/\bX\b|where X|for each/.test(fe[1]) && !/^(?:time(?! (?:it|~) was kicked$| you've cast (?:your|a) commander)|1 life|one|{|mana|color|opponent who)/.test(fe[2])) {
-      const c = cnt19(`the number of ${fe[2]}`) ?? (fe[2] === 'basic land type among lands you control' ? { c: 'dom21', mul: 1, plus: 0 } : fe[2] === 'creature in your party' ? { c: 'party21', mul: 1, plus: 0 } : fe[2] === 'color among permanents you control' ? { c: 'cols21', mul: 1, plus: 0 } : undefined) ?? (/^(?:attacking|blocking|tapped|untapped) creatures?$/.test(fe[2]) ? { c: `atk20|${fe[2].split(' ')[0]}`, mul: 1, plus: 0 } : undefined);
+      const c = cnt19(`the number of ${fe[2]}`) ?? cnt19(`the number of ${fe[2].replace(/^(.*?\b(?:card type|power|mana value|color|card|creature|land|artifact|enchantment|permanent|spell|opponent|player|token|counter|Aura|Equipment|time))(?=$| among| you| in| on| that| attacking| with| dealt| your| they| who| named| other| exiled| discarded| milled| put| sacrificed| destroyed| returned| removed)/, '$1s')}`) ?? (fe[2] === 'basic land type among lands you control' ? { c: 'dom21', mul: 1, plus: 0 } : fe[2] === 'creature in your party' ? { c: 'party21', mul: 1, plus: 0 } : fe[2] === 'color among permanents you control' ? { c: 'cols21', mul: 1, plus: 0 } : undefined) ?? (/^(?:attacking|blocking|tapped|untapped) creatures?$/.test(fe[2]) ? { c: `atk20|${fe[2].split(' ')[0]}`, mul: 1, plus: 0 } : undefined);
       let t = fe[1];
       const before = t;
       t = t.replace(/([+-])1\/([+-])1\b(?! counter)/, '$1X/$2X').replace(/([+-])1\/([+-]0)\b(?! counter)/, '$1X/$2').replace(/([+-]0)\/([+-])1\b(?! counter)/, '$1/$2X');
@@ -6775,6 +6775,13 @@ export function cnt19(c0: string): { c: string; mul: number; plus: number } | un
   if (c === 'the greatest mana value among permanents you control') return { c: 'gmv22', mul, plus };
   if (/^the number of counters on ~$/.test(c)) return { c: 'selfCtr22', mul, plus };
   if (/^the number of times? you've cast your commander from the command zone this game$/.test(c)) return { c: 'cmdCast22', mul, plus };
+  // Ondata 23: altri conteggi.
+  if (/^the number of different powers among creatures you control$/.test(c)) return { c: 'pows23', mul, plus };
+  if (/^the number of different mana values among (?:nonland )?permanents you control$/.test(c)) return { c: 'mvs23', mul, plus };
+  if (/^the number of poison counters (?:your opponents have|each opponent has|all opponents have)$/.test(c)) return { c: 'poisO23', mul, plus };
+  if (/^the number of card types among (?:spells|cards) you've cast this turn$/.test(c)) return { c: 'ctypes23', mul, plus };
+  if (/^the number of (?:other )?instant and(?:\/or)? sorcery spells you've cast this turn$/.test(c)) return { c: `isCast23|${/other/.test(c) ? 1 : 0}`, mul, plus };
+  if (/^the number of times you've cast a commander from the command zone this game$/.test(c)) return { c: 'cmdCast22', mul, plus };
   if (/^the number of card types among cards in your graveyard$/.test(c)) return { c: 'gyTypes22', mul, plus };
   if (/^the number of cards you've drawn this turn$/.test(c)) return { c: 'drawn22', mul, plus };
   // Ondata 23: altri conteggi.
