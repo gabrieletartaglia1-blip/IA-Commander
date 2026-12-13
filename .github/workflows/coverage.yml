@@ -32,6 +32,7 @@ jobs:
         run: |
           node packages/engine/scripts/startup.ts "$RUNNER_TEMP/cards.json" --engine base/packages/engine/src/index.ts
           node packages/engine/scripts/startup.ts "$RUNNER_TEMP/cards.json"
+          node packages/engine/scripts/startup.ts "$RUNNER_TEMP/cards.json" --slowest 60
       - name: Copertura su main
         run: node packages/engine/scripts/coverage.ts "$RUNNER_TEMP/cards.json" --engine base/packages/engine/src/index.ts --json "$RUNNER_TEMP/base.json" --lines 0
       - name: Copertura sul branch

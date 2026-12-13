@@ -18,6 +18,23 @@ async function main() {
   const enginePath = arg('engine');
   const mod = enginePath ? await import(pathToFileURL(resolve(enginePath)).href) : await import('../src/index.ts');
   const label = enginePath ? '(base)' : '(branch)';
+  const slow = Number(arg('slowest') ?? 0);
+  if (slow) {
+    // Le carte più lente da leggere: ognuna su una copia nuova, per non usare la cache.
+    const times: [number, string][] = [];
+    const t0 = performance.now();
+    for (const c of index.db.cards) {
+      const t = performance.now();
+      mod.isPlayable(structuredClone(c));
+      times.push([performance.now() - t, c.name]);
+    }
+    times.sort((a, b) => b[0] - a[0]);
+    console.log(`=== LETTURA ${label}: ${Math.round(performance.now() - t0)} ms per ${times.length} carte`);
+    for (const [t, n] of times.slice(0, slow)) console.log(`LENTA ${label}\t${Math.round(t)} ms\t${n}`);
+    const buckets = [1, 10, 100, 1000];
+    for (const b of buckets) console.log(`>= ${b} ms: ${times.filter((x) => x[0] >= b).length} carte, ${Math.round(times.filter((x) => x[0] >= b).reduce((a, x) => a + x[0], 0))} ms`);
+    return;
+  }
   for (const seed of [1001, 2002, 3003]) {
     const t0 = performance.now();
     const setups = [0, 1, 2, 3].map((i) => ({ ...mod.randomDeck(index, seed + i * 7919, i ? `IA ${i}` : 'Tu'), isHuman: i === 0 }));
