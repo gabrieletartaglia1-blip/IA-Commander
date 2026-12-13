@@ -951,8 +951,9 @@ function evalCount(state: GameState, player: PlayerId, c: string): number {
     const me = SRC17 ? findPerm(state, SRC17.id) : undefined;
     const lki = SRC17 ? LKI18.get(SRC17.id) : undefined;
     const mineCr = () => state.battlefield.filter((x) => x.controller === player && isCreature(x.obj));
-    const n = d.c.startsWith('dev20|') ? d.c.slice(6).split(',').reduce((t: number, k: string) => t + devotionTo(state, player, k), 0) : d.c.startsWith('atk20|') ? state.battlefield.filter((x) => isCreature(x.obj) && castSpec16(x.obj, d.c.slice(6))).length : d.c === 'gtgh20' ? Math.max(0, ...mineCr().map(toughness)) : d.c === 'tpow20' ? mineCr().reduce((t, x) => t + Math.max(0, power(x)), 0) : d.c === 'ttgh20' ? mineCr().reduce((t, x) => t + Math.max(0, toughness(x)), 0) : d.c === 'dnl20' ? new Set(state.battlefield.filter((x) => x.controller === player && isLand(x.obj)).map((x) => x.obj.card.name)).size : d.c.startsWith('mv20|') ? mv20(state, player, d.c.slice(5)) : d.c === 'died20' ? (st11(state).diedTurn16 === state.turn ? Number(st11(state).diedN20 ?? 0) : 0) : d.c === 'gpow20' ? Math.max(0, ...state.battlefield.filter((x) => x.controller === player && isCreature(x.obj)).map(power)) : d.c === 'selfPow19' ? (me ? power(me) : lki?.p ?? 0) : d.c === 'selfTgh19' ? (me ? toughness(me) : lki?.t ?? 0) : d.c === 'life19' ? Math.max(0, p.life) : d.c === 'hands19' ? state.players.reduce((t, q) => t + q.hand.length, 0) : /^(?:lostY22|lostO22|tapped22|named22a|named22y|blk22|blk22b|kicks22|nply22|start22|gmv22|selfCtr22|cmdCast22|gyTypes22|drawn22|gtghO22|gpowO22|revMv23)$/.test(d.c) ? count22(state, player, d.c, me) : d.c.startsWith('obj21|') || d.c.startsWith('sac21|') || /^(?:gain21|dom21|party21|cols21|desc21)$/.test(d.c) ? count21(state, player, d.c) : evalCount17(state, player, d.c);
-    return Math.max(0, d.plus + d.mul * n);
+    const n = d.c.startsWith('dev20|') ? d.c.slice(6).split(',').reduce((t: number, k: string) => t + devotionTo(state, player, k), 0) : d.c.startsWith('atk20|') ? state.battlefield.filter((x) => isCreature(x.obj) && castSpec16(x.obj, d.c.slice(6))).length : d.c === 'gtgh20' ? Math.max(0, ...mineCr().map(toughness)) : d.c === 'tpow20' ? mineCr().reduce((t, x) => t + Math.max(0, power(x)), 0) : d.c === 'ttgh20' ? mineCr().reduce((t, x) => t + Math.max(0, toughness(x)), 0) : d.c === 'dnl20' ? new Set(state.battlefield.filter((x) => x.controller === player && isLand(x.obj)).map((x) => x.obj.card.name)).size : d.c.startsWith('mv20|') ? mv20(state, player, d.c.slice(5)) : d.c === 'died20' ? (st11(state).diedTurn16 === state.turn ? Number(st11(state).diedN20 ?? 0) : 0) : d.c === 'gpow20' ? Math.max(0, ...state.battlefield.filter((x) => x.controller === player && isCreature(x.obj)).map(power)) : d.c === 'selfPow19' ? (me ? power(me) : lki?.p ?? 0) : d.c === 'selfTgh19' ? (me ? toughness(me) : lki?.t ?? 0) : d.c === 'life19' ? Math.max(0, p.life) : d.c === 'hands19' ? state.players.reduce((t, q) => t + q.hand.length, 0) : /^(?:lostY22|lostO22|tapped22|named22a|named22y|blk22|blk22b|kicks22|nply22|start22|gmv22|selfCtr22|cmdCast22|gyTypes22|drawn22|gtghO22|gpowO22|revMv23|scN23|spentSelf23|casts23|lib23|atkYou23|atkPl23)$/.test(d.c) ? count22(state, player, d.c, me) : d.c.startsWith('obj21|') || d.c.startsWith('sac21|') || /^(?:gain21|dom21|party21|cols21|desc21)$/.test(d.c) ? count21(state, player, d.c) : evalCount17(state, player, d.c);
+    const v = d.plus + d.mul * n;
+    return Math.max(0, (d as { r?: string }).r === 'u' ? Math.ceil(v) : Math.floor(v));
   }
   m = /^(?:the number of )?(?:(green|white|blue|black|red) )?(\w+?)s? you control$/.exec(c);
   if (!m) return 0;
@@ -18063,6 +18064,8 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       if (d < 0) lifeLost(state, player);
       return true;
     }
+    case 'snap23': bag(source).snap23 = snap23(state); delete bag(source).did22; return true;
+    case 'snapDid23': if (bag(source).snap23 !== snap23(state)) bag(source).did22 = 1; return true;
     case 'clrDid22': delete bag(source).did22; return true;
     case 'did22': bag(source).did22 = 1; return true;
     case 'ifDid22': { if (!bag(source).did22) SKIP19 = Number(e.n ?? 0); delete bag(source).did22; return true; }
@@ -18429,6 +18432,12 @@ function blkSubj22(state: GameState, source: CardObject, item?: StackItem): numb
   return source.id;
 }
 let REVMV23 = 0;
+/** Ondata 23: un'impronta della partita per capire se un'azione obbligatoria ha fatto qualcosa ("If you do"). */
+function snap23(state: GameState): string {
+  const bf = state.battlefield.map((x) => `${x.obj.id}:${x.tapped ? 1 : 0}:${x.counters ?? 0}:${JSON.stringify(x.named ?? {})}:${x.obj.charge ?? 0}:${x.controller}:${x.attachedTo ?? ''}`).join(',');
+  const pl = state.players.map((q) => `${q.hand.length}/${q.graveyard.length}/${q.exile.length}/${q.library.length}/${q.life}/${q.poison}/${q.energy ?? 0}`).join(';');
+  return `${bf}|${pl}`;
+}
 function count22(state: GameState, player: PlayerId, c: string, me: Permanent | undefined): number {
   if (c === 'blk22' || c === 'blk22b') { const sid = blkSubj22(state, SRC17 ?? ({ id: -1 } as CardObject), ITEM21); const k = state.blocks.filter((b) => b.attacker === sid).length; return c === 'blk22' ? k : Math.max(0, k - 1); }
   const p = state.players[player];
@@ -18448,6 +18457,12 @@ function count22(state: GameState, player: PlayerId, c: string, me: Permanent | 
   if (c === 'cmdCast22') return Object.values(p.commanderCasts).reduce((t: number, n) => t + n, 0);
   if (c === 'gyTypes22') return new Set(p.graveyard.flatMap((o) => ['Artifact', 'Battle', 'Creature', 'Enchantment', 'Instant', 'Kindred', 'Land', 'Planeswalker', 'Sorcery'].filter((t) => isType(o, t)))).size;
   if (c === 'revMv23') return REVMV23;
+  if (c === 'scN23') return new Set(String(SRC17?.x11?.sc23 ?? '').split('').filter((k) => 'WUBRG'.includes(k))).size;
+  if (c === 'spentSelf23') return Number(SRC17?.x11?.spent21 ?? 0);
+  if (c === 'casts23') return state.castsThisTurn?.[player] ?? 0;
+  if (c === 'lib23') return p.library.length;
+  if (c === 'atkYou23') return state.attacks.filter((a) => a.defender === player).length;
+  if (c === 'atkPl23') return new Set(state.attacks.map((a) => a.defender).filter((d) => typeof d === 'number')).size;
   if (c === 'drawn22') { const w = w9st(state); return w.drawsTurn === state.turn ? w.draws?.[player] ?? 0 : 0; }
   return 0;
 }

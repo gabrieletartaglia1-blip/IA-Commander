@@ -2124,6 +2124,7 @@ function parseEffects0(text: string): Effect[] | undefined {
         continue;
       }
     }
+    const prevGrp23 = grpStart22;
     grpStart22 = out.length;
     const ido = /^If you do, (.+?)\.?$/.exec(s);
     // Ondata 22: "Sacrifice ~. If you do, X" (X solo se ~ era ancora in campo).
@@ -2155,6 +2156,17 @@ function parseEffects0(text: string): Effect[] | undefined {
       }
       if (y && out.some(effectNeedsTarget) && !(last.kind === 'c9' && last.id === 'may')) {
         out.push(...y);
+        prevS = s;
+        continue;
+      }
+    }
+    // Ondata 23: "X. If you do, Y" con X obbligatoria che può non riuscire ("Remove a counter from ~", "Exile a creature card from your graveyard"):
+    // Y solo se X ha cambiato qualcosa nella partita.
+    if (ido && !/^You may /.test(prevS) && prevS && out.length > prevGrp23 && !/^If /.test(prevS)) {
+      const y = parseEffectSentence(cap(ido[1])) ?? parseEffects(`${cap(ido[1])}.`);
+      if (y?.length) {
+        out.splice(prevGrp23, 0, C9('snap23'));
+        out.push(C9('snapDid23'), C9('ifDid22', { n: y.length }), ...y);
         prevS = s;
         continue;
       }
@@ -2753,7 +2765,7 @@ export function scriptFor(card: Card): CardScript {
     if ((sm = /^Kicker ((?:\{(?:\d+|[WUBRGC]|[WUBRG]\/P|2\/[WUBRG]|[WUBRG]\/[WUBRG])\})+)$/.exec(l0))) { script.kicker = sm[1]; return; }
     if (l0 === 'Convoke') { script.convoke = true; return; }
     if (l0 === 'Affinity for artifacts') { script.affinityArtifacts = true; return; }
-    if ((sm = /^Affinity for ([a-zA-Z ]+)$/.exec(l0)) && spec16Ok(sm[1].replace(/s$/, '').replace(/ies$/, 'y'))) { script.affin21 = sm[1].replace(/ies$/, 'y').replace(/s$/, ''); return; }
+    if ((sm = /^Affinity for ([a-zA-Z ]+)$/.exec(l0)) && spec16Ok(sm[1].replace(/s$/, '').replace(/(?<!Zomb|Faer|Pix)ies$/, 'y'))) { script.affin21 = sm[1].replace(/(?<!Zomb|Faer|Pix)ies$/, 'y').replace(/s$/, ''); return; }
     if (/^As an additional cost to cast ~, sacrifice a creature$/.test(l0)) { script.sacrificeCreature = true; return; }
     if ((sm = /^If ~ was kicked, (?:instead )?(.+?)( instead)?$/.exec(l0)) && isSpell) {
       if (/^If ~ was kicked, instead /.test(l0)) sm[2] = ' instead';
@@ -5716,6 +5728,10 @@ export function parseEffect16(s0: string): Effect[] | undefined {
 /** Parola al singolare (creatures → creature, Elves → Elf). */
 function sing17(w: string): string {
   if (/^(Elves|Dwarves|Wolves)$/.test(w)) return w.replace(/ves$/, 'f');
+  // Ondata 23: Zombies → Zombie (non "Zomby"), Sphinxes → Sphinx.
+  if (/^(Zombies|Faeries|Pixies|Brownies|Kelpies|Yetis)$/.test(w)) return w.replace(/s$/, '');
+  if (/^[A-Z]\w*(x|ch|sh)es$/.test(w)) return w.replace(/es$/, '');
+  if (w === 'Cyclopes') return 'Cyclops';
   if (/ies$/.test(w) && w.length > 4) return w.replace(/ies$/, 'y');
   if (/(ss|us)$/.test(w)) return w;
   return w.replace(/s$/, '');
@@ -6450,7 +6466,7 @@ function cond22(c: string): string | undefined {
     }
     if (/^you (?:didn't|did not) attack(?: with a creature| with any creatures)? this turn$/.test(c)) return 'not22:raid18';
     if ((m = /^you (?:don't|do not) control (.+)$/.exec(c))) { const k = cond18(`you control ${m[1]}`); return k && !k.includes('¦') ? `not22:${k}` : undefined; }
-    if ((m = /^you control no (.+)$/.exec(c))) { const k = cond18(`you control an ${m[1].replace(/ies$/, 'y').replace(/(?<!s)s$/, '')}`) ?? cond18(`you control a ${m[1].replace(/ies$/, 'y').replace(/(?<!s)s$/, '')}`); return k && !k.includes('¦') ? `not22:${k}` : undefined; }
+    if ((m = /^you control no (.+)$/.exec(c))) { const k = cond18(`you control an ${m[1].replace(/(?<!Zomb|Faer|Pix)ies$/, 'y').replace(/(?<!s)s$/, '')}`) ?? cond18(`you control a ${m[1].replace(/(?<!Zomb|Faer|Pix)ies$/, 'y').replace(/(?<!s)s$/, '')}`); return k && !k.includes('¦') ? `not22:${k}` : undefined; }
     if ((m = /^(?:~|it) (?:isn't|is not) (.+)$/.exec(c))) { const k = cond18(`~ is ${m[1]}`); return k && !k.includes('¦') ? `not22:${k}` : undefined; }
     if ((m = /^(.+?) (or|and) (.+)$/.exec(c))) {
       const x = cond18(m[1]);
@@ -6591,6 +6607,15 @@ export function cnt19(c0: string): { c: string; mul: number; plus: number } | un
   if (/^the number of times? you've cast your commander from the command zone this game$/.test(c)) return { c: 'cmdCast22', mul, plus };
   if (/^the number of card types among cards in your graveyard$/.test(c)) return { c: 'gyTypes22', mul, plus };
   if (/^the number of cards you've drawn this turn$/.test(c)) return { c: 'drawn22', mul, plus };
+  // Ondata 23: altri conteggi.
+  if ((m = /^(.+?) minus (\d+|one|two|three|four|five)$/.exec(c)) && !/ minus /.test(m[1])) { const k = cnt19(m[1]); const d = /^\d/.test(m[2]) ? Number(m[2]) : ['', 'one', 'two', 'three', 'four', 'five'].indexOf(m[2]); return k ? { c: k.c, mul: k.mul * mul, plus: (k.plus - d) * mul + plus } : undefined; }
+  if ((m = /^half (.+?), rounded (down|up)$/.exec(c))) { const k = cnt19(m[1]); return k && mul === 1 && plus === 0 ? { c: k.c, mul: k.mul / 2, plus: k.plus / 2, ...(m[2] === 'up' && { r: 'u' }) } as { c: string; mul: number; plus: number } : undefined; }
+  if (/^the number of colors of mana spent to cast (?:~|it|this spell)$/.test(c)) return { c: 'scN23', mul, plus };
+  if (/^the (?:amount|total amount) of mana spent to cast (?:~|it|this spell)$/.test(c)) return { c: 'spentSelf23', mul, plus };
+  if (/^the number of (?:other )?spells you've cast this turn$/.test(c)) return { c: 'casts23', mul, plus: /other/.test(c) ? plus - mul : plus };
+  if (/^the number of cards in your library$/.test(c)) return { c: 'lib23', mul, plus };
+  if (/^the number of creatures attacking you$/.test(c)) return { c: 'atkYou23', mul, plus };
+  if (/^the number of (?:players|opponents) being attacked$/.test(c)) return { c: 'atkPl23', mul, plus };
   if (/^the amount of mana spent to cast (?:that spell|it)$/.test(c)) return { c: 'obj21|spent', mul, plus };
   if (c === 'the number of times you descended this turn') return { c: 'desc21', mul, plus };
   if ((m = /^(?:its|that creature's|that permanent's|that card's|the exiled card's|that spell's|the revealed card's|the returned creature's|the destroyed creature's|that artifact's) (power|toughness|mana value)$/.exec(c))) return { c: `obj21|${m[1] === 'power' ? 'pow' : m[1] === 'toughness' ? 'tgh' : 'mv'}`, mul, plus };
