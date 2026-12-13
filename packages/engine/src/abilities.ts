@@ -7559,6 +7559,12 @@ function parse19b(s: string): Effect[] | undefined {
     if ((m[2] === 'X' || m[2] === 'a number of') !== !!cs || (cs && !c)) return undefined;
     return [C9('revDisc23', { target: m[1] as 'player', n: c ? 1 : m[2] === 'X' ? X_N : num(m[2]), ...(c && { count: `c19:${JSON.stringify(c)}` }) })];
   }
+  // Ondata 23: "Choose target creature you control and target creature you don't control. <bonus>. Then those creatures fight each other."
+  if ((m = /^Choose target creature you control and target creature you don't control\. (.+)\. Then (?:those|the chosen) creatures fight each other$/.exec(s))) {
+    const mid = m[1].replace(/\b(?:[Tt]he (?:chosen )?creature you control)\b/g, (x) => (x[0] === 'T' ? 'That creature' : 'that creature')).replace(/ on it\b/g, ' on that creature').replace(/ if it's an? /, " if that creature is a ");
+    const e = parseEffects(`${mid}.`);
+    if (e && !e.some((x) => effectNeedsTarget(x))) return [{ kind: 'pump', power: 0, toughness: 0, keywords: [], target: 'creature you control' }, ...e, { kind: 'fight', target: "creature you don't control" }];
+  }
   // Ondata 22: punitori generici ("~ deals 5 damage to target opponent unless that player sacrifices a creature of their choice").
   if ((m = /^(.+?) unless (they|that player|the player|its controller|that creature's controller|that permanent's controller|any player|a player) (?:pays? \{(\d+)\}|pays? (\d+) life|discards? (a|two) cards?|sacrifices? (?:a|an) (.+?)(?: of their choice)?|ha(?:s|ve) ~ deal (\d+) damage to (?:them|him or her))$/.exec(s)) && !/\bunless\b/.test(m[1]) && !/^Counter /.test(m[1])) {
     const inner = parseEffectSentence(m[1].charAt(0).toUpperCase() + m[1].slice(1));
