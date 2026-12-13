@@ -378,6 +378,7 @@ export function nm(state: GameState, o: CardObject): string {
 function sacrifice(state: GameState, perm: Permanent) {
   const ctl = perm.controller;
   st11(state).lastSacMv = cmcOf(perm.obj);
+  { const k = `sacL23:${ctl}`; const pv = st11(state)[k] as { t: number; o: CardObject[] } | undefined; st11(state)[k] = { t: state.turn, o: [...(pv?.t === state.turn ? pv.o : []), { id: perm.obj.id, card: perm.obj.card, owner: perm.obj.owner, isCommander: false } as CardObject] }; }
   removePermanent(state, perm, 'graveyard');
   if (!perm.obj.token) fireTriggers(state, 'sacSelf21', [{ obj: perm.obj, controller: ctl }]);
   fireWatchers(state, 'sacrifice', { obj: perm.obj, controller: ctl });
@@ -14957,6 +14958,15 @@ function gate18(state: GameState, player: PlayerId, g: string, perm?: { obj: Car
     case 'fullParty22': return partySize14(state, player) >= 4;
     case 'nlEnt23': { const b = state.players[player].x11?.nlE23 as { t: number; n: number } | undefined; return !!b && b.t === state.turn && b.n >= Number(a); }
     case 'gyL23': return state.players[player].x11?.gyL23 === state.turn;
+    case 'mostCol23': { const cnt = (c: string) => state.battlefield.filter((x) => colorsOf(x.obj).includes(c as Color)).length; const mine = cnt(a); return ['W', 'U', 'B', 'R', 'G'].every((c) => cnt(c) <= mine); }
+    case 'noDmgYet23': return !perm?.obj.x11?.dmg22;
+    case 'hostCr23': { const h = perm ? findPerm(state, perm.obj.id) : undefined; const x = h?.attachedTo !== undefined ? findPerm(state, h.attachedTo) : undefined; return !!x && isCreature(x.obj); }
+    case 'gy0_23': return state.players[player].graveyard.length === 0;
+    case 'hasKw23': { const x = perm ? findPerm(state, perm.obj.id) : undefined; return !!x && hasKw(x.obj, a as Keyword); }
+    case 'anyCol23': return state.battlefield.some((x) => colorsOf(x.obj).includes(a as Color));
+    case 'ncN23': return turnN11(st11(state).ncCast?.[player], state) >= Number(a);
+    case 'libLe23': return state.players.some((q) => !q.lost && q.library.length <= Number(a));
+    case 'sacT23': { const v = st11(state)[`sacL23:${player}`] as { t: number; o: CardObject[] } | undefined; return v?.t === state.turn && v.o.filter((o) => castSpec16(o, g.split(':').slice(2).join(':') || 'permanent')).length >= Number(a); }
     case 'ctrN23': { const x = perm ? findPerm(state, perm.obj.id) : undefined; const k = g.split(':').slice(2).join(':'); return !!x && (k === 'charge' ? (x.obj.charge ?? 0) : k === '+1/+1' ? Math.max(0, x.counters ?? 0) : Number(x.named?.[k] ?? 0)) >= Number(a); }
     case 'anyHand0_23': return state.players.some((q) => !q.lost && q.hand.length === 0);
     case 'oppLifeLe23': return opponents(state, player).some((q) => !q.lost && q.life <= Number(a));

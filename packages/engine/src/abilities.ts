@@ -6319,6 +6319,19 @@ function cond22(c: string): string | undefined {
     // Ondata 23: condizioni con conteggi di questo turno.
     { const ne = /^(\w+) or more nonland permanents entered the battlefield under your control this turn$/.exec(c); if (ne && n18(ne[1])) return `nlEnt23:${n18(ne[1])}`; }
     if (/^a card left your graveyard this turn$/.test(c)) return 'gyL23';
+    { const mc = /^(white|blue|black|red|green) is the most common color among all permanents or is tied for most common$/.exec(c); if (mc) return `mostCol23:${COLOR_OF[mc[1]]}`; }
+    if (/^~ hasn't dealt damage yet$/.test(c)) return 'noDmgYet23';
+    if (/^enchanted (?:permanent|artifact|land|enchantment) is a creature$/.test(c)) return 'hostCr23';
+    if (/^enchanted (?:permanent|artifact|land|enchantment) (?:isn't|is not) a creature$/.test(c)) return 'not22:hostCr23';
+    if (/^there are no cards in your graveyard$/.test(c)) return 'gy0_23';
+    { const hk = /^~ has ([a-z ]+)$/.exec(c); if (hk && (KNOWN_KEYWORDS as readonly string[]).includes(hk[1])) return `hasKw23:${hk[1]}`; }
+    if (/^your life total is greater than your starting life total$/.test(c)) return 'lifeGe18:41';
+    if (/^your life total is (?:greater than or equal to|at least) your starting life total$/.test(c)) return 'lifeGe18:40';
+    { const ac = /^any player controls an? (white|blue|black|red|green) permanent$/.exec(c); if (ac) return `anyCol23:${COLOR_OF[ac[1]]}`; }
+    { const nc = /^you've cast (\w+) or more noncreature spells this turn$/.exec(c); if (nc && n18(nc[1])) return `ncN23:${n18(nc[1])}`; }
+    { const ll = /^a library has (\w+) or fewer cards in it$/.exec(c); if (ll) return `libLe23:${({ twenty: 20, ten: 10, five: 5 } as Record<string, number>)[ll[1]] ?? Number(ll[1])}`; }
+    { const st = /^you(?:'ve)? sacrificed (an|a|two|three|four|five)(?: or more)?\b ?(.*?) this turn$/.exec(c); if (st) { const sp = st[2] ? (sing23(st[2]) ?? st[2]) : 'permanent'; if (spec16Ok(sp)) return `sacT23:${n18(st[1] === 'a' || st[1] === 'an' ? 'one' : st[1])}:${sp}`; } }
+    { const no = /^no opponent controls (.+)$/.exec(c); if (no) { const k = cond18(`an opponent controls ${no[1]}`); if (k && !k.includes('¦')) return `not22:${k}`; } }
     if (/^~ has no \+1\/\+1 counters on it$/.test(c)) return 'not22:hasCtr22:+1/+1';
     if (/^~ has no (\w+) counters on it$/.test(c)) { const k = /^~ has no (\w+) counters on it$/.exec(c)![1]; return `not22:hasCtr22:${k}`; }
     { const tc = /^~ has (twenty|fifteen|twelve|eleven|ten|\d+) or more (\w+) counters on it$/.exec(c); if (tc) return `ctrN23:${({ twenty: 20, fifteen: 15, twelve: 12, eleven: 11, ten: 10 } as Record<string, number>)[tc[1]] ?? Number(tc[1])}:${tc[2]}`; }
