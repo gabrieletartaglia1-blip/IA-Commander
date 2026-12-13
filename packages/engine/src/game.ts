@@ -300,6 +300,7 @@ function startTurn(state: GameState, player: PlayerId, draw = true) {
   for (const ph of (state.phased ?? []).filter((x) => x.controller === player && x.x11?.phasedTurn !== state.turn)) {
     state.battlefield.push(ph);
     log(state, `${nm(state, ph.obj)} torna in fase.`, player);
+    fireTriggers(state, 'phaseIn23', [ph]);
   }
   state.phased = (state.phased ?? []).filter((x) => x.controller !== player || x.x11?.phasedTurn === state.turn);
   fireTriggers(state, 'enchantedUpkeep', state.battlefield.filter((x) => x.enchantedPlayer === player));
@@ -2386,6 +2387,7 @@ export function perform(state: GameState, player: PlayerId, action: Action): voi
       p.exile.push(obj);
       (state.plotted ??= []).push({ player, obj: obj.id, turn: state.turn });
       log(state, `${p.name} complotta ${obj.card.name}: potrà lanciarla gratis da un prossimo turno.`, player);
+      for (const t of scriptFor(obj.card).triggers) if (t.event === 'plotted23') pushStack(state, { id: state.nextId++, kind: 'trigger', source: obj, controller: player, effects: t.effects, text: t.text, ...(!t.supported && { unsupported: true }) });
       return;
     }
     case 'graveReturn': {

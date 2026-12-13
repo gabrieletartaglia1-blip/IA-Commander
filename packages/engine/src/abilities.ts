@@ -616,7 +616,7 @@ export type TriggerEvent =
   /** Ondata 17: per ogni creatura che blocca o da cui è bloccata (soggetto = l'altra creatura). */
   | 'blockedBy17' | 'blocksCr17' | 'unatt22' | 'att22' | 'auraAtt22' | 'dmgCreature17' | 'scry17' | 'surveil17'
   /** Ondata 18. */
-  | 'tempt21' | 'unblkYou23' | 'anyAttack21' | 'atkEach22' | 'prolif22' | 'roll22' | 'crDealt22' | 'enchDmgP22' | 'ctrOn21' | 'gyEnter21' | 'oppDisc21' | 'selfDisc21' | 'enchBlocked21' | 'evolves21' | 'energy21'
+  | 'tempt21' | 'unblkYou23' | 'plotted23' | 'phaseIn23' | 'anyAttack21' | 'atkEach22' | 'prolif22' | 'roll22' | 'crDealt22' | 'enchDmgP22' | 'ctrOn21' | 'gyEnter21' | 'oppDisc21' | 'selfDisc21' | 'enchBlocked21' | 'evolves21' | 'energy21'
   | 'crime18' | 'graveLeave18' | 'eachEnd18' | 'oppEnd18' | 'targeted18' | 'attacksYou18' | 'yourBlocked18' | 'unblocked18' | 'dungeonDone18' | 'dmgAnyCr18' | 'enchDealt18' | 'dmgPw18' | 'explores18' | 'anyBlocks18' | 'enchBlocks18' | 'anyFaceUp18';
 
 /** Per gli eventi su altri oggetti: di chi devono essere e se contano anche questo permanente. */
@@ -2565,6 +2565,8 @@ export function scriptFor(card: Card): CardScript {
     { const dy = /^During your turn, (?!you may|prevent|spells|as long as|if )([^"]+)$/.exec(l); if (dy && !lineOk20(card, l)) return [`As long as it's your turn, ${dy[1]}`]; }
     // Ondata 23: "~ can't be blocked if C" / "~ can't attack [or block] unless C" = "As long as [not] C, …".
     { const cb = /^(~ can't be blocked|~ has [a-z ]+|~ gets [+-]\d+\/[+-]\d+) if ([^,"]+?)\.?$/.exec(l); if (cb && !lineOk20(card, l) && cond18(cb[2])) { const l2 = `As long as ${cb[2]}, ${cb[1]}.`; if (lineOk20(card, l2)) return [l2]; } }
+    // Ondata 23: "a creature you control that's <aggettivi> <verbo>" = "a <aggettivi> creature you control <verbo>".
+    { const tq = /^((?:Whenever|When) )an? (creature|permanent|artifact|nontoken creature) (you control|an opponent controls) that's ((?:[a-z-]+)(?: or [a-z-]+)?) ([^,"]+, .+)$/.exec(l); if (tq && !lineOk20(card, l)) { const l2 = `${tq[1]}${/^[aeiou]/.test(tq[4]) ? 'an' : 'a'} ${tq[4]} ${tq[2]} ${tq[3]} ${tq[5]}`; if (lineOk20(card, l2)) return [l2]; } }
     // Ondata 23: "All Xs get +N/+N and are goaded" = due righe.
     { const ag = /^(All [^,"]+?) get ([+-]\d+\/[+-]\d+) and are goaded\.?$/.exec(l); if (ag && !lineOk20(card, l)) { const ls = [`${ag[1]} get ${ag[2]}.`, `${ag[1]} are goaded.`]; if (ls.every((x) => lineOk20(card, x))) return ls; } }
     { const cu = /^(~ can't (?:attack|block|attack or block)) unless ([^,"]+?)\.?$/.exec(l); if (cu && !lineOk20(card, l) && cond18(cu[2])) { const l2 = `As long as NOT⟨${cu[2]}⟩, ${cu[1]}.`; if (lineOk20(card, l2)) return [l2]; } }
@@ -5536,6 +5538,8 @@ const HEADS16: [RegExp, (m: RegExpExecArray) => { events: TriggerEvent[]; filter
   [/^Whenever you complete a dungeon$/, () => ({ events: ['dungeonDone18'] })],
   [/^Whenever ~ attacks and isn't blocked$/, () => ({ events: ['unblocked18'] })],
   [/^Whenever one or more creatures an opponent controls attack you and aren't blocked$/, () => ({ events: ['unblkYou23'] })],
+  [/^When(?:ever)? ~ becomes plotted$/, () => ({ events: ['plotted23'] })],
+  [/^When(?:ever)? ~ phases in$/, () => ({ events: ['phaseIn23'] })],
   [/^When ~ blocks$/, () => ({ events: ['blocks15'] })],
   [/^When you cycle ~ and when ~ dies$/, () => ({ events: ['cycled16', 'dies'] })],
   [/^Whenever enchanted creature deals combat damage to a player$/, () => ({ events: ['equippedCombatDamage'] })],
