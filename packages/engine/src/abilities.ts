@@ -322,6 +322,7 @@ export interface W9Flags {
   noBlk22?: boolean;
   /** Ondata 23: il danno non porta la tua vita sotto 1. */
   life1_23?: boolean;
+  noLose23?: boolean;
   /** Ondata 22: "<Gruppo> you control have ward {N}": 'other|spec|N'. */
   wardG22?: string;
   /** Ondata 22: "Creatures enter tapped" (per tutti): la descrizione. */
@@ -2264,6 +2265,7 @@ export function scriptFor(card: Card): CardScript {
     { const ew = /^(~ enters with .+ counters? on) ~(\.?)$/.exec(l); if (ew && !lineOk20(card, l)) { const l2 = `${ew[1]} it${ew[2]}`; if (lineOk20(card, l2)) return [l2]; } }
     // Ondata 23: "... attack, they gain X" = le creature attaccanti.
     if (/^Whenever (?:one or more creatures you control|~ and at least \w+ other creatures|you) attack/.test(l) && /(?:, t|\. T)hey (?:gain|get) /.test(l) && !lineOk20(card, l)) { const l2 = l.replace(/, they (gain|get) /, ', attacking creatures you control $1 ').replace(/\. They (gain|get) /, '. Attacking creatures you control $1 '); if (lineOk20(card, l2)) return [l2]; }
+    if (/^~ can't attack or block\.?$/.test(l)) return ["~ can't attack.", "~ can't block."];
     // Ondata 23: "Whenever ~ or another X <evento>, E" = due inneschi separati.
     { const oa = /^Whenever ~ or another ([^,]+?) (leaves the battlefield|dies|enters|attacks|blocks|becomes tapped|becomes the target of [^,]+|deals combat damage to a player|is dealt damage), (.+)$/.exec(l); if (oa && !lineOk20(card, l)) { const v1 = oa[2].replace(/^(enters|attacks|blocks|dies)$/, '$1'); let l1 = `Whenever ~ ${v1}, ${oa[3]}`; if (!lineOk20(card, l1)) l1 = `When ~ ${v1}, ${oa[3]}`; const l2 = `Whenever another ${oa[1]} ${oa[2]}, ${oa[3]}`; if (lineOk20(card, l1) && lineOk20(card, l2)) return [l1, l2]; } }
     // Ondata 23: "a X is put into an opponent's graveyard from the battlefield" = "a X an opponent controls dies".
@@ -2487,6 +2489,8 @@ export function scriptFor(card: Card): CardScript {
       (st.costReduction ??= []).push({ kind: sm[1].toLowerCase() || 'spell', n: Number(sm[2]) });
       return;
     }
+    if ((sm = /^Spells you cast from your graveyard cost \{(\d+)\} less to cast$/.exec(l0))) { (st.costReduction ??= []).push({ kind: 'gy23', n: Number(sm[1]) }); return; }
+    if ((sm = /^During turns other than yours, spells you cast cost \{(\d+)\} less to cast$/.exec(l0))) { (st.costReduction ??= []).push({ kind: 'nyt23', n: Number(sm[1]) }); return; }
     // Ondata 22: riduzioni con un filtro qualsiasi ("Dinosaur spells you cast cost {1} less to cast").
     if ((sm = /^(.+?) spells you cast cost \{(\d+|X)\} less to cast(?:,? (?:for each|where X is) (.+))?$/.exec(l0)) && (sm[2] === 'X') === /, where X is/.test(l0)) {
       const cn = sm[3] ? cnt19(/where X is/.test(l0) || /^(?:the number of|twice)/.test(sm[3]) ? sm[3] : `the number of ${sm[3]}`) : undefined;
@@ -3169,6 +3173,7 @@ function handleLine9(script: CardScript, l0: string, isSpell: boolean): boolean 
   if (/^Creature spells you control can't be countered$/.test(l0)) { w9().uncounterableSpells = 'creature'; return true; }
   if (/^Creatures can't block$/.test(l0)) { w9().noBlk22 = true; return true; }
   if (/^Damage that would reduce your life total to less than 1 reduces it to 1 instead$/.test(l0)) { w9().life1_23 = true; return true; }
+  if (/^You can't lose the game(?: and your opponents can't win the game)?$/.test(l0)) { w9().noLose23 = true; return true; }
   { const et = /^(Permanents|Creatures|Nonbasic lands|Artifacts|Artifacts and creatures|Non-[A-Z][a-z]+ creatures) enter tapped$/.exec(l0); const sp = et ? single16(et[1].charAt(0).toLowerCase() + et[1].slice(1)) : undefined; if (sp) { w9().allEnterT22 = sp; return true; } }
   { const wg = /^Each (other )?(.+?) you control has ward \{(\d+)\}$/.exec(l0) ?? /^(?:(Other) )?(.+?) you control (?:have|has) ward \{(\d+)\}$/.exec(l0); const sp = wg ? (/^Each/.test(l0) ? (spec16Ok(wg[2].toLowerCase()) ? wg[2].toLowerCase() : undefined) : single16(wg[2].charAt(0).toLowerCase() + wg[2].slice(1)) ?? (/^[A-Z][a-z]+s$/.test(wg[2]) ? wg[2].slice(0, -1) : undefined)) : undefined; if (wg && sp) { w9().wardG22 = `${wg[1] ? 1 : 0}|${sp}|${wg[3]}`; return true; } }
   if (/^Creatures without flying can't attack$/.test(l0)) { w9().moat22 = true; return true; }

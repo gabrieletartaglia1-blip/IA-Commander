@@ -1015,7 +1015,7 @@ function costReduction(state: GameState, player: PlayerId, obj: CardObject): num
     if (src.controller !== player || src.obj.token) continue;
     for (const r of scriptFor(src.obj.card).statics.costReduction ?? []) {
       const k = r.kind;
-      const r9 = k.startsWith('cs22:') ? castSpec16(obj, k.slice(5)) : costReduction9(src, k, obj);
+      const r9 = k === 'gy23' ? state.players[player].graveyard.includes(obj) : k === 'nyt23' ? state.active !== player : k.startsWith('cs22:') ? castSpec16(obj, k.slice(5)) : costReduction9(src, k, obj);
       const ok =
         r9 !== undefined ? r9 : k === 'spell' ||
         (k === 'instant and sorcery' ? isType(obj, 'Instant') || isType(obj, 'Sorcery') : k === 'noncreature' ? !isCreature(obj) : k === 'legendary' ? frontTypeLine(obj.card).includes('Legendary') : ['creature', 'artifact', 'enchantment', 'instant', 'sorcery'].includes(k) ? isType(obj, k.charAt(0).toUpperCase() + k.slice(1)) : hasSubtype(obj, k.charAt(0).toUpperCase() + k.slice(1)));
@@ -5175,6 +5175,7 @@ function defeatBattle(state: GameState, perm: Permanent) {
 }
 
 function loses(state: GameState, p: PlayerState, reason: string) {
+  if (noLose23(state, p.id)) return;
   p.lost = true;
   p.lostReason = reason;
   log(state, `${p.name} perde la partita (${reason}).`, p.id);
@@ -8719,7 +8720,7 @@ function bestColor11(state: GameState, player: PlayerId): ManaSymbol {
 
 function loseGame11(state: GameState, pid: PlayerId, why: string) {
   const q = state.players[pid];
-  if (q.lost) return;
+  if (q.lost || noLose23(state, pid)) return;
   q.lost = true;
   q.lostReason = why;
   log(state, `${q.name} perde la partita (${why}).`, pid);
@@ -18312,3 +18313,8 @@ function dieT22(state: GameState, perm: Permanent) {
 
 /** Ondata 23: segnalini con nome dell'ultimo permanente uscito (per i costi "Sacrifice ~"). */
 const LASTN23 = new Map<number, Record<string, number>>();
+
+/** Ondata 23: "You can't lose the game" (Platinum Angel). */
+function noLose23(state: GameState, pid: PlayerId): boolean {
+  return state.battlefield.some((w) => w.controller === pid && !w.obj.faceDown && !!scriptFor(w.obj.card).statics.w9?.noLose23);
+}
