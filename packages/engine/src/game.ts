@@ -102,6 +102,7 @@ function toughRaw17(p: Permanent): number {
 }
 export function colorsOf(o: CardObject): Color[] {
   if (o.x11?.col20 !== undefined) return String(o.x11.col20).split('').filter(Boolean) as Color[];
+  if (!o.token && scriptFor(o.card).allCol23) return ['W', 'U', 'B', 'R', 'G'];
   const a = o.x11?.anim17 as Anim17 | undefined;
   if (a?.c.length) return a.c as Color[];
   return o.token ? o.token.colors : o.card.colors;

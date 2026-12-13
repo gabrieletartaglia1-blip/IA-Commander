@@ -792,6 +792,8 @@ export interface CardScript {
   noUntapCtr21?: string;
   /** Ondata 21: "Activated abilities of artifacts can't be activated" (spec, solo avversari, anche mana). */
   noAct21?: { spec: string; opp?: boolean; mana: boolean };
+  /** Ondata 23: "~ is all colors". */
+  allCol23?: boolean;
   /** Ondata 23: Assedi di Tarkir ("As ~ enters, choose Khans or Dragons" + righe "• Khans — …"). */
   siege23?: string[];
   /** Ondata 21: "As ~ enters, choose a [nonland] card name". */
@@ -2694,6 +2696,7 @@ export function scriptFor(card: Card): CardScript {
     if (l0 === 'Skip your draw step') { st.skipDraw = true; return; }
     if ((sm = /^When you control no (Islands|Swamps|Forests|Mountains|Plains), sacrifice ~$/.exec(l0))) { st.sacNoLand = sm[1] === 'Plains' ? 'Plains' : sm[1].slice(0, -1); return; }
     if (l0 === 'Play with the top card of your library revealed') return;
+    if (l0 === '~ is all colors') { script.allCol23 = true; return; }
     if (/^(?:Players play with the top card of their libraries revealed|Players play with their hands revealed|Your opponents play with their hands revealed|You play with your hand revealed)$/.test(l0)) return;
     if ((sm = /^(?:Threshold — )?(?:~ gets \+(\d+)\/\+(\d+)(?: and has (.+?))?|~ has (.+?)) as long as seven or more cards are in your graveyard$/.exec(l0)) || (sm = /^(?:Threshold — )?As long as seven or more cards are in your graveyard, ~ (?:gets \+(\d+)\/\+(\d+)(?: and has (.+))?|has (.+))$/.exec(l0))) {
       const kws = sm[3] ?? sm[4] ? parseKeywordList((sm[3] ?? sm[4])!) : [];
@@ -2812,7 +2815,7 @@ export function scriptFor(card: Card): CardScript {
     if ((sm = /^Spells you cast from your graveyard cost \{(\d+)\} less to cast$/.exec(l0))) { (st.costReduction ??= []).push({ kind: 'gy23', n: Number(sm[1]) }); return; }
     if ((sm = /^During turns other than yours, spells you cast cost \{(\d+)\} less to cast$/.exec(l0))) { (st.costReduction ??= []).push({ kind: 'nyt23', n: Number(sm[1]) }); return; }
     // Ondata 22: riduzioni con un filtro qualsiasi ("Dinosaur spells you cast cost {1} less to cast").
-    if ((sm = /^(.+?) spells you cast cost \{(\d+|X)\} less to cast(?:,? (?:for each|where X is) (.+))?$/.exec(l0)) && (sm[2] === 'X') === /, where X is/.test(l0)) {
+    if ((sm = /^(.+?) spells you cast cost \{(\d+|X)\} less to cast(?:,? (?:for each|where X is) (.+))?$/.exec(l0.replace(/^([A-Z][a-z]+) spells (?:you cast )?with ([a-z ]+?) (?:you cast )?cost /, '$1 with $2 spells you cast cost '))) && (sm[2] === 'X') === /, where X is/.test(l0)) {
       const cn = sm[3] ? cnt19(/where X is/.test(l0) || /^(?:the number of|twice)/.test(sm[3]) ? sm[3] : `the number of ${sm[3]}`) : undefined;
       if (sm[3] && !cn) return;
       const sp0 = sm[1].replace(/ spells and /g, ' or ').replace(/ and /g, ' or ').replace(/, /g, ' or ');
