@@ -1223,9 +1223,17 @@ export function parseEffectSentence(sentence: string): Effect[] | undefined {
   // Ondata 17: forme equivalenti ("of their choice", "another target X" = "target another X").
   const tk = /^(.*\bCreate .+? tokens?)\. (?:It has|They have|They each have) ("[^"]+")\.?$/s.exec(sentence.trim());
   if (tk && !/ with "/.test(tk[1])) { const r2 = parseEffectSentence0(`${tk[1]} with ${tk[2]}`); if (r2) return r2; }
-  const n = sentence.replace(/ of their choice\b/g, '').replace(/ also (gains?|gets?|has|have) /, ' $1 ').replace(/\btarget ([a-z ]+?) that's (white|blue|black|red|green|multicolored|colorless)(?: or (white|blue|black|red|green))?\b/, (_x, t: string, c1: string, c2?: string) => `target ${c1}${c2 ? ` or ${c2}` : ''} ${t}`).replace(/\bup to one other target /, 'up to one target another ').replace(/\b([Aa])nother target (?!player|opponent|spell)/g, (_x, a: string) => (a === 'A' ? 'Target another ' : 'target another '));
+  const n = sentence.replace(/^Attach it to target /, 'Attach ~ to target ').replace(/\btransform it\b/g, 'transform ~').replace(/ can't be blocked this combat(\.?)$/, " can't be blocked this turn$1").replace(/ of their choice\b/g, '').replace(/ also (gains?|gets?|has|have) /, ' $1 ').replace(/\btarget ([a-z ]+?) that's (white|blue|black|red|green|multicolored|colorless)(?: or (white|blue|black|red|green))?\b/, (_x, t: string, c1: string, c2?: string) => `target ${c1}${c2 ? ` or ${c2}` : ''} ${t}`).replace(/\bup to one other target /, 'up to one target another ').replace(/\b([Aa])nother target (?!player|opponent|spell)/g, (_x, a: string) => (a === 'A' ? 'Target another ' : 'target another '));
   const r3 = n !== sentence ? parseEffectSentence0(n) : undefined;
   if (r3) return r3;
+  // Ondata 23: "that creature" = la creatura dell'innesco (o il primo bersaglio), come "target creature".
+  if ((sentence.match(/\b[Tt]hat creature\b/g) ?? []).length === 1 && !/\btarget\b|\bTarget\b/.test(sentence) && DEPTH18 < 2) {
+    DEPTH18++;
+    try {
+      const inner = parseEffectSentence(sentence.replace(/\bthat creature\b/, 'target creature').replace(/\bThat creature\b/, 'Target creature'));
+      if (inner && inner.filter(effectNeedsTarget).length === 1) return [C9('thatC23', { inner })];
+    } finally { DEPTH18--; }
+  }
   // Ondata 19: "That player <fa qualcosa>" = "Target player <…>" con il giocatore dell'innesco.
   {
     const tp = /^That player (.+?)\.?$/s.exec(sentence.trim());

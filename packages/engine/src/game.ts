@@ -16207,6 +16207,13 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       resolveEffects(state, player, source, e.inner ?? [], [{ kind: 'player', id: who }], item);
       return true;
     }
+    case 'thatC23': {
+      const t0 = item?.targets?.find((t) => t.kind === 'perm');
+      const x = subj17(state, source, item, false) ?? (t0?.kind === 'perm' ? findPerm(state, t0.id) : undefined);
+      if (!x) return true;
+      resolveEffects(state, player, source, e.inner ?? [], [{ kind: 'perm', id: x.obj.id }], item);
+      return true;
+    }
     case 'thatP19': {
       const who = item?.subjectPlayer;
       if (who === undefined || state.players[who].lost) return true;
