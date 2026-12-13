@@ -9820,7 +9820,7 @@ function equipCost11(state: GameState, perm: Permanent, ab: ActivatedAbility): s
   if (ab.less19) {
     const c = parseCost(ab.mana);
     const [k, a, b] = ab.less19.split('|');
-    const n = k === 'g19' ? (gate9Open(state, perm.controller, b, perm) ? Number(a) : 0) : Number(b) * selfEach19(state, perm.obj, a, perm.controller);
+    const n = k === 'cnt23' ? (() => { const sv = SRC17; SRC17 = perm.obj; try { return Number(a) * evalCount(state, perm.controller, ab.less19!.split('|').slice(2).join('|')); } finally { SRC17 = sv; } })() : k === 'g19' ? (gate9Open(state, perm.controller, b, perm) ? Number(a) : 0) : Number(b) * selfEach19(state, perm.obj, a, perm.controller);
     c.generic = Math.max(0, c.generic - n);
     return (c.generic ? `{${c.generic}}` : '') + c.pips.map((q) => `{${q.join('/')}}`).join('');
   }
@@ -16325,7 +16325,7 @@ function resolveOpt19(state: GameState, player: PlayerId, c: Choice & { kind: 'o
   }
   if (c.why === 'cop20') {
     const id = ids[picks[0] ?? 0];
-    if (id !== undefined) (st11(state).prev19 ??= []).push({ who: c.n ? 'you' : 'any', by: `#${id}`, kind: 'all', once20: true, turn: state.turn, ctl: player, self: src?.id ?? -1 });
+    if (id !== undefined) (st11(state).prev19 ??= []).push({ who: (c.n ?? 0) & 1 ? 'you' : 'any', by: `#${id}`, kind: 'all', once20: true, turn: state.turn, ctl: player, self: src?.id ?? -1, ...((c.n ?? 0) >= 2 ? { gl23: true } : {}) });
     return true;
   }
   if (c.why === 'tapAtk19') {
@@ -16443,7 +16443,7 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       const objs: CardObject[] = [...state.battlefield.map((x) => x.obj), ...state.stack.filter((it) => it.kind === 'spell').map((it) => it.source)].filter((o) => !d.sp || castSpec16(o, String(d.sp)));
       if (!objs.length) return true;
       const ai = objs.map((o, i) => [i, (findPerm(state, o.id)?.controller ?? state.stack.find((it) => it.source === o)?.controller) !== player ? (findPerm(state, o.id) ? power(findPerm(state, o.id)!) : 5) : -1] as const).sort((a, b) => b[1] - a[1])[0][0];
-      askOpt10(state, player, source, { why: 'cop20', options: objs.map((o) => nm(state, o)), min: 1, max: 1, ai: [ai], ids: objs.map((o) => o.id), n: d.who === 'you' ? 1 : 0 }, 'da quale fonte preveni il prossimo danno?');
+      askOpt10(state, player, source, { why: 'cop20', options: objs.map((o) => nm(state, o)), min: 1, max: 1, ai: [ai], ids: objs.map((o) => o.id), n: (d.who === 'you' ? 1 : 0) + (d.gl23 ? 2 : 0) }, 'da quale fonte preveni il prossimo danno?');
       return true;
     }
     case 'subj20': {
@@ -18409,10 +18409,12 @@ function prevent19(state: GameState, source: CardObject, target: TargetRef, n: n
       sh.n -= stop;
       n -= stop;
       log(state, `Vengono prevenuti ${stop} danni di ${nm(state, source)}.`);
+      if (sh.gl23 && stop > 0) gainLife(state, sh.ctl, stop);
       if (n <= 0) return 0;
       continue;
     }
     log(state, `Il danno di ${nm(state, source)} viene prevenuto.`);
+    if (sh.gl23 && n > 0) gainLife(state, sh.ctl, n);
     if (sh.once20) sh.n = 0;
     return 0;
   }

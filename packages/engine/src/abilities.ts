@@ -5585,6 +5585,15 @@ function tail16(script: CardScript, line: string, isSpell: boolean): boolean {
     return true;
   }
   // Ondata 19: "This ability costs {N} less to activate if …/for each …".
+  // Ondata 23: "This ability costs {X} less to activate, where X is …" e "for each …" generico (conteggio).
+  if ((m = /^(.+)\. This ability costs \{(X|\d+)\} less to activate(?:, where X is (.+)| for each (.+))$/.exec(line)) && !isSpell && (m[2] === 'X') === !!m[3]) {
+    const k = m[3] ? cnt19(m[3]) : cnt19(`the number of ${m[4].replace(/^(a|an) /, '')}`.replace(/(?<=number of )(\w+) you control$/, '$1s you control')) ?? undefined;
+    const sb = sub16(m[1], false);
+    if (k && sb && sb.activated.length === 1 && !sb.triggers.length && !sb.manaAbilities.length && !(m[4] && cond18(`you control a ${m[4]}`))) {
+      script.activated.push({ ...sb.activated[0], text: line, less19: `cnt23|${m[2] === 'X' ? 1 : m[2]}|c19:${JSON.stringify(k)}` });
+      return true;
+    }
+  }
   if ((m = /^(.+)\. This ability costs \{(\d+)\} less to activate (?:if (.+)|for each (.+))$/.exec(line)) && !isSpell) {
     const sb = sub16(m[1], false);
     let code: string | undefined;
@@ -6804,7 +6813,7 @@ export function cnt19(c0: string): { c: string; mul: number; plus: number } | un
 }
 
 /** Ondata 19: uno scudo di prevenzione ("Prevent all damage that would be dealt to you this turn by attacking creatures"). */
-export interface Prev19 { who: string; by?: string; kind: 'all' | 'combat' | 'noncombat'; n?: number; target?: string; both20?: boolean; subj20?: boolean }
+export interface Prev19 { gl23?: boolean; who: string; by?: string; kind: 'all' | 'combat' | 'noncombat'; n?: number; target?: string; both20?: boolean; subj20?: boolean }
 function who19(w: string, stat: boolean): { who: string; target?: string } | undefined {
   let m: RegExpExecArray | null;
   if (w === 'you') return { who: 'you' };
@@ -7686,6 +7695,11 @@ function parse19b(s: string): Effect[] | undefined {
   if ((m = /^Add an amount of \{([WUBRGC])\} equal to (.+)$/.exec(s))) {
     const c = cnt19(m[2]);
     if (c) return [{ kind: 'addMana', color: m[1] as ManaSymbol, n: X_N, x20: `c19:${JSON.stringify(c)}` } as unknown as Effect];
+  }
+  // Ondata 23: "<prevenzione>. You gain life equal to the damage prevented this way."
+  if ((m = /^(.+?)\. You gain life equal to the damage prevented this way$/.exec(s))) {
+    const a = parseEffects(`${m[1]}.`);
+    if (a?.length === 1 && a[0].kind === 'c9' && (a[0].id === 'prev19' || a[0].id === 'cop20')) return [{ ...a[0], s: JSON.stringify({ ...JSON.parse(String(a[0].s)), gl23: true }) }];
   }
   // Ondata 23: "Target player reveals a card at random from their hand. <effetto con il valore di mana di quella carta>".
   if ((m = /^(Target player|Target opponent|That player) reveals a card at random from their hand(?:\. |, then )(.+)$/.exec(s))) {
