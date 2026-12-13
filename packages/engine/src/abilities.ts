@@ -328,6 +328,8 @@ export interface W9Flags {
   noBlk22?: boolean;
   /** Ondata 23: creature provocate di continuo (spec|solo avversari|forza minore di ~) e provocate che non bloccano. */
   goadS23?: string;
+  noLandW23?: 'you' | 'all' | 'opp';
+  noCastW23?: string;
   othersKw23?: Keyword[];
   noWalk23?: string[];
   blkShadow23?: boolean;
@@ -2572,6 +2574,8 @@ export function scriptFor(card: Card): CardScript {
     { const dy = /^During your turn, (?!you may|prevent|spells|as long as|if )([^"]+)$/.exec(l); if (dy && !lineOk20(card, l)) return [`As long as it's your turn, ${dy[1]}`]; }
     // Ondata 23: "~ can't be blocked if C" / "~ can't attack [or block] unless C" = "As long as [not] C, …".
     { const cb = /^(~ can't be blocked|~ has [a-z ]+|~ gets [+-]\d+\/[+-]\d+) if ([^,"]+?)\.?$/.exec(l); if (cb && !lineOk20(card, l) && cond18(cb[2])) { const l2 = `As long as ${cb[2]}, ${cb[1]}.`; if (lineOk20(card, l2)) return [l2]; } }
+    // Ondata 23: "If C, ~ costs {N} less to cast" = "~ costs {N} less to cast if C".
+    { const ic = /^If ([^,"]+), ~ costs (\{\d+\}) less to cast\.?$/.exec(l); if (ic && !lineOk20(card, l)) { const l2 = `~ costs ${ic[2]} less to cast if ${ic[1]}.`; if (lineOk20(card, l2)) return [l2]; } }
     // Ondata 23: "a creature you control that's <aggettivi> <verbo>" = "a <aggettivi> creature you control <verbo>".
     { const tq = /^((?:Whenever|When) )an? (creature|permanent|artifact|nontoken creature) (you control|an opponent controls) that's ((?:[a-z-]+)(?: or [a-z-]+)?) ([^,"]+, .+)$/.exec(l); if (tq && !lineOk20(card, l)) { const l2 = `${tq[1]}${/^[aeiou]/.test(tq[4]) ? 'an' : 'a'} ${tq[4]} ${tq[2]} ${tq[3]} ${tq[5]}`; if (lineOk20(card, l2)) return [l2]; } }
     // Ondata 23: "All Xs get +N/+N and are goaded" = due righe.
@@ -3540,6 +3544,9 @@ function handleLine9(script: CardScript, l0: string, isSpell: boolean): boolean 
   if (/^Creatures with flying can block only creatures with flying$/.test(l0)) { w9().flyBlk23 = true; return true; }
   { const lw = /^Creatures with (islandwalk|swampwalk|forestwalk|mountainwalk|plainswalk) can be blocked as though they didn't have \1$/.exec(l0); if (lw) { w9().noWalk23 = [...(w9().noWalk23 ?? []), lw[1]]; return true; } }
   if (l0 === "~ can block creatures with shadow as though it had shadow") { w9().blkShadow23 = true; return true; }
+  { const nl = /^(You|Players|Your opponents) can't play lands$/.exec(l0); if (nl) { w9().noLandW23 = nl[1] === 'You' ? 'you' : nl[1] === 'Players' ? 'all' : 'opp'; return true; } }
+  { const nc = /^(?:(Creature|Noncreature|Instant|Sorcery|Artifact|Enchantment|Instant and sorcery|Planeswalker) spells can't be cast|Your opponents can't cast (creature|noncreature|instant|sorcery|artifact|enchantment|instant or sorcery) spells)$/.exec(l0);
+    if (nc) { const sp = (nc[1] ?? nc[2]).toLowerCase().replace(' and ', ' or '); if (spec16Ok(sp)) { w9().noCastW23 = `${nc[1] ? 'all' : 'opp'}|${sp}`; return true; } } }
   if (/^If you would draw a card, draw two cards instead$/.test(l0)) { w9().drawTwoAll23 = true; return true; }
   if (/^Each player may play an additional land on each of their turns$/.test(l0)) { w9().landAll23 = true; return true; }
   if (/^Goaded creatures your opponents control can't block$/.test(l0)) { w9().noBlkGoad23 = true; return true; }
@@ -7247,6 +7254,11 @@ function parse19b(s: string): Effect[] | undefined {
     return [C9('unless21', { s: k, n: Number(m[5]), m: m[1] === 'Each opponent' ? 1 : m[1] === 'That player' ? 2 : 0, ...(/^Target/.test(m[1]) && { target: m[1] === 'Target opponent' ? 'opponent' : 'player' }) })];
   }
   if ((m = /^~ deals (\d+) damage to (that player|each opponent|target opponent) unless (?:they pay|that player pays) \{(\d+)\}$/.exec(s))) return [C9('unless21', { s: `dmg:${m[1]}`, n: Number(m[3]), m: m[2] === 'each opponent' ? 1 : m[2] === 'that player' ? 2 : 0, ...(m[2] === 'target opponent' && { target: 'opponent' }) })];
+  // Ondata 23: "~ deals damage to each player/opponent equal to <numero di quel giocatore>".
+  if ((m = /^~ deals damage to (each player|each opponent) equal to (.+)$/.exec(s)) && /\b(?:they|their)\b/.test(m[2])) {
+    const inner = parseEffectSentence(`~ deals damage to target player equal to ${m[2]}`);
+    if (inner?.length === 1 && effectNeedsTarget(inner[0])) return [C9('eachP19', { s: m[1] === 'each player' ? 'all' : 'opp', inner })];
+  }
   // "Each opponent <fa qualcosa>" = per ogni avversario, "Target player <…>".
   if ((m = /^(Each opponent|Each player|Each other player) (.+)$/.exec(s)) && !/\b(?:target|that player|of them|who|each|their choice)\b/.test(m[2])) {
     const inner = parseEffectSentence(`Target player ${m[2]}`);
@@ -7793,9 +7805,11 @@ function parse19b(s: string): Effect[] | undefined {
   { const da = /^(Target player|Target opponent|Each opponent|Each player) reveals (?:their|his or her) hand and discards all (.+?) ?cards(?: with that name)?$/.exec(s);
     const sp = da ? (da[2] || 'card').replace(/ and\/or | or /g, ' or ') : '';
     if (da && (sp === 'card' || spec16Ok(sp))) return [C9('discAll23', { s: sp, m: da[1] === 'Each opponent' ? 1 : da[1] === 'Each player' ? 2 : 0, ...(da[1].startsWith('Target') && { target: da[1] === 'Target opponent' ? 'opponent' : 'player' }) })]; }
-  { const dt = /^(Destroy|Exile) all (creatures|artifacts|enchantments|lands|nonland permanents|permanents) target (opponent|player) controls$/.exec(s);
-    if (dt) return [C9('destAllT23', { s: dt[2].replace(/s$/, ''), m: dt[1] === 'Exile' ? 1 : 0, target: dt[3] as 'opponent' | 'player' })]; }
-  if (/^Double your life total$/.test(s)) return [C9('dblLife23')];
+  { const dt = /^(Destroy|Exile|Gain control of) all (creatures|artifacts|enchantments|lands|nonland permanents|permanents) target (opponent|player) controls$/.exec(s);
+    if (dt) return [C9('destAllT23', { s: dt[2].replace(/s$/, ''), m: dt[1] === 'Exile' ? 1 : dt[1] === 'Destroy' ? 0 : 2, target: dt[3] as 'opponent' | 'player' })]; }
+  if (/^Each player's life total becomes the (highest|lowest) life total among all players$/.test(s)) return [C9('lifeAll23', { m: /highest/.test(s) ? 1 : 0 })];
+  if (/^Double (?:your|target player's) life total$/.test(s)) return [C9('dblLife23', /target/.test(s) ? { target: 'player' } : {})];
+  { const ga = /^(?:You gain|Gain) control of all (creatures|artifacts|enchantments|lands|permanents|nonland permanents)(?: you don't control)?$/.exec(s); if (ga) return [C9('ctlAllP23', { s: ga[1].replace(/s$/, '') })]; }
   if (/^Each player gains control of all (?:creatures|permanents) they own$/.test(s)) return [C9('ownCtl23', { s: /creatures/.test(s) ? 'creature' : 'permanent' })];
   if (/^Remove target creature from combat$/.test(s)) return [C9('unCombat22', { m: 1, target: 'creature' })];
   if ((m = /^Remove target (attacking or blocking|attacking|blocking) creature from combat$/.exec(s))) return [C9('unCombat22', { m: 1, target: `${m[1]} creature` as PermanentFilter })];

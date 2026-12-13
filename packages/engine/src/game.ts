@@ -1910,6 +1910,7 @@ export function playableLands(state: GameState, player: PlayerId): CardObject[] 
 /** Terre giocabili in questo turno: una, più quelle aggiuntive (effetti e permanenti). */
 export function landsAllowed(state: GameState, player: PlayerId): number {
   if (st11(state)[`noLand20:${player}`] === state.turn) return 0;
+  if (w9Perms(state, undefined, (f) => !!f.noLandW23).some((w) => { const k = W9OF(w)!.noLandW23; return k === 'all' || (k === 'you') === (w.controller === player); })) return 0;
   const extra = state.battlefield.filter((x) => x.controller === player && !x.obj.token && !x.obj.faceDown).reduce((n, x) => n + (scriptFor(x.obj.card).statics.extraLand ?? 0), 0) + w9Perms(state, undefined, (f) => !!f.landAll23).length;
   return 1 + extra + (state.players[player].extraLands ?? 0);
 }
@@ -8428,13 +8429,25 @@ function resolveC11(state: GameState, player: PlayerId, source: CardObject, e: E
     case 'destAllT23': {
       if (target?.kind !== 'player') return true;
       for (const x of state.battlefield.filter((y) => y.controller === target.id && castSpec16(y.obj, String(e.s)))) {
-        if (e.m === 1) removePermanent(state, x, 'exile'); else destroy(state, x);
+        if (e.m === 2) { x.controller = player; x.enteredTurn = state.turn; log(state, `${state.players[player].name} prende il controllo di ${nm(state, x.obj)}.`, player); }
+        else if (e.m === 1) removePermanent(state, x, 'exile'); else destroy(state, x);
       }
       return true;
     }
+    case 'lifeAll23': {
+      const ps = alivePlayers(state);
+      const v = e.m === 1 ? Math.max(...ps.map((q) => q.life)) : Math.min(...ps.map((q) => q.life));
+      for (const q of ps) { if (q.life < v) gainLife(state, q.id, v - q.life); else if (q.life > v) { q.life = v; } }
+      log(state, `Ogni giocatore ora ha ${v} punti vita.`, player);
+      return true;
+    }
+    case 'ctlAllP23': {
+      for (const x of state.battlefield.filter((y) => y.controller !== player && castSpec16(y.obj, String(e.s)))) { x.controller = player; x.enteredTurn = state.turn; log(state, `${state.players[player].name} prende il controllo di ${nm(state, x.obj)}.`, player); }
+      return true;
+    }
     case 'dblLife23': {
-      const q = state.players[player];
-      if (q.life > 0) gainLife(state, player, q.life);
+      const q = state.players[e.target && target?.kind === 'player' ? target.id : player];
+      if (q.life > 0) gainLife(state, q.id, q.life);
       return true;
     }
     case 'ownCtl23': {
@@ -11899,6 +11912,7 @@ function castReq15(state: GameState, player: PlayerId, o: CardObject): boolean {
   if (co && !castOnly21(state, player, co)) return false;
   const on = o.card.faces?.[0]?.name ?? o.card.name;
   if (state.battlefield.some((w) => w.controller === player && !w.obj.faceDown && !!scriptFor(w.obj.card).noCast21 && castSpec16(o, scriptFor(w.obj.card).noCast21!))) return false;
+  if (w9Perms(state, undefined, (f) => !!f.noCastW23).some((w) => { const [k, sp] = W9OF(w)!.noCastW23!.split('|'); return (k === 'all' || (w.controller !== player)) && castSpec16(o, sp); })) return false;
   if (state.battlefield.some((w) => { const k = scriptFor(w.obj.card).noCastName21; return !!k && w.obj.x11?.name21 === on && (k === 'all' || w.controller !== player); })) return false;
   if (((st11(state).epicL23 ?? []) as { p: PlayerId }[]).some((q) => q.p === player)) return false;
   if (F15(o)?.exileGraveCreature15 && !state.players[player].graveyard.some((c) => c !== o && isCreature(c))) return false;
