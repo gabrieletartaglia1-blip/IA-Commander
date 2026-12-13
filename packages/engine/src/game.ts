@@ -16052,6 +16052,23 @@ function resolveOpt19(state: GameState, player: PlayerId, c: Choice & { kind: 'o
     if (x) ctrChoose23(state, player, src, x);
     return true;
   }
+  if (c.why === 'anyDraw23' && src) {
+    const q = state.players[player];
+    const k = String(src.x11?.ad23 ?? '');
+    let n = 0;
+    if (k.startsWith('sac:')) { for (const i of picks) { const x = findPerm(state, ids[i] ?? -1); if (x) { sacrifice(state, x); n++; } } }
+    else {
+      for (const i of picks) { const o = q.hand.find((x) => x.id === ids[i]); if (!o) continue; n++; if (k === 'disc') discardObj(state, player, o); else { q.hand.splice(q.hand.indexOf(o), 1); q.library.push(o); } }
+      if (k === 'shufAny' && n) shuffle16(state, q.library);
+    }
+    if (n) drawCards(state, player, n);
+    return true;
+  }
+  if (c.why === 'exGy23' && src) {
+    const q = state.players[player];
+    for (const i of picks) { const o = q.graveyard.find((x) => x.id === ids[i]); if (o) { q.graveyard.splice(q.graveyard.indexOf(o), 1); q.exile.push(o); log(state, `${q.name} esilia ${o.card.name} dal cimitero.`, player); } }
+    return true;
+  }
   if (c.why === 'handEx23' && src) {
     const q = state.players[player];
     for (const i of picks) { const o = q.hand.find((x) => x.id === ids[i]); if (o) { q.hand.splice(q.hand.indexOf(o), 1); q.exile.push(o); log(state, `${q.name} esilia ${o.card.name} dalla mano.`, player); } }
@@ -17767,6 +17784,40 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       }
       bag(source).sacUnl20 = d as never;
       askOpt10(state, player, source, { why: 'sacUnl20', options: [...opts, `Sacrifica ${source.card.name}`], min: 1, max: 1, ai: [0], ids: [...ids, -1] }, `${source.card.name}: paghi il costo o lo sacrifichi?`);
+      return true;
+    }
+    case 'anyDraw23': {
+      const q = state.players[player];
+      const k = String(e.s);
+      if (k === 'shufAll') {
+        const n = q.hand.length;
+        q.library.push(...q.hand.splice(0));
+        shuffle16(state, q.library);
+        log(state, `${q.name} rimescola la mano nel grimorio.`, player);
+        drawCards(state, player, n);
+        return true;
+      }
+      if (k.startsWith('sac:')) {
+        const ps = state.battlefield.filter((x) => x.controller === player && (k === 'sac:' || castSpec16(x.obj, k.slice(4))));
+        if (!ps.length) return true;
+        pickPerms11(state, player, source, 'anyDraw23', worstFirst(ps), 'quali permanenti sacrifichi? (peschi altrettante carte)', 0, ps.length, ps.filter((x) => x.obj.token || x.obj.isToken).map((x) => worstFirst(ps).indexOf(x)));
+        bag(source).ad23 = k;
+        return true;
+      }
+      if (!q.hand.length) return true;
+      const cs = [...q.hand].sort((a, b) => Number(isLand(b)) - Number(isLand(a)));
+      const lands = q.hand.filter(isLand).length;
+      bag(source).ad23 = k;
+      pickCards11(state, player, source, 'anyDraw23', cs, `quali carte ${k === 'disc' ? 'scarti' : 'rimescoli nel grimorio'}? (peschi altrettante carte)`, 0, cs.length, lands > 2 ? [...Array(lands - 2).keys()] : []);
+      return true;
+    }
+    case 'exGy23': {
+      const q = state.players[player];
+      const cs = q.graveyard.filter((o) => o !== source && (!e.s || castSpec16(o, String(e.s))));
+      const n = Math.min(e.n ?? 1, cs.length);
+      if (!n) return true;
+      const ord = [...cs].sort((a, b) => cmcOf(a) - cmcOf(b));
+      pickCards11(state, player, source, 'exGy23', ord, `quale carta del tuo cimitero esili? (${n})`, n, n, [...Array(n).keys()]);
       return true;
     }
     case 'unlY23': {

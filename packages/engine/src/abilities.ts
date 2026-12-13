@@ -7416,6 +7416,13 @@ function parse19b(s: string): Effect[] | undefined {
       return [C9('pun22', { s: cost, inner: inner!, m: m[2] === 'any player' ? 1 : m[2] === 'its controller' ? 2 : 0, ...(tg?.target && { target: tg.target }) })];
     }
   }
+  // Ondata 23: "Discard any number of cards, then draw that many cards" e simili.
+  if ((m = /^(Discard any number of cards|Sacrifice any number of (.+?)|Shuffle any number of cards from your hand into your library|Shuffle the cards from your hand into your library|Shuffle your hand into your library), then draw that many cards$/.exec(s))) {
+    const sp = m[2]?.replace(/ you control$/, '').replace(/,? and\/or /g, ' or ').replace(/, /g, ' or ').replace(/\b(artifact|enchantment|token|creature|permanent|land)s\b/g, '$1');
+    if (!sp || sp === 'permanent' || spec16Ok(sp)) return [C9('anyDraw23', { s: /^Discard/.test(m[1]) ? 'disc' : /^Sacrifice/.test(m[1]) ? `sac:${sp === 'permanent' ? '' : sp}` : /any number/.test(m[1]) ? 'shufAny' : 'shufAll' })];
+  }
+  // Ondata 23: "Exile a creature card from your graveyard" (scelta, obbligatoria se possibile).
+  if ((m = /^Exile (a|an|one|two|three|four|five) (?:(.+?) )?cards? from your graveyard$/.exec(s)) && (!m[2] || spec16Ok(m[2]))) return [C9('exGy23', { n: num(m[1]), ...(m[2] && { s: m[2] }) })];
   // Ondata 23: "X unless you <costo>" (sacrifichi due terre, paghi {E}, togli un segnalino…): paghi oppure succede X.
   if ((m = /^(.+?) unless you (.+)$/.exec(s)) && !/\bunless\b/.test(m[1])) {
     const mc = rev23(m[2]) ?? mayCost17(m[2]);
