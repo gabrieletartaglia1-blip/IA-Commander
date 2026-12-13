@@ -8325,12 +8325,19 @@ function parse19b(s: string): Effect[] | undefined {
 /** Ondata 20: la riga, da sola su una carta dello stesso tipo, è già gestita? */
 function lineOk20(card: Card, line: string): boolean {
   if (card.id.startsWith('line20:')) return true;
+  // La stessa riga della stessa carta viene provata più volte mentre la si normalizza: la risposta non cambia.
+  let memo = lineOkMemo20.get(card);
+  if (!memo) lineOkMemo20.set(card, (memo = new Map()));
+  const hit = memo.get(line);
+  if (hit !== undefined) return hit;
   const c = { ...card, id: `line20:${card.id}:${line}`, oracleText: line, faces: undefined, layout: 'normal' } as Card;
   const sv = CUR16;
   const ok = scriptFor(c).unsupported.length === 0;
   CUR16 = sv;
+  memo.set(line, ok);
   return ok;
 }
+const lineOkMemo20 = new WeakMap<Card, Map<string, boolean>>();
 
 /** Ondata 20: un gruppo di frasi riconosciuto insieme (es. "Look at the top… Put the rest…") seguito o preceduto da altre frasi. */
 function split20(sentences: string[]): Effect[] | undefined {
