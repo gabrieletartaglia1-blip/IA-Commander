@@ -465,7 +465,7 @@ export type Effect =
   | { kind: 'draw'; n: number; count?: string }
   | { kind: 'gainLife'; n: number; count?: string }
   /** Emblema: il testo tra virgolette diventa un'abilità permanente del giocatore. */
-  | { kind: 'emblem'; text: string; who: 'you' | 'opponent' }
+  | { kind: 'emblem'; text: string; who: 'you' | 'opponent'; eot23?: boolean }
   /** "Each player sacrifices two creatures": ognuno sceglie i propri. */
   | { kind: 'edict'; who: 'each' | 'target' | 'eachOpponent'; n: number; filter: string }
   /** Segnalini fedeltà su ~. */
@@ -1666,6 +1666,12 @@ function parseEffectMore(s: string): Effect[] | undefined {
   if ((m = /^~ deals damage to target creature equal to (.+)$/.exec(s)) && countSpecOk(m[1])) return [{ kind: 'damage', n: 1, target: 'creature', count: m[1] }];
   if ((m = new RegExp(`^~ deals ${NUM_RE} damage to target creature or planeswalker$`).exec(s))) return [{ kind: 'damage', n: num(m[1]), target: 'creatureOrPlaneswalker' }];
   if ((m = new RegExp(`^~ deals ${NUM_RE} damage to target player or planeswalker$`).exec(s))) return [{ kind: 'damage', n: num(m[1]), target: 'playerOrPlaneswalker' }];
+  // Ondata 23: innescate temporanee ("Whenever X this turn, Y") come emblema fino a fine turno.
+  if ((m = /^(?:Until end of turn, )?(Whenever|When) ([^,"]+?)(?: this turn)?, ([^"]+)$/.exec(s.replace(/^((?:Until end of turn, )?Whenever an? [^,~]*creature[^,~]* this turn, [^~]*counters? on) ~/, '$1 it'))) && (/ this turn,/.test(s) || /^Until end of turn, /.test(s)) && !/~|\bthat (?:creature|card|spell|permanent)\b|\bnext\b|\bthis way\b|\bthose\b/.test(m[2] + ' ' + m[3])) {
+    const text = `Whenever ${m[2]}, ${m[3].replace(/\.$/, '')}.`;
+    const probe = scriptFor({ id: `emblem:${text}`, name: 'Emblema', manaCost: '', cmc: 0, colors: [], colorIdentity: [], keywords: [], layout: 'emblem', legality: 'legal', firstReleased: '', typeLine: 'Emblem', oracleText: text } as Card);
+    if (probe.fullySupported && probe.triggers.length === 1) return [{ kind: 'emblem', text, who: 'you', eot23: true }];
+  }
   // Emblemi.
   if ((m = /^(You get|Target opponent gets|Each opponent gets) an emblem with "(.+)"$/.exec(s))) {
     const text = m[2].replace(/'/g, '"');
@@ -6372,6 +6378,10 @@ export function cond18(c: string): string | undefined {
   if ((m = /^(?:there are (two|three|four|five|six|seven|eight|nine|ten|\d+) or more ([a-z]+|\+1\/\+1|-1\/-1) counters on (?:~|it)|(?:~|it) has (a|an|one|two|three|four|five|six|seven|eight|nine|ten|\d+) or more ([a-z]+|\+1\/\+1|-1\/-1) counters on (?:~|it))$/.exec(c))) return `nctr21:${n18(m[1] ?? m[3])}:${m[2] ?? m[4]}`;
   if (c === '~ is blocked') return 'blocked21';
   if (c === 'the gift was promised') return 'gift23';
+  if ((m = /^(?:an?|one or more|any) (.+?) (?:cards? )?(?:was|were|is|are) (discarded|milled|exiled|sacrificed|put into (?:your|a|their) graveyard) this way$/.exec(c))) {
+    const k = cnt19(`the number of ${m[1]} cards ${m[2]} this way`) ?? cnt19(`the number of ${m[1]} ${m[2]} this way`);
+    if (k) return `cntC23:1:c19:${JSON.stringify(k)}`;
+  }
   if (c === "the gift wasn't promised") return 'not22:gift23';
   // Ondata 22.
   if (c === "it's the declare attackers step") return 'atkStep22';
@@ -7500,6 +7510,7 @@ function parse19b(s: string): Effect[] | undefined {
     }
   }
   if (/^You lose the game$/.test(s)) return [C9('loseGame22')];
+  if (/^At the beginning of that turn's end step, you lose the game$/.test(s)) return [C9('loseEx23')];
   if ((m = /^Your life total becomes (\d+)$/.exec(s))) return [C9('lifeBe22', { n: Number(m[1]) })];
   if ((m = /^All creatures gain (.+?) until end of turn$/.exec(s)) && kwList(m[1])) return [{ kind: 'pump', power: 0, toughness: 0, keywords: kwList(m[1])!, all: true } as Effect];
   if (/^Destroy that (?:planeswalker|artifact|enchantment|land|permanent|token)$/.test(s)) return [C9('subj17', { s: 'destroy', m: 0 })];

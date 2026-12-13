@@ -1534,6 +1534,16 @@ describe('planeswalker con abilità uniche', () => {
     expect(power(findPerm(g, b2.id)!)).toBe(4);
   });
 
+  it('innescata temporanea: "Whenever X this turn" diventa un emblema fino a fine turno', () => {
+    const g = emptyGame();
+    const e = onField(g, pwCard('Guida', '5', '+1: Whenever a creature you control attacks this turn, put a +1/+1 counter on it.'));
+    perform(g, 0, { type: 'activate', perm: e.id, ability: idx(e, '+1'), targets: [] });
+    resolveAll(g);
+    expect(g.emblems?.length).toBe(1);
+    expect(g.emblems?.[0].eot23).toBe(true);
+    expect(scriptFor(g.emblems![0].obj.card).triggers.length).toBe(1);
+  });
+
   it('−X: Ugin esilia i permanenti colorati con valore di mana fino a X', () => {
     const g = emptyGame();
     g.players[0].isHuman = true;

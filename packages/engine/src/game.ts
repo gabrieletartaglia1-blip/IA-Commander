@@ -422,6 +422,7 @@ function cheapest(state: GameState, perms: Permanent[]): Permanent | undefined {
 }
 
 function nextTurn(state: GameState) {
+  if (state.emblems?.some((e) => e.eot23)) state.emblems = state.emblems.filter((e) => !e.eot23);
   // Fine turno: il danno sulle creature sparisce.
   for (const perm of state.battlefield) {
     perm.damage = 0;
@@ -471,6 +472,7 @@ function nextTurn(state: GameState) {
   while (state.extraTurns?.length && (state.players[state.extraTurns[0]].lost || skipExtra11(state, state.extraTurns[0]))) state.extraTurns.shift();
   if (state.extraTurns?.length) {
     next = state.extraTurns.shift()!;
+    { const b = bag(state.players[next]); if (Number(b.le23 ?? 0) > 0) { b.le23 = Number(b.le23) - 1; b.leNow23 = state.turn + 1; } }
     log(state, `${state.players[next].name} gioca un turno extra.`, next);
   }
   state.turn++;
@@ -2501,6 +2503,7 @@ export function perform(state: GameState, player: PlayerId, action: Action): voi
         log(state, `${p.name} pesca una carta perché è il monarca.`, player);
       }
       impend22(state, player);
+      if (p.x11?.leNow23 === state.turn) { delete p.x11.leNow23; loseGame11(state, player, 'fine del turno extra'); }
       fireTriggers(state, 'endStep', [...state.battlefield, ...emblemPerms(state)].filter((x) => x.controller === player));
       fireTriggers(state, 'eachEnd18', [...state.battlefield], undefined, player);
       fireTriggers(state, 'oppEnd18', state.battlefield.filter((x) => x.controller !== player), undefined, player);
@@ -4188,7 +4191,7 @@ function resolveMore(state: GameState, player: PlayerId, source: CardObject, e: 
       const who = e.who === 'you' ? [player] : target?.kind === 'player' ? [target.id] : opponents(state, player).map((o) => o.id);
       for (const pid of who) {
         const card: Card = { id: `emblem:${e.text}`, name: `Emblema (${source.card.name})`, manaCost: '', cmc: 0, colors: [], colorIdentity: [], keywords: [], layout: 'emblem', legality: 'legal', firstReleased: '', typeLine: 'Emblem', oracleText: e.text.replace(/\bthis emblem\b/g, `Emblema (${source.card.name})`) };
-        (state.emblems ??= []).push({ player: pid, obj: { id: state.nextId++, card: tokenCard(card), owner: pid, isCommander: false } });
+        (state.emblems ??= []).push({ player: pid, obj: { id: state.nextId++, card: tokenCard(card), owner: pid, isCommander: false }, ...(e.eot23 ? { eot23: true } : {}) });
         log(state, `${state.players[pid].name} ottiene un emblema: “${e.text}”`, pid);
       }
       refreshAttachments(state);
@@ -15091,6 +15094,7 @@ function gate18(state: GameState, player: PlayerId, g: string, perm?: { obj: Car
       const h = me?.attachedTo !== undefined ? findPerm(state, me.attachedTo) : undefined;
       return !!h && (a === 'attacking' ? state.attacks.some((x) => x.attacker === h.obj.id) : a === 'tapped' ? h.tapped : !h.tapped);
     }
+    case 'cntC23': return evalCount(state, player, g.split(':').slice(2).join(':')) >= Number(a);
     case 'cntGe22': return evalCount17(state, player, g.split(':').slice(2).join(':')) >= Number(a);
     case 'or22': case 'and22': {
       const [x, y] = g.slice(6).split('¦');
@@ -18280,6 +18284,11 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
     case 'asP22': {
       if (target?.kind !== 'player' || state.players[target.id].lost) return true;
       resolveEffects(state, target.id, source, e.inner ?? [], [], item);
+      return true;
+    }
+    case 'loseEx23': {
+      const b = bag(state.players[player]);
+      b.le23 = Number(b.le23 ?? 0) + 1;
       return true;
     }
     case 'loseGame22': {
