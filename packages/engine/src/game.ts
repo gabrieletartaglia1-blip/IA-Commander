@@ -16064,6 +16064,25 @@ function resolveOpt19(state: GameState, player: PlayerId, c: Choice & { kind: 'o
     if (n) drawCards(state, player, n);
     return true;
   }
+  if (c.why === 'gyRet23' && src) {
+    const q = state.players[player];
+    const d = String(bag(src).gr23 ?? 'hand');
+    for (const i of picks) {
+      const o = q.graveyard.find((x) => x.id === ids[i]);
+      if (!o) continue;
+      q.graveyard.splice(q.graveyard.indexOf(o), 1);
+      if (d === 'hand') { q.hand.push(o); log(state, `${q.name} riprende in mano ${o.card.name} dal cimitero.`, player); }
+      else { const x = enterBattlefield(state, o, player); if (d === 'bfT') x.tapped = true; log(state, `${q.name} rimette ${o.card.name} sul campo dal cimitero.`, player); }
+    }
+    return true;
+  }
+  if (c.why === 'handBot23' && src) {
+    const q = state.players[player];
+    const top = bag(src).hb23 === 'top';
+    for (const i of picks) { const o = q.hand.find((x) => x.id === ids[i]); if (!o) continue; q.hand.splice(q.hand.indexOf(o), 1); if (top) q.library.unshift(o); else q.library.push(o); }
+    if (picks.length) log(state, `${q.name} mette ${picks.length} carte dalla mano ${top ? 'in cima' : 'in fondo'} al grimorio.`, player);
+    return true;
+  }
   if (c.why === 'exGy23' && src) {
     const q = state.players[player];
     for (const i of picks) { const o = q.graveyard.find((x) => x.id === ids[i]); if (o) { q.graveyard.splice(q.graveyard.indexOf(o), 1); q.exile.push(o); log(state, `${q.name} esilia ${o.card.name} dal cimitero.`, player); } }
@@ -17809,6 +17828,25 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       const lands = q.hand.filter(isLand).length;
       bag(source).ad23 = k;
       pickCards11(state, player, source, 'anyDraw23', cs, `quali carte ${k === 'disc' ? 'scarti' : 'rimescoli nel grimorio'}? (peschi altrettante carte)`, 0, cs.length, lands > 2 ? [...Array(lands - 2).keys()] : []);
+      return true;
+    }
+    case 'gyRet23': {
+      const q = state.players[player];
+      const d = JSON.parse(String(e.s)) as { sp: string; d: string };
+      const cs = bestFirst(q.graveyard.filter((o) => o !== source && (!d.sp || castSpec16(o, d.sp)) && (d.d === 'hand' || !(isType(o, 'Instant') || isType(o, 'Sorcery')))));
+      const n = Math.min(e.n ?? 1, cs.length);
+      if (!n) return true;
+      bag(source).gr23 = d.d;
+      pickCards11(state, player, source, 'gyRet23', cs, `quale carta del tuo cimitero riprendi ${d.d === 'hand' ? 'in mano' : 'sul campo di battaglia'}? (fino a ${n})`, e.m ? n : 0, n);
+      return true;
+    }
+    case 'handBot23': {
+      const q = state.players[player];
+      const n = Math.min(e.n ?? 1, q.hand.length);
+      if (!n) return true;
+      bag(source).hb23 = e.s;
+      const ord = [...q.hand].sort((a, b) => (isLand(a) ? 0 : 1) - (isLand(b) ? 0 : 1) || cmcOf(b) - cmcOf(a));
+      pickCards11(state, player, source, 'handBot23', ord, `quali carte della mano metti ${e.s === 'top' ? 'in cima' : 'in fondo'} al grimorio? (${n})`, e.m ? n : 0, n, e.m ? [...Array(n).keys()] : []);
       return true;
     }
     case 'exGy23': {

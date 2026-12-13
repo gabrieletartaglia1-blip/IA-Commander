@@ -7422,6 +7422,11 @@ function parse19b(s: string): Effect[] | undefined {
     if (!sp || sp === 'permanent' || spec16Ok(sp)) return [C9('anyDraw23', { s: /^Discard/.test(m[1]) ? 'disc' : /^Sacrifice/.test(m[1]) ? `sac:${sp === 'permanent' ? '' : sp}` : /any number/.test(m[1]) ? 'shufAny' : 'shufAll' })];
   }
   // Ondata 23: "Exile a creature card from your graveyard" (scelta, obbligatoria se possibile).
+  if ((m = /^(You may )?(?:[Rr]eturn|[Pp]ut) (a|an|one|two|three|four|five|up to one|up to two|up to three|up to four|up to five) (?:(.+?) )?cards? from your graveyard (?:to your hand|on(?:to)? the battlefield( tapped)?|to the battlefield( tapped)?)( under your control)?$/.exec(s)) && (!m[3] || spec16Ok(m[3]))) {
+    const dest = /to your hand/.test(s) ? 'hand' : m[4] || m[5] ? 'bfT' : 'bf';
+    if (dest !== 'hand' || !m[6]) return [C9('gyRet23', { n: num(m[2].replace('up to ', '')), m: m[1] || /up to/.test(m[2]) ? 0 : 1, s: JSON.stringify({ sp: m[3] ?? '', d: dest }) })];
+  }
+  if ((m = /^(You may )?[Pp]ut (a|an|one|two|three|four|five) cards? from your hand on (?:the )?(top|bottom) of your library$/.exec(s))) return [C9('handBot23', { n: num(m[2]), m: m[1] ? 0 : 1, s: m[3] })];
   if ((m = /^Exile (a|an|one|two|three|four|five) (?:(.+?) )?cards? from your graveyard$/.exec(s)) && (!m[2] || spec16Ok(m[2]))) return [C9('exGy23', { n: num(m[1]), ...(m[2] && { s: m[2] }) })];
   // Ondata 23: "X unless you <costo>" (sacrifichi due terre, paghi {E}, togli un segnalino…): paghi oppure succede X.
   if ((m = /^(.+?) unless you (.+)$/.exec(s)) && !/\bunless\b/.test(m[1])) {
@@ -7470,6 +7475,10 @@ function parse19b(s: string): Effect[] | undefined {
   }
   if (/^Sacrifice that (?:permanent|creature)$/.test(s)) return [C9('subj17', { s: 'sac', m: 0 })];
   if (/^~ becomes an artifact creature$/.test(s)) return [C9('becArtCr22')];
+  if ((m = /^Mill (two|three|four|five|six) cards, then (you may )?(?:put|return) (up to two|up to one|an?) (.+?) cards? (?:milled this way |from among (?:them|the cards milled this way|the milled cards) )(?:in)?to your hand$/.exec(s))) {
+    const r = parseEffectSentence(`Mill ${m[1]} cards. ${m[2] ? 'You may put' : 'Put'} ${m[3]} ${m[4]} card from among them into your hand`);
+    if (r) return r;
+  }
   if ((m = /^Mill (two|three|four|five|six) cards\. (You may put|Put) (up to two|up to one|an?) (.+?) cards? (?:milled this way |from among (?:them|the cards milled this way|the milled cards) )?into your hand(\. If you don't, put a \+1\/\+1 counter on ~)?$/.exec(s))) {
     const sp = / or /.test(m[4]) ? m[4].replace(/,? or /g, ' or ').replace(/, /g, ' or ') : m[4].replace(/, /g, ' ');
     if (spec16Ok(sp)) return [C9('millPick22', { n: NUM[m[1]], m: m[3] === 'up to two' ? 2 : 1, s: JSON.stringify({ sp, ctr: !!m[5], must: m[2] === 'Put' && !/up to/.test(m[3]) }) })];
