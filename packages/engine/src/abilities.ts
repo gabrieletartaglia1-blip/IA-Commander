@@ -2147,6 +2147,17 @@ function parseEffects0(text: string): Effect[] | undefined {
     const prevGrp23 = grpStart22;
     grpStart22 = out.length;
     const ido = /^If you do, (.+?)\.?$/.exec(s);
+    // Ondata 23: "X. If you can't/don't, Y" con X obbligatoria: Y solo se X non ha cambiato nulla.
+    const icn = /^If you (?:can't|don't), (.+?)\.?$/.exec(s);
+    if (icn && prevS && !/^(?:You may |If )/.test(prevS) && !/\bmay\b/.test(prevS) && out.length > prevGrp23) {
+      const y = parseEffectSentence(cap(icn[1])) ?? parseEffects(`${cap(icn[1])}.`);
+      if (y?.length) {
+        out.splice(prevGrp23, 0, C9('snap23'));
+        out.push(C9('snapDid23'), C9('ifNot23', { n: y.length }), ...y);
+        prevS = s;
+        continue;
+      }
+    }
     // Ondata 23: "If you do, A. Otherwise/If you don't, B." (B solo se l'azione precedente non è stata fatta).
     const odn = /^(?:Otherwise|If you don't), (.+?)\.?$/.exec(s);
     if (odn && /^If you do\b/.test(prevS) && out.length) {
@@ -4718,14 +4729,14 @@ function parseEffect15(s: string): Effect[] | undefined {
   if ((m = /^Up to (two|three) target creatures can't block this turn$/.exec(s))) return Array.from({ length: m[1] === 'two' ? 2 : 3 }, () => C9('cantBlock14', { target: 'creature' }));
   if ((m = /^Target creature gets \+(\d+)\/\+(\d+) until end of turn\. Another target creature gets -(\d+)\/-(\d+) until end of turn$/.exec(s)))
     return [{ kind: 'pump', power: Number(m[1]), toughness: Number(m[2]), keywords: [], target: 'creature' }, { kind: 'pump', power: -Number(m[3]), toughness: -Number(m[4]), keywords: [], target: 'creature' }];
-  if ((m = /^Amass ([A-Z][a-z]+) (\d+)$/i.exec(s))) return [C9('amass15', { n: Number(m[2]), s: m[1] })];
+  if ((m = /^Amass ([A-Z][a-z]+) (\d+|X)$/i.exec(s))) return [C9('amass15', { n: m[2] === 'X' ? X_N : Number(m[2]), s: m[1] })];
   if ((m = /^Create (a|two|three) Blood tokens?$/.exec(s))) return [C9('blood15', { n: N15(m[1]) })];
   if (/^(?:~|It) connives$/.test(s)) return [C9('connive11')];
   if (/^(?:He|She|They) connives?$/.test(s)) return [C9('connive11')];
   if ((m = /^(?:Up to one )?[Tt]arget (creature you control|creature) connives$/.exec(s))) return [C9('connT21', { target: m[1] as PermanentFilter })];
   if (/^Discard a card at random$/.test(s)) return [C9('randSelf21')];
   if (/^The Ring tempts you$/i.test(s)) return [C9('tempt11')];
-  if ((m = /^Earthbend (\d+)$/i.exec(s))) return [C9('earthbend15', { n: Number(m[1]), target: 'land you control' })];
+  if ((m = /^Earthbend (\d+|X)$/i.exec(s))) return [C9('earthbend15', { n: m[1] === 'X' ? X_N : Number(m[1]), target: 'land you control' })];
   if (/^~ can't be blocked this (?:turn|combat)$/.test(s)) return [C9('unblockSelf15')];
   if ((m = /^Tap target (creature|permanent|artifact or creature)(?: an opponent controls)?\. (?:It|That (?:creature|permanent)) doesn't untap during its controller's next untap step$/.exec(s)))
     return [C9('tapFreeze14', { target: /an opponent controls/.test(s) ? `${m[1]} an opponent controls` : m[1] })];
@@ -5758,6 +5769,7 @@ export function parseEffect16(s0: string): Effect[] | undefined {
   if (/^Target player shuffles their graveyard into their library$/.test(s)) return [C9('graveShuffle16', { target: 'player' })];
   if (/^Each player shuffles their graveyard into their library$/.test(s)) return [C9('graveShuffleAll16')];
   // Sacrifici e ritorni propri.
+  if ((m = /^Sacrifice (?:a|an) ([a-z]+) other than ~$/.exec(s)) && spec16Ok(m[1])) return [C9('sacYou16', { n: 1, s: m[1], m: 1 })];
   if ((m = new RegExp(`^Sacrifice ${NUM_RE} (.+?)s?$`).exec(s)) && spec16Ok(m[2].replace(/s$/, '')) && !/\b(you|target|with|that)\b/.test(m[2])) return [C9('sacYou16', { n: num(m[1]), s: m[2].replace(/s$/, '') })];
   if ((m = new RegExp(`^Return ${NUM_RE} (.+?)s? you control to (?:its|their) owner's hand$`).exec(s)) && spec16Ok(m[2])) return [C9('bounceYou16', { n: num(m[1]), s: m[2] })];
   // Giocatori.
@@ -5923,7 +5935,7 @@ export function parseEffect17(s: string): Effect[] | undefined {
   if (/^(Tap|Untap) ~$/.test(s)) return [C9(s.startsWith('Tap') ? 'tapSelf17' : 'untapSelf17')];
   if ((m = new RegExp(`^Discard ${NUM_RE} cards?$`).exec(s))) return [{ kind: 'discard', n: num(m[1]) }];
   if (/^Put ~ on top of its owner's library$/.test(s)) return [C9('selfTop17')];
-  if ((m = /^Discover (\d+)$/.exec(s))) return [C9('discover11', { n: Number(m[1]) })];
+  if ((m = /^Discover (\d+|X)$/.exec(s))) return [C9('discover11', { n: m[1] === 'X' ? X_N : Number(m[1]) })];
   if ((m = /^Creatures your opponents control get ([+-]\d+)\/([+-]\d+) until end of turn$/.exec(s))) return [C9('oppPump17', { n: Number(m[1]), m: Number(m[2]) })];
   if (/^(?:It's|It is|They're) still an? lands?$/.test(s)) return [];
   if (/^Manifest the top card of your library$/.test(s)) return [C9('manifest18')];
@@ -7036,7 +7048,7 @@ function parse19b(s: string): Effect[] | undefined {
     if (f && /creature|[A-Z][a-z]+$/.test(m[2])) return [C9('unblockable', { target: f })];
   }
   if (/^Exile each opponent's graveyard$/.test(s)) return [C9('exOppGy21')];
-  if ((m = new RegExp(`^Incubate ${NUMW}$`).exec(s)) && m[1] !== 'X') return [C9('incubate14', { n: num(m[1]) })];
+  if ((m = new RegExp(`^Incubate ${NUMW}$`).exec(s))) return [C9('incubate14', { n: m[1] === 'X' ? X_N : num(m[1]) })];
   if (/^Tap enchanted (?:permanent|creature|artifact|land)$/.test(s)) return [C9('tapEnch21')];
   if ((m = /^(Return .+? to the battlefield(?: tapped)?(?: under your control)?) with a finality counter on it$/.exec(s))) {
     const base = parseEffectSentence(m[1]);

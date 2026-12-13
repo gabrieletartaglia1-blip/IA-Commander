@@ -13163,7 +13163,7 @@ function resolveC16(state: GameState, player: PlayerId, source: CardObject, e: E
       return true;
     }
     case 'sacYou16': {
-      const cands = state.battlefield.filter((x) => x.controller === player && castSpec16(x.obj, String(e.s)));
+      const cands = state.battlefield.filter((x) => x.controller === player && castSpec16(x.obj, String(e.s)) && !(e.m === 1 && x.obj === source));
       const n = Math.min(e.n ?? 1, cands.length);
       if (!n) return true;
       if (p.isHuman && cands.length > n) pickPerms11(state, player, source, 'sacYou16', cands, `quale ${e.s} sacrifichi?`, n, n);
