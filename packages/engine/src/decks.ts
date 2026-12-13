@@ -35,45 +35,65 @@ export function deckSupport(setup: PlayerSetup): { playable: number; full: numbe
 /**
  * Un mazzo casuale ma sensato: un comandante, 36-37 terre, ramp, rimozioni,
  * creature e pescate nei suoi colori, preferendo carte popolari e che il motore sa giocare.
+ *
+ * Le carte vengono analizzate (scriptFor) solo quando servono, scorrendole dalla più giocata:
+ * analizzare tutto il pool richiede decine di secondi e rendeva lento l'avvio della partita.
  */
 export function randomDeck(index: CardIndex, seed: number, name: string): PlayerSetup {
   const r = new Rng(seed);
+  const rank = (c: Card) => c.edhrecRank ?? 1e6;
   const legal = index.db.cards.filter((c) => c.legality === 'legal');
-  const commanders = legal.filter((c) => canBeCommander(c) && /\bCreature\b/.test(frontTypeLine(c)) && scriptFor(c).fullySupported);
-  const pool = commanders.length ? commanders : legal.filter((c) => canBeCommander(c));
-  // Favorisce i comandanti più giocati, senza sceglierli sempre.
-  const ranked = [...pool].sort((a, b) => (a.edhrecRank ?? 1e6) - (b.edhrecRank ?? 1e6)).slice(0, 400);
-  const commander = r.pick(ranked.length ? ranked : pool);
+  // Favorisce i comandanti più giocati, senza sceglierli sempre: uno a caso tra i 400 più giocati gestiti per intero.
+  // Si sceglie prima la posizione e si analizzano solo i comandanti fino a quella.
+  const possible = commanderOrder(index);
+  const k = r.int(400);
+  const ranked: Card[] = [];
+  for (const c of possible) {
+    if (ranked.length > k) break;
+    if (/\bCreature\b/.test(frontTypeLine(c)) && scriptFor(c).fullySupported) ranked.push(c);
+  }
+  // Con meno di 400 comandanti (pool piccoli) la posizione si riparte dall'inizio.
+  const commander = ranked.length ? ranked[k % ranked.length] : possible[k % Math.min(400, possible.length)];
   const identity = commander.colorIdentity;
 
   const inIdentity = (c: Card) => c.colorIdentity.every((x) => identity.includes(x));
-  const candidates = legal.filter(
-    (c) => c.id !== commander.id && inIdentity(c) && !isBasicLand(c) && isPlayable(c) && scriptFor(c).fullySupported && c.cmc <= 7,
-  );
-  const sortByRank = (cs: Card[]) => [...cs].sort((a, b) => (a.edhrecRank ?? 1e6) + r.int(3000) - ((b.edhrecRank ?? 1e6) + r.int(3000)));
+  // Ordine per popolarità con un po' di caso; ogni carta ha il suo punteggio fisso per questo mazzo.
+  const key = new Map<Card, number>();
+  const base = legal.filter((c) => c.id !== commander.id && inIdentity(c) && !isBasicLand(c) && c.cmc <= 7);
+  for (const c of base) key.set(c, rank(c) + r.int(3000));
+  base.sort((a, b) => key.get(a)! - key.get(b)!);
+  const usable = (c: Card) => isPlayable(c) && scriptFor(c).fullySupported;
   const isLandCard = (c: Card) => /\bLand\b/.test(frontTypeLine(c));
   const isCreatureCard = (c: Card) => /\bCreature\b/.test(frontTypeLine(c));
-  const isRamp = (c: Card) => !isLandCard(c) && (scriptFor(c).manaAbilities.length > 0 || [...scriptFor(c).spellEffects, ...scriptFor(c).etbEffects].some((e) => e.kind === 'searchBasics'));
-  const isRemoval = (c: Card) => [...scriptFor(c).spellEffects, ...scriptFor(c).etbEffects].some((e) => ['destroy', 'exile', 'damage', 'bounce', 'destroyAll'].includes(e.kind));
-  const isDraw = (c: Card) => [...scriptFor(c).spellEffects, ...scriptFor(c).etbEffects].some((e) => e.kind === 'draw');
+  const effectsOf = (c: Card) => [...scriptFor(c).spellEffects, ...scriptFor(c).etbEffects];
+  const isRamp = (c: Card) => scriptFor(c).manaAbilities.length > 0 || effectsOf(c).some((e) => e.kind === 'searchBasics');
+  const isRemoval = (c: Card) => effectsOf(c).some((e) => ['destroy', 'exile', 'damage', 'bounce', 'destroyAll'].includes(e.kind));
+  const isDraw = (c: Card) => effectsOf(c).some((e) => e.kind === 'draw');
 
   const chosen: Card[] = [];
-  const take = (cs: Card[], n: number) => {
-    for (const c of sortByRank(cs)) {
+  const picked = new Set<Card>();
+  // Per ramp, rimozioni, pescate e creature basta guardare le carte più giocate: se mancano, le completa il resto.
+  const take = (want: (c: Card) => boolean, n: number, depth = base.length) => {
+    for (const c of base.slice(0, depth)) {
       if (chosen.length >= 63 || n <= 0) break;
-      if (chosen.includes(c)) continue;
+      if (picked.has(c) || isLandCard(c) || !usable(c) || !want(c)) continue;
       chosen.push(c);
+      picked.add(c);
       n--;
     }
   };
-  const nonland = candidates.filter((c) => !isLandCard(c));
-  take(nonland.filter(isRamp), 10);
-  take(nonland.filter(isRemoval), 9);
-  take(nonland.filter(isDraw), 6);
-  take(nonland.filter(isCreatureCard), 28);
-  take(nonland, 63 - chosen.length);
+  take(isRamp, 10, 5000);
+  take(isRemoval, 9, 5000);
+  take(isDraw, 6, 5000);
+  take(isCreatureCard, 28, 5000);
+  take(() => true, 63 - chosen.length);
   // Terre non base nei colori (fino a 8), poi le base divise per colore.
-  const lands: Card[] = sortByRank(candidates.filter(isLandCard)).slice(0, identity.length > 1 ? 8 : 3);
+  const lands: Card[] = [];
+  const maxLands = identity.length > 1 ? 8 : 3;
+  for (const c of base) {
+    if (lands.length >= maxLands) break;
+    if (isLandCard(c) && usable(c)) lands.push(c);
+  }
   const basicsNeeded = 99 - chosen.length - lands.length;
   const colors = identity.length ? identity : (['C'] as never as Color[]);
   const basics: Card[] = [];
@@ -83,6 +103,35 @@ export function randomDeck(index: CardIndex, seed: number, name: string): Player
     if (b) basics.push(b);
   }
   return { name, isHuman: false, commanders: [commander], cards: [...chosen, ...lands, ...basics] };
+}
+
+/** Le carte che possono essere comandante, dalla più giocata. */
+function commanderOrder(index: CardIndex): Card[] {
+  let hit = COMMANDERS.get(index);
+  if (!hit) {
+    hit = index.db.cards.filter((c) => c.legality === 'legal' && canBeCommander(c)).sort((a, b) => (a.edhrecRank ?? 1e6) - (b.edhrecRank ?? 1e6));
+    COMMANDERS.set(index, hit);
+  }
+  return hit;
+}
+const COMMANDERS = new WeakMap<CardIndex, Card[]>();
+
+/**
+ * Prepara in anticipo, a piccoli passi, le carte che i mazzi casuali guardano per prime
+ * (comandanti e carte più giocate), così l'avvio della partita non deve aspettarle.
+ * Ogni chiamata del passo lavora al massimo per `ms` millisecondi; restituisce true quando ha finito.
+ */
+export function prepareRandomDecks(index: CardIndex, count = 3000): (ms: number) => boolean {
+  const todo = [
+    ...commanderOrder(index).slice(0, 600),
+    ...index.db.cards.filter((c) => c.legality === 'legal' && c.edhrecRank !== undefined && c.edhrecRank <= count),
+  ];
+  let i = 0;
+  return (ms: number) => {
+    const end = performance.now() + ms;
+    while (i < todo.length && performance.now() < end) isPlayable(todo[i++]);
+    return i >= todo.length;
+  };
 }
 
 export { COLORS };

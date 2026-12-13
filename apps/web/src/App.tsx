@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { prepareRandomDecks } from '@iac/engine';
 import { DeckList } from './DeckList.tsx';
 import { Editor } from './Editor.tsx';
 import { Play } from './Play.tsx';
@@ -13,6 +14,18 @@ export function App() {
   const [playing, setPlaying] = useState(false);
   const [coverage, setCoverage] = useState(false);
   const open = decks.find((d) => d.id === openId);
+
+  // Appena ci sono le carte, prepara a piccoli passi quelle dei mazzi casuali: la prima partita parte subito.
+  useEffect(() => {
+    if (!data) return;
+    const step = prepareRandomDecks(data.index);
+    let timer: ReturnType<typeof setTimeout>;
+    const tick = () => {
+      if (!step(12)) timer = setTimeout(tick, 4);
+    };
+    timer = setTimeout(tick, 500);
+    return () => clearTimeout(timer);
+  }, [data]);
 
   return (
     <div className="app">
