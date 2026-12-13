@@ -251,6 +251,7 @@ function castOptions(state: GameState, me: PlayerId): Option[] {
     }
     if (planCast(state, me, obj)) {
       let x = maxX(state, me, obj);
+      if (s.xDisc23) x = Math.min(x, 2);
       if (s.xLife) {
         const tough = Math.max(0, ...state.battlefield.filter((c) => c.controller !== me && isCreature(c.obj)).map((c) => toughness(c)));
         x = Math.min(tough, state.players[me].life - 8);
@@ -292,7 +293,7 @@ function castOption(state: GameState, me: PlayerId, obj: CardObject, kicked: boo
   {
     const view = castView(state, obj);
     const s = scriptFor(view.card);
-    if ((s.xCount || s.xLife) && x < 1) return undefined; // una magia con X = 0 non vale la carta
+    if ((s.xCount || s.xLife || s.xDisc23) && x < 1) return undefined; // una magia con X = 0 non vale la carta
     if (extra.alt10 && s.alt10?.kind === 'overload') {
       // Sovraccarico: vale per quanti permanenti degli avversari colpisce, meno i propri.
       const inner = s.spellEffects.find(effectNeedsTarget);

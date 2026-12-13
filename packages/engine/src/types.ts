@@ -436,7 +436,7 @@ export interface GameState {
   /** Pescate rimandate al prossimo mantenimento. */
   delayedDraws?: { player: PlayerId; n: number }[];
   /** Emblemi dei giocatori. */
-  emblems?: { player: PlayerId; obj: CardObject }[];
+  emblems?: { player: PlayerId; obj: CardObject; eot23?: boolean }[];
   /** Turni extra da giocare (in ordine). */
   extraTurns?: PlayerId[];
   /** Le magie creatura di questo giocatore non possono essere neutralizzate in questo turno. */
@@ -453,7 +453,7 @@ export interface GameState {
   /** Curvatura: carte esiliate a fine turno, da rilanciare in un turno successivo. */
   warped?: { player: PlayerId; obj: number; turn: number }[];
   /** Ondata 10: carte esiliate che un giocatore può giocare fino alla fine del turno `turn` (free = senza pagare). */
-  impulse10?: { player: PlayerId; obj: number; turn: number; free?: boolean; next17?: boolean; exp17?: number }[];
+  impulse10?: { player: PlayerId; obj: number; turn: number; free?: boolean; next17?: boolean; exp17?: number; src23?: number }[];
   /** Ondata 10: mana incolore da aggiungere alla prossima fase principale (Mana Drain). */
   manaDrain10?: { player: PlayerId; n: number }[];
   /** Ondata 10: la prossima magia del giocatore in questo turno non può essere neutralizzata. */
