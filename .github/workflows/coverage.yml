@@ -30,8 +30,9 @@ jobs:
         run: npm run sync-cards -- --out "$RUNNER_TEMP/cards.json"
       - name: Tempo di avvio partita (main e branch)
         run: |
-          node packages/engine/scripts/startup.ts "$RUNNER_TEMP/cards.json" --engine base/packages/engine/src/index.ts
           node packages/engine/scripts/startup.ts "$RUNNER_TEMP/cards.json"
+          node --cpu-prof --cpu-prof-dir="$RUNNER_TEMP/prof" packages/engine/scripts/startup.ts "$RUNNER_TEMP/cards.json" --once 1
+          node packages/engine/scripts/profsum.mjs "$RUNNER_TEMP/prof"
           node packages/engine/scripts/startup.ts "$RUNNER_TEMP/cards.json" --slowest 60
       - name: Copertura su main
         run: node packages/engine/scripts/coverage.ts "$RUNNER_TEMP/cards.json" --engine base/packages/engine/src/index.ts --json "$RUNNER_TEMP/base.json" --lines 0

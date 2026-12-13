@@ -35,7 +35,7 @@ async function main() {
     for (const b of buckets) console.log(`>= ${b} ms: ${times.filter((x) => x[0] >= b).length} carte, ${Math.round(times.filter((x) => x[0] >= b).reduce((a, x) => a + x[0], 0))} ms`);
     return;
   }
-  for (const seed of [1001, 2002, 3003]) {
+  for (const seed of arg('once') ? [1001] : [1001, 2002, 3003]) {
     const t0 = performance.now();
     const setups = [0, 1, 2, 3].map((i) => ({ ...mod.randomDeck(index, seed + i * 7919, i ? `IA ${i}` : 'Tu'), isHuman: i === 0 }));
     const t1 = performance.now();
