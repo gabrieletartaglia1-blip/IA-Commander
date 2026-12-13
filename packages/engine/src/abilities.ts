@@ -2079,6 +2079,8 @@ function parseEffects0(text: string): Effect[] | undefined {
   { const ta = /^(?:You may )?[Tt]ap any number of untapped (.+?) you control\. (.+?)\.?$/s.exec(text); const sp = ta ? single16(ta[1].charAt(0).toLowerCase() + ta[1].slice(1)) ?? (/^[A-Z][a-z]+s$/.test(ta[1]) ? ta[1].slice(0, -1) : undefined) : undefined;
     if (ta && sp && /tapped this way/.test(ta[2])) { const inner = parseEffects(`${ta[2].replace(/\b(?:creature|[A-Z][a-z]+) tapped this way\b/g, 'creature tapped this way')}.`); if (inner?.length) return [C9('tapAny22', { s: sp, inner })]; } }
   // Ondata 22: "If COND, A. Otherwise, B." = "If COND, A. B unless COND."
+  // Ondata 23: "A if C. Otherwise, B." = "If C, A. Otherwise, B."
+  { const t2 = text.replace(/(^|\. )([A-Za-z~][^."]*?) if ([^,."]+)\. Otherwise, /g, (x, pre, a, c) => (!/^If /.test(a) && cond18(c) ? `${pre}If ${c}, ${a.charAt(0).toLowerCase()}${a.slice(1)}. Otherwise, ` : x)); if (t2 !== text) return parseEffects0(t2); }
   { const t2 = text.replace(/(^|\. )If ([^,."]+), ([^."]+)\. Otherwise, ([^,."]+)\./g, (x, pre, c, a, b) => (cond18(c) && !/^(?:you do|you don't|they do|it was kicked|~ was kicked)$/.test(c) ? `${pre}If ${c}, ${a}. ${b.charAt(0).toUpperCase()}${b.slice(1)} unless ${c}.` : x)); if (t2 !== text) return parseEffects0(t2); }
   const sentences = text.split(/(?<=\.)\s+/).filter(Boolean);
   // Ondata 23: "X reveals their hand. You choose ... from it. That player discards that card." resta un blocco unico.
@@ -2133,6 +2135,33 @@ function parseEffects0(text: string): Effect[] | undefined {
     const prevGrp23 = grpStart22;
     grpStart22 = out.length;
     const ido = /^If you do, (.+?)\.?$/.exec(s);
+    // Ondata 23: "If you do, A. Otherwise/If you don't, B." (B solo se l'azione precedente non è stata fatta).
+    const odn = /^(?:Otherwise|If you don't), (.+?)\.?$/.exec(s);
+    if (odn && /^If you do\b/.test(prevS) && out.length) {
+      const y = parseEffectSentence(cap(odn[1])) ?? parseEffects(`${cap(odn[1])}.`);
+      if (y?.length) {
+        let k = -1;
+        for (let i = out.length - 1; i >= prevGrp23; i--) { const o = out[i]; if (o.kind === 'c9' && o.id === 'ifDid22') { k = i; break; } }
+        const ok = out[k];
+        if (k >= 0 && ok.kind === 'c9') {
+          out[k] = { ...ok, m: 1 };
+          out.push(C9('ifNot23', { n: y.length }), ...y);
+          prevS = s;
+          continue;
+        }
+        let j = -1;
+        for (let i = out.length - 1; i >= 0; i--) { const o = out[i]; if (o.kind === 'c9' && o.id === 'may' && !o.s) { j = i; break; } }
+        const oj = out[j];
+        if (j >= 0 && j === out.length - 1 && oj.kind === 'c9') {
+          out[j] = { ...oj, inner: [...(oj.inner ?? []), C9('did22')] };
+          out.splice(j, 0, C9('clrDid22'));
+          out.push(C9('ifNot23', { n: y.length }), ...y);
+          prevS = s;
+          continue;
+        }
+      }
+    }
+
     // Ondata 22: "Sacrifice ~. If you do, X" (X solo se ~ era ancora in campo).
     if (ido && /^(?:Sacrifice ~|Exile ~|Return ~ to its owner's hand)\.?$/.test(prevS) && out.length) {
       const y = parseEffectSentence(cap(ido[1])) ?? parseEffects(`${cap(ido[1])}.`);
@@ -3619,7 +3648,7 @@ function parseEffect10(s: string): Effect[] | undefined {
   if ((m = /^Search your library for a card, put (?:that card|it) (into your hand|into your graveyard), then shuffle$/.exec(s))) {
     return [{ kind: 'search', n: 1, filter: 'any', dest: m[1] === 'into your hand' ? 'hand' : 'graveyard' }];
   }
-  if ((m = /^You may (?!cast|play|have|choose|look|reveal)(.+)$/.exec(s))) {
+  if (!/\. (?:Otherwise|If you don't),/.test(s) && (m = /^You may (?!cast|play|have|choose|look|reveal)(.+)$/.exec(s))) {
     const inner = parseEffects(cap(m[1])) ?? parseEffects(`You ${m[1]}`);
     if (!inner) return undefined;
     return inner.some(effectNeedsTarget) ? inner : [C9('may', { inner })];
@@ -6050,7 +6079,7 @@ export function parseEffect17(s: string): Effect[] | undefined {
     if (t === 'player') return undefined;
     return [C9('dmgSac17', { s: m[1], ...(t && { target: t }) })];
   }
-  if ((m = /^You may ([^.]+)\. (?:If|When) you do, ([^]+)$/.exec(s)) && !/^(pay|sacrifice|discard|exile|tap|return|remove|mill) /.test(m[1])) {
+  if (!/\. (?:Otherwise|If you don't),/.test(s) && (m = /^You may ([^.]+)\. (?:If|When) you do, ([^]+)$/.exec(s)) && !/^(pay|sacrifice|discard|exile|tap|return|remove|mill) /.test(m[1])) {
     const a = parseEffects(cap16(m[1]));
     const b = parseEffects(cap16(m[2]));
     if (a && b && !a.some(effectNeedsTarget) && !b.some(effectNeedsTarget)) return [C9('may', { inner: [...a, ...b] })];
@@ -6059,13 +6088,13 @@ export function parseEffect17(s: string): Effect[] | undefined {
   { const d = dig17(s); if (d) return d; }
   // "You may pay/sacrifice/discard … . If you do, …": un costo facoltativo, poi il resto.
   // Ondata 22: "You may sacrifice a creature or discard a creature card. If you do, …": due costi a scelta.
-  if ((m = /^You may ((?:pay|sacrifice|discard|exile|tap|return|remove|mill) [^.]+?) or ((?:pay|sacrifice|discard|exile|tap|return|remove|mill) [^.]+)\. (?:If|When) you do, (.+)$/.exec(s))) {
+  if (!/\. (?:Otherwise|If you don't),/.test(s) && (m = /^You may ((?:pay|sacrifice|discard|exile|tap|return|remove|mill) [^.]+?) or ((?:pay|sacrifice|discard|exile|tap|return|remove|mill) [^.]+)\. (?:If|When) you do, (.+)$/.exec(s))) {
     const c1 = mayCost17(m[1]);
     const c2 = mayCost17(m[2]);
     const inner = c1 && c2 && parseEffects(cap16(m[3]));
     if (c1 && c2 && inner) return [C9('mayOr22', { s: JSON.stringify({ c: [c1, c2], t: [m[1], m[2]] }) }), ...inner];
   }
-  if ((m = /^You may (pay [^.]+|sacrifice [^.]+|discard [^.]+|exile [^.]+ from your graveyard|tap [^.]+|return [^.]+ to (?:its|their) owner's hand|remove [^.]+|mill [^.]+|exert [^.]+|reveal (?:a|an) [^.]+ from your hand|behold (?:a|an) [^.]+)\. (?:If|When) you do, (.+)$/.exec(s))) {
+  if (!/\. (?:Otherwise|If you don't),/.test(s) && (m = /^You may (pay [^.]+|sacrifice [^.]+|discard [^.]+|exile [^.]+ from your graveyard|tap [^.]+|return [^.]+ to (?:its|their) owner's hand|remove [^.]+|mill [^.]+|exert [^.]+|reveal (?:a|an) [^.]+ from your hand|behold (?:a|an) [^.]+)\. (?:If|When) you do, (.+)$/.exec(s))) {
     const c = rev23(m[1]) ?? mayCost17(m[1]);
     const inner = c && parseEffects(cap16(m[2]));
     return c && inner ? [C9('mayPay17', { s: JSON.stringify(c) }), ...inner] : undefined;
