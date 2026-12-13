@@ -1440,6 +1440,18 @@ function split23(s0: string): Effect[] | undefined {
   while ((m = re.exec(s))) {
     const a = s.slice(0, m.index).trim();
     let b = s.slice(m.index + m[0].length).trim();
+    // Ondata 23: "<Soggetto> gets X and gains/can't/deals Y": il secondo verbo ha lo stesso soggetto.
+    if (/^(?:gets|gains|has|can|can't|loses|deals|becomes|must|doesn't|fights|is|attacks|blocks)\b/.test(b) && !/\b(?:may|unless)\b/.test(a)) {
+      const tn = (a.match(/\btarget\b/gi) ?? []).length;
+      const bS = /^~ /.test(a) ? `~ ${b}` : /^(?:It|That creature) /.test(a) && tn === 0 ? `That creature ${b}` : /^(?:Up to one )?[Tt]arget [a-z ,]+? (?:gets|gains|has|can|can't|loses|deals|becomes|must|doesn't|fights|is|attacks|blocks)\b/.test(a) && tn === 1 ? `${/creature/.test(a) ? 'That creature' : 'That permanent'} ${b}` : undefined;
+      if (bS) {
+        const wa = W && /\bX\b/.test(a) ? W : '';
+        const wb = W && /\bX\b/.test(b) ? W : '';
+        const ea = parseEffectSentence0(a + wa) ?? parseEffectSentence(a + wa);
+        const eb = ea?.length ? parseEffectSentence(bS + wb) : undefined;
+        if (ea?.length && eb?.length && eb.filter(effectNeedsTarget).length === 0) return [...ea, ...eb];
+      }
+    }
     if (/\b(?:it|its|them|they|their|that creature|those creatures|that player|that card|that spell|that permanent)\b/i.test(b)) {
       if (/\btarget\b|\btokens?\b|\bcards?\b|\bspell\b/.test(a) || !/~/.test(a)) continue;
       b = b.replace(/\b[Ii]ts\b/g, "~'s").replace(/\b[Ii]t\b/g, '~');
@@ -6994,7 +7006,7 @@ function parse19b(s: string): Effect[] | undefined {
     return [C9('col20', { s: k, ...(m[2] ? { target: m[2] as PermanentFilter } : { m: m[1] === '~' ? 1 : 2 }) })];
   }
   if ((m = new RegExp(`^(Target player|Target opponent|Your|Each player)'s life total becomes (${N})$`).exec(s))) return [C9('life20', { n: num(m[2]), ...(m[1] === 'Your' ? { m: 1 } : m[1] === 'Each player' ? { m: 3 } : { target: m[1] === 'Target player' ? 'player' : 'opponent' }) })];
-  if ((m = /^(~|Target creature|Target creature you control) can block (an|one|two|three) additional creatures? this turn$/.exec(s))) return [C9('blkX20', { n: m[2] === 'an' ? 1 : num(m[2]), ...(m[1] === '~' ? { m: 1 } : { target: (m[1] === 'Target creature' ? 'creature' : 'creature you control') as PermanentFilter }) })];
+  if ((m = /^(~|Target creature|Target creature you control) can block (an|one|two|three|any number of) (?:additional )?creatures? this turn$/.exec(s))) return [C9('blkX20', { n: m[2] === 'an' ? 1 : m[2] === 'any number of' ? 99 : num(m[2]), ...(m[1] === '~' ? { m: 1 } : { target: (m[1] === 'Target creature' ? 'creature' : 'creature you control') as PermanentFilter }) })];
   // Ondata 20: più tipi di segnalini sullo stesso permanente ("a +1/+1 counter and a reach counter on target creature").
   {
     const CT = '(?:a|an|one|two|three|four|\\d+|X) (?:\\+1\\/\\+1|-1\\/-1|[a-z]+(?: [a-z]+)?) counters?';
