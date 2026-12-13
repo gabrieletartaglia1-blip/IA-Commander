@@ -6787,6 +6787,8 @@ export function alt10Usable(state: GameState, player: PlayerId, obj: CardObject)
   if (a.cost20 && !cost17Ok(state, player, alt20Perm(obj, player), { cost17: a.cost20 } as ActivatedAbility)) return false;
   const c14 = altCond14(state, player, obj, a.cond) ?? altCond15(state, player, obj, a.cond);
   if (c14 !== undefined) return c14;
+  if (a.cond?.startsWith('land23:')) { const [, x, y] = a.cond.split(':'); return opponents(state, player).some((o) => state.battlefield.some((z) => z.controller === o.id && hasSubtype(z.obj, x))) && state.battlefield.some((z) => z.controller === player && hasSubtype(z.obj, y)); }
+  if (a.cond?.startsWith('g23:')) return gate9Open(state, player, a.cond.slice(4));
   switch (a.cond) {
     case 'notYourTurn': return state.active !== player;
     case 'swamp': return state.battlefield.some((x) => x.controller === player && /\bSwamp\b/.test(typeLine(x.obj)));
@@ -13892,6 +13894,7 @@ function mayOk17(state: GameState, player: PlayerId, source: CardObject, mc: May
   if (mc.life && p.life < mc.life) return false;
   if (mc.energy && (p.energy ?? 0) < mc.energy) return false;
   if (mc.cost17?.some((c) => c.k === 'sacSelf') && !findPerm(state, source.id)) return false;
+  if (mc.rev23 && !p.hand.some((o) => o !== source && castSpec16(o, mc.rev23!)) && !(mc.beh23 && state.battlefield.some((x) => x.controller === player && x.obj !== source && castSpec16(x.obj, mc.rev23!)))) return false;
   return !mc.cost17 || cost17Ok(state, player, costHost17(state, player, source), { ...NOAB17, cost17: mc.cost17 });
 }
 
@@ -16411,6 +16414,7 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       const xs = state.battlefield.filter((x) => x.obj.id >= NT21 && (x.obj.token || x.obj.isToken));
       for (const x of xs) {
         if (e.s === 'haste') addTemp(x, 0, 0, ['haste']);
+        else if (String(e.s).startsWith('kw23:')) addTemp(x, 0, 0, [String(e.s).slice(5) as Keyword]);
         else if (e.s === 'sacrifice') (st11(state).sacAtEnd ??= []).push(x.obj.id);
         else (st11(state).exileAtEnd ??= []).push(x.obj.id);
       }

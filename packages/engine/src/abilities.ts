@@ -1827,6 +1827,13 @@ function parseActivated(line: string): ActivatedAbility | undefined {
   if (equip) {
     return { text: line, mana: equip[1], tap: false, sacrifice: false, payLife: 0, discard: 0, sorcery: true, effects: [{ kind: 'attach', target: 'creature you control' }] };
   }
+  // Ondata 23: "Equip Knight {1}" / "Equip Shaman, Warlock, or Wizard {1}" / "Equip creature token {1}".
+  const eqs = /^Equip ([A-Za-z ,]+?) ((?:\{(?:\d+|[WUBRGC])\})+)$/.exec(line.replace(/\.$/, ''));
+  if (eqs && !/^(?:commander|legendary creature|planeswalker|worthy)$/.test(eqs[1])) {
+    const sp = eqs[1].replace(/, or /g, ' or ').replace(/, /g, ' or ');
+    const f = filterFrom(/creature/.test(sp) ? `${sp} you control` : `${sp.split(' or ').map((x) => `${x} creature`).join(' or ')} you control`);
+    if (f) return { text: line, mana: eqs[2], tap: false, sacrifice: false, payLife: 0, discard: 0, sorcery: true, effects: [{ kind: 'attach', target: f }] };
+  }
   const loy = /^([+−-]?)(\d+|X): (.+)$/.exec(line);
   if (loy) {
     const effects = parseEffects(loy[3]);
@@ -2087,6 +2094,13 @@ function parseEffects0(text: string): Effect[] | undefined {
       prevS = s;
       continue;
     }
+    // Ondata 23: "They gain K until end of turn" dopo un effetto di gruppo o pedine appena create.
+    { const tg = /^(?:They|Those creatures|Those tokens|That token|It) gains? ([a-z ,]+?) until end of turn\.?$/.exec(s); const kws = tg ? kwList(tg[1]) : undefined;
+      if (tg && kws?.length) {
+        if (/\b[Cc]reate\b/.test(prevS) && /\btokens?\b/.test(prevS)) { out.push(...kws.map((k) => C9('newTok21', { s: k === 'haste' ? 'haste' : `kw23:${k}` }))); prevS = s; continue; }
+        const gm = /\b(?:each|all) ((?:other )?(?:legendary |attacking |nontoken )?(?:creature|[A-Z][a-z]+))s? you control\b/.exec(prevS) ?? (/^Untap all creatures you control/.test(prevS) ? ['', 'creature'] : null);
+        if (gm) { const g = parseEffectSentence(`${cap(gm[1])}s you control gain ${tg[1]} until end of turn`); if (g) { out.push(...g); prevS = s; continue; } }
+      } }
     // Ondata 21: le pedine appena create ("That token gains haste", "Sacrifice them at the beginning of the next end step").
     if (/\b[Cc]reate\b/.test(sentences.slice(0, sentences.indexOf(s)).join(' '))) {
       const nt = /^(?:That token gains|Those tokens gain|They gain|It gains) haste(?: until end of turn)?\.?$/.test(s) ? 'haste' : /^(Exile|Sacrifice) (?:it|them|those tokens|that token|the tokens?) at the beginning of the next end step\.?$/.exec(s)?.[1];
@@ -2272,6 +2286,10 @@ export function scriptFor(card: Card): CardScript {
     // Ondata 23: "... attack, they gain X" = le creature attaccanti.
     if (/^Whenever (?:one or more creatures you control|~ and at least \w+ other creatures|you) attack/.test(l) && /(?:, t|\. T)hey (?:gain|get) /.test(l) && !lineOk20(card, l)) { const l2 = l.replace(/, they (gain|get) /, ', attacking creatures you control $1 ').replace(/\. They (gain|get) /, '. Attacking creatures you control $1 '); if (lineOk20(card, l2)) return [l2]; }
     if (/^~ can't attack or block\.?$/.test(l)) return ["~ can't attack.", "~ can't block."];
+    // Ondata 23: "Attacking Ninjas you control have X" = "Attacking Ninja creatures you control have X".
+    { const ag = /^((?:Attacking|Untapped|Tapped|Blocking|Other|Nontoken|Legendary|White|Blue|Black|Red|Green) )?([A-Z][a-z]+) (tokens )?you control (have|get|gain) (.+)$/.exec(l);
+      if (ag && !/^(?:Creature|Permanent|Artifact|Enchantment|Land|Planeswalker|Token)s?$/.test(ag[2]) && !lineOk20(card, l)) { const sg = ag[3] ? ag[2] : sing23(ag[2]) ?? ag[2]; const l2 = `${ag[1] ?? ''}${sg} creature${ag[3] ? ' tokens' : 's'} you control ${ag[4]} ${ag[5]}`; if (sg !== ag[2] || ag[3]) { if (lineOk20(card, l2)) return [l2]; } } }
+    if (/protection from \w+ and from \w+/.test(l) && !lineOk20(card, l)) { const l2 = l.replace(/protection from (\w+) and from (\w+)/g, 'protection from $1 and protection from $2'); if (lineOk20(card, l2)) return [l2]; }
     // Ondata 23: "Whenever ~ or another X <evento>, E" = due inneschi separati.
     { const oa = /^Whenever ~ or another ([^,]+?) (leaves the battlefield|dies|enters|attacks|blocks|becomes tapped|becomes the target of [^,]+|deals combat damage to a player|is dealt damage), (.+)$/.exec(l); if (oa && !lineOk20(card, l)) { const v1 = oa[2].replace(/^(enters|attacks|blocks|dies)$/, '$1'); let l1 = `Whenever ~ ${v1}, ${oa[3]}`; if (!lineOk20(card, l1)) l1 = `When ~ ${v1}, ${oa[3]}`; const l2 = `Whenever another ${oa[1]} ${oa[2]}, ${oa[3]}`; if (lineOk20(card, l1) && lineOk20(card, l2)) return [l1, l2]; } }
     // Ondata 23: "a X is put into an opponent's graveyard from the battlefield" = "a X an opponent controls dies".
@@ -4646,6 +4664,12 @@ function handleLine15(script: CardScript, l0: string, isSpell: boolean): boolean
   }
   if ((m = re(`^Spectacle ${COST14}$`).exec(l0)) && !script.alt10) { script.alt10 = { kind: 'alt', mana: m[1], cond: 'spect20' }; return true; }
   if ((m = /^~ escapes with (a|an|one|two|three|four|five|six) \+1\/\+1 counters? on (?:it|him|her|them)$/.exec(l0))) return F('escCtr20', String(n18(m[1] === 'a' || m[1] === 'an' ? 'one' : m[1])));
+  // Ondata 23: magie gratuite con una condizione ("If an opponent controls a Swamp and you control a Plains, you may cast ~ without paying its mana cost").
+  if ((m = /^If (.+), you may cast ~ without paying its mana cost$/.exec(l0)) && isSpell && !script.alt10) {
+    const ll = /^an opponent controls an? (\w+) and you control an? (\w+)$/.exec(m[1]);
+    const g = ll ? `land23:${ll[1]}:${ll[2]}` : cond18(m[1]) ? `g23:${cond18(m[1])}` : undefined;
+    if (g) { script.alt10 = { kind: 'alt', mana: '', cond: g }; return true; }
+  }
   if ((m = re(`^Surge ${COST14}$`).exec(l0)) && !script.alt10) { script.alt10 = { kind: 'alt', mana: m[1], cond: 'surge15' }; return true; }
   if (/^As an additional cost to cast ~, exile a creature card from your graveyard$/.test(l0)) return F('exileGraveCreature15');
   if (/^Prevent /.test(l0)) {
@@ -4658,10 +4682,10 @@ function handleLine15(script: CardScript, l0: string, isSpell: boolean): boolean
     const op2 = !op ? new RegExp(`^pay ${MANA20} or (.+)$`).exec(m[1]) : null;
     if ((op || op2) && !/^pay /.test(op ? op[1] : op2![2])) {
       const part = op ? op[1] : op2![2];
-      const mc2 = mayCost17(part);
+      const mc2 = rev23(part) ?? mayCost17(part);
       if (mc2 && !mc2.mana && (mc2.cost17?.length ?? 0) <= 1 && !mc2.cost17?.some((c) => c.k === 'sacSelf' || c.k === 'selfBounce' || c.k === 'exert' || c.k === 'ctrSelf' || c.k === 'rmAny')) return F('addCost19', JSON.stringify({ ...mc2, orPay20: op ? op[2] : op2![1] }));
     }
-    const mc = mayCost17(m[1]);
+    const mc = rev23(m[1]) ?? mayCost17(m[1]);
     if (mc && !mc.mana && (mc.cost17?.length ?? 0) <= 1 && !mc.cost17?.some((c) => c.k === 'sacSelf' || c.k === 'selfBounce' || c.k === 'exert' || c.k === 'ctrSelf' || c.k === 'rmAny')) return F('addCost19', JSON.stringify(mc));
   }
   if (/^~ costs \{1\} less to cast for each creature card in your graveyard$/.test(l0) || /^Undergrowth — ~ costs \{1\} less to cast for each creature card in your graveyard$/.test(l0)) { script.selfCost = 'creature cards in your graveyard'; return true; }
@@ -5958,6 +5982,9 @@ export interface MayCost17 {
   cost17?: Cost17[];
   /** Ondata 20: "… or pay {N}": in alternativa si paga questo mana. */
   orPay20?: string;
+  /** Ondata 23: "reveal a X card from your hand" / "behold a X" (spec; beh23 = anche un permanente che controlli). */
+  rev23?: string;
+  beh23?: boolean;
 }
 
 function mayCost17(x: string): MayCost17 | undefined {
@@ -7475,4 +7502,12 @@ function sing23(s: string): string | undefined {
     .replace(/\bcreatures\b/g, 'creature').replace(/\bartifacts\b/g, 'artifact').replace(/\btokens\b/g, 'token').replace(/\bpermanents\b/g, 'permanent')
     .replace(/ with counters on them$/, ' with a counter on it').replace(/ with \+1\/\+1 counters on them$/, ' with a +1/+1 counter on it');
   return t === s && !/s$/.test(s) ? t : t;
+}
+
+/** Ondata 23: costo "reveal a X card from your hand" o "behold a X". */
+function rev23(part: string): MayCost17 | undefined {
+  const m = /^(?:reveal (?:a|an) (.+?) card from your hand|behold (?:a|an) (.+?))$/.exec(part);
+  if (!m) return undefined;
+  const sp = (m[1] ?? m[2]).replace(/ card$/, '');
+  return spec16Ok(sp) ? { rev23: sp, ...(m[2] && { beh23: true }) } : undefined;
 }
