@@ -1366,6 +1366,7 @@ function resolveTop(state: GameState, player: PlayerId, targets: TargetRef[] | u
   if (!item) throw new IllegalAction('La pila è vuota.');
   if (item.controller !== player) throw new IllegalAction('Non controlli questo oggetto in pila.');
   state.stack.pop();
+  if (ENT23 && ENT23.src !== item.source.id) ENT23 = undefined;
   const p = state.players[player];
   const obj = item.source;
   LIFE18 = state.players.map((q) => q.life);
@@ -2636,6 +2637,16 @@ function enterBattlefield(state: GameState, obj: CardObject, controller: PlayerI
     if (gate9Open(state, controller, g, { obj, controller })) perm.counters = (perm.counters ?? 0) + Number(n);
   }
   if (!obj.token && s.x11?.raid18 && st11(state)[`raid18:${controller}`] === state.turn) perm.counters = (perm.counters ?? 0) + Number(s.x11.raid18);
+  if (ENT23) {
+    const c = ENT23;
+    if (c.k === '+1/+1') perm.counters = (perm.counters ?? 0) + c.n;
+    else if (c.k === '-1/-1') perm.counters = (perm.counters ?? 0) - c.n;
+    else if (c.k === 'stun') perm.stun = (perm.stun ?? 0) + c.n;
+    else {
+      perm.named = { ...(perm.named ?? {}), [c.k]: (perm.named?.[c.k] ?? 0) + c.n };
+      if (['flying', 'first strike', 'double strike', 'deathtouch', 'hexproof', 'indestructible', 'lifelink', 'menace', 'reach', 'trample', 'vigilance', 'haste'].includes(c.k)) perm.permKw = [...(perm.permKw ?? []), c.k as Keyword];
+    }
+  }
   obj.colorsSpent = undefined;
   for (const mm of w9Perms(state, controller, (f) => f.extraCtr23)) { const [sp, ot] = String(W9OF(mm)!.extraCtr23).split('|'); if (castSpec16(obj, sp) && !(ot === '1' && mm.obj === obj)) perm.counters = (perm.counters ?? 0) + 1; }
   if (isCreature(obj)) for (const mm of w9Perms(state, controller, (f) => f.mimic)) if (mm.chosenType && hasSubtype(obj, mm.chosenType)) perm.counters = (perm.counters ?? 0) + 1;
@@ -16301,6 +16312,7 @@ function resolveOpt19(state: GameState, player: PlayerId, c: Choice & { kind: 'o
 // ————— Ondata 19: effetti generali —————
 /** Quanti effetti saltare dopo un "If <condizione>, …" falso. */
 let SKIP19 = 0;
+let ENT23: { k: string; n: number; src: number } | undefined;
 /** Ondata 22: il numero che sostituisce quello del prossimo effetto ("… 4 damage instead"); -2 = il doppio. */
 let INSTN22: number | undefined;
 function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: Effect & { kind: 'c9' }, target: TargetRef | undefined, item: StackItem | undefined): boolean {
@@ -18226,6 +18238,7 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
     case 'clrDid22': delete bag(source).did22; return true;
     case 'did22': bag(source).did22 = 1; return true;
     case 'ifDid22': { if (!bag(source).did22) SKIP19 = Number(e.n ?? 0); if (!e.m) delete bag(source).did22; return true; }
+    case 'ent23': { ENT23 = e.s ? { ...(JSON.parse(String(e.s)) as { k: string; n: number }), src: source.id } : undefined; return true; }
     case 'ifNot23': { if (bag(source).did22) SKIP19 = Number(e.n ?? 0); delete bag(source).did22; return true; }
     case 'instN22': {
       const perm = findPerm(state, source.id) ?? { obj: source, controller: player };

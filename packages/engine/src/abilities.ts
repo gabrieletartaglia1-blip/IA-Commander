@@ -1101,6 +1101,7 @@ function filterSpec0(f: string): FilterSpec | undefined {
     }
   };
   take(/ with mana value (\d+|X) or (greater|less)/, (x) => (x[2] === 'greater' ? (spec.mvMin = Number(x[1])) : (spec.mvMax = x[1] === 'X' ? X_N : Number(x[1]))));
+  take(/ with mana value (\d+)$/, (x) => { spec.mvMin = Number(x[1]); spec.mvMax = Number(x[1]); });
   take(/ with power less than or equal to (.+)$/, (x) => { const c = cnt19(x[1]); if (c) spec.powLe22 = `c19:${JSON.stringify(c)}`; else spec.powLe22 = 'bad'; });
   take(/ with power (\d+|X) or (greater|less)$/, (x) => (x[2] === 'greater' ? (x[1] === 'X' ? (spec.powLe22 = 'bad') : (spec.powerMin = Number(x[1]))) : (spec.powerMax = x[1] === 'X' ? X_N : Number(x[1]))));
   take(/ that entered (?:the battlefield )?this turn$/, () => (spec.ent22 = true));
@@ -1230,6 +1231,17 @@ export function parseEffectSentence(sentence: string): Effect[] | undefined {
   const n = sentence.replace(/^Attach it to target /, 'Attach ~ to target ').replace(/\btransform it\b/g, 'transform ~').replace(/ can't be blocked this combat(\.?)$/, " can't be blocked this turn$1").replace(/ of their choice\b/g, '').replace(/ also (gains?|gets?|has|have) /, ' $1 ').replace(/\btarget ([a-z ]+?) that's (white|blue|black|red|green|multicolored|colorless)(?: or (white|blue|black|red|green))?\b/, (_x, t: string, c1: string, c2?: string) => `target ${c1}${c2 ? ` or ${c2}` : ''} ${t}`).replace(/\bup to one other target /, 'up to one target another ').replace(/\b([Aa])nother target (?!player|opponent|spell)/g, (_x, a: string) => (a === 'A' ? 'Target another ' : 'target another '));
   const r3 = n !== sentence ? parseEffectSentence0(n) : undefined;
   if (r3) return r3;
+  // Ondata 23: "… onto/to the battlefield … with N <tipo> counters on it": i segnalini al permanente che entra.
+  {
+    const wc = / with (a|an|one|two|three|four|five|six|seven|eight|nine|ten)( additional)? (\+1\/\+1|-1\/-1|[a-z]+(?: strike)?) counters? on (?:it|them|~|that creature)\b/.exec(sentence);
+    if (wc && /\bthe battlefield\b/.test(sentence) && !/\b(?:At the beginning|at the beginning|next end step|end of combat|exiled with ~)\b/.test(sentence) && DEPTH18 < 2 && !['loyalty', 'charge', 'oil', 'shield', 'time', 'fade'].includes(wc[3])) {
+      DEPTH18++;
+      try {
+        const inner = parseEffectSentence(sentence.replace(wc[0], ''));
+        if (inner?.length) return [C9('ent23', { s: JSON.stringify({ k: wc[3], n: num(wc[1]) }) }), ...inner, C9('ent23')];
+      } finally { DEPTH18--; }
+    }
+  }
   // Ondata 23: "that creature" = la creatura dell'innesco (o il primo bersaglio), come "target creature".
   if ((sentence.match(/\b[Tt]hat (?:creature|permanent|land|artifact|enchantment|planeswalker|token)\b/g) ?? []).length === 1 && !/\btarget\b|\bTarget\b/.test(sentence) && DEPTH18 < 2) {
     DEPTH18++;
@@ -5714,6 +5726,11 @@ export function parseEffect16(s0: string): Effect[] | undefined {
   if ((m = /^(?:That creature|It|That permanent|That artifact|That land) doesn't untap during its controller's untap step for as long as (~ remains tapped|you control ~)$/.exec(s))) return [C9('lock21', { s: m[1] === '~ remains tapped' ? 'tapped' : 'ctl' })];
   if (/^Lands you control don't untap during your next untap step$/.test(s)) return [C9('landFreeze21')];
   if (/^That creature deals damage equal to its power to ~$/.test(s)) return [C9('backDmg21')];
+  // Ondata 23: "Destroy/Exile all <tipo>s with/that/you control …" con filtro generico.
+  if ((m = /^(Destroy|Exile) all ([a-z][a-z -]*?[^s])s ((?:with|without|that|you|an opponent|your opponents) .+)$/.exec(s)) && !/\b(?:target|~|it|that creature|its|their)\b/.test(m[3])) {
+    const f = `${m[2]} ${m[3].replace(/ on them$/, ' on it')}`;
+    if (filterSpec(f)) return [{ kind: 'destroyAllFilter', filter: f, exile: m[1] === 'Exile' }];
+  }
   if ((m = /^(Destroy|Exile) all (.+)$/.exec(s)) && !/ (?:with|that|you|an opponent|target)\b/.test(m[2])) {
     const t = single16(m[2]);
     if (t) return [{ kind: 'destroyAllFilter', filter: t, exile: m[1] === 'Exile' }];

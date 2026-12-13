@@ -4363,4 +4363,32 @@ describe('ondata 19', () => {
     resolveAll(g);
     expect(g.players[0].life).toBe(life - 2);
   });
+
+  it('ondata 23: ritorno dal cimitero con segnalini, "Otherwise", distruzione con filtro', () => {
+    const g = emptyGame();
+    g.players[0].isHuman = false;
+    const dead = { id: g.nextId++, card: card({ name: 'Orso Morto', typeLine: 'Creature — Bear', oracleText: '', power: '2', toughness: '2' }), owner: 0, isCommander: false };
+    g.players[0].graveyard.push(dead);
+    const sp = { id: g.nextId++, card: card({ name: 'Risveglio', typeLine: 'Sorcery', manaCost: '{0}', cmc: 0, oracleText: 'Return a creature card from your graveyard to the battlefield with two +1/+1 counters on it.' }), owner: 0, isCommander: false };
+    expect(scriptFor(sp.card).unsupported).toEqual([]);
+    g.players[0].hand.push(sp);
+    perform(g, 0, { type: 'cast', card: sp.id });
+    resolveAll(g);
+    expect(findPerm(g, dead.id)?.counters).toBe(2);
+    const sp2 = { id: g.nextId++, card: card({ name: 'Bivio', typeLine: 'Sorcery', manaCost: '{0}', cmc: 0, oracleText: 'Draw a card if you have no cards in hand. Otherwise, you gain 2 life.' }), owner: 0, isCommander: false };
+    expect(scriptFor(sp2.card).unsupported).toEqual([]);
+    g.players[0].hand.push(sp2, { id: g.nextId++, card: card({ name: 'Altro', typeLine: 'Sorcery', oracleText: '' }), owner: 0, isCommander: false });
+    const life = g.players[0].life;
+    perform(g, 0, { type: 'cast', card: sp2.id });
+    resolveAll(g);
+    expect(g.players[0].life).toBe(life + 2);
+    const big = onField(g, card({ name: 'Grosso', typeLine: 'Creature — Giant', oracleText: '', power: '5', toughness: '5' }), 1);
+    const small = onField(g, card({ name: 'Piccolo', typeLine: 'Creature — Elf', oracleText: '', power: '1', toughness: '1' }), 1);
+    const sp3 = { id: g.nextId++, card: card({ name: 'Taglio', typeLine: 'Sorcery', manaCost: '{0}', cmc: 0, oracleText: 'Destroy all creatures with toughness 4 or greater.' }), owner: 0, isCommander: false };
+    g.players[0].hand.push(sp3);
+    perform(g, 0, { type: 'cast', card: sp3.id });
+    resolveAll(g);
+    expect(findPerm(g, big.id)).toBeUndefined();
+    expect(findPerm(g, small.id)).toBeDefined();
+  });
 });
