@@ -826,6 +826,10 @@ export interface CardScript {
   offspring?: string;
   /** Vittima N: sacrifica una creatura con forza N o più per copiare la magia. */
   casualty?: number;
+  /** Ondata 23: Dimostrare (copia per te e per un avversario a scelta). */
+  demo23?: boolean;
+  /** Ondata 23: Epico. */
+  epic23?: boolean;
   /** Spree: costo di ogni modo. */
   modeCosts?: string[];
   /** "Choose one. If you control a commander… choose both instead." */
@@ -2686,6 +2690,8 @@ export function scriptFor(card: Card): CardScript {
       return;
     }
     if ((sm = /^Casualty (\d+)$/.exec(l0)) && isSpell) { script.casualty = Number(sm[1]); return; }
+    if (l0 === 'Demonstrate' && isSpell) { script.demo23 = true; return; }
+    if (l0 === 'Epic' && isSpell) { script.epic23 = true; return; }
     if (l0 === '~ enters prepared' && faceSpell(card)) { script.prepare = true; return; }
     if ((sm = /^Backup (\d+)$/.exec(l0))) {
       script.triggers.push({ event: 'etb', effects: [{ kind: 'counters', n: Number(sm[1]), on: 'target' }], text: line, supported: true });
@@ -3780,6 +3786,8 @@ function handleLine10(script: CardScript, l0: string, isSpell: boolean): boolean
   }
   // Costi aggiuntivi.
   if (/^As an additional cost to cast ~, sacrifice a land$/.test(l0)) { script.sacrificeCreature = true; script.sacrificeFilter = 'land'; return true; }
+  // Ondata 23: Compleated. Il motore paga sempre il mana phyrexiano col colore, quindi i segnalini fedeltà non calano mai.
+  if (l0 === 'Compleated') return true;
   if (/^As an additional cost to cast ~, pay X life$/.test(l0)) { script.xLife = true; return true; }
   if ((m = /^As an additional cost to cast ~, discard X cards( at random)?$/.exec(l0)) && !script.xCount) { script.xDisc23 = m[1] ? 2 : 1; return true; }
   if (/^Splice onto Arcane \{.+\}$/.test(l0)) return true;

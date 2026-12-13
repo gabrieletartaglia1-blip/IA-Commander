@@ -287,6 +287,11 @@ function startTurn(state: GameState, player: PlayerId, draw = true) {
     ex.splice(ex.indexOf(o), 1);
     castFreeAsAbility(state, player, o, 'Ripresa');
   }
+  for (const ep of ((st11(state).epicL23 ?? []) as { p: PlayerId; card: Card; x: number }[]).filter((q) => q.p === player)) {
+    const o: CardObject = { id: state.nextId++, card: ep.card, owner: player, isCommander: false };
+    const sc = scriptFor(ep.card);
+    pushStack(state, { id: state.nextId++, kind: 'trigger', source: o, controller: player, effects: withX(sc.spellEffects, ep.x), text: `Copia di ${ep.card.name} (epico)`, copy: true, castFree: true });
+  }
   fireTriggers(state, 'upkeep', [...state.battlefield, ...emblemPerms(state), ...graveWatchers17(state)].filter((x) => x.controller === player));
   fireTriggers(state, 'eachUpkeep', [...state.battlefield], undefined, player);
   fireTriggers(state, 'oppUpkeep', state.battlefield.filter((x) => x.controller !== player), undefined, player);
@@ -1389,6 +1394,11 @@ function resolveTop(state: GameState, player: PlayerId, targets: TargetRef[] | u
       log(state, `Si risolve ${nm(state, obj)}.`, player);
       giveGift14(state, player, obj);
       resolveEffects(state, player, obj, withX(item.effects, item.x ?? 0), item.targets ?? []);
+      // Ondata 23: Epico: niente più magie per il resto della partita, e una copia a ogni tuo mantenimento.
+      if (scriptFor(obj.card).epic23 && !item.copy) {
+        ((st11(state).epicL23 ??= []) as { p: PlayerId; card: Card; x: number }[]).push({ p: player, card: obj.card, x: item.x ?? 0 });
+        log(state, `Epico: ${state.players[player].name} non può più lanciare magie; copierà ${obj.card.name} a ogni suo mantenimento.`, player);
+      }
       awakenAfter14(state, player, obj);
       if (obj.x11) delete obj.x11.giftTo;
       const toExile = item.flashback || scriptFor(obj.card).selfExile || obj.x11?.exSelf20 === state.turn;
@@ -3024,6 +3034,10 @@ function castSpell(state: GameState, player: PlayerId, obj: CardObject, targets:
   if (casualtyVictim) {
     const modal = s0.modes && s0.modeChoices ? { modes: s0.modes, choices: s0.modeChoices } : undefined;
     pushStack(state, { id: state.nextId++, kind: 'trigger', source: obj, controller: player, effects: modal ? [] : withX(spellEffectsOf(obj, mode, kicked, entwine), x), text: `Copia di ${obj.card.name} (vittima)`, copy: true, castFree: true, ...(modal && { modal }) });
+  }
+  if (s0.demo23) {
+    const opps = opponents(state, player);
+    if (opps.length) askOpt10(state, player, obj, { why: 'demo23', options: ['Non copiare', ...opps.map((q) => `Copia, e ${q.name} ne copia un'altra`)], min: 1, max: 1, ai: [0], ids: [-1, ...opps.map((q) => q.id)] }, 'Dimostrare: copi la magia? Se lo fai, un avversario a tua scelta la copia a sua volta.');
   }
   countCast(state, player, obj);
   fireWatchers(state, 'cast', { obj, controller: player });
@@ -11728,6 +11742,7 @@ function castReq15(state: GameState, player: PlayerId, o: CardObject): boolean {
   const on = o.card.faces?.[0]?.name ?? o.card.name;
   if (state.battlefield.some((w) => w.controller === player && !w.obj.faceDown && !!scriptFor(w.obj.card).noCast21 && castSpec16(o, scriptFor(w.obj.card).noCast21!))) return false;
   if (state.battlefield.some((w) => { const k = scriptFor(w.obj.card).noCastName21; return !!k && w.obj.x11?.name21 === on && (k === 'all' || w.controller !== player); })) return false;
+  if (((st11(state).epicL23 ?? []) as { p: PlayerId }[]).some((q) => q.p === player)) return false;
   if (F15(o)?.exileGraveCreature15 && !state.players[player].graveyard.some((c) => c !== o && isCreature(c))) return false;
   const ac = F15(o)?.addCost19;
   if (ac) {
@@ -16175,6 +16190,14 @@ function resolveOpt19(state: GameState, player: PlayerId, c: Choice & { kind: 'o
   if (c.why === 'exCpC23') {
     const o = state.players.flatMap((q) => q.exile).find((x) => x.id === ids[0]);
     if (picks[0] === 0 && o) castCopy12(state, player, o);
+    return true;
+  }
+  if (c.why === 'demo23' && src) {
+    const opp = ids[picks[0] ?? 0];
+    const it = state.stack.find((x) => x.kind === 'spell' && x.source.id === src.id);
+    if (opp === undefined || opp < 0 || !it) return true;
+    copyStackItem11(state, player, it);
+    copyStackItem11(state, opp as PlayerId, it);
     return true;
   }
   if (c.why === 'chCol23') {
