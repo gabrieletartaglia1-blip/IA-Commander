@@ -8422,6 +8422,14 @@ function resolveC11(state: GameState, player: PlayerId, source: CardObject, e: E
       if (n) addTemp(atk, n, 0);
       return true;
     }
+    case 'discAll23': {
+      const who = e.target ? (target?.kind === 'player' ? [state.players[target.id]] : []) : e.m === 1 ? opponents(state, player).filter((q) => !q.lost) : alivePlayers(state);
+      for (const q of who) {
+        log(state, `${q.name} rivela la mano: ${q.hand.map((o) => o.card.name).join(', ') || 'nessuna carta'}.`, player);
+        for (const o of q.hand.filter((x) => e.s === 'card' || castSpec16(x, String(e.s)))) discardObj(state, q.id, o);
+      }
+      return true;
+    }
     case 'curseSame23': {
       const attacked = findPerm(state, source.id)?.enchantedPlayer ?? item?.subjectPlayer;
       const inner = (e as { inner?: Effect[] }).inner ?? [];

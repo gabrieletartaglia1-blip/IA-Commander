@@ -7776,6 +7776,9 @@ function parse19b(s: string): Effect[] | undefined {
   if ((m = /^Tap ~ unless you pay (?:(\d+) life|\{(\d+)\})$/.exec(s))) return [C9('pun22', { s: m[1] ? `life:${m[1]}` : `mana:${m[2]}`, inner: [C9('tapSelf22')], m: 3 })];
   if ((m = /^(?:Sacrifice ~|Return ~ to its owner's hand|Exile ~) unless you pay (?:(\d+) life|\{(\d+)\})$/.exec(s))) { const inner = parseEffectSentence(s.split(' unless ')[0]); if (inner) return [C9('pun22', { s: m[1] ? `life:${m[1]}` : `mana:${m[2]}`, inner, m: 3 })]; }
   if ((m = /^Tap all (lands|creatures|permanents|artifacts|nonland permanents) target (player|opponent) controls$/.exec(s))) return [C9('tapAllT22', { s: m[1].replace(/s$/, ''), target: m[2] as 'player' })];
+  { const da = /^(Target player|Target opponent|Each opponent|Each player) reveals (?:their|his or her) hand and discards all (.+?) ?cards(?: with that name)?$/.exec(s);
+    const sp = da ? (da[2] || 'card').replace(/ and\/or | or /g, ' or ') : '';
+    if (da && (sp === 'card' || spec16Ok(sp))) return [C9('discAll23', { s: sp, m: da[1] === 'Each opponent' ? 1 : da[1] === 'Each player' ? 2 : 0, ...(da[1].startsWith('Target') && { target: da[1] === 'Target opponent' ? 'opponent' : 'player' }) })]; }
   if (/^Remove target creature from combat$/.test(s)) return [C9('unCombat22', { m: 1, target: 'creature' })];
   if ((m = /^Remove target (attacking or blocking|attacking|blocking) creature from combat$/.exec(s))) return [C9('unCombat22', { m: 1, target: `${m[1]} creature` as PermanentFilter })];
   if ((m = /^Each creature you control named ~ gets ([+-]\d+)\/([+-]\d+) until end of turn$/.exec(s))) return [C9('named22', { n: Number(m[1]), m: Number(m[2]) })];
@@ -7908,6 +7911,8 @@ function parse19b(s: string): Effect[] | undefined {
   // "Choose a creature type. <resto con "the chosen type">": il tipo scelto diventa il sottotipo "Chosentype".
   if ((m = /^Choose a creature type\. (.+)$/s.exec(s)) && /\b(?:the chosen type|that type)\b/.test(m[1])) {
     const r = m[1]
+      .replace(/\b([Cc])reatures (?:that|who) aren't of (?:the chosen type|that type)\b/g, (_x, c: string) => `${c === 'C' ? 'N' : 'n'}on-Chosentype creatures`)
+      .replace(/\b([Cc])reatures of (?:the chosen type|that type)( you control)?\b/g, (_x, c: string, yc?: string) => `${c === 'C' ? 'Chosentype' : 'Chosentype'} creatures${yc ?? ''}`)
       .replace(/\bcreatures you control of (?:the chosen type|that type)\b/gi, (x) => (x[0] === 'C' ? 'Chosentype creatures you control' : 'Chosentype creatures you control'))
       .replace(/\b(creature cards?|creatures?|permanents?|cards?) (?:you control )?of (?:the chosen type|that type)( you control)?\b/g, (_x, w: string, yc?: string) => `Chosentype ${w}${yc ?? (/ you control /.test(_x) ? ' you control' : '')}`)
       .replace(/\bpermanents? of the chosen type you control\b/g, 'Chosentype permanent you control');
