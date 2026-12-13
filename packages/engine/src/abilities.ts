@@ -7471,15 +7471,38 @@ function parse19b(s: string): Effect[] | undefined {
       }
     }
   }
+  // Ondata 23: "<effetto su un bersaglio> if its power/toughness/mana value is …" / "if it's a X" / "if it has a X counter on it": controllato alla risoluzione.
+  if ((m = /^(.+?) if (?:its|that creature's|that permanent's|that spell's|it's|it has|it|that creature has|that creature is|that creature) (.+)$/.exec(s)) && !/\bif\b/.test(m[1])) {
+    const head = s.slice(m[1].length + 4);
+    const inner = parseEffectSentence(m[1].charAt(0).toUpperCase() + m[1].slice(1));
+    let pr: Record<string, unknown> | undefined;
+    let q: RegExpExecArray | null;
+    const val = (v: string): Record<string, unknown> | undefined => {
+      let w: RegExpExecArray | null;
+      if ((w = /^(\d+) or (less|greater)$/.exec(v))) return { op: w[2] === 'less' ? 'le' : 'ge', v: Number(w[1]) };
+      if ((w = /^(\d+)$/.exec(v))) return { op: 'eq', v: Number(w[1]) };
+      if ((w = /^(less than or equal to|greater than or equal to|less than|greater than|equal to) (.+)$/.exec(v))) {
+        const op = { 'less than or equal to': 'le', 'greater than or equal to': 'ge', 'less than': 'lt', 'greater than': 'gt', 'equal to': 'eq' }[w[1]];
+        const sp = /^~'s power$/.test(w[2]) ? { c: 'selfPow19', mul: 1, plus: 0 } : cnt19(w[2]);
+        return sp ? { op, c: `c19:${JSON.stringify(sp)}` } : undefined;
+      }
+      return undefined;
+    };
+    if ((q = /^(?:its|that creature's|that permanent's|that spell's) (power|toughness|mana value) is (.+)$/.exec(head))) { const v = val(q[2]); if (v) pr = { a: q[1] === 'power' ? 'pow' : q[1] === 'toughness' ? 'tgh' : 'mv', ...v }; }
+    else if ((q = /^(?:it's|that creature is) (?:an? )?(.+)$/.exec(head)) && spec16Ok(q[1])) pr = { a: 'spec', sp: q[1] };
+    else if ((q = /^(?:it|that creature) has (?:an?|one or more) (\+1\/\+1|-1\/-1|[a-z]+) counters? on it$/.exec(head))) pr = { a: 'ctr', sp: q[1] };
+    else if ((q = /^(?:it|that creature) has (flying|trample|deathtouch|defender|reach|first strike|haste|lifelink|menace|vigilance|flash)$/.exec(head))) pr = { a: 'kw', sp: q[1] };
+    if (pr && inner?.length && inner.filter(effectNeedsTarget).length === 1 && effectNeedsTarget(inner[0])) return [C9('tgtIf23', { s: JSON.stringify(pr), n: inner.length }), ...inner];
+  }
   // Ondata 22: punitori generici ("~ deals 5 damage to target opponent unless that player sacrifices a creature of their choice").
-  if ((m = /^(.+?) unless (they|that player|its controller|any player) (?:pays? \{(\d+)\}|pays? (\d+) life|discards? (a|two) cards?|sacrifices? (?:a|an) (.+?)(?: of their choice)?)$/.exec(s)) && !/\bunless\b/.test(m[1]) && !/^Counter /.test(m[1])) {
+  if ((m = /^(.+?) unless (they|that player|the player|its controller|that creature's controller|that permanent's controller|any player|a player) (?:pays? \{(\d+)\}|pays? (\d+) life|discards? (a|two) cards?|sacrifices? (?:a|an) (.+?)(?: of their choice)?|ha(?:s|ve) ~ deal (\d+) damage to (?:them|him or her))$/.exec(s)) && !/\bunless\b/.test(m[1]) && !/^Counter /.test(m[1])) {
     const inner = parseEffectSentence(m[1].charAt(0).toUpperCase() + m[1].slice(1));
     const sp = m[6] ? m[6].replace(/ or /g, ' or ') : undefined;
     const ok = inner?.length && inner.filter((x) => (x as { target?: unknown }).target).length <= 1 && !inner.some((x) => x.kind === 'c9' && /unless|pun22/.test(String(x.id))) && (!sp || sp === 'creature' || sp === 'permanent' || spec16Ok(sp));
     if (ok) {
-      const cost = m[3] ? `mana:${m[3]}` : m[4] ? `life:${m[4]}` : m[5] ? `disc:${m[5] === 'two' ? 2 : 1}` : `sac:${sp}`;
+      const cost = m[3] ? `mana:${m[3]}` : m[4] ? `life:${m[4]}` : m[5] ? `disc:${m[5] === 'two' ? 2 : 1}` : m[7] ? `dmg:${m[7]}` : `sac:${sp}`;
       const tg = inner!.find((x) => (x as { target?: unknown }).target) as { target?: string } | undefined;
-      return [C9('pun22', { s: cost, inner: inner!, m: m[2] === 'any player' ? 1 : m[2] === 'its controller' ? 2 : 0, ...(tg?.target && { target: tg.target }) })];
+      return [C9('pun22', { s: cost, inner: inner!, m: m[2] === 'any player' || m[2] === 'a player' ? 1 : /controller$/.test(m[2]) ? 2 : 0, ...(tg?.target && { target: tg.target }) })];
     }
   }
   // Ondata 23: "Discard any number of cards, then draw that many cards" e simili.

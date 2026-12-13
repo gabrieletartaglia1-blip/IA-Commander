@@ -4404,4 +4404,25 @@ describe('ondata 19', () => {
     resolveAll(g);
     expect(g.players[0].life).toBe(life + 6);
   });
+
+  it('ondata 23: condizione sul bersaglio ("if its power is …") e punitore "has ~ deal N damage"', () => {
+    const g = emptyGame();
+    g.players[0].isHuman = false;
+    const small = onField(g, card({ name: 'Piccolo', typeLine: 'Creature — Elf', oracleText: '', power: '2', toughness: '2' }), 1);
+    const big = onField(g, card({ name: 'Grosso', typeLine: 'Creature — Giant', oracleText: '', power: '5', toughness: '5' }), 1);
+    const mk = (nm: string) => ({ id: g.nextId++, card: card({ name: nm, typeLine: 'Sorcery', manaCost: '{0}', cmc: 0, oracleText: 'Destroy target creature if its power is 2 or less.' }), owner: 0, isCommander: false });
+    const a = mk('Colpo A');
+    expect(scriptFor(a.card).unsupported).toEqual([]);
+    g.players[0].hand.push(a);
+    perform(g, 0, { type: 'cast', card: a.id, targets: [{ kind: 'perm', id: big.id }] });
+    resolveAll(g);
+    expect(findPerm(g, big.id)).toBeDefined();
+    const b = mk('Colpo B');
+    g.players[0].hand.push(b);
+    perform(g, 0, { type: 'cast', card: b.id, targets: [{ kind: 'perm', id: small.id }] });
+    resolveAll(g);
+    expect(findPerm(g, small.id)).toBeUndefined();
+    const c = { id: g.nextId++, card: card({ name: 'Tormento', typeLine: 'Sorcery', manaCost: '{0}', cmc: 0, oracleText: 'Destroy target creature unless its controller has Tormento deal 2 damage to them.' }), owner: 0, isCommander: false };
+    expect(scriptFor(c.card).unsupported).toEqual([]);
+  });
 });
