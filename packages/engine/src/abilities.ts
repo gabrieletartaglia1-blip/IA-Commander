@@ -679,6 +679,8 @@ export interface Modal {
   modes: Effect[][];
   /** Ogni scelta possibile: gli indici dei modi (es. "one or both": [0], [1], [0,1]). */
   choices: number[][];
+  /** Ondata 23: "choose one that hasn't been chosen [this turn]". */
+  un23?: 'game' | 'turn';
 }
 
 export type EntersTappedUnless =
@@ -1227,10 +1229,10 @@ export function parseEffectSentence(sentence: string): Effect[] | undefined {
   const r3 = n !== sentence ? parseEffectSentence0(n) : undefined;
   if (r3) return r3;
   // Ondata 23: "that creature" = la creatura dell'innesco (o il primo bersaglio), come "target creature".
-  if ((sentence.match(/\b[Tt]hat creature\b/g) ?? []).length === 1 && !/\btarget\b|\bTarget\b/.test(sentence) && DEPTH18 < 2) {
+  if ((sentence.match(/\b[Tt]hat (?:creature|permanent|land|artifact|enchantment|planeswalker|token)\b/g) ?? []).length === 1 && !/\btarget\b|\bTarget\b/.test(sentence) && DEPTH18 < 2) {
     DEPTH18++;
     try {
-      const inner = parseEffectSentence(sentence.replace(/\bthat creature\b/, 'target creature').replace(/\bThat creature\b/, 'Target creature'));
+      const inner = parseEffectSentence(sentence.replace(/\bthat (creature|permanent|land|artifact|enchantment|planeswalker|token)\b/, 'target $1').replace(/\bThat (creature|permanent|land|artifact|enchantment|planeswalker|token)\b/, 'Target $1'));
       if (inner && inner.filter(effectNeedsTarget).length === 1) return [C9('thatC23', { inner })];
     } finally { DEPTH18--; }
   }
@@ -1868,7 +1870,7 @@ function parseAnthemBase(l: string): Anthem | undefined {
 function mergeModes(lines: string[]): string[] {
   const out: string[] = [];
   for (const l of lines) {
-    if (l.startsWith('•') && out.length && /[Cc]hoose (one|two|three|one or both|one or more|any number) —|[Cc]hoose (two|three|four)\. You may choose the same mode more than once\.|Choose one\. If you control a commander as you cast ~, you may choose both instead\.|^Choose one\. If [^.]+, (?:you may )?choose (?:both|two) instead\./.test(out[out.length - 1])) out[out.length - 1] += `\n${l}`;
+    if (l.startsWith('•') && out.length && /[Cc]hoose (one|two|three|one or both|one or more|any number) —|[Cc]hoose one that hasn't been chosen(?: this turn)? —|[Cc]hoose (two|three|four)\. You may choose the same mode more than once\.|Choose one\. If you control a commander as you cast ~, you may choose both instead\.|^Choose one\. If [^.]+, (?:you may )?choose (?:both|two) instead\./.test(out[out.length - 1])) out[out.length - 1] += `\n${l}`;
     else if (/^\+ \{/.test(l) && out.length && /^Spree/.test(out[out.length - 1])) out[out.length - 1] += `\n${l}`;
     else if (/^\d+(?:—\d+)? \| /.test(l) && out.length && /(?:\bRoll a (?:d\d+|six-sided die)\.|\n\d+(?:—\d+)? \| .*)$/.test(out[out.length - 1])) out[out.length - 1] += `\n${l}`;
     else out.push(l);
@@ -2262,6 +2264,12 @@ function parseModal(raw: string): { head: string; modal: Modal; commanderBoth?: 
     return { head: '', modal: { modes, choices: modalChoices('any', modes.length) }, costs: lines.map((l) => l![1]) };
   }
   const rep = /^(.*?)[Cc]hoose (two|three|four)\. You may choose the same mode more than once\.\n(.+)$/s.exec(raw);
+  const un = /^(.*?)[Cc]hoose one that hasn't been chosen( this turn)? —\n(.+)$/s.exec(raw);
+  if (un) {
+    const modes = un[3].split('\n').map((l) => parseEffects(l.replace(/^•\s*/, '').replace(/^[A-Z][A-Za-z' -]+ — /, '')));
+    if (!modes.every((x): x is Effect[] => !!x && x.length > 0)) return undefined;
+    return { head: un[1].trim(), modal: { modes, choices: modalChoices('one', modes.length), un23: un[2] ? 'turn' : 'game' } };
+  }
   const m = rep ?? /^(.*?)[Cc]hoose (one|two|three|one or both|one or more|any number) —\n(.+)$/s.exec(raw);
   if (!m) return undefined;
   const modes = m[3].split('\n').map((l) => parseEffects(l.replace(/^•\s*/, '').replace(/^[A-Z][A-Za-z' -]+ — /, '')));

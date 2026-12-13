@@ -4283,4 +4283,21 @@ describe('ondata 19', () => {
     resolveAll(g);
     expect(findPerm(g, a.id)!.counters).toBe(3);
   });
+  it('ondata 23: "choose one that hasn\'t been chosen"', () => {
+    const g = emptyGame();
+    for (let k = 0; k < 5; k++) g.players[0].library.push({ id: g.nextId++, card: c('Forest'), owner: 0, isCommander: false });
+    const w = onField(g, card({ name: 'Mago', typeLine: 'Creature — Wizard', oracleText: "Whenever you cast an instant or sorcery spell, choose one that hasn't been chosen —\n• Draw a card.\n• You gain 3 life.", power: '1', toughness: '1' }), 0);
+    expect(scriptFor(w.card).unsupported).toEqual([]);
+    const mk = () => { const o = { id: g.nextId++, card: card({ name: 'Nulla', typeLine: 'Instant', manaCost: '{0}', cmc: 0, oracleText: 'You gain 1 life.' }), owner: 0, isCommander: false }; g.players[0].hand.push(o); return o; };
+    perform(g, 0, { type: 'cast', card: mk().id, targets: [] });
+    expect(g.stack[g.stack.length - 1].modal?.choices.length).toBe(2);
+    perform(g, 0, { type: 'resolve', mode: 0 } as never);
+    resolveAll(g);
+    perform(g, 0, { type: 'cast', card: mk().id, targets: [] });
+    const top = g.stack[g.stack.length - 1];
+    expect(top.modal?.choices).toEqual([[1]]);
+    resolveAll(g);
+    perform(g, 0, { type: 'cast', card: mk().id, targets: [] });
+    expect(g.stack[g.stack.length - 1].modal).toBeUndefined();
+  });
 });

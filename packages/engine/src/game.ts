@@ -1323,6 +1323,11 @@ export function unearthable(state: GameState, player: PlayerId): CardObject[] {
 }
 
 function pushStack(state: GameState, item: StackItem) {
+  if (item.modal?.un23) {
+    const used = usedModes23(state, item.source, item.modal.un23);
+    item.modal = { ...item.modal, choices: item.modal.choices.filter((c) => !c.some((i) => used.includes(i))) };
+    if (!item.modal.choices.length) { log(state, `${nm(state, item.source)}: tutti i modi sono già stati scelti.`, item.controller); return; }
+  }
   state.stack.push(item);
   if (item.targets?.length && item.kind !== 'trigger') {
     crime18(state, item.controller, item.targets);
@@ -1453,6 +1458,12 @@ function resolveTop(state: GameState, player: PlayerId, targets: TargetRef[] | u
   log(state, `Si risolve ${item.castFree ? '' : "l'abilità di "}${nm(state, obj)}.`, player);
   if (item.modal) {
     const choice = item.modal.choices[mode ?? 0] ? (mode ?? 0) : 0;
+    if (item.modal.un23) {
+      const used = usedModes23(state, obj, item.modal.un23);
+      const pick = item.modal.choices[choice] ?? [];
+      if (pick.some((i) => used.includes(i))) { log(state, `${nm(state, obj)}: quel modo è già stato scelto.`, player); return; }
+      bag(obj).mc23 = { t: state.turn, m: [...(item.modal.un23 === 'turn' && (obj.x11?.mc23 as { t: number } | undefined)?.t !== state.turn ? [] : used), ...pick] } as never;
+    }
     resolveEffects(state, player, obj, modalEffects(item.modal, choice), targets ?? []);
   } else resolveEffects(state, player, obj, item.effects, item.kind === 'ability' ? item.targets ?? [] : targets ?? [], item);
   if (item.castFree && !item.copy && !state.players[obj.owner].lost) (obj.x11?.exSelf20 === state.turn ? state.players[obj.owner].exile : state.players[obj.owner].graveyard).push(obj);
@@ -18479,4 +18490,11 @@ function exc23Card(o: CardObject, fl: string[]): CardObject {
   if (fl.some((f) => f.startsWith('setSub=')) && !/\bCreature\b/.test(sup)) sup = `${sup} Creature`;
   const typeLine = subs.length ? `${sup} — ${subs.join(' ')}` : sup;
   return { ...o, card: { ...base, typeLine, power, toughness, colors }, front: undefined };
+}
+
+/** Ondata 23: i modi già scelti per "choose one that hasn't been chosen [this turn]". */
+function usedModes23(state: GameState, obj: CardObject, un: 'game' | 'turn'): number[] {
+  const v = obj.x11?.mc23 as { t: number; m: number[] } | undefined;
+  if (!v) return [];
+  return un === 'turn' && v.t !== state.turn ? [] : v.m;
 }
