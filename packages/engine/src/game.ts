@@ -803,6 +803,7 @@ export function transformPerm(state: GameState, perm: Permanent) {
   log(state, `${was} si trasforma in ${perm.obj.card.name}.`, perm.controller);
   refreshAttachments(state);
   fireTriggers(state, 'xform20', [perm]);
+  fireWatchers(state, 'xformAny23', perm);
 }
 
 /** Giorno/notte e licantropi, all'inizio di ogni turno. */
@@ -2208,8 +2209,12 @@ export function perform(state: GameState, player: PlayerId, action: Action): voi
     }
     case 'activate': {
       COST13 = { discard: [...(action.discard13 ?? [])] };
+      const ap23 = findPerm(state, action.perm);
+      const sub23 = ap23 ? { obj: ap23.obj, controller: ap23.controller } : undefined;
       activateAbility(state, player, action.perm, action.ability, action.targets ?? [], action.choose, action.x, action.cost17);
       COST13 = undefined;
+      // Ondata 23: "Whenever you activate an ability of a creature".
+      if (sub23) fireWatchers(state, 'actAb23', sub23, player);
       break;
     }
     case 'mulligan': {
@@ -4035,6 +4040,7 @@ function resolveEffects(state: GameState, player: PlayerId, source: CardObject, 
         if (x) {
           x.obj.crewed = true;
           log(state, `${nm(state, source)} è equipaggiato: è una creatura fino a fine turno.`, player);
+          fireTriggers(state, 'crewed23', [x]);
         }
         break;
       }
@@ -12884,6 +12890,19 @@ function counters16(state: GameState) {
     if (b === now) continue;
     bag(x.obj).c21 = now;
     if (b !== undefined && now > b && isCreature(x.obj)) fireWatchers(state, 'ctrOn21', x);
+  }
+  // Ondata 23: segnalini di qualsiasi tipo ("Whenever a counter is put on a creature you control", "… on ~").
+  const any23 = state.battlefield.some((w) => !w.obj.token && scriptFor(w.obj.card).triggers.some((t) => t.event === 'ctrAny23' || t.event === 'ctrSelf23'));
+  if (any23) {
+    for (const x of state.battlefield) {
+      const now = Math.abs(x.counters ?? 0) + Object.values(x.named ?? {}).reduce((t: number, n) => t + Math.max(0, Number(n) || 0), 0) + (x.obj.charge ?? 0);
+      const b = x.obj.x11?.c23 as number | undefined;
+      if (b === now) continue;
+      bag(x.obj).c23 = now;
+      if (b === undefined || now <= b) continue;
+      if (isCreature(x.obj)) fireWatchers(state, 'ctrAny23', x);
+      if (!x.obj.token && scriptFor(x.obj.card).triggers.some((t) => t.event === 'ctrSelf23')) fireTriggers(state, 'ctrSelf23', [x]);
+    }
   }
   for (const x of state.battlefield) {
     if (x.obj.token) continue;

@@ -586,7 +586,7 @@ export type Effect =
 /** Quando si innesca un'abilità. */
 export type TriggerEvent =
   /** Ondata 20: inizio di ogni combattimento, tua fase di acquisizione. */
-  | 'permTapped23' | 'tapMana23' | 'state23' | 'playLand23' | 'tokCreate23' | 'anyCombat20' | 'yourDraw20' | 'enchDmg20' | 'enchCDmg20' | 'enchTapped20' | 'unlock20' | 'fullUnlock20' | 'expend20' | 'xform20' | 'dayChange20' | 'permLeaves20' | 'enchLeaves20' | 'plDealt21' | 'oppCombat21' | 'oppDraw21' | 'main2_21' | 'anyMain2_21' | 'anyMain1_21' | 'enchCtlUp21' | 'enchCtlEnd21' | 'enchCtlDraw21' | 'epEnd21' | 'epDraw21' | 'monEnd21' | 'untapSelf21' | 'eoc21' | 'sacSelf21' | 'dealtC21' | 'eqDealt21'
+  | 'permTapped23' | 'actAb23' | 'crewed23' | 'xformAny23' | 'ctrAny23' | 'ctrSelf23' | 'tapMana23' | 'state23' | 'playLand23' | 'tokCreate23' | 'anyCombat20' | 'yourDraw20' | 'enchDmg20' | 'enchCDmg20' | 'enchTapped20' | 'unlock20' | 'fullUnlock20' | 'expend20' | 'xform20' | 'dayChange20' | 'permLeaves20' | 'enchLeaves20' | 'plDealt21' | 'oppCombat21' | 'oppDraw21' | 'main2_21' | 'anyMain2_21' | 'anyMain1_21' | 'enchCtlUp21' | 'enchCtlEnd21' | 'enchCtlDraw21' | 'epEnd21' | 'epDraw21' | 'monEnd21' | 'untapSelf21' | 'eoc21' | 'sacSelf21' | 'dealtC21' | 'eqDealt21'
   | 'etb' | 'dies' | 'attacks' | 'upkeep' | 'endStep' | 'combatDamagePlayer'
   /** Eventi su altri oggetti: una terra entra, lanci una magia, una creatura muore o entra. */
   | 'landfall' | 'cast' | 'creatureDies' | 'creatureEtb'
@@ -5346,6 +5346,16 @@ const HEADS16: [RegExp, (m: RegExpExecArray) => { events: TriggerEvent[]; filter
   [/^Whenever ~ blocks or becomes blocked by (?:a|an) (.+)$/, (m) => { const sp = m[1]; return spec16Ok(sp.replace(/^non-([A-Z]\w+) /, '')) ? { events: ['blockedBy17', 'blocksCr17'], filter: { whose: 'any', w16: { spec: sp } } } : undefined; }],
   [/^Whenever ~ deals combat damage to a creature$/, () => ({ events: ['dmgCreature17'], filter: { whose: 'any', w16: {} } })],
   [/^Whenever ~ or another (.+?) you control enters$/, (m) => (spec16Ok(m[1]) ? { events: ['permEtb'], filter: { whose: 'you', w16: { spec: m[1] } } } : undefined)],
+  // Ondata 23: "Whenever ~ and/or one or more other Vampires you control enter" (una volta per gruppo).
+  [/^Whenever ~ and\/or one or more other (creatures|[A-Z][a-z]+s|[a-z]+ creatures) you control enter$/, (m) => { const sp = m[1].replace(/s$/, ''); return spec16Ok(sp) ? { events: ['permEtb'], filter: { whose: 'you', w16: { spec: sp }, batch23: true } } : undefined; }],
+  [/^Whenever (you|a player|an opponent) activates? an ability(?: of (?:a|an) (.+?))?(?: that isn't a mana ability)?$/, (m) => {
+    const sp = m[2]?.replace(/ (?:they|you) control$/, '');
+    if (sp && sp !== 'permanent' && !spec16Ok(sp)) return undefined;
+    return { events: ['actAb23'], filter: { whose: m[1] === 'you' ? 'you' : m[1] === 'a player' ? 'any' : 'opponent', w16: { ...(sp && sp !== 'permanent' && { spec: sp }) } } };
+  }],
+  [/^When(?:ever)? ~ becomes crewed(?: for the first time each turn)?$/, () => ({ events: ['crewed23'] })],
+  [/^Whenever (?:a|another) (permanent|creature|[A-Z][a-z]+) you control transforms(?: into a (?:creature|[A-Z][a-z]+))?$/, (m) => (m[1] === 'permanent' || spec16Ok(m[1]) ? { events: ['xformAny23'], filter: { whose: 'you', ...(/another/.test(m[0]) && { other: true }), w16: { ...(m[1] !== 'permanent' && { spec: m[1] }) } } } : undefined)],
+  [/^Whenever you gain or lose life$/, () => ({ events: ['gainLife', 'loseLife'], filter: { whose: 'you', w16: {} } })],
   [/^Whenever (a|an|another) (.+?) you control attacks$/, (m) => (spec16Ok(m[2]) ? { events: ['creatureAttacks'], filter: { whose: 'you', ...(m[1] === 'another' && { other: true }), w16: { spec: m[2] } } } : undefined)],
   [/^When enchanted creature dies$/, () => ({ events: ['enchDies16'] })],
   [/^When enchanted creature is put into a graveyard$/, () => ({ events: ['enchDies16'] })],
@@ -5363,6 +5373,14 @@ const HEADS16: [RegExp, (m: RegExpExecArray) => { events: TriggerEvent[]; filter
     if (sp !== 'creature' && !spec16Ok(sp)) return undefined;
     return { events: ['ctrOn21'], filter: { whose: 'you', ...(q === 'another' && { other: true }), w16: { ...(sp !== 'creature' && { spec: sp }) } } };
   }],
+  // Ondata 23: segnalini di qualsiasi tipo.
+  [/^Whenever (?:you put (?:a|one or more) counters? on (a|an|another) (.+?) you control|(?:a|one or more) counters? (?:is|are) put on (a|an|another) (.+?) you control)$/, (m) => {
+    const q = m[1] ?? m[3];
+    const sp = m[2] ?? m[4];
+    if (sp !== 'creature' && !spec16Ok(sp)) return undefined;
+    return { events: ['ctrAny23'], filter: { whose: 'you', ...(q === 'another' && { other: true }), w16: { ...(sp !== 'creature' && { spec: sp }) } } };
+  }],
+  [/^Whenever (?:you put )?(?:a|one or more) counters? (?:is |are )?(?:put )?on ~$/, () => ({ events: ['ctrSelf23'] })],
   [/^Whenever (?:one|two|three|four) or more (creatures|[A-Z][a-z]+s) attack( you)?$/, (m) => ({ events: ['anyAttack21'], filter: { whose: 'any', w16: { attackN: NUM[m[0].split(' ')[1]] ?? 1, ...(m[1] !== 'creatures' && { spec: m[1].slice(0, -1) }), ...(m[2] && { atkYou21: true }) } } })],
   [/^Whenever enchanted player is attacked$/, () => ({ events: ['anyAttack21'], filter: { whose: 'any', w16: { atkEp21: true } } })],
   [/^Whenever a player attacks enchanted player with (one|two|three) or more creatures$/, (m) => ({ events: ['anyAttack21'], filter: { whose: 'any', w16: { atkEp21: true, attackN: NUM[m[1]] } } })],

@@ -4313,4 +4313,19 @@ describe('ondata 19', () => {
     resolveAll(g);
     expect(findPerm(g, a.id)).toBeUndefined();
   });
+
+  it('ondata 23: inneschi su segnalini di qualsiasi tipo e su abilità attivate', () => {
+    const g = emptyGame();
+    const w = onField(g, card({ name: 'Osservatore', typeLine: 'Creature — Bird', oracleText: 'Whenever a counter is put on a creature you control, you gain 1 life.\nWhenever you activate an ability of an artifact, you gain 2 life.', power: '1', toughness: '1' }), 0);
+    const b = onField(g, card({ name: 'Orso', typeLine: 'Creature — Bear', oracleText: '', power: '2', toughness: '2' }), 0);
+    const m = onField(g, card({ name: 'Ninnolo', typeLine: 'Artifact', oracleText: '{1}: Put a +1/+1 counter on target creature.' }), 0);
+    expect(scriptFor(w.card).unsupported).toEqual([]);
+    resolveAll(g);
+    const life = g.players[0].life;
+    put(g, 0, 'Forest');
+    perform(g, 0, { type: 'activate', perm: m.id, ability: 0, targets: [{ kind: 'perm', id: b.id }] });
+    resolveAll(g);
+    expect(findPerm(g, b.id)!.counters).toBe(1);
+    expect(g.players[0].life).toBe(life + 3);
+  });
 });
