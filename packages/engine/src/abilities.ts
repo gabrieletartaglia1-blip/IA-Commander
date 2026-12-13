@@ -1260,6 +1260,35 @@ function filterMap(t: string): PermanentFilter | undefined {
 
 /** Una frase di effetto ("Draw two cards.", "Destroy target creature." …). */
 export function parseEffectSentence(sentence: string): Effect[] | undefined {
+  // La stessa frase viene riletta molte volte mentre si provano i modi di dividere una riga: si ricorda il risultato.
+  // La chiave contiene tutto ciò da cui dipende la lettura (profondità di ricorsione e carta in esame).
+  const c = CUR16;
+  const key = `${sentence}\u0001${DEPTH18},${COND22_DEPTH},${SPECT19},${SPLIT19},${QG19},${EACH19}\u0001${c ? `${frontTypeLine(c)}|${c.name}|${c.manaCost}|${c.cmc}|${c.power}|${c.toughness}` : ''}`;
+  if (SENT_MEMO.has(key)) {
+    const hit = SENT_MEMO.get(key);
+    return hit && structuredClone(hit);
+  }
+  const gen = MEMO_GEN;
+  const r = parseEffectSentenceRaw(sentence);
+  if (gen === MEMO_GEN) {
+    try {
+      if (SENT_MEMO.size > 50000) SENT_MEMO.clear();
+      SENT_MEMO.set(key, r && structuredClone(r));
+    } catch {
+      // Un risultato che non si può copiare non si ricorda.
+    }
+  }
+  return r;
+}
+const SENT_MEMO = new Map<string, Effect[] | undefined>();
+/** Cambia quando cambia una risposta ricordata da cui dipendono le letture (grantOk19): le frasi ricordate non valgono più. */
+let MEMO_GEN = 0;
+function bumpMemo() {
+  MEMO_GEN++;
+  SENT_MEMO.clear();
+}
+
+function parseEffectSentenceRaw(sentence: string): Effect[] | undefined {
   const r = parseEffectSentence0(sentence);
   if (r) return r;
   // Ondata 17: forme equivalenti ("of their choice", "another target X" = "target another X").
@@ -1958,11 +1987,13 @@ export function grantOk19(text: string): boolean {
   const hit = GRANT_OK19.get(text);
   if (hit !== undefined) return hit;
   GRANT_OK19.set(text, false);
+  bumpMemo();
   const card = { id: `grant19:${text}`, name: 'Ospite Prova', manaCost: '{2}', cmc: 2, colors: [], colorIdentity: [], keywords: [], layout: 'normal', legality: 'legal', firstReleased: '', typeLine: 'Creature — Human', oracleText: `${text.replace(/~/g, 'Ospite Prova')}${KWLINE20.test(text) ? '' : '.'}`, power: '2', toughness: '2' } as unknown as Card;
   const sv = CUR16;
   const ok = scriptFor(card).unsupported.length === 0;
   CUR16 = sv;
   GRANT_OK19.set(text, ok);
+  bumpMemo();
   return ok;
 }
 

@@ -28,12 +28,16 @@ jobs:
         working-directory: base
       - name: Scarica le carte da Scryfall
         run: npm run sync-cards -- --out "$RUNNER_TEMP/cards.json"
-      - name: Tempo di avvio partita (main e branch)
+      - name: Tempo di avvio partita
         run: |
           node packages/engine/scripts/startup.ts "$RUNNER_TEMP/cards.json"
-          node --cpu-prof --cpu-prof-dir="$RUNNER_TEMP/prof" packages/engine/scripts/startup.ts "$RUNNER_TEMP/cards.json" --once 1
-          node packages/engine/scripts/profsum.mjs "$RUNNER_TEMP/prof"
-          node packages/engine/scripts/startup.ts "$RUNNER_TEMP/cards.json" --slowest 60
+          node packages/engine/scripts/startup.ts "$RUNNER_TEMP/cards.json" --slowest 30
+      - name: Stessa lettura delle carte su main e sul branch
+        run: |
+          node packages/engine/scripts/fingerprint.ts "$RUNNER_TEMP/cards.json" "$RUNNER_TEMP/fp-base.tsv" --engine base/packages/engine/src/index.ts
+          node packages/engine/scripts/fingerprint.ts "$RUNNER_TEMP/cards.json" "$RUNNER_TEMP/fp-branch.tsv"
+          diff "$RUNNER_TEMP/fp-base.tsv" "$RUNNER_TEMP/fp-branch.tsv" | grep '^>' | sed 's/^/DIVERSA\t/' | head -50 || true
+          echo "=== CARTE LETTE IN MODO DIVERSO: $(diff "$RUNNER_TEMP/fp-base.tsv" "$RUNNER_TEMP/fp-branch.tsv" | grep -c '^>')"
       - name: Copertura su main
         run: node packages/engine/scripts/coverage.ts "$RUNNER_TEMP/cards.json" --engine base/packages/engine/src/index.ts --json "$RUNNER_TEMP/base.json" --lines 0
       - name: Copertura sul branch
