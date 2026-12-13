@@ -1223,7 +1223,7 @@ export function parseEffectSentence(sentence: string): Effect[] | undefined {
   // Ondata 17: forme equivalenti ("of their choice", "another target X" = "target another X").
   const tk = /^(.*\bCreate .+? tokens?)\. (?:It has|They have|They each have) ("[^"]+")\.?$/s.exec(sentence.trim());
   if (tk && !/ with "/.test(tk[1])) { const r2 = parseEffectSentence0(`${tk[1]} with ${tk[2]}`); if (r2) return r2; }
-  const n = sentence.replace(/ of their choice\b/g, '').replace(/\bup to one other target /, 'up to one target another ').replace(/\b([Aa])nother target (?!player|opponent|spell)/g, (_x, a: string) => (a === 'A' ? 'Target another ' : 'target another '));
+  const n = sentence.replace(/ of their choice\b/g, '').replace(/ also (gains?|gets?|has|have) /, ' $1 ').replace(/\btarget ([a-z ]+?) that's (white|blue|black|red|green|multicolored|colorless)(?: or (white|blue|black|red|green))?\b/, (_x, t: string, c1: string, c2?: string) => `target ${c1}${c2 ? ` or ${c2}` : ''} ${t}`).replace(/\bup to one other target /, 'up to one target another ').replace(/\b([Aa])nother target (?!player|opponent|spell)/g, (_x, a: string) => (a === 'A' ? 'Target another ' : 'target another '));
   const r3 = n !== sentence ? parseEffectSentence0(n) : undefined;
   if (r3) return r3;
   // Ondata 19: "That player <fa qualcosa>" = "Target player <…>" con il giocatore dell'innesco.
@@ -1362,7 +1362,7 @@ export function parseEffectSentence(sentence: string): Effect[] | undefined {
   if (DEPTH18 > 2) return undefined;
   DEPTH18++;
   try {
-    return parseEffect16(s0) ?? parseEffect17(s0);
+    return parseEffect16(s0) ?? parseEffect17(s0) ?? (n !== sentence ? parseEffectSentence(n) : undefined);
   } finally {
     DEPTH18--;
   }
@@ -2295,6 +2295,8 @@ export function scriptFor(card: Card): CardScript {
       if (ag && !/^(?:Creature|Permanent|Artifact|Enchantment|Land|Planeswalker|Token)s?$/.test(ag[2]) && !lineOk20(card, l)) { const sg = ag[3] ? ag[2] : sing23(ag[2]) ?? ag[2]; const l2 = `${ag[1] ?? ''}${sg} creature${ag[3] ? ' tokens' : 's'} you control ${ag[4]} ${ag[5]}`; if (sg !== ag[2] || ag[3]) { if (lineOk20(card, l2)) return [l2]; } } }
     if (/protection from \w+ and from \w+/.test(l) && !lineOk20(card, l)) { const l2 = l.replace(/protection from (\w+) and from (\w+)/g, 'protection from $1 and protection from $2'); if (lineOk20(card, l2)) return [l2]; }
     { const ca = /^(Enchanted|Equipped) creature (gets [+-]\d+\/[+-]\d+)(?:, has ([a-z ]+?),)? and can't attack you(.*)$/.exec(l); if (ca && !lineOk20(card, l)) { const l1 = `${ca[1]} creature ${ca[2]}${ca[3] ? ` and has ${ca[3]}` : ''}.`; const l2 = `${ca[1]} creature can't attack you${ca[4].replace(/\.$/, '')}.`; if (lineOk20(card, l1) && lineOk20(card, l2)) return [l1, l2]; } }
+    { const pk = /^((?:[A-Za-z ]+, )*[A-Za-z ]+), protection from (white|blue|black|red|green) and from (white|blue|black|red|green)$/.exec(l.replace(/\.$/, '')); if (pk && !lineOk20(card, l)) { const ls = [pk[1], `Protection from ${pk[2]} and from ${pk[3]}`]; if (ls.every((x) => lineOk20(card, x))) return ls; } }
+    { const kp = /^((?:[A-Za-z ]+, )*[A-Za-z ]+), ((?:protection|hexproof) from .+)$/.exec(l.replace(/\.$/, '')); if (kp && !/ and from /.test(kp[2]) && !lineOk20(card, l)) { const ls = [kp[1], kp[2].charAt(0).toUpperCase() + kp[2].slice(1)]; if (ls.every((x) => lineOk20(card, x))) return ls; } }
     // Ondata 23: "Whenever ~ or another X <evento>, E" = due inneschi separati.
     { const oa = /^Whenever ~ or another ([^,]+?) (leaves the battlefield|dies|enters|attacks|blocks|becomes tapped|becomes the target of [^,]+|deals combat damage to a player|is dealt damage), (.+)$/.exec(l); if (oa && !lineOk20(card, l)) { const v1 = oa[2].replace(/^(enters|attacks|blocks|dies)$/, '$1'); let l1 = `Whenever ~ ${v1}, ${oa[3]}`; if (!lineOk20(card, l1)) l1 = `When ~ ${v1}, ${oa[3]}`; const l2 = `Whenever another ${oa[1]} ${oa[2]}, ${oa[3]}`; if (lineOk20(card, l1) && lineOk20(card, l2)) return [l1, l2]; } }
     // Ondata 23: "a X is put into an opponent's graveyard from the battlefield" = "a X an opponent controls dies".
@@ -4536,6 +4538,8 @@ function parseEffect15(s: string): Effect[] | undefined {
   if ((m = /^Empower Jace (\d+)$/i.exec(s))) return [C9('empowerJace15', { n: Number(m[1]) })];
   if ((m = /^Return all creature cards with power (\d+) or less from your graveyard to your hand$/.exec(s))) return [C9('smallPowGraveHand15', { n: Number(m[1]) })];
   if ((m = /^~ deals (\d+) damage to target (.+)$/.exec(s)) && !/\b(any|target)\b|(?:^|or )(?:player|opponent)\b|\b(?:and|unless|instead|where|that's)\b/.test(m[2]) && filterSpec(m[2]) && /creature|permanent|artifact|planeswalker/.test(m[2])) return [C9('dmgFilter15', { n: Number(m[1]), target: m[2] })];
+  // Ondata 23: "~ deals N damage to each <descrizione qualsiasi>" (senza giocatori).
+  if ((m = /^~ deals (\d+) damage to each (.+)$/.exec(s)) && !/\b(?:player|opponent|and|or each)\b/.test(m[2]) && filterSpec(m[2].replace(/your opponents control$/, "you don't control"))) return [C9('dmgEach15', { n: Number(m[1]), s: m[2].replace(/your opponents control$/, "you don't control") })];
   if ((m = /^~ deals (\d+) damage to each (creature without flying|creature with flying|attacking creature|blocking creature|attacking or blocking creature|creature you don't control|creature your opponents control|tapped creature|untapped creature)$/.exec(s))) return [C9('dmgEach15', { n: Number(m[1]), s: m[2].replace('your opponents control', "you don't control") })];
   if ((m = /^Target player gains (\d+) life$/.exec(s))) return [C9('playerGain15', { n: Number(m[1]), target: 'player' })];
   if ((m = /^(Attacking|Blocking) creatures( you control)? get \+(\d+)\/\+(\d+) until end of turn$/.exec(s))) return [C9('pumpCombat15', { n: Number(m[3]), m: Number(m[4]), s: `${m[1]}${m[2] ? ':you' : ''}` })];
@@ -4731,7 +4735,24 @@ function handleLine15(script: CardScript, l0: string, isSpell: boolean): boolean
   }
   if ((m = /^~ costs \{X\} less to cast, where X is your devotion to (white|blue|black|red|green)$/.exec(l0))) { script.selfCost = `each19|devotion~${({ white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' } as Record<string, string>)[m[1]]}`; return true; }
   if ((m = /^~ costs \{(\d+)\} less to cast if it targets an? (tapped creature|creature that was dealt damage this turn|attacking creature|blocking creature|legendary creature you control|black permanent|white permanent|red permanent|green permanent|blue permanent)$/.exec(l0)) && isSpell) return F('targetDiscount15', `${m[1]}|${m[2]}`);
+  if ((m = /^(?:((?:[a-z ]+, )*[a-z ]+), )?[Hh]exproof from (white|blue|black|red|green|monocolored|multicolored|instants|sorceries|planeswalkers|artifacts|creatures|enchantments)(?: and from (white|blue|black|red|green))?$/.exec(l0))) {
+    const kws = m[1] ? m[1].toLowerCase().split(/,\s*/) : [];
+    if (kws.every((k) => (KNOWN_KEYWORDS as readonly string[]).includes(k))) {
+      for (const k of kws) script.keywords.add(k as Keyword);
+      const code = (w: string) => ({ white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G', monocolored: 'mono', multicolored: 'multi', instants: 'Instant', sorceries: 'Sorcery', planeswalkers: 'Planeswalker', artifacts: 'Artifact', creatures: 'Creature', enchantments: 'Enchantment' } as Record<string, string>)[w];
+      return F('hexFrom23', [m[2], m[3]].filter(Boolean).map((w) => code(w!)).join('|'));
+    }
+  }
   if ((m = /^Protection from (artifacts|creatures|enchantments|instants|sorceries|planeswalkers|lands|Dragons|Goblins|Zombies|Vampires|Demons|Elves|Wizards|Walls|Spirits|Slivers|multicolored|monocolored|colorless)$/.exec(l0))) return F('protFrom15', `${String(script.x11?.protFrom15 ?? '')}|${PROT15[m[1]]}`);
+  // Ondata 23: protezione da un tipo di creatura qualsiasi ("Protection from Clerics"), anche in elenco ("Flying, protection from Humans").
+  if ((m = /^(?:((?:[a-z ]+, )*[a-z ]+), )?[Pp]rotection from ([A-Z][a-z]+(?:s|es)?)(?: and from ([A-Z][a-z]+s))?$/.exec(l0))) {
+    const kws = m[1] ? m[1].toLowerCase().split(/,\s*/) : [];
+    const ts = [m[2], m[3]].filter(Boolean).map((t) => sing23(t!) ?? t!);
+    if (kws.every((k) => (KNOWN_KEYWORDS as readonly string[]).includes(k)) && ts.every((t) => /^[A-Z][a-z]+$/.test(t) && !/s$/.test(t))) {
+      for (const k of kws) script.keywords.add(k as Keyword);
+      return F('protFrom15', `${String(script.x11?.protFrom15 ?? '')}|${ts.join('|')}`);
+    }
+  }
   if ((m = /^((?:[a-z ]+, )*[a-z ]+), protection from (artifacts|creatures|enchantments|Dragons|Demons|Zombies|multicolored)$/i.exec(l0))) {
     const kws = m[1].toLowerCase().split(/,\s*/);
     if (!kws.every((k) => (KNOWN_KEYWORDS as readonly string[]).includes(k))) return false;
@@ -7128,6 +7149,8 @@ function parse19b(s: string): Effect[] | undefined {
   if (s === "The damage can't be prevented") return [C9('none20')];
   // Ondata 23: "Put a +1/+1 counter on a creature you control" (scelta alla risoluzione, senza bersaglio).
   if ((m = new RegExp(`^Put (${N}) (\\+1/\\+1|-1/-1|[a-z]+) counters? on (a|an|another|one|up to one other) (.+?) you control$`).exec(s)) && spec16Ok(m[4])) return [C9('ctrChoose23', { n: num(m[1]), m: /another|other/.test(m[3]) ? 1 : 0, s: JSON.stringify({ k: m[2], spec: m[4] }) })];
+  if ((m = new RegExp(`^(Each opponent|Target opponent|Target player|Each player) exiles (${N}) cards? from their hand$`).exec(s))) return [C9('handEx23', { n: num(m[2]), m: m[1] === 'Each opponent' ? 1 : m[1] === 'Each player' ? 2 : 0, ...(m[1].startsWith('Target') && { target: (m[1] === 'Target opponent' ? 'opponent' : 'player') as 'opponent' }) })];
+  if ((m = /^(Destroy|Exile) target (.+?) and all other (?:.+?) with the same name as that (?:.+?)$/.exec(s))) { const f = filterFrom(m[2]); if (f) return [C9('sameName23', { s: m[1].toLowerCase(), target: f })]; }
   if ((m = /^Destroy each nonland permanent with mana value equal to the number of (\w+) counters on ~$/.exec(s))) return [C9('destMvCtr23', { s: m[1] })];
   if ((m = /^Attach ~ to target (creature(?: an opponent controls| you control)?)$/.exec(s))) return [C9('attachSelf22', { target: m[1] as PermanentFilter })];
   if ((m = /^Attach (?:up to one )?target (Equipment|Aura) you control to (?:target|another target) (creature(?: you control)?)$/.exec(s))) { const f1 = filterFrom(`${m[1]} you control`); if (f1) return [C9('noteT23', { target: f1 }), C9('attachT23', { target: m[2] as PermanentFilter })]; }

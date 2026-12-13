@@ -2019,7 +2019,7 @@ export function legalTargets(state: GameState, player: PlayerId, e: Effect, sour
   LT_SRC17 = source;
   const out: TargetRef[] = [];
   const targetablePerm = (p: Permanent) =>
-    NO_TARGETING || !(p.tempBonus?.prot10 && source && colorsOf(source).some((c) => p.tempBonus!.prot10!.includes(c))) && !hasKw(p.obj, 'shroud') && !(hasKw(p.obj, 'hexproof') && p.controller !== player) && !protectedFrom(p.obj, source);
+    NO_TARGETING || !(p.tempBonus?.prot10 && source && colorsOf(source).some((c) => p.tempBonus!.prot10!.includes(c))) && !hasKw(p.obj, 'shroud') && !(hasKw(p.obj, 'hexproof') && p.controller !== player) && !protectedFrom(p.obj, source) && !(p.controller !== player && hexFrom23(p, source));
   if (e.kind === 'damage') {
     if (e.target === 'any' || e.target === 'player') for (const p of alivePlayers(state)) out.push({ kind: 'player', id: p.id });
     if (e.target === 'opponent') for (const p of opponents(state, player)) out.push({ kind: 'player', id: p.id });
@@ -15919,6 +15919,11 @@ function resolveOpt19(state: GameState, player: PlayerId, c: Choice & { kind: 'o
     if (x) ctrChoose23(state, player, src, x);
     return true;
   }
+  if (c.why === 'handEx23' && src) {
+    const q = state.players[player];
+    for (const i of picks) { const o = q.hand.find((x) => x.id === ids[i]); if (o) { q.hand.splice(q.hand.indexOf(o), 1); q.exile.push(o); log(state, `${q.name} esilia ${o.card.name} dalla mano.`, player); } }
+    return true;
+  }
   if (c.why === 'pun22' && src) {
     pun22Pay(state, ids[0] ?? player, player, src, picks[0] === 1);
     return true;
@@ -17351,6 +17356,25 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       else pickPerms11(state, player, source, 'ctrChoose23', d.k === '-1/-1' ? worstFirst(cands).reverse() : [...cands].sort((a, b) => permValue0(b) - permValue0(a)), `su quale permanente metti ${e.n ?? 1} segnalino/i ${d.k}?`, 1, 1);
       return true;
     }
+    case 'sameName23': {
+      const x = target?.kind === 'perm' ? findPerm(state, target.id) : undefined;
+      if (!x) return true;
+      const nm0 = x.obj.card.name;
+      for (const y of state.battlefield.filter((z) => z.obj.card.name === nm0 && !z.obj.faceDown)) (e.s === 'exile' ? removePermanent(state, y, 'exile') : destroy(state, y));
+      log(state, `${e.s === 'exile' ? 'Esiliati' : 'Distrutti'} tutti i permanenti chiamati ${nm0}.`, player);
+      return true;
+    }
+    case 'handEx23': {
+      const qs = e.m === 1 ? opponents(state, player) : e.m === 2 ? state.players.filter((q) => !q.lost) : target?.kind === 'player' ? [state.players[target.id]] : [];
+      const n = e.n ?? 1;
+      for (const q of qs) {
+        if (q.lost || !q.hand.length) continue;
+        if (q.hand.length <= n) { for (const o of [...q.hand]) { q.hand.splice(q.hand.indexOf(o), 1); q.exile.push(o); } log(state, `${q.name} esilia la mano.`, q.id); continue; }
+        const cs = [...q.hand].sort((a, b) => cmcOf(a) - cmcOf(b));
+        pickCards11(state, q.id, source, 'handEx23', cs, `esilia ${n} carta/e dalla tua mano.`, n, n);
+      }
+      return true;
+    }
     case 'attachSelf22': {
       const me = findPerm(state, source.id);
       const x = target?.kind === 'perm' ? findPerm(state, target.id) : undefined;
@@ -18361,3 +18385,11 @@ function ctrChoose23(state: GameState, player: PlayerId, source: CardObject, x: 
 /** Ondata 23: gruppo di eventi simultanei (azione, risoluzione, azioni di stato). */
 let BATCH23 = 0;
 const BATCH_SEEN23 = new Map<string, number>();
+
+/** Ondata 23: "Hexproof from black/monocolored/multicolored/instants…". */
+function hexFrom23(p: Permanent, source?: CardObject): boolean {
+  const h = scriptFor(p.obj.card).x11?.hexFrom23 as string | undefined;
+  if (!h || !source || p.obj.faceDown) return false;
+  const cs = colorsOf(source);
+  return h.split('|').some((k) => (k === 'mono' ? cs.length === 1 : k === 'multi' ? cs.length > 1 : k.length === 1 ? cs.includes(k as Color) : isType(source, k)));
+}
