@@ -15012,7 +15012,7 @@ function gate18(state: GameState, player: PlayerId, g: string, perm?: { obj: Car
     case 'and21': return state.active === player && !!gate18(state, player, g.slice(6), perm);
     case 'nctr21': {
       const x = perm ? findPerm(state, perm.obj.id) : undefined;
-      return !!x && (x.named?.[b] ?? (b === 'charge' ? x.obj.charge ?? 0 : 0)) >= Number(a);
+      return !!x && (b === '+1/+1' ? Math.max(0, x.counters ?? 0) : b === '-1/-1' ? Math.max(0, -(x.counters ?? 0)) : b === 'time' ? x.time ?? 0 : b === 'oil' ? x.oil ?? 0 : b === 'stun' ? x.stun ?? 0 : x.named?.[b] ?? (b === 'charge' ? x.obj.charge ?? 0 : 0)) >= Number(a);
     }
     case 'atkStep22': return state.step === 'attack' && state.attacks.length > 0;
     case 'not22': return !gate9Open(state, player, g.slice(6), perm);

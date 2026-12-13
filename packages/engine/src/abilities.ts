@@ -5764,6 +5764,11 @@ export function parseEffect16(s0: string): Effect[] | undefined {
     return [C9('grave16', { n, s: `${m[2]}${m[3] ? ` with mana value ${m[3]} or less` : ''}`, m: m[4] === 'your hand' ? 0 : m[5] ? 2 : 1 })];
   }
   if ((m = /^Put target (.+?) card from your graveyard on top of your library$/.exec(s)) && spec16Ok(m[1])) return [C9('grave16', { n: 1, s: m[1], m: 3 })];
+  // Ondata 23: "… card with power/toughness N or less from your graveyard …".
+  if ((m = /^(?:You may )?[Rr]eturn (?:(up to (?:one|two|three)) )?(?:another )?target (.+?) cards? (with (?:power|toughness|mana value) (?:\d+|X) or (?:less|greater)|with mana value \d+|with (?:flying|defender|lifelink|deathtouch|haste|vigilance|trample|reach|flash))(?: (?:and|or) (?:power|toughness) \d+ or (?:less|greater))? from your graveyard to (your hand|the battlefield)( tapped)?$/.exec(s)) && spec16Ok(`${m[2]} ${m[3]}`) && !/\bwith\b/.test(m[2]) && !/ (?:and|or) (?:power|toughness)/.test(s)) {
+    const n = m[1] ? num(m[1].replace('up to ', '')) : 1;
+    return [C9('grave16', { n, s: `${m[2]} ${m[3]}`, m: m[4] === 'your hand' ? 0 : m[5] ? 2 : 1 })];
+  }
   if ((m = /^Put target card from (a|your|an opponent's) graveyard on the bottom of (?:its owner's|your) library$/.exec(s))) return [C9('graveHate16', { n: 1, s: `bottom:${m[1]}` })];
   if ((m = new RegExp(`^Exile (?:(up to ${NUM_RE}) )?target cards? from (a|an opponent's|a single|target player's) graveyard$`).exec(s))) return [C9('graveHate16', { n: m[1] ? num(m[2]) : 1, s: `exile:${m[3]}` })];
   if (/^Target player shuffles their graveyard into their library$/.test(s)) return [C9('graveShuffle16', { target: 'player' })];
@@ -6313,7 +6318,7 @@ export function cond18(c: string): string | undefined {
   if (c === "you've cast an instant or sorcery spell this turn") return 'isCast21:1';
   if ((m = /^you've cast (two|three|four) or more (?:instant and\/or sorcery |instant and sorcery )?spells this turn$/.exec(c))) return `${/instant/.test(c) ? 'isCast21' : 'casts21'}:${W18N[m[1]]}`;
   if (/^an opponent (?:was|has been) dealt damage this turn$/.test(c)) return 'oppLost18';
-  if ((m = /^there are (two|three|four|five|six|seven|eight|nine|ten) or more ([a-z]+) counters on ~$/.exec(c))) return `nctr21:${W18N[m[1]]}:${m[2]}`;
+  if ((m = /^(?:there are (two|three|four|five|six|seven|eight|nine|ten|\d+) or more ([a-z]+|\+1\/\+1|-1\/-1) counters on (?:~|it)|(?:~|it) has (a|an|one|two|three|four|five|six|seven|eight|nine|ten|\d+) or more ([a-z]+|\+1\/\+1|-1\/-1) counters on (?:~|it))$/.exec(c))) return `nctr21:${n18(m[1] ?? m[3])}:${m[2] ?? m[4]}`;
   if (c === '~ is blocked') return 'blocked21';
   // Ondata 22.
   if (c === "it's the declare attackers step") return 'atkStep22';
