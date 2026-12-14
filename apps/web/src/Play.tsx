@@ -75,6 +75,7 @@ import {
   addCostSacCreature23,
   addCostUsable11,
   maxActX11,
+  maxSacX24,
   costSteps17,
   extraCombats11,
   initiative12,
@@ -475,9 +476,10 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
 
   const activate = (perm: Permanent, index: number, ability: ActivatedAbility, choose?: number[], x?: number, discard13?: number[], cost17?: number[][]) => {
     const name = perm.obj.card.name;
+    if (ability.xSac24 && x === undefined) return setMode({ kind: 'loyaltyX', perm, index, ability, x: maxSacX24(s, ME, perm, ability) });
     if (ability.cost17 && !cost17) {
       // Ondata 17: una scelta per ogni parte del costo (sacrificare, TAPpare, esiliare dal cimitero…).
-      const steps = costSteps17(s, ME, perm, ability);
+      const steps = costSteps17(s, ME, perm, ability, ability.xSac24 ? x : undefined);
       const run = (i: number, acc: number[][]): void => {
         if (i >= steps.length) return activate(perm, index, ability, choose, x, discard13, acc);
         const st = steps[i];
@@ -1140,8 +1142,8 @@ function Controls({
     );
   }
   if (mode.kind === 'loyaltyX') {
-    const manaX = !!mode.ability.x11;
-    const max = manaX ? maxActX11(s, ME, mode.perm, mode.ability) : mode.perm.loyalty ?? 0;
+    const manaX = !!mode.ability.x11 || !!mode.ability.xSac24;
+    const max = mode.ability.xSac24 ? maxSacX24(s, ME, mode.perm, mode.ability) : manaX ? maxActX11(s, ME, mode.perm, mode.ability) : mode.perm.loyalty ?? 0;
     return (
       <>
         <span><b>{mode.perm.obj.card.name}</b>: {mode.ability.text.length > 70 ? `${mode.ability.text.slice(0, 67)}…` : mode.ability.text}</span>

@@ -436,7 +436,7 @@ export interface GameState {
   /** Pescate rimandate al prossimo mantenimento. */
   delayedDraws?: { player: PlayerId; n: number }[];
   /** Emblemi dei giocatori. */
-  emblems?: { player: PlayerId; obj: CardObject; eot23?: boolean }[];
+  emblems?: { player: PlayerId; obj: CardObject; eot23?: boolean; nt24?: number }[];
   /** Turni extra da giocare (in ordine). */
   extraTurns?: PlayerId[];
   /** Le magie creatura di questo giocatore non possono essere neutralizzate in questo turno. */

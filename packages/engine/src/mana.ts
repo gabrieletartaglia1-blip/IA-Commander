@@ -52,9 +52,15 @@ function landColors(state: GameState, players: PlayerId[]): ManaSymbol[] {
 
 /** Cosa produce davvero un'abilità di mana adesso (identità del comandante, terre degli avversari…). */
 export function abilityProduces(state: GameState, player: PlayerId, a: ManaAbility, perm?: Permanent): ManaSymbol[][] {
-  const r11 = produces11(state, player, a, perm);
-  if (r11) return r11;
-  return produces0(state, player, a, perm);
+  const r = produces11(state, player, a, perm) ?? produces0(state, player, a, perm);
+  // Ondata 24: Nyxbloom Ancient / Mana Reflection: il mana prodotto TAPpando si moltiplica.
+  if (!perm || !r.length) return r;
+  let k = 1;
+  for (const w of w9List(state)) { const m = w9Of(w)?.manaMult24; if (m && w.controller === player) k *= m; }
+  if (k === 1) return r;
+  const out: ManaSymbol[][] = [];
+  for (let i = 0; i < k; i++) out.push(...r);
+  return out;
 }
 
 function x11Of(perm: Permanent) {
