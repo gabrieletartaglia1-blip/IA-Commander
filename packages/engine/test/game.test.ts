@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Card } from '@iac/cards';
 import {
-  dealDamage, costOf, costSteps17, transmutableCards, preparedSpells, initiative12, destroy, hasKw, isLand, isType, refreshAttachments, faceOptions15,
+  dealDamage, abilityProduces, manaAbilitiesOf, costOf, costSteps17, transmutableCards, preparedSpells, initiative12, destroy, hasKw, isLand, isType, refreshAttachments, faceOptions15,
   activatableAbilities, maxHand20, mustAttack, canTurnFaceUp, possibleAttackers, canBlock, landsAllowed, checkStateBased, keywords, legalTargets, castableCards, createGame, creaturesOf, decide, findPerm, isCreature, manaChoices, maxX, modeCount, perform, planPayment, parseCost, power, randomDeck, runAI, scriptFor,
   type CardObject, type GameState, type PlayerSetup,
 } from '../src/index.ts';
@@ -4535,5 +4535,48 @@ describe('ondata 19', () => {
     expect(scriptFor(s.card).unsupported).toEqual([]);
     const tr = scriptFor(s.card).triggers;
     expect(tr.map((t) => t.gate9)).toEqual(['siege23:Khans', 'siege23:Dragons']);
+  });
+  it('ondata 24: Ram Through, Terastodon, Nyxbloom, Mossbridge, Muckslinger', () => {
+    const g = emptyGame();
+    const tr = onField(g, card({ name: 'Rinoceronte', typeLine: 'Creature — Rhino', oracleText: 'Trample', keywords: ['Trample'], power: '5', toughness: '5' }), 0);
+    const vi = onField(g, card({ name: 'Orso', typeLine: 'Creature — Bear', oracleText: '', power: '2', toughness: '2' }), 1);
+    const ram = obj(g, card({ name: 'Ram Through', manaCost: '{0}', cmc: 0, typeLine: 'Instant', oracleText: "Target creature you control deals damage equal to its power to target creature you don't control. If the creature you control has trample, excess damage is dealt to that creature's controller instead." }));
+    expect(scriptFor(ram.card).unsupported).toEqual([]);
+    g.players[0].hand.push(ram);
+    const l1 = g.players[1].life;
+    perform(g, 0, { type: 'cast', card: ram.id, targets: [{ kind: 'perm', id: tr.id }, { kind: 'perm', id: vi.id }] });
+    resolveAll(g);
+    expect(findPerm(g, vi.id)).toBeUndefined();
+    expect(g.players[1].life).toBe(l1 - 3);
+    // Nyxbloom Ancient: il mana TAPpando si triplica.
+    const f = onField(g, c('Forest'), 0);
+    const fp = findPerm(g, f.id)!;
+    const one = abilityProduces(g, 0, manaAbilitiesOf(g, fp)[0], fp).length;
+    onField(g, card({ name: 'Nyxbloom', typeLine: 'Creature — Elemental', oracleText: 'If you tap a permanent for mana, it produces three times as much of that mana instead.', power: '5', toughness: '5' }), 0);
+    expect(abilityProduces(g, 0, manaAbilitiesOf(g, fp)[0], fp).length).toBe(one * 3);
+    // Mossbridge Troll: si rigenera.
+    const mt = onField(g, card({ name: 'Troll', typeLine: 'Creature — Troll', oracleText: 'If ~ would be destroyed, regenerate it.', power: '5', toughness: '5' }), 0);
+    expect(scriptFor(findPerm(g, mt.id)!.obj.card).unsupported).toEqual([]);
+    destroy(g, findPerm(g, mt.id)!);
+    expect(findPerm(g, mt.id)?.tapped).toBe(true);
+    // The Muckslinger Gang: +3/+3 alle altre creature che non attaccano.
+    refreshAttachments(g);
+    const before = power(findPerm(g, tr.id)!);
+    onField(g, card({ name: 'Banda', typeLine: 'Legendary Creature — Frog', oracleText: "Each other creature you control gets +3/+3 as long as it's not attacking or blocking.", power: '1', toughness: '1' }), 0);
+    refreshAttachments(g);
+    expect(power(findPerm(g, tr.id)!)).toBe(before + 3);
+    g.attacks.push({ attacker: tr.id, defender: 1 });
+    refreshAttachments(g);
+    expect(power(findPerm(g, tr.id)!)).toBe(before);
+    g.attacks = [];
+    // Terastodon: per ogni permanente distrutto il suo controllore crea un Elefante 3/3.
+    const art = onField(g, card({ name: 'Anello', typeLine: 'Artifact', oracleText: '' }), 1);
+    const te = obj(g, card({ name: 'Terastodon', manaCost: '{0}', cmc: 0, typeLine: 'Creature — Elephant', oracleText: 'When ~ enters, you may destroy up to three target noncreature permanents. For each permanent put into a graveyard this way, its controller creates a 3/3 green Elephant creature token.', power: '9', toughness: '9' }));
+    expect(scriptFor(te.card).unsupported).toEqual([]);
+    g.players[0].hand.push(te);
+    perform(g, 0, { type: 'cast', card: te.id, targets: [] });
+    resolveAll(g);
+    expect(findPerm(g, art.id)).toBeUndefined();
+    expect(g.battlefield.filter((x) => x.controller === 1 && x.obj.card.name.startsWith('Elephant')).length).toBe(1);
   });
 });
