@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { CardDbFile } from '@iac/cards';
-import { CardIndex, needsRefresh } from '@iac/cards';
+import type { BanListChanges, CardDbFile } from '@iac/cards';
+import { applyBanList, CardIndex, fetchCommanderBanList, needsBanListCheck, needsRefresh } from '@iac/cards';
 import type { Deck } from '@iac/deck';
 
 export interface CardData {
@@ -29,6 +29,7 @@ export function useCardData() {
   const [error, setError] = useState<string>();
   const [loading, setLoading] = useState(true);
   const [progress, setProgress] = useState<SyncProgress>();
+  const [banNews, setBanNews] = useState<BanListChanges>();
 
   useEffect(() => desktop?.onSyncProgress(setProgress), []);
 
@@ -48,6 +49,22 @@ export function useCardData() {
     }
   }, []);
 
+  /** Controlla la ban list di Commander (una volta al giorno) e la applica alle carte caricate. */
+  const checkBanList = useCallback(async (db: CardDbFile) => {
+    if (!needsBanListCheck(db, todayUtc())) return;
+    let res: { db: CardDbFile; changes: BanListChanges } | undefined;
+    if (desktop) {
+      if (!desktop.updateBanList) return;
+      const out = await desktop.updateBanList();
+      if (out) res = { db: JSON.parse(out.json) as CardDbFile, changes: out.changes };
+    } else {
+      res = applyBanList(db, await fetchCommanderBanList(), new Date().toISOString());
+    }
+    if (!res || (!res.changes.banned.length && !res.changes.unbanned.length)) return;
+    setData({ index: new CardIndex(res.db), sample: false });
+    setBanNews(res.changes);
+  }, []);
+
   const load = useCallback(async (reload = false) => {
     setLoading(true);
     setError(undefined);
@@ -61,6 +78,7 @@ export function useCardData() {
           // È uscito un set nuovo o i dati sono vecchi: aggiorno in sottofondo.
           // Anche se mancano le stampe (database di una versione precedente), per scegliere le illustrazioni.
           if (needsRefresh(db, todayUtc()) || !db.sets) await desktopSync().catch(() => undefined);
+          else await checkBanList(db).catch(() => undefined);
           return;
         }
         try {
@@ -72,20 +90,23 @@ export function useCardData() {
         return;
       }
       const full = await fetchDb('cards.json', reload).catch(() => undefined);
-      if (full) setData({ index: new CardIndex(full), sample: false });
-      else await loadSample(reload);
+      if (full) {
+        setData({ index: new CardIndex(full), sample: false });
+        setLoading(false);
+        await checkBanList(full).catch(() => undefined);
+      } else await loadSample(reload);
     } catch (e) {
       setError(String(e instanceof Error ? e.message : e));
     } finally {
       setLoading(false);
     }
-  }, [desktopSync, loadSample]);
+  }, [desktopSync, loadSample, checkBanList]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
-  return { data, error, loading: loading || !!progress, progress, reload: () => load(true) };
+  return { data, error, loading: loading || !!progress, progress, reload: () => load(true), banNews, dismissBanNews: () => setBanNews(undefined) };
 }
 
 const KEY = 'iac.decks.v1';

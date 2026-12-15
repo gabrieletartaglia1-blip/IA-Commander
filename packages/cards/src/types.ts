@@ -78,6 +78,8 @@ export interface CardDbFile {
   builderVersion?: number;
   /** Nomi dei set, per codice. Presente dai database che includono le stampe. */
   sets?: Record<string, string>;
+  /** Quando è stata controllata l'ultima volta la ban list di Commander (ISO). Se manca vale asOf. */
+  banListCheckedAt?: string;
   cards: Card[];
 }
 
