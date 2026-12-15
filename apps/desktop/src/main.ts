@@ -3,6 +3,8 @@ import { existsSync } from 'node:fs';
 import { readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { syncCards } from '../../../packages/cards/src/node-sync.ts';
+import { applyBanList, fetchCommanderBanList } from '../../../packages/cards/src/banlist.ts';
+import type { CardDbFile } from '../../../packages/cards/src/types.ts';
 import { fetchArchidektDeck, fetchArchidektDecks } from '../../../packages/deck/src/archidekt.ts';
 import { setupAutoUpdate } from './updater.ts';
 
@@ -28,9 +30,24 @@ ipcMain.handle('cards:sync', (event) => {
   return syncing;
 });
 
-// Archidekt: dal processo principale, perché la pagina non può chiamarlo (CORS).
 // net.fetch usa la rete di Chromium, come un normale browser.
 const netFetch = ((url: string, init?: RequestInit) => net.fetch(url, init)) as typeof fetch;
+
+// Ban list di Commander: piccola ricerca su Scryfall, applicata al database salvato.
+ipcMain.handle('cards:banlist', async () => {
+  if (syncing) await syncing.catch(() => undefined);
+  if (!existsSync(cardsPath())) return null;
+  const banned = await fetchCommanderBanList(netFetch);
+  const db = JSON.parse(await readFile(cardsPath(), 'utf8')) as CardDbFile;
+  const res = applyBanList(db, banned, new Date().toISOString());
+  const json = JSON.stringify(res.db);
+  const tmp = `${cardsPath()}.tmp`;
+  await writeFile(tmp, json);
+  await rename(tmp, cardsPath());
+  return { json, changes: res.changes };
+});
+
+// Archidekt: dal processo principale, perché la pagina non può chiamarlo (CORS).
 ipcMain.handle('archidekt:list', (_e, user: string) => fetchArchidektDecks(String(user), netFetch));
 ipcMain.handle('archidekt:deck', (_e, id: number) => fetchArchidektDeck(Number(id), netFetch));
 

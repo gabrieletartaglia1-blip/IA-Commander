@@ -4,6 +4,7 @@ import type { DesktopBridge } from './bridge.ts';
 const bridge: DesktopBridge = {
   getCards: () => ipcRenderer.invoke('cards:get'),
   syncCards: () => ipcRenderer.invoke('cards:sync'),
+  updateBanList: () => ipcRenderer.invoke('cards:banlist'),
   onSyncProgress: (cb) => {
     const listener = (_e: unknown, p: Parameters<typeof cb>[0]) => cb(p);
     ipcRenderer.on('cards:progress', listener);

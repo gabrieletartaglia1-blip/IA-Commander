@@ -1,4 +1,5 @@
 import type { SyncProgress } from '../../../packages/cards/src/node-sync.ts';
+import type { BanListChanges } from '../../../packages/cards/src/banlist.ts';
 import type { ArchidektDeck, ArchidektDeckSummary } from '../../../packages/deck/src/archidekt.ts';
 
 /** Le funzioni che l'app desktop espone alla pagina come window.iacDesktop. */
@@ -8,6 +9,8 @@ export interface DesktopBridge {
   /** Scarica le carte da Scryfall, salva il database e lo restituisce come testo JSON. */
   syncCards(): Promise<string>;
   onSyncProgress(cb: (p: SyncProgress) => void): () => void;
+  /** Scarica la ban list di Commander e la applica al database salvato (null se non c'è ancora). Assente nelle versioni vecchie. */
+  updateBanList?(): Promise<{ json: string; changes: BanListChanges } | null>;
   version: string;
   /** Stato dell'aggiornamento dell'app. */
   getUpdateStatus(): Promise<UpdateStatus>;

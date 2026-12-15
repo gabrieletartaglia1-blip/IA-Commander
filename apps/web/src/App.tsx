@@ -7,7 +7,7 @@ import { Coverage } from './Coverage.tsx';
 import { desktop, useAppUpdate, useCardData, useDecks } from './data.ts';
 
 export function App() {
-  const { data, error, loading, progress, reload } = useCardData();
+  const { data, error, loading, progress, reload, banNews, dismissBanNews } = useCardData();
   const { decks, save, remove } = useDecks();
   const update = useAppUpdate();
   const [openId, setOpenId] = useState<string>();
@@ -70,6 +70,16 @@ export function App() {
           Stai usando un piccolo pool di carte di esempio.{' '}
           {desktop ? 'Premi "Aggiorna carte" per scaricare tutte le carte uscite.' : <>Per avere tutte le carte uscite esegui <code>npm run sync-cards</code>.</>}
         </p>
+      )}
+      {banNews && (
+        <div className="notice update">
+          <span>
+            Ban list di Commander aggiornata.
+            {banNews.banned.length > 0 && <> Ora bandite: {banNews.banned.join(', ')}.</>}
+            {banNews.unbanned.length > 0 && <> Non più bandite: {banNews.unbanned.join(', ')}.</>}
+          </span>
+          <button onClick={dismissBanNews}>OK</button>
+        </div>
       )}
       {error && <p className="notice warn">{error}</p>}
       {data && playing && <Play decks={decks} index={data.index} onExit={() => setPlaying(false)} />}
