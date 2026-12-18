@@ -5,6 +5,10 @@
  */
 import type { Card, Color } from '@iac/cards';
 import { COLORS, frontTypeLine } from '@iac/cards';
+import { X_N, NUM, NUM_RE, num } from './text.ts';
+import { parseMechanicSentence } from './mechanics/registry.ts';
+
+export { X_N };
 
 export type ManaSymbol = Color | 'C';
 
@@ -30,7 +34,6 @@ export interface Tier extends Gate {
 }
 
 /** Valore segnaposto per "X" negli effetti: diventa la X pagata quando la magia si risolve. */
-export const X_N = -9999;
 export type Keyword = (typeof KNOWN_KEYWORDS)[number];
 
 export interface ManaAbility {
@@ -982,10 +985,7 @@ export interface CardScript {
   xCount: number;
 }
 
-const NUM: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fifteen: 15, twenty: 20, x: X_N };
-const num = (s: string) => NUM[s.toLowerCase()] ?? Number(s);
 const COST = '(?:\\{(?:\\d+|[WUBRGC]|[WUBRG]/P|2/[WUBRG]|[WUBRG]/[WUBRG])\\})+';
-const NUM_RE = '(a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fifteen|twenty|X|\\d+)';
 
 const BASIC_TYPES: Record<string, Color> = { Plains: 'W', Island: 'U', Swamp: 'B', Mountain: 'R', Forest: 'G' };
 
@@ -1590,6 +1590,8 @@ function split23(s0: string): Effect[] | undefined {
 function parseEffectSentence0(sentence: string): Effect[] | undefined {
   const s = sentence.trim().replace(/\.$/, '').replace(/\b[Uu]p to one target\b/g, (x) => (x[0] === 'U' ? 'Target' : 'target'));
   let m: RegExpExecArray | null;
+  // Le frasi delle meccaniche in mechanics/ (stesso testo normalizzato).
+  { const mr = parseMechanicSentence(s); if (mr) return mr; }
   if (/protection from the color of your choice until end of turn$/.test(s) || /^Exile (?:another )?target .+\. Return (?:that card|it|that creature|the exiled card) to the battlefield under (?:its owner's|your) control at the beginning of the next end step$/.test(s)) return parseEffect17(s);
   { const w10 = /^[A-Z]/.test(s) ? parseEffect10(s) : undefined; if (w10) return w10; }
   if ((m = new RegExp(`^Each player draws ${NUM_RE} cards?$`).exec(s))) return [{ kind: 'playerDraw', n: num(m[1]), who: 'each' }];
@@ -3446,7 +3448,6 @@ function parseEffect9(s: string): Effect[] | undefined {
   if ((m = /^Each player sacrifices a (nontoken creature|creature or planeswalker) of their choice$/.exec(s))) return [{ kind: 'edict', who: 'each', n: 1, filter: m[1] === 'nontoken creature' ? 'nontoken creature' : 'creature' }];
   if (/^Target opponent loses that much life$/.test(s)) return [C9('oppLosesThatMuch', { target: 'opponent' })];
   if (/^You gain that much life$/.test(s)) return [C9('gainThatMuch')];
-  if (/^That player mills that many cards$/.test(s)) return [C9('thatPlayerMillsThatMuch')];
   if (/^Each player draws a card, then discards a card$/.test(s)) return [C9('eachLoot')];
   if (/^Each opponent draws a card, then you draw a card for each opponent who drew a card this way$/.test(s)) return [C9('cutADeal')];
   if ((m = /^Each opponent loses X life\. You gain life equal to the life lost this way$/.exec(s))) return [{ kind: 'eachOpponentLoses', n: X_N }, C9('gainLostX')];
@@ -3512,7 +3513,6 @@ function parseEffect9(s: string): Effect[] | undefined {
   if (/^For each token you control, create a token that's a copy of that permanent$/.test(s)) return [C9('secondHarvest')];
   if (/^Return target spell to its owner's hand$/.test(s)) return [C9('bounceSpell', { target: 'spell' })];
   if (/^Return target spell or nonland permanent an opponent controls to its owner's hand$/.test(s)) return [C9('bounceSpellOrPerm', { target: 'spell' })];
-  if (/^Mill three cards\. You may put a land card from among them into your hand$/.test(s)) return [C9('millTakeLand', { n: 3 })];
   if (/^You may sacrifice another creature\. If you do, you gain X life and draw X cards, where X is that creature's power$/.test(s)) return [C9('sacGainDraw')];
   if ((m = /^You draw a card and target opponent may draw a card$/.exec(s))) return [{ kind: 'draw', n: 1 }, C9('oppMayDraw', { target: 'opponent' })];
   return undefined;
@@ -3905,7 +3905,6 @@ function parseEffect10(s: string): Effect[] | undefined {
   if (/^Destroy target nonbasic land an opponent controls\. (?:Each player searches their library for a basic land card, puts it onto the battlefield, then shuffles|That land's controller may search their library for a basic land card, put it onto the battlefield, then shuffle\. You may search your library for a basic land card, put it onto the battlefield, then shuffle)$/.test(s)) return [C9('destroyThenSearch', { target: 'nonbasic land an opponent controls', s: 'both' })];
   if (/^Mill three cards, then return a creature or planeswalker card from your graveyard to your hand$/.test(s)) return [{ kind: 'mill', n: 3 } as Effect, C9('graveToHandCP')];
   if (/^Create two 1\/1 colorless Spirit creature tokens\. They gain haste until end of turn$/.test(s)) return [C9('sokenzan')];
-  if (/^Target player mills cards equal to the sacrificed creature's power$/.test(s)) return [C9('millSacPower', { target: 'player' })];
   if (/^Draw cards equal to the sacrificed creature's power, then discard three cards$/.test(s)) return [C9('greaterGood')];
   if (/^Create a token that's a copy of equipped creature, except the token isn't legendary\. That token gains haste$/.test(s)) return [C9('helm')];
   if (/^Put a \+1\/\+1 counter on each creature you control\. Those creatures gain vigilance until end of turn$/.test(s)) return [C9('counterEachVig')];
@@ -6146,7 +6145,6 @@ export function parseEffect16(s0: string): Effect[] | undefined {
   if ((m = new RegExp(`^Sacrifice ${NUM_RE} (.+?)s?$`).exec(s)) && spec16Ok(m[2].replace(/s$/, '')) && !/\b(you|target|with|that)\b/.test(m[2])) return [C9('sacYou16', { n: num(m[1]), s: m[2].replace(/s$/, '') })];
   if ((m = new RegExp(`^Return ${NUM_RE} (.+?)s? you control to (?:its|their) owner's hand$`).exec(s)) && spec16Ok(m[2])) return [C9('bounceYou16', { n: num(m[1]), s: m[2] })];
   // Giocatori.
-  if ((m = new RegExp(`^Each player mills ${NUM_RE} cards?$`).exec(s))) return [C9('eachMill16', { n: num(m[1]) })];
   if ((m = new RegExp(`^(?:Its|That creature's|That permanent's) controller (loses|gains|mills|draws|discards) ${NUM_RE} (?:life|cards?)$`).exec(s))) return [C9('ctrlSame16', { s: m[1], n: num(m[2]) })];
   if ((m = new RegExp(`^Defending player (loses|discards|mills|sacrifices) ${NUM_RE} (life|cards?|creatures?|permanents?)$`).exec(s))) return [C9('defending16', { s: m[1], n: num(m[2]) })];
   if (/^(?:Look at target (?:opponent's|player's) hand|Target (?:opponent|player) reveals their hand)$/.test(s)) return [C9('lookHand16', { target: /opponent/.test(s) ? 'opponent' : 'player' })];
@@ -7534,7 +7532,6 @@ function parse19b(s: string): Effect[] | undefined {
     const base = parseEffectSentence(m[1]);
     if (base) return [...base, C9('final21', { m: /^Return ~ /.test(m[1]) ? 1 : 2 })];
   }
-  if ((m = /^Target (player|opponent) mills half their library, rounded (down|up)$/.exec(s))) return [C9('millHalf21', { target: m[1] as 'player' | 'opponent', m: m[2] === 'up' ? 1 : 0 })];
   // Ondata 21: "Reveal/Exile cards from the top of your library until you reveal a X card. Put that card …".
   if ((m = /^(You may |Target opponent |Target player |That player )?(reveal|exile)s? cards from the top of (?:your|their) library until (?:you|they) (?:reveal|exile) (a|an|two|three) (.+?) cards?( with mana value \d+ or (?:less|greater))?\. (.+?)\.?$/i.exec(s))) {
     const spec = m[4] + (m[5] ?? '');
@@ -8109,11 +8106,6 @@ function parse19b(s: string): Effect[] | undefined {
   if ((m = /^Mill (two|three|four|five|six) cards, then (you may )?(?:put|return) (up to two|up to one|an?|all) (.+?) cards? (?:milled this way |from among (?:them|the cards milled this way|the milled cards) )(?:in)?to your hand$/.exec(s))) {
     const r = parseEffectSentence(`Mill ${m[1]} cards. ${m[2] ? 'You may put' : 'Put'} ${m[3]} ${m[4]} card from among them into your hand`);
     if (r) return r;
-  }
-  if ((m = /^Mill (two|three|four|five|six) cards\. (You may put|Put) (up to two|up to one|an?|all) (.+?) cards? (?:milled this way |from among (?:them|the cards milled this way|the milled cards) )?into your hand(\. If you don't, put a \+1\/\+1 counter on ~)?$/.exec(s))) {
-    const sp0 = m[3] === 'all' ? m[4].replace(/^(\w+) and (\w+)$/, '$1 or $2') : m[4];
-    const sp = / or /.test(sp0) ? sp0.replace(/,? or /g, ' or ').replace(/, /g, ' or ') : sp0.replace(/, /g, ' ');
-    if (spec16Ok(sp)) return [C9('millPick22', { n: NUM[m[1]], m: m[3] === 'up to two' ? 2 : 1, s: JSON.stringify({ sp, ctr: !!m[5], must: m[2] === 'Put' && !/up to/.test(m[3]), ...(m[3] === 'all' && { all: 1 }) }) })];
   }
   if ((m = /^You may exile (?:it|~)\. (?:If|When) you do, (.+)$/s.exec(s))) {
     const r = parseEffects(m[1].charAt(0).toUpperCase() + m[1].slice(1));

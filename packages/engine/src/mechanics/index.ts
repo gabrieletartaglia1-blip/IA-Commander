@@ -1,0 +1,5 @@
+/**
+ * Le meccaniche del motore, una per file. Importarle le registra (vedi registry.ts):
+ * index.ts del motore importa questo file dopo abilities.ts e game.ts.
+ */
+import './mill.ts';
