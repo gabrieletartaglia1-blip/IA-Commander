@@ -30,6 +30,14 @@ jobs:
         run: npm run sync-cards -- --out "$RUNNER_TEMP/cards.json"
       - name: Tempo di avvio partita
         run: node packages/engine/scripts/startup.ts "$RUNNER_TEMP/cards.json"
+      - name: Stessa lettura delle carte su main e sul branch
+        run: |
+          node packages/engine/scripts/fingerprint.ts "$RUNNER_TEMP/cards.json" "$RUNNER_TEMP/fp-base.tsv" --engine base/packages/engine/src/index.ts
+          node packages/engine/scripts/fingerprint.ts "$RUNNER_TEMP/cards.json" "$RUNNER_TEMP/fp-branch.tsv"
+          diff "$RUNNER_TEMP/fp-base.tsv" "$RUNNER_TEMP/fp-branch.tsv" | grep '^>' | sed 's/^/DIVERSA\t/' | head -50 || true
+          n=$(diff "$RUNNER_TEMP/fp-base.tsv" "$RUNNER_TEMP/fp-branch.tsv" | grep -c '^>' || true)
+          echo "=== CARTE LETTE IN MODO DIVERSO: $n"
+          echo "Carte lette in modo diverso da main: $n" >> "$GITHUB_STEP_SUMMARY"
       - name: Copertura su main
         run: node packages/engine/scripts/coverage.ts "$RUNNER_TEMP/cards.json" --engine base/packages/engine/src/index.ts --json "$RUNNER_TEMP/base.json" --lines 0
       - name: Copertura sul branch
