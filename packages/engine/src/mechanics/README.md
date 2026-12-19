@@ -58,6 +58,8 @@ Moduli presenti:
   (fine combattimento, fine turno). Il sacrificio passa sempre da `sacrifice` in game.ts.
 - `mana.ts` — Mana prodotto da un effetto (rituali, Mana Drain, Lotus Petal); `addMana`
   aggiunge mana alla riserva. Le abilità di mana restano in `src/mana.ts`.
+- `blink.ts` — Esiliare e far tornare (`flickerPerm`, `exileUntilEnd`) e fuori fase
+  (`phaseOut`: con quello che è attaccato, ed esce dal combattimento).
 
 `registry.ts` non importa nulla del motore; `text.ts` (fuori da qui) tiene numeri e parole
 comuni a tutte le frasi.

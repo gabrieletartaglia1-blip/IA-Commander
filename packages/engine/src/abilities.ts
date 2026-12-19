@@ -3414,12 +3414,6 @@ function parseEffect9(s: string): Effect[] | undefined {
     return kws ? [C9('pumpX', { target: 'creature you control', s: kws.join(',') })] : undefined;
   }
   // Tremolio e simili.
-  if ((m = /^(?:Exile|Exile up to one) target (creature|artifact or creature|nonland permanent|creature or artifact) you control, then return (?:it|that card) to the battlefield under (?:its owner's|your) control(?:\. If it's a Spirit, put a \+1\/\+1 counter on it)?$/.exec(s))) {
-    return [C9('flicker', { target: `${m[1]} you control`, n: /Spirit/.test(s) ? 1 : 0 })];
-  }
-  if (/^Exile two target artifacts, creatures, and\/or lands you control, then return those cards to the battlefield under your control$/.test(s)) {
-    return [C9('flicker', { target: 'artifact, creature, or land you control' }), C9('flicker', { target: 'artifact, creature, or land you control' })];
-  }
   // Cimiteri.
   if ((m = /^(?:You may )?[Rr]eturn (?:up to one )?(?:another )?target (creature|artifact|enchantment|instant or sorcery|permanent|land)? ?card from your graveyard to your hand$/.exec(s))) return [{ kind: 'raiseDead', filter: (m[1] ?? 'card') as 'creature', optional: true }];
   if ((m = /^(?:You may )?[Rr]eturn (?:up to one )?target (creature|artifact|enchantment|permanent) card with mana value (\d+) or less from your graveyard to the battlefield$/.exec(s))) return [{ kind: 'raiseDead', filter: m[1] as 'creature', dest: 'battlefield', maxCmc: Number(m[2]), optional: true }];
@@ -3449,8 +3443,6 @@ function parseEffect9(s: string): Effect[] | undefined {
     const kws = kwList(m[1]);
     return kws ? [{ kind: 'pump', power: 1, toughness: 1, keywords: kws, count: 'creatures you control' } as Effect] : undefined;
   }
-  if (/^Exile any number of target creatures you control\. Return those cards to the battlefield under their owner's control at the beginning of the next end step$/.test(s)) return [C9('flickerAllEnd')];
-  if (/^Any number of target nonland permanents you control phase out$/.test(s)) return [C9('phaseOutMine')];
   if ((m = /^Target creature gets -1\/-1 until end of turn for each (Swamp) you control$/.exec(s))) return [C9('defile', { target: 'creature', s: m[1] })];
   if ((m = /^Target creature gets -(\d+)\/-(\d+) until end of turn$/.exec(s))) return [{ kind: 'pump', power: -Number(m[1]), toughness: -Number(m[2]), keywords: [], target: 'creature' }];
   // Mana.
@@ -8309,8 +8301,6 @@ function parse19b(s: string): Effect[] | undefined {
   // Rimescolare questa carta nel grimorio del proprietario (dal cimitero o dal campo).
   if (/^(?:Shuffle (?:it|~) into its owner's library|~'s owner shuffles it into their library)$/.test(s)) return [C9('shufSelf19')];
   // Fuori fase.
-  if (/^~ phases out$/.test(s)) return [C9('phase19')];
-  if ((m = /^Target (creature|permanent|artifact|nonland permanent|creature you control|permanent you control) phases out$/.exec(s))) return [C9('phase19', { target: m[1] as PermanentFilter })];
   // Obblighi di blocco.
   if ((m = /^Target creature blocks (~ )?this turn if able$/.exec(s))) return [C9('mustBlock19', { target: 'creature', s: m[1] ? 'self' : '' })];
   if ((m = /^(~|Target creature) must be blocked this turn if able$/.exec(s))) return m[1] === '~' ? [C9('mbb19')] : [C9('mbb19', { target: 'creature' })];
