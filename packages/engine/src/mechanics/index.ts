@@ -10,3 +10,4 @@ import './life.ts';
 import './draw.ts';
 import './removal.ts';
 import './damage.ts';
+import './tapping.ts';

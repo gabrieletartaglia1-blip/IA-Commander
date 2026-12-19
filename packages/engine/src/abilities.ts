@@ -3436,11 +3436,7 @@ function parseEffect9(s: string): Effect[] | undefined {
   if (/^Look at target player's hand$/.test(s)) return [C9('lookHand', { target: 'player' })];
   if (/^Put your commander into your hand from the command zone$/.test(s)) return [C9('commanderToHand')];
   // Permanenti.
-  if (/^Untap ~$/.test(s)) return [C9('untapSelf')];
   if ((m = /^Target (creature|creature with power (\d+) or less) can't be blocked this turn$/.exec(s))) return [C9('unblockable', { target: m[2] ? `creature with power ${m[2]} or less` : 'creature' })];
-  if (/^Untap all nonland permanents you control$/.test(s)) return [C9('untapAll', { s: 'nonland' })];
-  if (/^Untap all creatures you control$/.test(s)) return [C9('untapAll', { s: 'creature' })];
-  if (/^Untap all lands you control$/.test(s)) return [C9('untapAll', { s: 'land' })];
   if (/^Destroy all nonland permanents your opponents control$/.test(s)) return [C9('wipeOpponents')];
   if ((m = /^~ deals X damage to each creature, where X is the number of creatures on the battlefield$/.exec(s))) return [C9('chainReaction')];
   if ((m = /^Creatures your opponents control get ([+-]\d+)\/([+-]\d+) until end of turn$/.exec(s))) return [C9('oppCreaturesPump', { n: Number(m[1]), m: Number(m[2]) })];
@@ -6073,7 +6069,6 @@ export function parseEffect16(s0: string): Effect[] | undefined {
     if (t) return [{ kind: 'destroyAllFilter', filter: t, exile: m[1] === 'Exile' }];
   }
   if ((m = /^(Destroy|Exile) (enchanted|equipped) creature$/.exec(s))) return [C9('killAtt16', { s: m[1] })];
-  if (/^Untap enchanted creature$/.test(s)) return [C9('untapAtt16')];
   if ((m = /^(?:Enchanted|Equipped) creature gains (flying|trample|deathtouch|lifelink|reach|first strike|vigilance|menace|haste|indestructible|hexproof|double strike) until end of turn$/.exec(s))) return [C9('attKw16', { s: m[1] })];
   if ((m = /^(?:Enchanted|Equipped) creature gets ([+-]\d+)\/([+-]\d+) until end of turn$/.exec(s))) return [C9('attPump16', { n: Number(m[1]), m: Number(m[2]) })];
   // Contatori.
@@ -6357,7 +6352,6 @@ export function parseEffect17(s: string): Effect[] | undefined {
     const w = m[1] === 'Each opponent' ? 'each' : m[1].startsWith('Target') ? 'target' : m[1] === 'Defending player' ? 'def' : 'that';
     return [C9('halfLife18', { s: JSON.stringify({ w }), ...(w === 'target' && { target: m[1] === 'Target opponent' ? 'opponent' : 'player' }) })];
   }
-  if (/^Tap that creature and it doesn't untap during its controller's next untap step$/.test(s)) return [C9('tapIt18'), C9('freezeSame16')];
   if ((m = /^Detain target (.+)$/.exec(s)) && (f = filterFrom(m[1]))) return [C9('detain18', { target: f })];
   if (/^Manifest dread$/.test(s)) return [C9('dread18')];
   if ((m = /^(You may )?[Aa]ttach ~ to (?:it|that creature)$/.exec(s))) return [C9('attachSubj18', { s: JSON.stringify({ may: !!m[1] }) })];
@@ -7881,7 +7875,6 @@ function parse19b(s: string): Effect[] | undefined {
   if (/^Destroy all (?:Equipment|Auras) attached to (?:that creature|it|~)$/.test(s)) return [C9('dAtt22', { s: /Aura/.test(s) ? 'Aura' : 'Equipment', m: /~$/.test(s) ? 1 : 0 })];
   if ((m = /^Tap ~ unless you pay (?:(\d+) life|\{(\d+)\})$/.exec(s))) return [C9('pun22', { s: m[1] ? `life:${m[1]}` : `mana:${m[2]}`, inner: [C9('tapSelf22')], m: 3 })];
   if ((m = /^(?:Sacrifice ~|Return ~ to its owner's hand|Exile ~) unless you pay (?:(\d+) life|\{(\d+)\})$/.exec(s))) { const inner = parseEffectSentence(s.split(' unless ')[0]); if (inner) return [C9('pun22', { s: m[1] ? `life:${m[1]}` : `mana:${m[2]}`, inner, m: 3 })]; }
-  if ((m = /^Tap all (lands|creatures|permanents|artifacts|nonland permanents) target (player|opponent) controls$/.exec(s))) return [C9('tapAllT22', { s: m[1].replace(/s$/, ''), target: m[2] as 'player' })];
   { const da = /^(Target player|Target opponent|Each opponent|Each player) reveals (?:their|his or her) hand and discards all (.+?) ?cards(?: with that name)?$/.exec(s);
     const sp = da ? (da[2] || 'card').replace(/ and\/or | or /g, ' or ') : '';
     if (da && (sp === 'card' || spec16Ok(sp))) return [C9('discAll23', { s: sp, m: da[1] === 'Each opponent' ? 1 : da[1] === 'Each player' ? 2 : 0, ...(da[1].startsWith('Target') && { target: da[1] === 'Target opponent' ? 'opponent' : 'player' }) })]; }

@@ -45,6 +45,8 @@ Moduli presenti:
 - `damage.ts` — Danno: chi infligge quanto danno a chi (giocatori, permanenti, "each …",
   danno pari alla forza). Il danno vero e proprio passa sempre da `dealDamage` in game.ts;
   `fight` è l'unica strada per lottare (con tocco letale).
+- `tapping.ts` — TAPpare e STAPpare con un effetto (non come costo); `untapWhere` STAPpa i
+  permanenti di un giocatore che rispettano una condizione.
 
 `registry.ts` non importa nulla del motore; `text.ts` (fuori da qui) tiene numeri e parole
 comuni a tutte le frasi.

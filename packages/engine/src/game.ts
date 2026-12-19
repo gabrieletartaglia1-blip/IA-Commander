@@ -7,6 +7,7 @@ import { Rng } from './rng.ts';
 import { effectDef } from './mechanics/registry.ts';
 import { addCounters, addPlusCounters } from './mechanics/counters.ts';
 import { gainLife, loseLife } from './mechanics/life.ts';
+import { untapWhere } from './mechanics/tapping.ts';
 import { discardCards, discardObj, discardValue, drawCards } from './mechanics/draw.ts';
 import { cardTokens, createArtifactToken, createTreasure, makeToken, tokenCard, tokenCopy } from './mechanics/tokens.ts';
 export { drawCards } from './mechanics/draw.ts';
@@ -5829,11 +5830,6 @@ function resolveC9(state: GameState, player: PlayerId, source: CardObject, e: Ef
       }
       return true;
     }
-    case 'untapSelf': {
-      const x = findPerm(state, source.id);
-      if (x) x.tapped = false;
-      return true;
-    }
     case 'unblockable': {
       const x = tPerm();
       if (x) {
@@ -5841,14 +5837,6 @@ function resolveC9(state: GameState, player: PlayerId, source: CardObject, e: Ef
         refreshAttachments(state);
         log(state, `${nm(state, x.obj)} non può essere bloccata in questo turno.`, player);
       }
-      return true;
-    }
-    case 'untapAll': {
-      for (const x of state.battlefield) {
-        if (x.controller !== player) continue;
-        if (e.s === 'nonland' ? !isLand(x.obj) : e.s === 'land' ? isLand(x.obj) : isCreature(x.obj)) x.tapped = false;
-      }
-      log(state, `${p.name} STAPpa ${e.s === 'nonland' ? 'i suoi permanenti non terra' : e.s === 'land' ? 'le sue terre' : 'le sue creature'}.`, player);
       return true;
     }
     case 'wipeOpponents':
@@ -7423,9 +7411,6 @@ function fromZones(state: GameState, o: CardObject) {
 }
 
 /** Pedina con un nome e P/F, eventualmente TAPpata e attaccante. */
-function untapAll11(state: GameState, player: PlayerId, pred: (x: Permanent) => boolean) {
-  for (const x of state.battlefield) if (x.controller === player && pred(x)) x.tapped = false;
-}
 
 /** Combattimenti extra: dopo la fase principale si può tornare al combattimento. */
 export function extraCombats11(state: GameState): number {
@@ -7779,10 +7764,6 @@ function resolveC11(state: GameState, player: PlayerId, source: CardObject, e: E
       }
       return true;
     }
-    case 'untapAllLands11':
-      untapAll11(state, player, (x) => isLand(x.obj));
-      log(state, `${p.name} STAPpa tutte le sue terre.`, player);
-      return true;
     case 'hearthHome11': {
       const mine = creaturesOf(state, player).filter((c) => c.obj.owner === player && !c.obj.isCommander);
       pickPerms11(state, player, source, 'hearthHome', [...mine].sort((a, b) => permValue0(b) - permValue0(a)), 'esili fino a una tua creatura (torna subito sul campo)?', 0, 1, []);
@@ -7992,9 +7973,6 @@ function resolveC11(state: GameState, player: PlayerId, source: CardObject, e: E
       st11(state).groundNoBlock = state.turn;
       log(state, 'Le creature senza volare non possono bloccare in questo turno.', player);
       return true;
-    case 'untapAllCreatures11':
-      untapAll11(state, player, (x) => isCreature(x.obj));
-      return true;
     case 'extraCombat11':
       addExtraCombat11(state, !!e.n);
       return true;
@@ -8002,7 +7980,7 @@ function resolveC11(state: GameState, player: PlayerId, source: CardObject, e: E
       const k = `aurelia:${source.id}`;
       if (st11(state)[k] === state.turn) return true;
       st11(state)[k] = state.turn;
-      untapAll11(state, player, (x) => isCreature(x.obj));
+      untapWhere(state, player, (x) => isCreature(x.obj));
       addExtraCombat11(state);
       return true;
     }
@@ -9797,7 +9775,7 @@ function useExtraCombat11(state: GameState, player: PlayerId) {
   const e = st11(state).extraCombat;
   if (!e || e.turn !== state.turn || e.n <= 0) return;
   e.n--;
-  if (e.untap) untapAll11(state, player, (x) => isCreature(x.obj));
+  if (e.untap) untapWhere(state, player, (x) => isCreature(x.obj));
   log(state, `${state.players[player].name} inizia una fase di combattimento aggiuntiva.`, player);
 }
 
@@ -10209,11 +10187,6 @@ function resolveC12(state: GameState, player: PlayerId, source: CardObject, e: E
       if (cs.length) pickPerms11(state, player, source, 'support12', [...cs].sort((a, b) => permValue0(b) - permValue0(a)), `su quali creature (fino a ${e.n}) metti un segnalino +1/+1?`, 0, Math.min(e.n ?? 1, cs.length));
       return true;
     }
-    case 'tapUpTo12': {
-      const cs = state.battlefield.filter((x) => isCreature(x.obj) && !x.tapped && !hasKw(x.obj, 'shroud') && !(hasKw(x.obj, 'hexproof') && x.controller !== player));
-      if (cs.length) pickPerms11(state, player, source, 'tapUpTo12', [...cs].sort((a, b) => Number(a.controller === player) - Number(b.controller === player) || permValue0(b) - permValue0(a)), `quali creature (fino a ${e.n}) TAPpi?`, 0, Math.min(e.n ?? 1, cs.length), [...Array(Math.min(e.n ?? 1, cs.filter((c) => c.controller !== player).length)).keys()]);
-      return true;
-    }
     case 'pumpEnchanted12': {
       const a = srcPerm();
       const h = a?.attachedTo !== undefined ? findPerm(state, a.attachedTo) : undefined;
@@ -10303,15 +10276,6 @@ function resolveOpt12(state: GameState, player: PlayerId, item: StackItem, c: Ch
       for (const id of pickedIds) {
         const x = findPerm(state, id);
         if (x) addPlusCounters(state, x, 1);
-      }
-      return;
-    case 'tapUpTo12':
-      for (const id of pickedIds) {
-        const x = findPerm(state, id);
-        if (x) {
-          x.tapped = true;
-          log(state, `${nm(state, x.obj)} viene TAPpata.`, player);
-        }
       }
       return;
     case 'enlist12': {
@@ -11153,15 +11117,6 @@ function resolveC14(state: GameState, player: PlayerId, source: CardObject, e: E
       if (x) {
         bag(x).noBlockTurn = state.turn;
         log(state, `${nm(state, x.obj)} non può bloccare in questo turno.`, player);
-      }
-      return true;
-    }
-    case 'tapFreeze14': {
-      const x = tp();
-      if (x) {
-        x.tapped = true;
-        bag(x).noUntap14 = true;
-        log(state, `${nm(state, x.obj)} viene TAPpata e non si STAPpa al prossimo STAP.`, player);
       }
       return true;
     }
@@ -12668,13 +12623,6 @@ function resolveC16(state: GameState, player: PlayerId, source: CardObject, e: E
   const p = state.players[player];
   const tp = () => (target?.kind === 'perm' ? findPerm(state, target.id) : undefined);
   switch (e.id) {
-    case 'tapUntap16': {
-      const x = tp();
-      if (!x) return true;
-      if (p.isHuman) askOpt10(state, player, source, { why: 'tapUntap16', options: ['TAPpa', 'STAPpa'], min: 1, max: 1, ai: [0], ids: [x.obj.id] }, `TAPpi o STAPpi ${nm(state, x.obj)}?`);
-      else x.tapped = x.controller !== player;
-      return true;
-    }
     case 'regen16':
     case 'regenAtt16':
     case 'regenSame16': {
@@ -12722,11 +12670,6 @@ function resolveC16(state: GameState, player: PlayerId, source: CardObject, e: E
       if (!x) return true;
       if (e.s === 'Exile') removePermanent(state, x, 'exile');
       else destroy(state, x);
-      return true;
-    }
-    case 'untapAtt16': {
-      const x = host16(state, source);
-      if (x) x.tapped = false;
       return true;
     }
     case 'attKw16':
@@ -12835,11 +12778,6 @@ function resolveOpt16(state: GameState, player: PlayerId, c: Choice & { kind: 'o
   const ids = (c.ids ?? []) as number[];
   const pickedIds = [...new Set(picks.map((i) => ids[i]).filter((v) => v !== undefined))];
   const why = String(c.why);
-  if (why === 'tapUntap16') {
-    const x = findPerm(state, ids[0]);
-    if (x) x.tapped = picks[0] === 0;
-    return;
-  }
   if (why === 'bolster16') {
     const x = findPerm(state, pickedIds[0]);
     if (x) addPlusCounters(state, x, c.n ?? 1);
@@ -13068,12 +13006,6 @@ function resolveC17(state: GameState, player: PlayerId, source: CardObject, e: E
       else if (act === 'loseSelf') loseLife(state, player, n);
       else if (act === 'dmgOpp' || act === 'dmgOtherOpp') for (const q of opponents(state, player)) { if (act === 'dmgOtherOpp' && q.id === item?.subjectPlayer) continue; dealDamage(state, source, { kind: 'player', id: q.id }, n); }
       else if (act === 'mill') millCards(state, p, n);
-      return true;
-    }
-    case 'tapSelf17':
-    case 'untapSelf17': {
-      const x = findPerm(state, source.id);
-      if (x) x.tapped = e.id === 'tapSelf17';
       return true;
     }
     case 'selfTop17': {
@@ -14091,11 +14023,6 @@ function resolveC18(state: GameState, player: PlayerId, source: CardObject, e: E
         loseLife(state, q.id, n);
         log(state, `${q.name} perde ${n} punti vita (metà).`, player);
       }
-      return true;
-    }
-    case 'tapIt18': {
-      const x = itPerm16(state, source, item);
-      if (x && x.obj.id !== source.id) x.tapped = true;
       return true;
     }
     case 'detain18': {
@@ -15574,15 +15501,6 @@ function resolveOpt19(state: GameState, player: PlayerId, c: Choice & { kind: 'o
     if (x && k) { addTemp(x, 0, 0, [k]); refreshAttachments(state); log(state, `${nm(state, x.obj)} ottiene ${k} fino a fine turno.`, player); }
     return true;
   }
-  if (c.why === 'tapAny22' && src) {
-    let k = 0;
-    for (const i of picks) { const x = findPerm(state, ids[i]); if (x && !x.tapped) { x.tapped = true; k++; } }
-    bag(src).tapped22 = k;
-    log(state, `${state.players[player].name} TAPpa ${k} permanenti.`, player);
-    const inner = ((bag(src) as Record<string, unknown>).tapIn22 ?? []) as Effect[];
-    resolveEffects(state, player, src, inner, []);
-    return true;
-  }
   if (c.why === 'rmAny22' && src) {
     const x = findPerm(state, ids[0] ?? -1);
     if (x) { const k = ctrKinds22(x)[picks[0] ?? 0]; if (k) rmCtr22(state, x, k, player); }
@@ -16008,15 +15926,6 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       }
       return true;
     }
-    case 'tapEnch21': {
-      const a = findPerm(state, source.id);
-      const x = a?.attachedTo !== undefined ? findPerm(state, a.attachedTo) : undefined;
-      if (x && !x.tapped) {
-        x.tapped = true;
-        log(state, `${nm(state, x.obj)} viene TAPpato.`, player);
-      }
-      return true;
-    }
     case 'lt21': {
       const x = target?.kind === 'perm' ? findPerm(state, target.id) : undefined;
       if (!x) return true;
@@ -16203,12 +16112,6 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
         if (fl.includes('exEnd')) (st11(state).exileAtEnd ??= []).push(t.obj.id);
       }
       log(state, `${state.players[player].name} crea una copia di ${nm(state, o)}.`, player);
-      return true;
-    }
-    case 'untapAtk21': {
-      const ids = new Set((state.attacks ?? []).map((a) => a.attacker));
-      const k = (st11(state).atkTurn21 ?? []) as number[];
-      for (const x of state.battlefield) if (x.controller === player && (ids.has(x.obj.id) || k.includes(x.obj.id))) x.tapped = false;
       return true;
     }
     case 'randSelf21': {
@@ -16713,18 +16616,11 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       resolveEffects(state, player, source, e.inner ?? [], target ? [target] : [], item);
       return true;
     }
-    case 'tapSelf22': { const me = findPerm(state, source.id); if (me) me.tapped = true; return true; }
     case 'dAtt22': {
       const me = findPerm(state, source.id);
       const host = e.m === 1 ? me : target?.kind === 'perm' ? findPerm(state, target.id) : subj17(state, source, item, false);
       if (!host) return true;
       for (const x of state.battlefield.filter((y) => y.attachedTo === host.obj.id && hasSubtype(y.obj, String(e.s)))) destroy(state, x);
-      return true;
-    }
-    case 'tapAllT22': {
-      if (target?.kind !== 'player') return true;
-      for (const x of state.battlefield) if (x.controller === target.id && castSpec16(x.obj, String(e.s))) x.tapped = true;
-      log(state, `${state.players[player].name} TAPpa i permanenti di ${state.players[target.id].name}.`, player);
       return true;
     }
     case 'named22': {
@@ -16931,15 +16827,6 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       }
       return true;
     }
-    case 'tapAny22': {
-      const cands = state.battlefield.filter((x) => x.controller === player && !x.tapped && castSpec16(x.obj, String(e.s)));
-      bag(source).tapped22 = 0;
-      if (!cands.length) { resolveEffects(state, player, source, e.inner ?? [], []); return true; }
-      (bag(source) as Record<string, unknown>).tapIn22 = e.inner ?? [];
-      const ai = cands.map((_, i) => i).filter((i) => !state.attacks.some((a) => a.attacker === cands[i].obj.id) || hasKw(cands[i].obj, 'vigilance'));
-      pickPerms11(state, player, source, 'tapAny22', cands, 'quali permanenti TAPpi?', 0, cands.length, ai);
-      return true;
-    }
     case 'rmAny22': {
       const x = target?.kind === 'perm' ? findPerm(state, target.id) : target ? undefined : findPerm(state, source.id);
       if (!x) return true;
@@ -17140,16 +17027,6 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       if (!sp) return true;
       askOpt10(state, player, source, { why: 'stoMix22', options: [...Array(n + 1).keys()].map((i) => `${i}`), min: 1, max: 1, ai: [n], n: e.m ?? 0, ids: [sp.obj.id] }, `quanti segnalini ${k === 'charge' ? 'carica' : 'deposito'} togli?`);
       bag(source).sto22 = String(e.s);
-      return true;
-    }
-    case 'tapPump22': {
-      const x = target?.kind === 'perm' ? findPerm(state, target.id) : undefined;
-      if (!x) return true;
-      const d = JSON.parse(String(e.s)) as { p: number; t: number; kw: string };
-      addTemp(x, d.p, d.t, d.kw ? [d.kw as Keyword] : []);
-      ((x.x11 ??= {}).tp22 as unknown[] | undefined) ?? (x.x11.tp22 = []);
-      (x.x11.tp22 as unknown[]).push({ src: source.id, ...d });
-      log(state, `${nm(state, x.obj)} prende ${d.p >= 0 ? '+' : ''}${d.p}/${d.t >= 0 ? '+' : ''}${d.t}${d.kw ? ` e ${d.kw}` : ''} finché ${source.card.name} resta TAPpato.`, player);
       return true;
     }
     case 'impCh22': {
