@@ -3437,10 +3437,8 @@ function parseEffect9(s: string): Effect[] | undefined {
   if (/^Put your commander into your hand from the command zone$/.test(s)) return [C9('commanderToHand')];
   // Permanenti.
   if (/^Untap ~$/.test(s)) return [C9('untapSelf')];
-  if ((m = /^Target (creature|creature with power (\d+) or less) can't be blocked this turn$/.exec(s))) return [C9('unblockable', { target: m[2] ? `creature with power ${m[2]} or less` : 'creature' })];
   if (/^Destroy all nonland permanents your opponents control$/.test(s)) return [C9('wipeOpponents')];
   if ((m = /^~ deals X damage to each creature, where X is the number of creatures on the battlefield$/.exec(s))) return [C9('chainReaction')];
-  if ((m = /^Creatures your opponents control get ([+-]\d+)\/([+-]\d+) until end of turn$/.exec(s))) return [C9('oppCreaturesPump', { n: Number(m[1]), m: Number(m[2]) })];
   if ((m = /^Each creature gets -X\/-X until end of turn$/.exec(s))) return [{ kind: 'pump', power: -X_N, toughness: -X_N, keywords: [], all: true }];
   if ((m = /^Put a \+1\/\+1 counter on each of up to two target creatures$/.exec(s))) return [{ kind: 'counters', n: 1, on: 'target', filter: 'creature' }, { kind: 'counters', n: 1, on: 'target', filter: 'creature' }];
   if (/^Double the power and toughness of each creature you control until end of turn$/.test(s)) return [C9('doublePT')];
@@ -3910,7 +3908,6 @@ function parseEffect10(s: string): Effect[] | undefined {
   if (/^Add \{R\} for each card in target opponent's hand$/.test(s)) return [C9('manaOppHand', { target: 'opponent' })];
   if (/^The owner of target permanent shuffles it into their library, then reveals the top card of their library\. If it's a permanent card, they put it onto the battlefield$/.test(s)) return [C9('chaosWarp', { target: 'permanent' })];
   if (/^Search your library for a basic land card, put it onto the battlefield tapped, then shuffle\. Then if you control four or more lands, untap that land$/.test(s)) return [C9('fabledPassage')];
-  if ((m = /^Non-Human creatures you control get \+(\d+)\/\+(\d+) until end of turn$/.exec(s))) return [C9('pumpNonHuman', { n: Number(m[1]), m: Number(m[2]) })];
   if (/^Creatures you control gain lifelink, indestructible, and protection from each color until end of turn$/.test(s)) return [C9('akromaProt')];
   // Ondata 23: "Return ~ to your hand" (dal campo o dal cimitero, dove si trova).
   if (/^Return ~ to your hand$/.test(s)) return [C9('selfHand23')];
@@ -5001,7 +4998,6 @@ function parseEffect15(s: string): Effect[] | undefined {
   if ((m = /^~ deals (\d+) damage to each (.+)$/.exec(s)) && !/\b(?:player|opponent|and|or each)\b/.test(m[2]) && filterSpec(m[2].replace(/your opponents control$/, "you don't control"))) return [C9('dmgEach15', { n: Number(m[1]), s: m[2].replace(/your opponents control$/, "you don't control") })];
   if ((m = /^~ deals (\d+) damage to each (creature without flying|creature with flying|attacking creature|blocking creature|attacking or blocking creature|creature you don't control|creature your opponents control|tapped creature|untapped creature)$/.exec(s))) return [C9('dmgEach15', { n: Number(m[1]), s: m[2].replace('your opponents control', "you don't control") })];
   if ((m = /^Target player gains (\d+) life$/.exec(s))) return [C9('playerGain15', { n: Number(m[1]), target: 'player' })];
-  if ((m = /^(Attacking|Blocking) creatures( you control)? get \+(\d+)\/\+(\d+) until end of turn$/.exec(s))) return [C9('pumpCombat15', { n: Number(m[3]), m: Number(m[4]), s: `${m[1]}${m[2] ? ':you' : ''}` })];
   if ((m = /^Up to (two|three) target creatures can't block this turn$/.exec(s))) return Array.from({ length: m[1] === 'two' ? 2 : 3 }, () => C9('cantBlock14', { target: 'creature' }));
   if ((m = /^Target creature gets \+(\d+)\/\+(\d+) until end of turn\. Another target creature gets -(\d+)\/-(\d+) until end of turn$/.exec(s)))
     return [{ kind: 'pump', power: Number(m[1]), toughness: Number(m[2]), keywords: [], target: 'creature' }, { kind: 'pump', power: -Number(m[3]), toughness: -Number(m[4]), keywords: [], target: 'creature' }];
@@ -6070,8 +6066,6 @@ export function parseEffect16(s0: string): Effect[] | undefined {
     if (t) return [{ kind: 'destroyAllFilter', filter: t, exile: m[1] === 'Exile' }];
   }
   if ((m = /^(Destroy|Exile) (enchanted|equipped) creature$/.exec(s))) return [C9('killAtt16', { s: m[1] })];
-  if ((m = /^(?:Enchanted|Equipped) creature gains (flying|trample|deathtouch|lifelink|reach|first strike|vigilance|menace|haste|indestructible|hexproof|double strike) until end of turn$/.exec(s))) return [C9('attKw16', { s: m[1] })];
-  if ((m = /^(?:Enchanted|Equipped) creature gets ([+-]\d+)\/([+-]\d+) until end of turn$/.exec(s))) return [C9('attPump16', { n: Number(m[1]), m: Number(m[2]) })];
   // Contatori.
   if ((m = new RegExp(`^Put ${NUM_RE} -1/-1 counters? on target (.+)$`).exec(s)) && (f = tf16(m[2]))) return [C9('minus16', { target: f, n: num(m[1]) })];
   if ((m = new RegExp(`^Put ${NUM_RE} -1/-1 counters? on (?:that creature|it)$`).exec(s))) return [C9('minusSame16', { n: num(m[1]) })];

@@ -5756,31 +5756,6 @@ function resolveC9(state: GameState, player: PlayerId, source: CardObject, e: Ef
       log(state, `${p.name} rimette ${n} carte in cima al grimorio.`, player);
       return true;
     }
-    case 'permsGain': {
-      const kws = (e.s ?? '').split(',') as Keyword[];
-      for (const x of state.battlefield.filter((b) => b.controller === player)) addTemp(x, 0, 0, kws);
-      refreshAttachments(state);
-      log(state, `I permanenti di ${p.name} ottengono ${kws.join(' e ')} fino a fine turno.`, player);
-      return true;
-    }
-    case 'permGains': {
-      const x = tPerm();
-      if (x) {
-        addTemp(x, 0, 0, (e.s ?? '').split(',') as Keyword[]);
-        refreshAttachments(state);
-      }
-      return true;
-    }
-    case 'pumpX': {
-      const x = tPerm();
-      const n = item?.x ?? 0;
-      if (x) {
-        addTemp(x, n, n, (e.s ?? '').split(',').filter(Boolean) as Keyword[]);
-        refreshAttachments(state);
-        log(state, `${nm(state, x.obj)} prende +${n}/+${n}.`, player);
-      }
-      return true;
-    }
     case 'flicker': {
       const x = tPerm();
       if (x) flickerPerm(state, player, x, e.n ?? 0);
@@ -5830,15 +5805,6 @@ function resolveC9(state: GameState, player: PlayerId, source: CardObject, e: Ef
       }
       return true;
     }
-    case 'unblockable': {
-      const x = tPerm();
-      if (x) {
-        x.tempBonus = { ...(x.tempBonus ?? { power: 0, toughness: 0, keywords: [] }), unblockable: true };
-        refreshAttachments(state);
-        log(state, `${nm(state, x.obj)} non può essere bloccata in questo turno.`, player);
-      }
-      return true;
-    }
     case 'wipeOpponents':
       for (const x of state.battlefield.filter((b) => b.controller !== player && !isLand(b.obj))) destroy(state, x);
       log(state, 'Tutti i permanenti non terra degli avversari vengono distrutti.', player);
@@ -5848,11 +5814,6 @@ function resolveC9(state: GameState, player: PlayerId, source: CardObject, e: Ef
       for (const c of state.battlefield.filter((x) => isCreature(x.obj))) dealDamage(state, source, { kind: 'perm', id: c.obj.id }, n);
       return true;
     }
-    case 'oppCreaturesPump':
-      for (const x of state.battlefield.filter((b) => b.controller !== player && isCreature(b.obj))) addTemp(x, e.n ?? 0, e.m ?? 0);
-      refreshAttachments(state);
-      log(state, `Le creature degli avversari prendono ${e.n}/${e.m} fino a fine turno.`, player);
-      return true;
     case 'doublePT':
       for (const x of creaturesOf(state, player)) addTemp(x, Math.max(0, power(x)), Math.max(0, toughness(x)));
       refreshAttachments(state);
@@ -6714,11 +6675,6 @@ function resolveC10(state: GameState, player: PlayerId, source: CardObject, e: E
       const lands = state.battlefield.filter((x) => x.controller === player && isLand(x.obj)).length;
       const eff = parseEffects('Search your library for a basic land card, put it onto the battlefield tapped, then shuffle.') ?? [];
       resolveEffects(state, player, source, eff.map((x) => (x.kind === 'search' ? { ...x, tapped: lands + 1 < 4 } : x)), [], item);
-      return true;
-    }
-    case 'pumpNonHuman': {
-      for (const c of creaturesOf(state, player).filter((x) => !hasSubtype(x.obj, 'Human'))) addTemp(c, e.n ?? 0, e.m ?? 0);
-      log(state, `Le creature non Umano di ${p.name} prendono +${e.n}/+${e.m}.`, player);
       return true;
     }
     case 'akromaProt': {
@@ -10187,12 +10143,6 @@ function resolveC12(state: GameState, player: PlayerId, source: CardObject, e: E
       if (cs.length) pickPerms11(state, player, source, 'support12', [...cs].sort((a, b) => permValue0(b) - permValue0(a)), `su quali creature (fino a ${e.n}) metti un segnalino +1/+1?`, 0, Math.min(e.n ?? 1, cs.length));
       return true;
     }
-    case 'pumpEnchanted12': {
-      const a = srcPerm();
-      const h = a?.attachedTo !== undefined ? findPerm(state, a.attachedTo) : undefined;
-      if (h) addTemp(h, e.n ?? 0, e.m ?? 0);
-      return true;
-    }
     case 'enlist12': {
       const sp = srcPerm();
       const cs = creaturesOf(state, player).filter((x) => x !== sp && !x.tapped && !state.attacks.some((a) => a.attacker === x.obj.id) && (x.enteredTurn !== state.turn || hasKw(x.obj, 'haste')));
@@ -11759,16 +11709,6 @@ function resolveC15(state: GameState, player: PlayerId, source: CardObject, e: E
     case 'playerGain15':
       if (target?.kind === 'player') gainLife(state, target.id, e.n ?? 0);
       return true;
-    case 'pumpCombat15': {
-      const [which, you] = String(e.s).split(':');
-      const ids = which === 'Attacking' ? state.attacks.map((a) => a.attacker) : state.blocks.map((b) => b.blocker);
-      for (const id of new Set(ids)) {
-        const x = findPerm(state, id);
-        if (x && (!you || x.controller === player)) addTemp(x, e.n ?? 0, e.m ?? 0);
-      }
-      refreshAttachments(state);
-      return true;
-    }
     case 'amass15': {
       let army = state.battlefield.find((x) => x.controller === player && hasSubtype(x.obj, 'Army'));
       if (!army) {
@@ -12562,7 +12502,7 @@ function statics16(state: GameState, add: (id: number, b: EquipBonus) => void) {
     add(x.obj.id, b);
   }
 }
-function restrict16(state: GameState, x: Permanent, what: string) {
+export function restrict16(state: GameState, x: Permanent, what: string) {
   const r = (bag(x.obj).r16 as { turn: number; what: string[] } | undefined) ?? { turn: state.turn, what: [] };
   if (r.turn !== state.turn) r.what = [];
   r.turn = state.turn;
@@ -12654,11 +12594,6 @@ function resolveC16(state: GameState, player: PlayerId, source: CardObject, e: E
       if (x) restrict16(state, x, e.s ?? 'block');
       return true;
     }
-    case 'loseKw16': {
-      const x = e.m === 1 ? findPerm(state, source.id) : e.m === 2 ? itPerm16(state, source, item) : tp();
-      if (x) restrict16(state, x, `lose:${e.s}`);
-      return true;
-    }
     case 'freeze16':
     case 'freezeSame16': {
       const x = e.id === 'freeze16' ? tp() : itPerm16(state, source, item);
@@ -12670,15 +12605,6 @@ function resolveC16(state: GameState, player: PlayerId, source: CardObject, e: E
       if (!x) return true;
       if (e.s === 'Exile') removePermanent(state, x, 'exile');
       else destroy(state, x);
-      return true;
-    }
-    case 'attKw16':
-    case 'attPump16': {
-      const x = host16(state, source);
-      if (!x) return true;
-      if (e.id === 'attKw16') addTemp(x, 0, 0, [e.s as Keyword]);
-      else addTemp(x, e.n ?? 0, e.m ?? 0);
-      refreshAttachments(state);
       return true;
     }
     case 'bolster16': {
@@ -13011,9 +12937,6 @@ function resolveC17(state: GameState, player: PlayerId, source: CardObject, e: E
     case 'selfTop17': {
       return resolveMore(state, player, source, C9X17('selfToTop'), undefined, item, undefined);
     }
-    case 'oppPump17':
-      for (const x of state.battlefield) if (x.controller !== player && isCreature(x.obj)) addTemp(x, e.n ?? 0, e.m ?? 0);
-      return true;
     case 'anim17': {
       const x = e.target ? tp() : findPerm(state, source.id);
       if (x) anim17(state, player, x, e);
@@ -13167,12 +13090,6 @@ function resolveC17(state: GameState, player: PlayerId, source: CardObject, e: E
           if (opps.length) askOpt10(state, player, source, { why: 'tapAtk19', options: opps.map((q) => q.name), min: 1, max: 1, ai: [opps.indexOf([...opps].sort((a, b) => a.life - b.life)[0])], ids: [...opps.map((q) => q.id), -1, x.obj.id] }, `quale giocatore attacca ${source.card.name}?`);
         }
       }
-      return true;
-    }
-    case 'pumpOthers17': {
-      const kws = (e.s ? String(e.s).split(',').filter(Boolean) : []) as Keyword[];
-      for (const x of creaturesOf(state, player)) if (x.obj.id !== source.id) addTemp(x, e.n ?? 0, e.m ?? 0, kws);
-      refreshAttachments(state);
       return true;
     }
     default:
@@ -14144,14 +14061,6 @@ function resolveC18(state: GameState, player: PlayerId, source: CardObject, e: E
     case 'venture18':
       venture18(state, player, source);
       return true;
-    case 'powPump18': {
-      const x = e.target ? tp() : findPerm(state, source.id);
-      if (x) {
-        addTemp(x, Math.max(0, power(x)), d.t === 'X' ? Math.max(0, power(x)) : Number(d.t ?? 0));
-        refreshAttachments(state);
-      }
-      return true;
-    }
     case 'poison18': {
       const who = d.w === 'def' ? state.attacks.filter((a) => a.attacker === source.id).map((a) => a.defender) : d.w === 'each' ? opponents(state, player).map((q) => q.id) : d.w === 'tgt' ? (target?.kind === 'player' ? [target.id] : []) : [item?.subjectPlayer ?? -1];
       for (const id of who) {
