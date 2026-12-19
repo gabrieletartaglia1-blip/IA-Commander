@@ -57,7 +57,7 @@ describe('Esilio e ritorno', () => {
   it('una pedina esiliata non torna', () => {
     const g = game();
     const t = onField(g, bear('Pedina'));
-    t.token = true;
+    t.isToken = true;
     cast(g, "Exile target creature you control, then return that card to the battlefield under its owner's control.", [{ kind: 'perm', id: t.id }]);
     expect(g.battlefield.some((x) => x.obj.id === t.id)).toBe(false);
   });
