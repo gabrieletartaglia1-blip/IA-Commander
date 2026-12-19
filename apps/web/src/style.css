@@ -232,3 +232,136 @@ code { background: var(--panel2); padding: 1px 5px; border-radius: 4px; }
 .zone-cards { display: flex; flex-wrap: wrap; gap: 4px; max-height: 140px; overflow-y: auto; }
 .zone-card { font-size: 12px; padding: 2px 6px; border-radius: 4px; background: rgba(255,255,255,0.08); cursor: default; }
 .zone-card.hidden-card { font-style: italic; opacity: 0.7; }
+
+/* ————— partita: tavolo a quattro tappetini ————— */
+/* Il tavolo occupa tutta la finestra: in alto la barra del turno, al centro i quattro tappetini
+   con le vite in mezzo, in basso la mano e i comandi. */
+.pg { position: fixed; inset: 0; z-index: 20; display: grid; grid-template-rows: auto 1fr auto; background: radial-gradient(ellipse at center, #1c2028 0%, #101217 75%); overflow: hidden; }
+.pg-top { display: flex; align-items: center; gap: 12px; padding: 6px 10px; background: rgba(16, 18, 23, .92); border-bottom: 1px solid var(--line); min-width: 0; }
+.pg-exit { padding: 4px 10px; }
+.pg-turn { display: flex; flex-direction: column; line-height: 1.15; font-size: 13px; min-width: 150px; }
+.pg-turn b { font-size: 14px; color: var(--accent); }
+.pg-top .phases { margin: 0; flex: 1; min-width: 0; flex-wrap: nowrap; overflow: hidden; justify-content: center; }
+.pg-top .phase-player { display: none; }
+.pg-top .phase { padding: 2px 8px; border-radius: 999px; flex-direction: row; align-items: center; gap: 6px; }
+.pg-top .phase .subs { display: none; }
+.pg-top .phase.on .subs { display: flex; }
+.pg-tools { display: flex; gap: 6px; align-items: center; }
+.pg-tools .icon { padding: 3px 8px; font-size: 15px; }
+.pg-tools .icon.on { border-color: var(--accent); }
+.pg-toast { position: fixed; top: 54px; left: 50%; transform: translateX(-50%); z-index: 30; margin: 0; background: #3a211a; border: 1px solid var(--warn); color: var(--text); padding: 8px 14px; border-radius: 10px; cursor: pointer; max-width: 70vw; box-shadow: 0 6px 24px rgba(0,0,0,.5); }
+
+.pg-body { display: grid; grid-template-columns: 1fr; min-height: 0; }
+.pg.log-open .pg-body { grid-template-columns: 1fr 270px; }
+.pg-mats { position: relative; display: grid; grid-template-columns: 1fr 156px 1fr; grid-template-rows: 1fr 1.18fr; grid-template-areas: "tl c tr" "bl c br"; gap: 6px; padding: 6px; min-height: 0; min-width: 0; }
+
+/* Un tappetino: l'illustrazione del comandante sbiadita fa da sfondo. */
+.pg .mat { --cw: 58px; --lw: 42px; position: relative; display: flex; flex-direction: column; gap: 4px; padding: 6px 8px; min-height: 0; min-width: 0; overflow: hidden; border-radius: 14px; background: #181b22; border: 1px solid #2b303c; isolation: isolate; }
+.pg .mat.mine { --cw: 72px; --lw: 50px; }
+.pg .mat::before { content: ''; position: absolute; inset: 0; z-index: -1; background: var(--art, none) center 30% / cover no-repeat; opacity: .26; filter: saturate(.85); }
+.pg .mat::after { content: ''; position: absolute; inset: 0; z-index: -1; background: linear-gradient(180deg, rgba(16,18,23,.15), rgba(16,18,23,.55)); pointer-events: none; }
+.pg .mat.active { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent), 0 0 18px rgba(224, 176, 79, .18); }
+.pg .mat.seat-tl { grid-area: tl; } .pg .mat.seat-tr { grid-area: tr; } .pg .mat.seat-bl { grid-area: bl; } .pg .mat.seat-br { grid-area: br; }
+/* In alto i tappetini sono capovolti: le terre verso il bordo del tavolo, la plancia verso il centro. */
+.pg .mat.seat-tl, .pg .mat.seat-tr { flex-direction: column-reverse; }
+.pg .mat.seat-tl .mat-field, .pg .mat.seat-tr .mat-field { flex-direction: column-reverse; }
+.pg .mat.seat-tl .mat-body, .pg .mat.seat-bl .mat-body { flex-direction: row-reverse; }
+/* La plancia lascia libero l'angolo verso il centro, dove stanno le vite. */
+.pg .mat.seat-tr .mat-hud, .pg .mat.seat-br .mat-hud { flex-direction: row-reverse; }
+
+.mat-hud { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; cursor: pointer; font-size: 12px; }
+.hud-life { font-size: 20px; font-weight: 800; font-variant-numeric: tabular-nums; min-width: 38px; text-align: center; background: rgba(0,0,0,.55); border: 1px solid #3a4050; border-radius: 10px; padding: 0 8px; }
+.mat.active .hud-life { border-color: var(--accent); color: var(--accent); }
+.hud-name { font-weight: 700; font-size: 14px; }
+.hud-turn { font-size: 11px; background: var(--accent); color: #1a1406; border-radius: 999px; padding: 0 8px; font-weight: 700; }
+.hud-stat, .hud-badge { background: rgba(0,0,0,.45); border-radius: 999px; padding: 1px 8px; }
+.hud-badge.warn { color: var(--warn); }
+
+.mat-body { flex: 1; min-height: 0; display: flex; gap: 8px; }
+.mat-field { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 6px; overflow: auto; scrollbar-width: thin; }
+.pg .mat .perms { margin: 0; gap: 5px; align-items: flex-start; }
+.pg .mat .perms:empty { display: none; }
+.pg .mat .perms.creatures { min-height: calc(var(--cw) * 1.395); }
+.pg .mat.compact .perms.creatures:empty { display: none; }
+.pg .mat .perms.lands { margin-top: auto; }
+.pg .mat.seat-tl .perms.lands, .pg .mat.seat-tr .perms.lands { margin-top: 0; margin-bottom: auto; }
+.pg .player .perms .perm.with-image { --w: var(--cw); }
+.pg .player .perms.lands .perm.with-image { --w: var(--lw); }
+.pg .player .perms.lands .perm.with-image.stacked { margin-left: calc(var(--lw) * -0.62); }
+.pg .perm.with-image { border-radius: 6px; box-shadow: 0 2px 6px rgba(0,0,0,.45); }
+.pg .perm.with-image:hover { z-index: 2; }
+.pg .perm:not(.with-image) { background: rgba(38, 42, 53, .92); }
+.pg .perm.attacking { box-shadow: 0 0 0 2px var(--warn); }
+
+/* Zone accanto al campo: comandante, grimorio, cimitero ed esilio come mazzetti di carte. */
+.mat-zones { display: flex; flex-direction: column; gap: 6px; flex-wrap: wrap; align-content: flex-start; }
+.pile { --pw: 46px; position: relative; width: var(--pw); height: calc(var(--pw) * 1.395); padding: 0; border-radius: 6px; border: 1px dashed #4a5163; background: rgba(0,0,0,.35); display: flex; align-items: center; justify-content: center; overflow: hidden; flex: none; }
+.mat.mine .pile { --pw: 54px; }
+.pile img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.pile.on { border: 1px solid var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.pile-back { position: absolute; inset: 2px; border-radius: 4px; background: repeating-linear-gradient(135deg, #3b2f22 0 5px, #4a3a28 5px 10px); box-shadow: inset 0 0 0 2px #6b5434; }
+.pile-count { position: relative; z-index: 1; font-weight: 800; font-size: 14px; background: rgba(0,0,0,.7); border-radius: 6px; padding: 0 5px; }
+.pile-label { position: absolute; z-index: 1; left: 0; right: 0; bottom: 0; font-size: 9px; text-align: center; background: rgba(0,0,0,.75); color: var(--muted); padding: 1px 0; text-transform: uppercase; letter-spacing: .3px; }
+.pile-name { position: relative; z-index: 1; font-size: 9px; line-height: 1.1; padding: 2px; text-align: center; color: var(--text); }
+.cz-pile { border: 1px solid var(--accent); }
+.cz-pile .pile-label { color: var(--accent); }
+.pg .mat .zone-view { position: absolute; z-index: 5; left: 8px; right: 8px; bottom: 8px; background: rgba(16,18,23,.97); margin: 0; box-shadow: 0 8px 24px rgba(0,0,0,.6); }
+.pg .mat.seat-tl .zone-view, .pg .mat.seat-tr .zone-view { bottom: auto; top: 8px; }
+
+/* Centro del tavolo: le quattro vite, l'ultima azione e la pila. */
+.pg-center { grid-area: c; position: relative; z-index: 4; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; min-width: 0; }
+.pg-lives { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 6px; background: rgba(12, 14, 18, .88); border: 1px solid var(--line); border-radius: 18px; box-shadow: 0 6px 24px rgba(0,0,0,.55); }
+.pg-life { display: flex; flex-direction: column; align-items: center; min-width: 0; width: 66px; padding: 3px 8px 4px; border-radius: 12px; background: #1d2129; line-height: 1.05; }
+.pg-life.at-tl { border-top-left-radius: 16px; } .pg-life.at-tr { border-top-right-radius: 16px; } .pg-life.at-bl { border-bottom-left-radius: 16px; } .pg-life.at-br { border-bottom-right-radius: 16px; }
+.pg-life-n { font-size: 26px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.pg-life-name { font-size: 11px; color: var(--muted); }
+.pg-life.active { border-color: var(--accent); }
+.pg-life.active .pg-life-n { color: var(--accent); }
+.pg-life.waiting { box-shadow: 0 0 0 1px var(--ok); }
+.pg-life.lost { opacity: .35; text-decoration: line-through; }
+.pg-ticker { font-size: 11px; line-height: 1.3; color: var(--muted); background: rgba(12,14,18,.8); border-radius: 10px; padding: 4px 8px; width: 100%; text-align: center; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.pg-center .stack { position: absolute; top: calc(50% + 70px); left: 50%; transform: translateX(-50%); background: rgba(20, 23, 30, .97); max-height: 34vh; overflow: auto; width: min(460px, 40vw); box-shadow: 0 8px 28px rgba(0,0,0,.6); }
+.pg-center .pg-over { position: absolute; top: calc(50% + 70px); left: 50%; transform: translateX(-50%); width: max-content; }
+.pg-over { display: flex; flex-direction: column; align-items: center; gap: 10px; background: rgba(12,14,18,.95); border: 1px solid var(--accent); border-radius: 14px; padding: 14px 20px; font-size: 18px; }
+
+.pg-log { display: flex; flex-direction: column; min-height: 0; padding: 6px 6px 6px 0; }
+.pg-log-title { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .6px; padding: 2px 4px 4px; }
+.pg-log .log { flex: 1; height: auto; min-height: 0; background: rgba(29, 32, 41, .9); }
+
+/* In basso: la mano a ventaglio a sinistra, i comandi a destra. */
+.pg-dock { position: relative; z-index: 6; display: flex; align-items: flex-end; gap: 10px; padding: 4px 10px 8px; background: linear-gradient(0deg, rgba(10,11,14,.95), rgba(10,11,14,.6)); border-top: 1px solid #262a33; min-height: 120px; max-height: 46vh; }
+.pg-hand { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.pg-hand-label { font-size: 11px; color: var(--muted); padding-left: 4px; }
+.pg-hand-cards { display: flex; align-items: flex-end; padding: 0 4px; min-height: 96px; overflow-x: auto; overflow-y: visible; scrollbar-width: thin; }
+.pg-hand-cards .card-tile { flex: none; transition: transform .12s ease, margin .12s ease; }
+.pg-hand-cards .card-tile + .card-tile { margin-left: 6px; }
+.pg-hand-cards .card-tile.with-image { width: 84px; border-radius: 7px; box-shadow: 0 3px 10px rgba(0,0,0,.6); }
+.pg-hand-cards .card-tile.with-image + .card-tile.with-image { margin-left: -14px; }
+.pg-hand-cards .card-tile.with-image:hover { transform: translateY(-10px); z-index: 3; }
+.pg-hand-cards .card-tile .tile-badge { font-size: 9px; }
+.pg-controls { flex: 0 1 560px; min-width: 300px; max-height: calc(46vh - 16px); overflow: auto; background: rgba(29, 32, 41, .96); border-radius: 14px; }
+.pg-controls.mine { border-color: var(--ok); box-shadow: 0 0 0 1px rgba(111, 207, 142, .35); }
+.pg-controls > span { font-size: 13px; }
+.pg-controls button.primary { border-radius: 999px; padding: 7px 18px; font-size: 15px; }
+
+/* Anteprima grande della carta sotto il mouse, dal lato opposto. */
+.pg-preview { position: fixed; top: 56px; z-index: 25; width: 270px; pointer-events: none; filter: drop-shadow(0 10px 24px rgba(0,0,0,.7)); }
+.pg-preview.right { right: 14px; } .pg-preview.left { left: 14px; }
+.pg-preview .preview { max-height: 380px; object-fit: contain; }
+
+/* Mulligan: la mano iniziale grande al centro del tavolo. */
+.pg.mulligan .pg-dock { position: fixed; z-index: 22; left: 50%; top: 50%; transform: translate(-50%, -50%); flex-direction: column; align-items: center; max-height: 90vh; width: min(1100px, 94vw); background: rgba(16, 18, 23, .97); border: 1px solid var(--accent); border-radius: 16px; padding: 14px 16px; box-shadow: 0 20px 60px rgba(0,0,0,.7); }
+.pg.mulligan .pg-hand { width: 100%; align-items: center; }
+.pg.mulligan .pg-hand-label { font-size: 18px; font-weight: 700; color: var(--accent); text-transform: uppercase; letter-spacing: 1px; }
+.pg.mulligan .pg-hand-cards { justify-content: center; flex-wrap: wrap; gap: 8px; }
+.pg.mulligan .pg-hand-cards .card-tile.with-image { width: 128px; margin-left: 0; }
+.pg.mulligan .pg-controls { flex: none; width: 100%; max-width: 760px; justify-content: center; }
+
+@media (max-width: 1000px) {
+  .pg { overflow: auto; position: fixed; }
+  .pg.log-open .pg-body { grid-template-columns: 1fr; }
+  .pg-log { display: none; }
+  .pg-mats { grid-template-columns: 1fr; grid-template-rows: none; grid-template-areas: "c" "tl" "tr" "br" "bl"; }
+  .pg .mat { min-height: 220px; }
+  .pg-dock { flex-direction: column; align-items: stretch; }
+}

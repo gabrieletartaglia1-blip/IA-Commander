@@ -285,12 +285,18 @@ const AI_DELAY = 280;
 /** Quanto resta visibile in pila ciò che risolve l'IA. */
 const STACK_DELAY = 1100;
 
-function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; onQuit: () => void }) {
+export function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; onQuit: () => void }) {
   const [, tick] = useReducer((x: number) => x + 1, 0);
   const [mode, setMode] = useState<Mode>({ kind: 'idle' });
   const [error, setError] = useState<string>();
   const [hover, setHoverObj] = useState<CardObject>();
   const setHover = setHoverObj;
+  const [previewSide, setPreviewSide] = useState<'left' | 'right'>('right');
+  const [logOpen, setLogOpenState] = useState(() => (localStorage.getItem('iac.logOpen') ?? String(window.innerWidth >= 1400)) === 'true');
+  const setLogOpen = (v: boolean) => {
+    localStorage.setItem('iac.logOpen', String(v));
+    setLogOpenState(v);
+  };
   const [fast, setFast] = useState(false);
   const [muted, setMuted] = useMuted();
   const seenStack = useRef(new Set<number>());
@@ -609,68 +615,111 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
 
   const others = s.players.filter((p) => p.id !== ME);
   const winner = s.winner !== undefined ? s.players[s.winner] : undefined;
+  // Posti al tavolo in senso orario, come seduti intorno a un tavolo vero: tu in basso a sinistra,
+  // poi in alto a sinistra, in alto a destra e in basso a destra. Le vite stanno al centro.
+  const seatOf = new Map<PlayerId, Seat>([[ME, 'bl'], ...others.map((p, i): [PlayerId, Seat] => [p.id, SEATS[i] ?? 'br'])]);
+  const onOpponent = (id: PlayerId) => {
+    const p = s.players[id];
+    if (mode.kind === 'target' && isTarget({ kind: 'player', id })) pickTarget({ kind: 'player', id });
+    else if (mode.kind === 'attack' && !p.lost) setMode({ ...mode, defender: id, pw: undefined, attacks: mode.attacks.map((a) => ({ attacker: a.attacker, defender: id })) });
+  };
+  const onMe = () => isTarget({ kind: 'player', id: ME }) && pickTarget({ kind: 'player', id: ME });
+  const mulligan = s.step === 'mulligan' && myTurnToAct;
+  const handCards = mulligan ? me.hand : [...me.commandZone, ...me.hand, ...me.graveyard.filter((o) => castable.has(o.id) || unearthIds.has(o.id) || graveIds.has(o.id) || lands.has(o.id)), ...me.exile.filter((o) => castable.has(o.id) || lands.has(o.id)), ...impulseCards10(s, ME).filter((o) => !me.exile.includes(o)), ...(me.library[0] && (castable.has(me.library[0].id) || lands.has(me.library[0].id)) ? [me.library[0]] : [])];
+  const lastLog = [...s.log].reverse().find((l) => !l.text.startsWith('—'))?.text;
 
   return (
-    <section className="table">
-      <div className="toolbar">
-        <button onClick={() => (s.step === 'gameOver' || confirm('Abbandonare la partita?')) && onExit()}>← Esci dalla partita</button>
-        <span className="muted">
-          Turno {s.turn} · tocca a <b>{s.players[s.active].name}</b> · {stepLabel(s)}
-          {s.dayNight && ` · ${s.dayNight === 'day' ? '☀ giorno' : '☾ notte'}`}
-        </span>
-        {!myTurnToAct && s.step !== 'gameOver' && <button className="small" onClick={() => setFast(true)}>Avanti veloce ⏩</button>}
-        <button className="small link" onClick={() => setMuted(!muted)} title={muted ? 'Attiva i suoni' : 'Disattiva i suoni'}>{muted ? '🔇 Suoni spenti' : '🔊 Suoni'}</button>
-      </div>
-      {s.step === 'gameOver' && (
-        <div className="notice update">
-          <span>{winner ? (winner.id === ME ? 'Hai vinto la partita!' : `Vince ${winner.name}.`) : 'Partita finita.'}</span>
-          <span className="row">
-            <button className="primary" onClick={onExit}>Nuova partita</button>
-            <button onClick={onQuit}>Torna ai mazzi</button>
+    <section className={['table', 'pg', mulligan ? 'mulligan' : '', logOpen ? 'log-open' : ''].join(' ')} onMouseMove={(e) => setPreviewSide(e.clientX > window.innerWidth / 2 ? 'left' : 'right')}>
+      <div className="pg-top">
+        <button className="pg-exit" onClick={() => (s.step === 'gameOver' || confirm('Abbandonare la partita?')) && onExit()}>← Esci</button>
+        <div className="pg-turn">
+          <b>Turno {s.turn}</b>
+          <span className="muted">
+            {s.players[s.active].name} · {stepLabel(s)}
+            {s.dayNight && ` · ${s.dayNight === 'day' ? '☀ giorno' : '☾ notte'}`}
           </span>
         </div>
-      )}
-      <PhaseBar s={s} />
-      {error && <p className="notice warn" onClick={() => setError(undefined)}>{error}</p>}
-      <div className="table-grid">
-        <div className="board">
-          <div className="opponents">
-            {others.map((p) => (
-              <PlayerArea
-                key={p.id}
-                s={s}
-                id={p.id}
-                compact
-                targetable={isTarget({ kind: 'player', id: p.id })}
-                defenderPick={mode.kind === 'attack' && myTurnToAct && !p.lost}
-                defenderSelected={mode.kind === 'attack' && mode.defender === p.id}
-                onPlayer={() => {
-                  if (mode.kind === 'target' && isTarget({ kind: 'player', id: p.id })) pickTarget({ kind: 'player', id: p.id });
-                  else if (mode.kind === 'attack' && !p.lost) setMode({ ...mode, defender: p.id, pw: undefined, attacks: mode.attacks.map((a) => ({ attacker: a.attacker, defender: p.id })) });
-                }}
-                onPerm={clickPerm}
-                permState={permState}
-                blockInfo={blockInfo}
-                onHover={setHover}
-              />
-            ))}
-          </div>
-          <StackPanel s={s} onHover={setHover} isTarget={(id) => isTarget({ kind: 'stack', id })} onPick={(id) => pickTarget({ kind: 'stack', id })} />
+        <PhaseBar s={s} />
+        <div className="pg-tools">
+          {!myTurnToAct && s.step !== 'gameOver' && <button className="small" onClick={() => setFast(true)} title="Fai giocare l'IA senza pause fino al tuo prossimo turno">Avanti veloce ⏩</button>}
+          <button className="small icon" onClick={() => setMuted(!muted)} title={muted ? 'Attiva i suoni' : 'Disattiva i suoni'}>{muted ? '🔇' : '🔊'}</button>
+          <button className={`small icon${logOpen ? ' on' : ''}`} onClick={() => setLogOpen(!logOpen)} title={logOpen ? 'Nascondi il registro della partita' : 'Mostra il registro della partita'}>📜</button>
+        </div>
+      </div>
+      {error && <p className="pg-toast" onClick={() => setError(undefined)} title="Clicca per chiudere">{error}</p>}
+      <div className="pg-body">
+        <div className="pg-mats">
+          {others.map((p) => (
+            <PlayerArea
+              key={p.id}
+              s={s}
+              id={p.id}
+              seat={seatOf.get(p.id)!}
+              compact
+              targetable={isTarget({ kind: 'player', id: p.id })}
+              defenderPick={mode.kind === 'attack' && myTurnToAct && !p.lost}
+              defenderSelected={mode.kind === 'attack' && mode.defender === p.id}
+              onPlayer={() => onOpponent(p.id)}
+              onPerm={clickPerm}
+              permState={permState}
+              blockInfo={blockInfo}
+              onHover={setHover}
+            />
+          ))}
           <PlayerArea
             s={s}
             id={ME}
+            seat="bl"
             targetable={isTarget({ kind: 'player', id: ME })}
-            onPlayer={() => isTarget({ kind: 'player', id: ME }) && pickTarget({ kind: 'player', id: ME })}
+            onPlayer={onMe}
             onPerm={clickPerm}
             permState={permState}
             blockInfo={blockInfo}
             onHover={setHover}
           />
-          <div className="controls">
-            <Controls s={s} mode={mode} myTurn={myTurnToAct} act={act} setMode={setMode} skipTarget={skipTarget} resolveTop={resolveTop} resolveWithMode={resolveWithMode} activate={activate} castWith={castWith} />
+          <div className="pg-center">
+            <div className="pg-lives">
+              {(['tl', 'tr', 'bl', 'br'] as Seat[]).map((seat) => {
+                const p = s.players.find((x) => seatOf.get(x.id) === seat);
+                if (!p) return <span key={seat} />;
+                const cls = ['pg-life', `at-${seat}`, s.active === p.id ? 'active' : '', s.waitingFor === p.id && s.step !== 'gameOver' ? 'waiting' : '', p.lost ? 'lost' : '', isTarget({ kind: 'player', id: p.id }) ? 'targetable' : '', mode.kind === 'attack' && myTurnToAct && p.id !== ME && !p.lost ? 'pickable' : '', mode.kind === 'attack' && mode.defender === p.id ? 'selected' : ''].join(' ');
+                return (
+                  <button key={seat} className={cls} onClick={() => (p.id === ME ? onMe() : onOpponent(p.id))} title={`${p.name}: ${p.life} punti vita`}>
+                    <span className="pg-life-n">{p.life}</span>
+                    <span className="pg-life-name">{p.name}</span>
+                  </button>
+                );
+              })}
+            </div>
+            {lastLog && s.step !== 'gameOver' && <div className="pg-ticker" title="Ultima azione">{lastLog}</div>}
+            {s.stack.length > 0 && <StackPanel s={s} onHover={setHover} isTarget={(id) => isTarget({ kind: 'stack', id })} onPick={(id) => pickTarget({ kind: 'stack', id })} />}
+            {s.step === 'gameOver' && (
+              <div className="pg-over">
+                <b>{winner ? (winner.id === ME ? 'Hai vinto la partita!' : `Vince ${winner.name}.`) : 'Partita finita.'}</b>
+                <span className="row">
+                  <button className="primary" onClick={onExit}>Nuova partita</button>
+                  <button onClick={onQuit}>Torna ai mazzi</button>
+                </span>
+              </div>
+            )}
           </div>
-          <div className="hand">
-            {[...me.commandZone, ...me.hand, ...me.graveyard.filter((o) => castable.has(o.id) || unearthIds.has(o.id) || graveIds.has(o.id) || lands.has(o.id)), ...me.exile.filter((o) => castable.has(o.id) || lands.has(o.id)), ...impulseCards10(s, ME).filter((o) => !me.exile.includes(o)), ...(me.library[0] && (castable.has(me.library[0].id) || lands.has(me.library[0].id)) ? [me.library[0]] : [])].map((o) => {
+        </div>
+        {logOpen && (
+          <aside className="pg-log">
+            <div className="pg-log-title">Registro</div>
+            <ol className="log" ref={logRef}>
+              {s.log.map((l, i) => (
+                <li key={i} className={l.text.startsWith('—') ? 'turn' : ''}>{l.text}</li>
+              ))}
+            </ol>
+          </aside>
+        )}
+      </div>
+      <div className="pg-dock">
+        <div className="pg-hand">
+          <span className="pg-hand-label">{mulligan ? 'Mano iniziale' : `${me.hand.length} ${me.hand.length === 1 ? 'carta' : 'carte'} in mano`}</span>
+          <div className="pg-hand-cards">
+            {handCards.map((o) => {
               const inCZ = me.commandZone.includes(o);
               const inGY = me.graveyard.includes(o);
               const cls = [
@@ -681,7 +730,7 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
                 inCZ ? 'commander' : '',
               ].join(' ');
               return (
-                <button key={o.id} className={cls + (o.image ? ' with-image' : '')} onClick={() => clickHand(o)} onMouseEnter={() => setHover(o)} title={o.card.name}>
+                <button key={o.id} className={cls + (o.image ? ' with-image' : '')} onClick={() => clickHand(o)} onMouseEnter={() => setHover(o)} onMouseLeave={() => setHover(undefined)} title={o.card.name}>
                   {o.image ? (
                     <img src={o.image} alt={o.card.name} loading="lazy" draggable={false} />
                   ) : (
@@ -706,15 +755,15 @@ function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; 
             })}
           </div>
         </div>
-        <aside className="side">
-          <CardPreview card={hover?.card} image={hover?.image ?? hover?.card.image} />
-          <ol className="log" ref={logRef}>
-            {s.log.map((l, i) => (
-              <li key={i} className={l.text.startsWith('—') ? 'turn' : ''}>{l.text}</li>
-            ))}
-          </ol>
-        </aside>
+        <div className={`controls pg-controls${myTurnToAct ? ' mine' : ''}`}>
+          <Controls s={s} mode={mode} myTurn={myTurnToAct} act={act} setMode={setMode} skipTarget={skipTarget} resolveTop={resolveTop} resolveWithMode={resolveWithMode} activate={activate} castWith={castWith} />
+        </div>
       </div>
+      {hover && (
+        <div className={`pg-preview ${previewSide}`}>
+          <CardPreview card={hover.card} image={hover.image ?? hover.card.image} />
+        </div>
+      )}
     </section>
   );
 }
@@ -1344,9 +1393,23 @@ function effectLabel(e: Effect | undefined): string {
   }
 }
 
+type Seat = 'tl' | 'tr' | 'bl' | 'br';
+/** Posti degli avversari, in senso orario dopo di te. */
+const SEATS: Seat[] = ['tl', 'tr', 'br'];
+
+/** L'illustrazione del comandante, ritagliata, da usare come tappetino del giocatore. */
+function commanderArt(s: GameState, id: PlayerId): string | undefined {
+  const p = s.players[id];
+  const o = [...p.commandZone, ...s.battlefield.filter((x) => x.obj.owner === id).map((x) => x.obj), ...p.graveyard, ...p.exile, ...p.hand].find((x) => x.isCommander && x.owner === id);
+  const img = o?.image ?? o?.card.image;
+  if (!img) return undefined;
+  return /scryfall/.test(img) ? img.replace(/\/(normal|large|small|png|border_crop)\//, '/art_crop/').replace(/\.png(\?|$)/, '.jpg$1') : img;
+}
+
 function PlayerArea({
   s,
   id,
+  seat,
   compact,
   targetable,
   defenderPick,
@@ -1359,6 +1422,7 @@ function PlayerArea({
 }: {
   s: GameState;
   id: PlayerId;
+  seat: Seat;
   compact?: boolean;
   targetable: boolean;
   defenderPick?: boolean;
@@ -1367,57 +1431,92 @@ function PlayerArea({
   onPerm: (p: Permanent) => void;
   permState: (p: Permanent) => string[];
   blockInfo: (p: Permanent) => string | undefined;
-  onHover: (o: CardObject) => void;
+  onHover: (o?: CardObject) => void;
 }) {
   const p = s.players[id];
   const perms = s.battlefield.filter((x) => x.controller === id);
-  const landPerms = perms.filter((x) => isLand(x.obj) && !isCreature(x.obj));
+  const landPerms = sortLands(perms.filter((x) => isLand(x.obj) && !isCreature(x.obj)));
   const otherPerms = perms.filter((x) => !landPerms.includes(x));
+  const creatures = otherPerms.filter((x) => isCreature(x.obj));
+  const noncreatures = otherPerms.filter((x) => !isCreature(x.obj));
   const cmdDmg = Object.entries(p.commanderDamage).filter(([, v]) => v > 0);
-  const cls = ['player', compact ? 'compact' : 'mine', p.lost ? 'lost' : '', s.active === id ? 'active' : '', targetable ? 'targetable' : '', defenderPick ? 'pickable' : '', defenderSelected ? 'selected' : ''].join(' ');
+  const art = commanderArt(s, id);
+  const cls = ['player', 'mat', `seat-${seat}`, compact ? 'compact' : 'mine', p.lost ? 'lost' : '', s.active === id ? 'active' : '', targetable ? 'targetable' : '', defenderPick ? 'pickable' : '', defenderSelected ? 'selected' : ''].join(' ');
   const [zone, setZone] = useState<'graveyard' | 'exile' | undefined>(undefined);
   const zoneCards = zone === 'graveyard' ? p.graveyard : zone === 'exile' ? p.exile : [];
   const toggle = (z: 'graveyard' | 'exile') => (e: { stopPropagation: () => void }) => {
     e.stopPropagation();
     setZone((cur) => (cur === z ? undefined : z));
   };
+  const protectorOf = (x: Permanent) => (x.protector !== undefined ? `protetta da ${s.players[x.protector]?.name}` : x.enchantedPlayer !== undefined ? `incanta ${s.players[x.enchantedPlayer]?.name}` : undefined);
+  const perm = (x: Permanent, extra = '') => (
+    <Perm key={x.obj.id} p={x} cls={extra ? [...permState(x), extra] : permState(x)} info={blockInfo(x)} onClick={() => onPerm(x)} onHover={onHover} protector={protectorOf(x)} />
+  );
+  // Le terre uguali e stappate si sovrappongono, come un mazzetto sul tavolo.
+  const sameAsPrev = (list: Permanent[], i: number) => i > 0 && list[i - 1].obj.card.name === list[i].obj.card.name && !list[i - 1].tapped && !list[i].tapped && !permState(list[i]).length && !permState(list[i - 1]).length;
+  const gyTop = p.graveyard[p.graveyard.length - 1];
+  const exTop = p.exile[p.exile.length - 1];
   return (
-    <div className={cls}>
-      <div className="player-head" onClick={onPlayer}>
-        <span className="player-name">{p.name}</span>
-        <span className="life" title="Punti vita">♥ {p.life}</span>
-        {initiative12(s) === id && <span className="tile-badge" title="Ha l'iniziativa: nel suo mantenimento avanza nella Sottocittà">👑 Iniziativa</span>}
-        {p.x11?.undercity !== undefined && <span className="muted small" title="Stanza della Sottocittà">🗝 {UNDERCITY[p.x11.undercity as number]}</span>}
-        <span className="muted small" title="Carte in mano · nel grimorio · nel cimitero">
-          ✋{p.hand.length} · 📚{p.library.length}
-        </span>
-        <button className={`zone-btn${zone === 'graveyard' ? ' on' : ''}`} title="Mostra il cimitero" onClick={toggle('graveyard')}>⚰ Cimitero {p.graveyard.length}</button>
-        <button className={`zone-btn${zone === 'exile' ? ' on' : ''}`} title="Mostra l'esilio" onClick={toggle('exile')}>✖ Esilio {p.exile.length}</button>
-        {p.commandZone.map((o) => (
-          <span key={o.id} className="cz" onMouseEnter={() => onHover(o)}>👑 {o.card.name}</span>
-        ))}
+    <div className={cls} style={art ? ({ '--art': `url("${art}")` } as React.CSSProperties) : undefined}>
+      <div className="mat-hud" onClick={onPlayer}>
+        <span className="hud-life" title="Punti vita">{p.life}</span>
+        <span className="hud-name">{p.name}</span>
+        {s.active === id && <span className="hud-turn">di turno</span>}
+        {id !== ME && <span className="hud-stat" title="Carte in mano">✋ {p.hand.length}</span>}
+        {initiative12(s) === id && <span className="hud-badge" title="Ha l'iniziativa: nel suo mantenimento avanza nella Sottocittà">👑 Iniziativa</span>}
+        {p.x11?.undercity !== undefined && <span className="hud-badge" title="Stanza della Sottocittà">🗝 {UNDERCITY[p.x11.undercity as number]}</span>}
         {cmdDmg.length > 0 && (
-          <span className="small warn" title="Danni da comandante subiti">
-            {cmdDmg.map(([cid, v]) => `${commanderName(s, Number(cid))}: ${v}/21`).join(' · ')}
+          <span className="hud-badge warn" title="Danni da comandante subiti">
+            ⚔ {cmdDmg.map(([cid, v]) => `${commanderName(s, Number(cid))}: ${v}/21`).join(' · ')}
           </span>
         )}
-        {p.poison > 0 && <span className="small warn" title="Segnalini veleno: a 10 si perde">☠ {p.poison}/10</span>}
-        {Number((p.x11 as Record<string, unknown> | undefined)?.rad22 ?? 0) > 0 && <span className="small warn" title="Segnalini radiazione: all'inizio della tua prima fase principale macini tante carte quanti segnalini; per ogni carta non terra perdi 1 punto vita e un segnalino">☢ {Number((p.x11 as Record<string, unknown>).rad22)}</span>}
-        {s.monarch === id && <span className="small monarch" title="Il monarca pesca una carta in più alla fine del suo turno">♛ Monarca</span>}
-        {(p.energy ?? 0) > 0 && <span className="small" title="Segnalini energia">⚡ {p.energy}</span>}
-        {(p.speed ?? 0) > 0 && <span className="small" title="Velocità (massima 4)">🏁 {p.speed}/4</span>}
+        {p.poison > 0 && <span className="hud-badge warn" title="Segnalini veleno: a 10 si perde">☠ {p.poison}/10</span>}
+        {Number((p.x11 as Record<string, unknown> | undefined)?.rad22 ?? 0) > 0 && <span className="hud-badge warn" title="Segnalini radiazione: all'inizio della tua prima fase principale macini tante carte quanti segnalini; per ogni carta non terra perdi 1 punto vita e un segnalino">☢ {Number((p.x11 as Record<string, unknown>).rad22)}</span>}
+        {s.monarch === id && <span className="hud-badge monarch" title="Il monarca pesca una carta in più alla fine del suo turno">♛ Monarca</span>}
+        {(p.energy ?? 0) > 0 && <span className="hud-badge" title="Segnalini energia">⚡ {p.energy}</span>}
+        {(p.speed ?? 0) > 0 && <span className="hud-badge" title="Velocità (massima 4)">🏁 {p.speed}/4</span>}
         {(s.emblems ?? []).some((e) => e.player === id) && (
-          <span className="small" title={(s.emblems ?? []).filter((e) => e.player === id).map((e) => e.obj.card.oracleText).join('\n')}>
+          <span className="hud-badge" title={(s.emblems ?? []).filter((e) => e.player === id).map((e) => e.obj.card.oracleText).join('\n')}>
             ✦ {(s.emblems ?? []).filter((e) => e.player === id).length === 1 ? 'Emblema' : `${(s.emblems ?? []).filter((e) => e.player === id).length} emblemi`}
           </span>
         )}
-        {p.blessing && <span className="small" title="Benedizione della città">🏙</span>}
-        {p.lost && <span className="warn small">Eliminato ({p.lostReason})</span>}
+        {p.blessing && <span className="hud-badge" title="Benedizione della città">🏙</span>}
+        {p.lost && <span className="hud-badge warn">Eliminato ({p.lostReason})</span>}
         {p.manaPool.length > 0 && (
-          <span className="pool" title="Mana nella riserva">
+          <span className="pool hud-badge" title="Mana nella riserva">
             Riserva: {p.manaPool.map((c, i) => <span key={i} className={`pip pip-${c}`}>{c}</span>)}
           </span>
         )}
+      </div>
+      <div className="mat-body">
+        <div className="mat-field">
+          <div className="perms creatures">{creatures.map((x) => perm(x))}</div>
+          <div className="perms others">{noncreatures.map((x) => perm(x))}</div>
+          <div className="perms lands">{landPerms.map((x, i) => perm(x, sameAsPrev(landPerms, i) ? 'stacked' : ''))}</div>
+        </div>
+        <div className="mat-zones">
+          {p.commandZone.map((o) => (
+            <div key={o.id} className="pile cz-pile" onMouseEnter={() => onHover(o)} onMouseLeave={() => onHover(undefined)} title={`${o.card.name} · zona di comando`}>
+              {o.image ? <img src={o.image} alt="" draggable={false} /> : <span className="pile-name">{o.card.name}</span>}
+              <span className="pile-label">Comando</span>
+            </div>
+          ))}
+          <div className="pile library" title="Grimorio">
+            <span className="pile-back" />
+            <span className="pile-count">{p.library.length}</span>
+            <span className="pile-label">Grimorio</span>
+          </div>
+          <button className={`pile${zone === 'graveyard' ? ' on' : ''}`} title="Mostra il cimitero" onClick={toggle('graveyard')} onMouseEnter={() => gyTop && onHover(gyTop)} onMouseLeave={() => onHover(undefined)}>
+            {gyTop?.image ? <img src={gyTop.image} alt="" draggable={false} /> : gyTop ? <span className="pile-name">{gyTop.card.name}</span> : null}
+            <span className="pile-count">{p.graveyard.length}</span>
+            <span className="pile-label">Cimitero</span>
+          </button>
+          <button className={`pile${zone === 'exile' ? ' on' : ''}`} title="Mostra l'esilio" onClick={toggle('exile')} onMouseEnter={() => exTop && !(exTop.faceDown && id !== ME) && onHover(exTop)} onMouseLeave={() => onHover(undefined)}>
+            {exTop && !(exTop.faceDown && id !== ME) ? exTop.image ? <img src={exTop.image} alt="" draggable={false} /> : <span className="pile-name">{exTop.card.name}</span> : exTop ? <span className="pile-back" /> : null}
+            <span className="pile-count">{p.exile.length}</span>
+            <span className="pile-label">Esilio</span>
+          </button>
+        </div>
       </div>
       {zone && (
         <div className="zone-view">
@@ -1433,26 +1532,17 @@ function PlayerArea({
                 o.faceDown && id !== ME ? (
                   <span key={o.id} className="zone-card hidden-card" title="Carta esiliata a faccia in giù">a faccia in giù</span>
                 ) : (
-                  <span key={o.id} className="zone-card" onMouseEnter={() => onHover(o)} title={o.card.typeLine}>{o.card.name}</span>
+                  <span key={o.id} className="zone-card" onMouseEnter={() => onHover(o)} onMouseLeave={() => onHover(undefined)} title={o.card.typeLine}>{o.card.name}</span>
                 ),
               )}
             </div>
           )}
         </div>
       )}
-      <div className="perms">
-        {otherPerms.map((x) => (
-          <Perm key={x.obj.id} p={x} cls={permState(x)} info={blockInfo(x)} onClick={() => onPerm(x)} onHover={onHover} protector={x.protector !== undefined ? `protetta da ${s.players[x.protector]?.name}` : x.enchantedPlayer !== undefined ? `incanta ${s.players[x.enchantedPlayer]?.name}` : undefined} />
-        ))}
-      </div>
-      <div className="perms lands">
-        {sortLands(landPerms).map((x) => (
-          <Perm key={x.obj.id} p={x} cls={permState(x)} info={blockInfo(x)} onClick={() => onPerm(x)} onHover={onHover} protector={x.protector !== undefined ? `protetta da ${s.players[x.protector]?.name}` : x.enchantedPlayer !== undefined ? `incanta ${s.players[x.enchantedPlayer]?.name}` : undefined} />
-        ))}
-      </div>
     </div>
   );
 }
+
 
 function commanderName(s: GameState, id: number): string {
   for (const p of s.players) {
@@ -1499,7 +1589,7 @@ function PhaseBar({ s }: { s: GameState }) {
   );
 }
 
-function Perm({ p, cls, info, onClick, onHover, protector }: { p: Permanent; cls: string[]; info?: string; onClick: () => void; onHover: (o: CardObject) => void; protector?: string }) {
+function Perm({ p, cls, info, onClick, onHover, protector }: { p: Permanent; cls: string[]; info?: string; onClick: () => void; onHover: (o?: CardObject) => void; protector?: string }) {
   const kws = [...keywords(p.obj)];
   const creature = isCreature(p.obj);
   // Una carta a faccia in giù dell'avversario non si può vedere.
@@ -1511,6 +1601,7 @@ function Perm({ p, cls, info, onClick, onHover, protector }: { p: Permanent; cls
       className={['perm', p.tapped ? 'tapped' : '', p.obj.isCommander ? 'commander' : '', image ? 'with-image' : '', p.obj.faceDown ? 'face-down' : '', ...cls].join(' ')}
       onClick={onClick}
       onMouseEnter={() => !hidden && onHover(p.obj)}
+      onMouseLeave={() => onHover(undefined)}
       title={name}
     >
       {image ? <img src={image} alt={name} loading="lazy" draggable={false} /> : <span className="tile-name">{name}</span>}
@@ -1538,7 +1629,7 @@ function Perm({ p, cls, info, onClick, onHover, protector }: { p: Permanent; cls
   );
 }
 
-function StackPanel({ s, onHover, isTarget, onPick }: { s: GameState; onHover: (o: CardObject) => void; isTarget: (id: number) => boolean; onPick: (id: number) => void }) {
+function StackPanel({ s, onHover, isTarget, onPick }: { s: GameState; onHover: (o?: CardObject) => void; isTarget: (id: number) => boolean; onPick: (id: number) => void }) {
   return (
     <div className={`stack ${s.stack.length ? 'busy' : ''}`}>
       <div className="stack-title">Pila {s.stack.length ? `(${s.stack.length})` : '· vuota'}</div>
@@ -1549,13 +1640,13 @@ function StackPanel({ s, onHover, isTarget, onPick }: { s: GameState; onHover: (
   );
 }
 
-function StackRow({ it, s, top, onHover, targetable, onPick }: { it: StackItem; s: GameState; top: boolean; onHover: (o: CardObject) => void; targetable: boolean; onPick: () => void }) {
+function StackRow({ it, s, top, onHover, targetable, onPick }: { it: StackItem; s: GameState; top: boolean; onHover: (o?: CardObject) => void; targetable: boolean; onPick: () => void }) {
   const hidden = !!it.faceDown && it.controller !== ME;
   const targets = (it.targets ?? []).map((t) =>
     t.kind === 'player' ? s.players[t.id].name : t.kind === 'stack' ? s.stack.find((x) => x.id === t.id)?.source.card.name ?? '—' : findPerm(s, t.id)?.obj.card.name ?? '—',
   );
   return (
-    <div className={`stack-item ${top ? 'top' : ''} ${it.unsupported ? 'unsupported' : ''} ${targetable ? 'targetable' : ''}`} onMouseEnter={() => !hidden && onHover(it.source)} onClick={() => targetable && onPick()}>
+    <div className={`stack-item ${top ? 'top' : ''} ${it.unsupported ? 'unsupported' : ''} ${targetable ? 'targetable' : ''}`} onMouseEnter={() => !hidden && onHover(it.source)} onMouseLeave={() => onHover(undefined)} onClick={() => targetable && onPick()}>
       {it.source.image && !hidden && <img src={it.source.image} alt="" loading="lazy" />}
       <div className="stack-body">
         <div>
