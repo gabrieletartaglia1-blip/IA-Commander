@@ -35,6 +35,10 @@ Moduli presenti:
 - `life.ts` — Vita: `gainLife` (anche per il legame vitale) e `loseLife` sono le sole funzioni
   che cambiano la vita per un effetto; il danno passa da `dealDamage`, i costi in vita si pagano
   dove servono.
+- `draw.ts` — Pescare e scartare: `drawCards` (Narset, pescate in più, Dragare, grimorio
+  vuoto), `discardObj` (Follia, inneschi "whenever you discard") e `discardCards` (l'umano
+  sceglie, l'IA scarta le meno utili) sono le sole strade tra grimorio, mano e cimitero per
+  pescare e scartare. Qui anche ruote (Wheel of Fortune, Windfall), frugare e tramare.
 
 `registry.ts` non importa nulla del motore; `text.ts` (fuori da qui) tiene numeri e parole
 comuni a tutte le frasi.
