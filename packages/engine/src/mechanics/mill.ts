@@ -12,7 +12,8 @@
 import type { GameState, PlayerId, PlayerState } from '../types.ts';
 import { spec16Ok } from '../abilities.ts';
 import { NUM, NUM_RE, num } from '../text.ts';
-import { addPlusCounters, alivePlayers, askChoice, bag, bestFirst, castSpec16, findPerm, isLand, lastSacPower, log, millCards, pickCards11 } from '../game.ts';
+import { alivePlayers, askChoice, bag, bestFirst, castSpec16, findPerm, isLand, lastSacPower, log, millCards, pickCards11 } from '../game.ts';
+import { addPlusCounters } from './counters.ts';
 import { c9, data, defineEffect, defineSentence } from './registry.ts';
 
 function logMilled(state: GameState, q: PlayerState, n: number, player: PlayerId) {

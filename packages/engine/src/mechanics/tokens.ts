@@ -15,6 +15,7 @@ import { scriptFor } from '../abilities.ts';
 import type { CardObject, GameState, Permanent, PlayerId } from '../types.ts';
 import { addTemp, askOpt10, bag, enterBattlefield, findPerm, isCreature, log, manufactor11, rng, saveRng, w9Perms, W9OF } from '../game.ts';
 import { NUM_RE, NUMW, X_N, num } from '../text.ts';
+import { addPlusCounters } from './counters.ts';
 import { c9, defineEffect, defineSentence } from './registry.ts';
 
 /** Quante pedine si creano davvero per ognuna richiesta. */
@@ -252,7 +253,7 @@ defineEffect<{ n?: number }>({
   id: 'incubate14',
   resolve: ({ state, player, e }) => {
     const n = e.n ?? 1;
-    for (const t of makeToken(state, player, 'Incubator', 0, 0, [], [], '{2}: Transform this artifact.', { artifact: 'Incubator' })) t.counters = (t.counters ?? 0) + n;
+    for (const t of makeToken(state, player, 'Incubator', 0, 0, [], [], '{2}: Transform this artifact.', { artifact: 'Incubator' })) addPlusCounters(state, t, n);
     log(state, `${state.players[player].name} incuba ${n}.`, player);
     return true;
   },

@@ -5,6 +5,7 @@ import { KWLINE20, X_N, SUF20, CUSTOM_TARGETS, NAMED_TOKENS16, parseEffects, eff
 import { setLandType21, setManaGate20, setNoAct21, abilityProduces, costValue, availableMana, canTapForMana, manaAbilitiesOf, parseCost, planPayment, spendOk10, type ManaCost, type PaymentPlan } from './mana.ts';
 import { Rng } from './rng.ts';
 import { effectDef } from './mechanics/registry.ts';
+import { addCounters, addPlusCounters } from './mechanics/counters.ts';
 import { cardTokens, createArtifactToken, createTreasure, makeToken, tokenCard, tokenCopy } from './mechanics/tokens.ts';
 import type { Action, Attack, Bag11, Block, CardObject, Choice, GameState, Permanent, PlayerId, PlayerState, StackItem, TargetRef } from './types.ts';
 
@@ -1219,7 +1220,7 @@ function resolveChoice(state: GameState, player: PlayerId, item: StackItem, pick
       }
       if (c.why === 'riot' && perm) {
         if (yes) {
-          perm.counters = (perm.counters ?? 0) + 1;
+          addPlusCounters(state, perm, 1);
           log(state, `${nm(state, perm.obj)} entra con un segnalino +1/+1 (sommossa).`, player);
         } else {
           perm.permKw = [...(perm.permKw ?? []), 'haste'];
@@ -1271,7 +1272,7 @@ function resolveChoice(state: GameState, player: PlayerId, item: StackItem, pick
         return;
       }
       if (perm && yes && c.why === 'unleash') {
-        perm.counters = (perm.counters ?? 0) + 1;
+        addPlusCounters(state, perm, 1);
         log(state, `${nm(state, perm.obj)} entra scatenata con un segnalino +1/+1.`, player);
       }
       return;
@@ -2641,7 +2642,7 @@ export function enterBattlefield(state: GameState, obj: CardObject, controller: 
   const ewc = obj.token ? undefined : s.statics.entersWithCounters;
   if (ewc !== undefined) {
     const n = ewc === X_N ? obj.xPaid ?? 0 : ewc;
-    if (n !== 0) perm.counters = n;
+    if (n !== 0) perm.counters = (perm.counters ?? 0) + n;
   }
   if (!obj.token && s.echo) perm.echoDue = true;
   if (!obj.token && obj.kicked && s.statics.kickedCounters) perm.counters = (perm.counters ?? 0) + s.statics.kickedCounters;
@@ -2710,7 +2711,7 @@ export function enterBattlefield(state: GameState, obj: CardObject, controller: 
   }
   if (!obj.token && s.engines && !state.players[controller].speed) state.players[controller].speed = 1;
   if (!obj.token && s.statics.bloodthirst && (state.damagedThisTurn ?? []).some((pid) => pid !== controller)) {
-    perm.counters = (perm.counters ?? 0) + s.statics.bloodthirst;
+    addPlusCounters(state, perm, s.statics.bloodthirst);
     log(state, `${obj.card.name} ha sete di sangue: entra con ${s.statics.bloodthirst} segnalini +1/+1.`, controller);
   }
   state.battlefield.push(perm);
@@ -2719,7 +2720,7 @@ export function enterBattlefield(state: GameState, obj: CardObject, controller: 
     for (const ev of state.battlefield) {
       if (ev === perm || ev.controller !== controller || !hasKw(ev.obj, 'evolve') || !isCreature(ev.obj)) continue;
       if (power(perm) > power(ev) || toughness(perm) > toughness(ev)) {
-        ev.counters = (ev.counters ?? 0) + 1;
+        addPlusCounters(state, ev, 1);
         log(state, `${nm(state, ev.obj)} evolve (+1/+1).`, controller);
         fireTriggers(state, 'evolves21', [ev]);
       }
@@ -2775,7 +2776,7 @@ export function enterBattlefield(state: GameState, obj: CardObject, controller: 
   if (!obj.token && s.unleash) {
     if (human) askChoice(state, controller, obj, { kind: 'yesno', perm: obj.id, why: 'unleash' }, `${obj.card.name}: scatenare? (entra con un segnalino +1/+1 ma non può bloccare)`);
     else {
-      perm.counters = (perm.counters ?? 0) + 1;
+      addPlusCounters(state, perm, 1);
       log(state, `${obj.card.name} entra scatenata con un segnalino +1/+1.`, controller);
     }
   }
@@ -3116,7 +3117,7 @@ function turnFaceUp(state: GameState, player: PlayerId, id: number) {
   pay(state, player, planPayment(state, player, parseCost(m.mana))!);
   perm.obj.faceDown = undefined;
   perm.obj.token = undefined;
-  if (m.mega) perm.counters = (perm.counters ?? 0) + 1;
+  if (m.mega) addPlusCounters(state, perm, 1);
   log(state, `${state.players[player].name} gira a faccia in su ${nm(state, perm.obj)}.`, player);
   refreshAttachments(state);
   fireTriggers(state, 'faceUp16', [perm]);
@@ -3854,7 +3855,7 @@ function resolveEffects(state: GameState, player: PlayerId, source: CardObject, 
           log(state, `${nm(state, source)} esplora: rivela ${top.card.name} e la prende in mano.`, player);
           break;
         }
-        if (me) me.counters = (me.counters ?? 0) + 1;
+        if (me) addPlusCounters(state, me, 1);
         if (!top) break;
         log(state, `${nm(state, source)} esplora: rivela ${top.card.name} (+1/+1).`, player);
         if (p.isHuman) askChoice(state, player, source, { kind: 'yesno', perm: source.id, why: 'explore' }, `Esplorare: mettere ${top.card.name} nel cimitero?`);
@@ -3868,7 +3869,7 @@ function resolveEffects(state: GameState, player: PlayerId, source: CardObject, 
       case 'adapt': {
         const me = findPerm(state, source.id);
         if (me && (me.counters ?? 0) <= 0) {
-          me.counters = (me.counters ?? 0) + e.n;
+          addPlusCounters(state, me, e.n);
           log(state, `${nm(state, source)} si adatta (+${e.n} segnalini +1/+1).`, player);
         }
         break;
@@ -4053,7 +4054,7 @@ function resolveEffects(state: GameState, player: PlayerId, source: CardObject, 
         const me = findPerm(state, source.id);
         if (!me || me.monstrous) break;
         me.monstrous = true;
-        me.counters = (me.counters ?? 0) + e.n;
+        addPlusCounters(state, me, e.n);
         bag(me.obj).monX23 = e.n;
         log(state, `${nm(state, source)} diventa mostruosa (+${e.n} segnalini +1/+1).`, player);
         fireTriggers(state, 'monstrous', [me]);
@@ -4122,7 +4123,7 @@ function resolveEffects(state: GameState, player: PlayerId, source: CardObject, 
       case 'counters': {
         const perms =
           e.on === 'target' ? [findPerm(state, (target as { id: number }).id)!] : e.on === 'self' ? state.battlefield.filter((x) => x.obj.id === source.id) : creaturesOf(state, player);
-        for (const x of perms) x.counters = (x.counters ?? 0) + e.n;
+        for (const x of perms) addPlusCounters(state, x, e.n);
         if (perms.length) log(state, `${e.n} segnalin${e.n === 1 ? 'o' : 'i'} +1/+1 su ${e.on === 'eachYours' ? `ogni creatura di ${p.name}` : perms[0].obj.card.name}.`, player);
         break;
       }
@@ -4161,7 +4162,7 @@ function resolveSame(state: GameState, player: PlayerId, source: CardObject, e: 
     refreshAttachments(state);
   } else if (e.kind === 'untap') x.tapped = false;
   else if (e.kind === 'tap') x.tapped = true;
-  else if (e.kind === 'counters') x.counters = (x.counters ?? 0) + e.n;
+  else if (e.kind === 'counters') addPlusCounters(state, x, e.n);
   else if (e.kind === 'stun') {
     x.stun = (x.stun ?? 0) + e.n;
     log(state, `${nm(state, x.obj)} riceve ${e.n} ${e.n === 1 ? 'segnalino storditore' : 'segnalini storditore'}.`, player);
@@ -4756,7 +4757,7 @@ function removePermanent(state: GameState, perm: Permanent, to: 'graveyard' | 'e
   if (to === 'graveyard' && scriptFor(perm.obj.card).statics.modular && (perm.counters ?? 0) > 0) {
     const heir = creaturesOf(state, perm.controller).filter((c) => isType(c.obj, 'Artifact')).sort((a, b) => permValue0(b) - permValue0(a))[0];
     if (heir) {
-      heir.counters = (heir.counters ?? 0) + (perm.counters ?? 0);
+      addPlusCounters(state, heir, (perm.counters ?? 0));
       log(state, `Modulare: ${nm(state, heir.obj)} prende ${perm.counters} segnalini +1/+1.`, perm.controller);
     }
   }
@@ -4802,7 +4803,7 @@ function removePermanent(state: GameState, perm: Permanent, to: 'graveyard' | 'e
   if (to === 'graveyard' && isCreature(perm.obj) && hasKw(perm.obj, 'undying') && (perm.counters ?? 0) <= 0 && !perm.obj.isCommander) {
     log(state, `${nm(state, perm.obj)} è immortale e torna sul campo con un segnalino +1/+1.`, perm.controller);
     const back = enterBattlefield(state, perm.obj, perm.obj.owner);
-    back.counters = (back.counters ?? 0) + 1;
+    addPlusCounters(state, back, 1);
     return;
   }
   // Persistere: torna con un segnalino -1/-1 se non ne aveva.
@@ -4877,7 +4878,7 @@ function declareAttackers(state: GameState, player: PlayerId, attacks: Attack[])
     if (!hasKw(m.obj, 'mentor')) continue;
     const pupil = attacks.map((x) => findPerm(state, x.attacker)!).filter((x) => x !== m && power(x) < power(m)).sort((x, y) => power(y) - power(x))[0];
     if (pupil) {
-      pupil.counters = (pupil.counters ?? 0) + 1;
+      addPlusCounters(state, pupil, 1);
       log(state, `Mentore: ${nm(state, pupil.obj)} prende un segnalino +1/+1.`, player);
     }
   }
@@ -5084,7 +5085,7 @@ function dealCombatToPlayer(state: GameState, atk: Permanent, defender: PlayerId
   const renown = statics(atk).renown;
   if (n > 0 && renown && !atk.renowned && !atk.obj.token) {
     atk.renowned = true;
-    atk.counters = (atk.counters ?? 0) + renown;
+    addPlusCounters(state, atk, renown);
     log(state, `${nm(state, atk.obj)} diventa famosa (+${renown} segnalini +1/+1).`, atk.controller);
   }
   const toxic = statics(atk).toxic;
@@ -5382,7 +5383,7 @@ function enterWave8(state: GameState, perm: Permanent, human: boolean) {
     else {
       const haste = state.active === controller && state.step === 'main1';
       if (haste) perm.permKw = [...(perm.permKw ?? []), 'haste'];
-      else perm.counters = (perm.counters ?? 0) + 1;
+      else addPlusCounters(state, perm, 1);
       log(state, `${obj.card.name}: sommossa, ${haste ? 'rapidità' : 'un segnalino +1/+1'}.`, controller);
     }
   }
@@ -5403,7 +5404,7 @@ function devourWith(state: GameState, player: PlayerId, permId: number, victims:
   const n = scriptFor((perm?.obj ?? victims[0]?.obj)?.card ?? ({} as Card)).statics?.devour ?? 1;
   for (const v of victims) sacrifice(state, v);
   if (perm && victims.length) {
-    perm.counters = (perm.counters ?? 0) + n * victims.length;
+    addPlusCounters(state, perm, n * victims.length);
     log(state, `${nm(state, perm.obj)} divora ${victims.length} ${victims.length === 1 ? 'creatura' : 'creature'}: ${n * victims.length} segnalini +1/+1.`, player);
   }
 }
@@ -5412,7 +5413,7 @@ function graftMove(state: GameState, player: PlayerId, from: Permanent, to: numb
   const dest = findPerm(state, to);
   if (!dest || (from.counters ?? 0) <= 0) return;
   from.counters = (from.counters ?? 0) - 1;
-  dest.counters = (dest.counters ?? 0) + 1;
+  addPlusCounters(state, dest, 1);
   log(state, `Innesto: un segnalino +1/+1 passa da ${nm(state, from.obj)} a ${nm(state, dest.obj)}.`, player);
 }
 
@@ -5466,7 +5467,7 @@ function resolveCustom8(state: GameState, player: PlayerId, source: CardObject, 
       if (!self) return true;
       const att = state.attacks.map((a) => findPerm(state, a.attacker)).filter((x): x is Permanent => !!x && x !== self);
       if (att.some((a) => power(a) > power(self))) {
-        self.counters = (self.counters ?? 0) + 1;
+        addPlusCounters(state, self, 1);
         log(state, `${nm(state, source)} si addestra: un segnalino +1/+1.`, player);
       }
       return true;
@@ -5785,14 +5786,14 @@ function flickerPerm(state: GameState, player: PlayerId, x: Permanent, counter =
   if (!o) return;
   ex.splice(ex.indexOf(o), 1);
   const back = enterBattlefield(state, o, owner === player ? player : owner);
-  if (counter && hasSubtype(back.obj, 'Spirit')) back.counters = (back.counters ?? 0) + counter;
+  if (counter && hasSubtype(back.obj, 'Spirit')) addPlusCounters(state, back, counter);
   log(state, `${o.card.name} viene esiliata e torna sul campo.`, player);
 }
 
 function proliferate(state: GameState, player: PlayerId, only?: Permanent[]) {
   for (const x of only ?? state.battlefield) {
     const mine = x.controller === player;
-    if (mine && (x.counters ?? 0) > 0) x.counters = (x.counters ?? 0) + 1;
+    if (mine && (x.counters ?? 0) > 0) addPlusCounters(state, x, 1);
     if (!mine && (x.counters ?? 0) < 0) x.counters = (x.counters ?? 0) - 1;
     if (mine && x.loyalty !== undefined && isType(x.obj, 'Planeswalker')) x.loyalty++;
     if (mine && x.obj.charge !== undefined) x.obj.charge++;
@@ -6094,25 +6095,6 @@ function resolveC9(state: GameState, player: PlayerId, source: CardObject, e: Ef
       for (const x of state.battlefield.filter((b) => b.controller !== player && isCreature(b.obj))) addTemp(x, e.n ?? 0, e.m ?? 0);
       refreshAttachments(state);
       log(state, `Le creature degli avversari prendono ${e.n}/${e.m} fino a fine turno.`, player);
-      return true;
-    case 'countersEach':
-      for (const x of creaturesOf(state, player).filter((c) => isType(c.obj, 'Artifact'))) addPlusCounters(state, x, 1);
-      return true;
-    case 'minusCounter': {
-      const x = tPerm();
-      if (x) {
-        x.counters = (x.counters ?? 0) - 1;
-        log(state, `${nm(state, x.obj)} prende un segnalino -1/-1.`, player);
-      }
-      return true;
-    }
-    case 'doubleCountersSelf': {
-      const x = findPerm(state, source.id);
-      if (x && (x.counters ?? 0) > 0) addPlusCounters(state, x, x.counters ?? 0);
-      return true;
-    }
-    case 'doubleCountersAll':
-      for (const x of creaturesOf(state, player)) if ((x.counters ?? 0) > 0) addPlusCounters(state, x, x.counters ?? 0);
       return true;
     case 'doublePT':
       for (const x of creaturesOf(state, player)) addTemp(x, Math.max(0, power(x)), Math.max(0, toughness(x)));
@@ -6474,17 +6456,6 @@ function edictOne(state: GameState, who: PlayerId, source: CardObject, kind: str
 }
 
 /** Segnalini +1/+1 con i modificatori (Hardened Scales, Doubling Season…). */
-export function addPlusCounters(state: GameState, perm: Permanent, n: number) {
-  if (n <= 0) {
-    perm.counters = (perm.counters ?? 0) + n;
-    return;
-  }
-  let k = n;
-  for (const w of w9Perms(state, perm.controller, (f) => f.counterPlus)) if (w && (isCreature(perm.obj) || isType(perm.obj, 'Artifact'))) k += 1;
-  for (const w of w9Perms(state, perm.controller, (f) => f.counterDouble)) if (w) k *= 2;
-  for (const w of x11Perms(state, 'innkeeper', perm.controller)) if (w) k *= 2;
-  perm.counters = (perm.counters ?? 0) + k;
-}
 
 /** Condizioni "if …" delle abilità innescate dell'ondata 9. */
 function gate9Open(state: GameState, player: PlayerId, g: string, perm?: { obj: CardObject; controller: PlayerId }): boolean {
@@ -6810,7 +6781,7 @@ function pickPerms9(state: GameState, player: PlayerId, why: 'flickerEnd' | 'pha
     proliferate(state, player, mine);
     // Sui permanenti degli avversari: un segnalino in più di ogni tipo che hanno.
     for (const x of theirs) {
-      if ((x.counters ?? 0) > 0) x.counters = (x.counters ?? 0) + 1;
+      if ((x.counters ?? 0) > 0) addPlusCounters(state, x, 1);
       if ((x.counters ?? 0) < 0) x.counters = (x.counters ?? 0) - 1;
       if (x.loyalty !== undefined) x.loyalty++;
       if (x.named) for (const k of Object.keys(x.named)) if (x.named[k] > 0) x.named[k]++;
@@ -6949,7 +6920,7 @@ function resolveC10(state: GameState, player: PlayerId, source: CardObject, e: E
         if (!mine.length) continue;
         if (q.isHuman) { pickPerms11(state, q.id, source, 'nobleH23', mine, 'su quale creatura metti due segnalini +1/+1? (nessuna = rifiuti)', 0, 1); bag(source).nobleBy23 = player as never; continue; }
         const best = [...mine].sort((a, b) => permValue0(b) - permValue0(a))[0];
-        best.counters = (best.counters ?? 0) + 2;
+        addPlusCounters(state, best, 2);
         log(state, `${q.name} mette due segnalini +1/+1 su ${nm(state, best.obj)}.`, q.id);
         if (q.id !== player) { const pf = (st11(state).pf23 ??= {}) as Record<number, PlayerId[]>; (pf[player] ??= []).push(q.id); log(state, `${state.players[player].name} ha protezione da ${q.name} fino al suo prossimo turno.`, player); }
       }
@@ -7077,12 +7048,6 @@ function resolveC10(state: GameState, player: PlayerId, source: CardObject, e: E
         return true;
       }
       askOpt10(state, player, source, { why: 'heraldsHorn', options: [`Metti ${top.card.name} in mano`, 'Lasciala in cima'], min: 1, max: 1, ai: [0], ids: [top.id] }, `in cima c'è ${top.card.name}, del tipo scelto.`);
-      return true;
-    }
-    case 'counterEachType': {
-      const cs = creaturesOf(state, player).filter((c) => hasSubtype(c.obj, e.s));
-      for (const c of cs) c.counters = (c.counters ?? 0) + 1;
-      log(state, `${p.name} mette un segnalino +1/+1 su ${cs.length} creature.`, player);
       return true;
     }
     case 'inspiringCall': {
@@ -7245,11 +7210,6 @@ function resolveC10(state: GameState, player: PlayerId, source: CardObject, e: E
       log(state, `${p.name} mette sul campo ${cs.length} creature dalla mano.`, player);
       return true;
     }
-    case 'minusOneSelf': {
-      const perm = findPerm(state, source.id);
-      if (perm) perm.counters = (perm.counters ?? 0) - 1;
-      return true;
-    }
     case 'retarget': {
       const it = target?.kind === 'stack' ? state.stack.find((x) => x.id === target.id) : undefined;
       if (!it) return true;
@@ -7276,7 +7236,7 @@ function resolveC10(state: GameState, player: PlayerId, source: CardObject, e: E
     }
     case 'counterEachVig':
       for (const c of creaturesOf(state, player)) {
-        c.counters = (c.counters ?? 0) + 1;
+        addPlusCounters(state, c, 1);
         addTemp(c, 0, 0, ['vigilance']);
       }
       log(state, `${p.name} mette un segnalino +1/+1 su ogni sua creatura.`, player);
@@ -7690,10 +7650,10 @@ function clone10Apply(state: GameState, player: PlayerId, obj: CardObject, of: P
     addTemp(perm, 0, 0, ['haste']);
     (st11(state).revertAtEnd ??= []).push(obj.id);
   }
-  if (of && c?.ctr) perm.counters = (perm.counters ?? 0) + c.ctr;
+  if (of && c?.ctr) addPlusCounters(state, perm, c.ctr);
   if (of && c?.extra === 'counter') {
     if (isType(obj, 'Planeswalker')) perm.loyalty = (perm.loyalty ?? 0) + 1;
-    else perm.counters = (perm.counters ?? 0) + 1;
+    else addPlusCounters(state, perm, 1);
   }
 }
 
@@ -7747,7 +7707,7 @@ function double10(state: GameState, item: StackItem, event: TriggerEvent, cause:
 /** Lo stato in uso (per le regole che servono dove lo stato non arriva: tipi, filtri). */
 let ST11: GameState | undefined;
 const X11OF = (o: CardObject) => (o.token ? undefined : scriptFor(o.card).x11);
-const x11Perms = (state: GameState, key: string, player?: PlayerId) => state.battlefield.filter((x) => (player === undefined || x.controller === player) && !x.obj.faceDown && X11OF(x.obj)?.[key] !== undefined);
+export const x11Perms = (state: GameState, key: string, player?: PlayerId) => state.battlefield.filter((x) => (player === undefined || x.controller === player) && !x.obj.faceDown && X11OF(x.obj)?.[key] !== undefined);
 const st11 = (state: GameState) => (state.x11 ??= {});
 export const bag = (x: { x11?: Bag11 }) => (x.x11 ??= {});
 const ANY11: Color[] = ['W', 'U', 'B', 'R', 'G'];
@@ -7818,7 +7778,7 @@ function resolveC11(state: GameState, player: PlayerId, source: CardObject, e: E
     case 'biteCounter11': {
       const x = tp();
       if (!x) return true;
-      x.counters = (x.counters ?? 0) + 1;
+      addPlusCounters(state, x, 1);
       const foes = state.battlefield.filter((c) => isCreature(c.obj) && c.controller !== player && !hasKw(c.obj, 'hexproof') && !hasKw(c.obj, 'shroud'));
       if (foes.length) pickPerms11(state, player, source, 'bite11', [...foes].sort((a, b) => permValue0(b) - permValue0(a)), `${x.obj.card.name} infligge danno pari alla sua forza a quale creatura?`, 1, 1, [0], x.obj.id);
       return true;
@@ -7983,7 +7943,7 @@ function resolveC11(state: GameState, player: PlayerId, source: CardObject, e: E
       let army = state.battlefield.find((x) => x.controller === player && hasSubtype(x.obj, 'Army'));
       if (!army) army = makeToken(state, player, 'Orc Army', 0, 0, ['B'])[0];
       if (!army) return true;
-      army.counters = (army.counters ?? 0) + (e.n ?? 1);
+      addPlusCounters(state, army, (e.n ?? 1));
       log(state, `${p.name} ammassa Orchi ${e.n ?? 1}.`, player);
       return true;
     }
@@ -8472,7 +8432,7 @@ function resolveC11(state: GameState, player: PlayerId, source: CardObject, e: E
     }
     case 'oranRief11': {
       const cs = creaturesOf(state, player).filter((c) => c.enteredTurn === state.turn && colorsOf(c.obj).includes('G'));
-      for (const c of cs) c.counters = (c.counters ?? 0) + 1;
+      for (const c of cs) addPlusCounters(state, c, 1);
       log(state, `${p.name} mette un segnalino +1/+1 su ${cs.length} creature verdi entrate in questo turno.`, player);
       return true;
     }
@@ -8599,7 +8559,7 @@ function resolveC11(state: GameState, player: PlayerId, source: CardObject, e: E
     case 'kappa11': {
       const sp = srcPerm();
       if (!sp) return true;
-      sp.counters = (sp.counters ?? 0) + 1;
+      addPlusCounters(state, sp, 1);
       bag(sp).unblockTurn = state.turn;
       return true;
     }
@@ -9208,7 +9168,7 @@ function resolveOpt11(state: GameState, player: PlayerId, item: StackItem, c: Ch
       const sp = findPerm(state, src.id);
       const x = findPerm(state, pickedIds[0] ?? -1);
       if (!sp || !x) return;
-      x.counters = (x.counters ?? 0) + (sp.x11?.ozolith ?? 0);
+      addPlusCounters(state, x, (sp.x11?.ozolith ?? 0));
       log(state, `${p.name} sposta ${sp.x11?.ozolith} segnalini su ${x.obj.card.name}.`, player);
       sp.x11!.ozolith = 0;
       return;
@@ -9294,7 +9254,7 @@ function resolveOpt11(state: GameState, player: PlayerId, item: StackItem, c: Ch
       if (!from || !to) return;
       if ((from.counters ?? 0) > 0) {
         from.counters! -= 1;
-        to.counters = (to.counters ?? 0) + 1;
+        addPlusCounters(state, to, 1);
       } else if ((from.counters ?? 0) < 0) {
         from.counters! += 1;
         to.counters = (to.counters ?? 0) - 1;
@@ -9352,8 +9312,8 @@ function resolveOpt11(state: GameState, player: PlayerId, item: StackItem, c: Ch
     }
     case 'distribute': {
       const xs = pickedIds.map((id) => findPerm(state, id)).filter((x): x is Permanent => !!x);
-      if (xs.length === 1) xs[0].counters = (xs[0].counters ?? 0) + 2;
-      else for (const x of xs) x.counters = (x.counters ?? 0) + 1;
+      if (xs.length === 1) addPlusCounters(state, xs[0], 2);
+      else for (const x of xs) addPlusCounters(state, x, 1);
       return;
     }
     case 'whip': {
@@ -9424,7 +9384,7 @@ function resolveOpt11(state: GameState, player: PlayerId, item: StackItem, c: Ch
       if (!o) return;
       discardObj(state, player, o);
       const sp = findPerm(state, src.id);
-      if (!isLand(o) && sp) sp.counters = (sp.counters ?? 0) + 1;
+      if (!isLand(o) && sp) addPlusCounters(state, sp, 1);
       return;
     }
     case 'loot': {
@@ -9658,7 +9618,7 @@ function resolveOpt11(state: GameState, player: PlayerId, item: StackItem, c: Ch
         const x = findPerm(state, id);
         if (!x || !sp || (sp.counters ?? 0) <= 0) continue;
         sp.counters = (sp.counters ?? 0) - 1;
-        x.counters = (x.counters ?? 0) + 1;
+        addPlusCounters(state, x, 1);
       }
       if (pickedIds.length) log(state, `${p.name} sposta ${pickedIds.length} segnalini +1/+1 da ${src.card.name}.`, player);
       return;
@@ -13163,13 +13123,13 @@ function used16(state: GameState, perm: Permanent, index: number) {
 }
 
 /** La creatura a cui è attaccata la fonte (Aura o Equipaggiamento). */
-function host16(state: GameState, source: CardObject): Permanent | undefined {
+export function host16(state: GameState, source: CardObject): Permanent | undefined {
   const sp = findPerm(state, source.id);
   return sp?.attachedTo !== undefined ? findPerm(state, sp.attachedTo) : undefined;
 }
 
 /** "It" / "that creature": l'ultimo bersaglio, altrimenti la fonte stessa. */
-function itPerm16(state: GameState, source: CardObject, item?: StackItem): Permanent | undefined {
+export function itPerm16(state: GameState, source: CardObject, item?: StackItem): Permanent | undefined {
   const l = LAST16;
   if (l?.kind === 'perm') return findPerm(state, l.id);
   if (item?.subject !== undefined && item.subject !== source.id) return findPerm(state, item.subject);
@@ -13250,38 +13210,6 @@ function resolveC16(state: GameState, player: PlayerId, source: CardObject, e: E
       if (e.id === 'attKw16') addTemp(x, 0, 0, [e.s as Keyword]);
       else addTemp(x, e.n ?? 0, e.m ?? 0);
       refreshAttachments(state);
-      return true;
-    }
-    case 'minus16':
-    case 'minusSame16': {
-      const x = e.id === 'minus16' ? tp() : itPerm16(state, source, item);
-      if (!x) return true;
-      x.counters = (x.counters ?? 0) - (e.n ?? 1);
-      log(state, `${nm(state, x.obj)} riceve ${e.n} segnalini -1/-1.`, player);
-      return true;
-    }
-    case 'plus16': {
-      const x = tp();
-      if (x) {
-        addPlusCounters(state, x, e.n ?? 1);
-        log(state, `${nm(state, x.obj)} riceve ${e.n} segnalini +1/+1.`, player);
-      }
-      return true;
-    }
-    case 'plusEach16': {
-      const spec = filterSpec(String(e.s));
-      for (const x of state.battlefield.filter((y) => specMatches(y, spec, player, source))) addPlusCounters(state, x, e.n ?? 1);
-      log(state, `${p.name} mette ${e.n} segnalini +1/+1 su ogni ${e.s}.`, player);
-      return true;
-    }
-    case 'plusSame16': {
-      const x = itPerm16(state, source, item);
-      if (x) addPlusCounters(state, x, e.n ?? 1);
-      return true;
-    }
-    case 'plusAtt16': {
-      const x = host16(state, source);
-      if (x) addPlusCounters(state, x, e.n ?? 1);
       return true;
     }
     case 'bolster16': {
@@ -14001,11 +13929,6 @@ function ctrOf17(x: Permanent, ctr: string): number {
   return x.named?.[ctr] ?? 0;
 }
 
-function addCtr17(x: Permanent, ctr: string, d: number) {
-  if (ctr === '+1/+1') x.counters = (x.counters ?? 0) + d;
-  else if (ctr === '-1/-1') x.counters = (x.counters ?? 0) - d;
-  else (x.named ??= {})[ctr] = (x.named?.[ctr] ?? 0) + d;
-}
 
 function costCards17(state: GameState, player: PlayerId, c: Cost17): CardObject[] {
   const p = state.players[player];
@@ -14096,7 +14019,7 @@ function payCost17(state: GameState, player: PlayerId, perm: Permanent, ab: Acti
           let left = c.n;
           for (const y of [x, ...cands.filter((z) => z !== x)]) {
             const d = Math.min(left, ctrOf17(y, c.ctr!));
-            addCtr17(y, c.ctr!, -d);
+            addCounters(y, c.ctr!, -d);
             left -= d;
             if (!left) break;
           }
@@ -14129,7 +14052,7 @@ function payCost17(state: GameState, player: PlayerId, perm: Permanent, ab: Acti
     else if (c.k === 'mill') {
       const milled = millCards(state, p, c.n);
       log(state, `${p.name} macina ${milled.length} ${milled.length === 1 ? 'carta' : 'carte'}.`, player);
-    } else if (c.k === 'ctrSelf') addCtr17(perm, c.ctr!, -c.n);
+    } else if (c.k === 'ctrSelf') addCounters(perm, c.ctr!, -c.n);
     else if (c.k === 'rmAny') {
       let left = c.n;
       for (const k of Object.keys(perm.named ?? {})) {
@@ -15006,7 +14929,7 @@ function resolveOpt18(state: GameState, player: PlayerId, c: Choice & { kind: 'o
         continue;
       }
       if (v === 'ctr') {
-        x.counters = (x.counters ?? 0) + Number(src.x11?.mtp18 ?? 1);
+        addPlusCounters(state, x, Number(src.x11?.mtp18 ?? 1));
         log(state, `${nm(state, x.obj)} riceve ${Number(src.x11?.mtp18 ?? 1)} segnalini +1/+1.`, player);
         continue;
       }
@@ -16126,7 +16049,7 @@ function resolveOpt19(state: GameState, player: PlayerId, c: Choice & { kind: 'o
       const y = findPerm(state, id);
       if (!y) continue;
       if (d.v === 'dmg') dealDamage(state, src, { kind: 'perm', id }, d.x);
-      else y.counters = (y.counters ?? 0) + d.x;
+      else addPlusCounters(state, y, d.x);
     }
     refreshAttachments(state);
     return true;
@@ -16338,7 +16261,7 @@ function resolveOpt19(state: GameState, player: PlayerId, c: Choice & { kind: 'o
     const x = findPerm(state, ids[picks[0] ?? -1] ?? -1);
     const by = src.x11?.nobleBy23 as PlayerId | undefined;
     if (x && picks.length) {
-      x.counters = (x.counters ?? 0) + 2;
+      addPlusCounters(state, x, 2);
       log(state, `${state.players[player].name} mette due segnalini +1/+1 su ${nm(state, x.obj)}.`, player);
       if (by !== undefined && by !== player) { const pf = (st11(state).pf23 ??= {}) as Record<number, PlayerId[]>; (pf[by] ??= []).push(player); log(state, `${state.players[by].name} ha protezione da ${state.players[player].name} fino al suo prossimo turno.`, by); }
     }
@@ -17004,7 +16927,7 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       const x = target?.kind === 'perm' ? findPerm(state, target.id) : undefined;
       if (!me || !x || (me.counters ?? 0) <= 0) return true;
       me.counters = (me.counters ?? 0) - 1;
-      x.counters = (x.counters ?? 0) + 1;
+      addPlusCounters(state, x, 1);
       log(state, `${nm(state, me.obj)} sposta un segnalino +1/+1 su ${nm(state, x.obj)}.`, player);
       return true;
     }
@@ -17733,12 +17656,6 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       const b = bag(me.obj);
       const cur = ((b.redir22 as unknown as { n: number; to: number; turn: number }[] | undefined) ?? []).filter((r) => r.turn === state.turn);
       b.redir22 = [...cur, { n: e.n ?? 1, to: target.id, turn: state.turn }] as never;
-      return true;
-    }
-    case 'dblCtr22': {
-      const t0 = item?.targets?.[0];
-      const x = target?.kind === 'perm' ? findPerm(state, target.id) : e.m === 1 ? findPerm(state, source.id) : e.m === 2 && t0?.kind === 'perm' ? findPerm(state, t0.id) : undefined;
-      if (x && (x.counters ?? 0) > 0) addPlusCounters(state, x, x.counters ?? 0);
       return true;
     }
     case 'animAll22': {
@@ -18525,7 +18442,7 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       owner.graveyard.splice(i, 1);
       const x = enterBattlefield(state, source, e.s === 'you' ? player : owner.id);
       if (e.m === 1) x.tapped = true;
-      if (e.n) x.counters = (x.counters ?? 0) + e.n;
+      if (e.n) addPlusCounters(state, x, e.n);
       log(state, `${source.card.name} torna sul campo.`, player);
       return true;
     }
@@ -19204,7 +19121,7 @@ function ctrChoose23(state: GameState, player: PlayerId, source: CardObject, x: 
   const c = (bag(source) as Record<string, unknown>).ctr23 as { k: string; n: number } | undefined;
   if (!c) return;
   if (c.k === '+1/+1') addPlusCounters(state, x, c.n);
-  else addCtr17(x, c.k, c.n);
+  else addCounters(x, c.k, c.n);
   log(state, `${state.players[player].name} mette ${c.n} segnalino/i ${c.k} su ${nm(state, x.obj)}.`, player);
 }
 
