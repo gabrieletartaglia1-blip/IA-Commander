@@ -17,3 +17,8 @@ import './control.ts';
 import './sacrifice.ts';
 import './mana.ts';
 import './blink.ts';
+import './impulse.ts';
+import './protection.ts';
+import './goad.ts';
+import './regenerate.ts';
+import './copies.ts';

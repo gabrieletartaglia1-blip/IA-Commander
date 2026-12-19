@@ -6,6 +6,10 @@ import { setLandType21, setManaGate20, setNoAct21, abilityProduces, costValue, a
 import { Rng } from './rng.ts';
 import { effectDef } from './mechanics/registry.ts';
 import { exileUntilEnd, phaseOut } from './mechanics/blink.ts';
+import { exileToPlay } from './mechanics/impulse.ts';
+import { copyStackItem, copyTargetOk } from './mechanics/copies.ts';
+import { goad } from './mechanics/goad.ts';
+import { addRegenShield } from './mechanics/regenerate.ts';
 import { addCounters, addPlusCounters, proliferate } from './mechanics/counters.ts';
 import { gainLife, loseLife } from './mechanics/life.ts';
 import { untapWhere } from './mechanics/tapping.ts';
@@ -610,7 +614,7 @@ function spellMatches(o: CardObject, kind: string): boolean {
  * Lancia una carta senza pagarne il costo (Cascata, Ripresa). I permanenti vanno in pila come magie;
  * istantanei e stregonerie come un'abilità che sceglie i bersagli quando si risolve. False se non si può.
  */
-function castFreeAsAbility(state: GameState, player: PlayerId, o: CardObject, why: string): boolean {
+export function castFreeAsAbility(state: GameState, player: PlayerId, o: CardObject, why: string): boolean {
   const s = scriptFor(o.card);
   const isSp = isType(o, 'Instant') || isType(o, 'Sorcery');
   if (!isSp && (isType(o, 'Aura') || isLand(o))) return false;
@@ -2026,7 +2030,7 @@ function legalTargets0(state: GameState, player: PlayerId, e: Effect, source?: C
   } else if (e.kind === 'c9' && e.target) {
     const t = e.target;
     if (t === 'spell') {
-      for (const it of state.stack) if (it.kind === 'spell' && it.source !== source && (e.id !== 'copy20' || copy20Ok(it, player, String(e.s)))) out.push({ kind: 'stack', id: it.id });
+      for (const it of state.stack) if (it.kind === 'spell' && it.source !== source && (e.id !== 'copy20' || copyTargetOk(it, player, String(e.s)))) out.push({ kind: 'stack', id: it.id });
       if (e.id === 'retarget' && e.n !== 1 && e.n !== 2) for (const it of state.stack) if (it.kind === 'ability' && it.targets?.length && !it.choice) out.push({ kind: 'stack', id: it.id });
       if (e.id === 'bounceSpellOrPerm') for (const p of state.battlefield) if (p.controller !== player && !isLand(p.obj) && targetablePerm(p)) out.push({ kind: 'perm', id: p.obj.id });
     } else if (t === 'player' || t === 'opponent') {
@@ -2308,7 +2312,7 @@ export function perform(state: GameState, player: PlayerId, action: Action): voi
         for (const q of opponents(state, player)) {
           for (const t of tokenCopy(state, player, obj)) {
             addTemp(t, 0, 0, ['haste']);
-            bag(t).goad = { by: -1, turn: state.turn };
+            goad(state, t, -1);
             bag(t).encoreTo = q.id;
             (st11(state).sacAtEnd ??= []).push(t.obj.id);
           }
@@ -3562,7 +3566,7 @@ function cdaCount(state: GameState, player: PlayerId, what: 'lands' | 'creatures
   return state.battlefield.filter((x) => x.controller === player && (what === 'lands' ? isLand(x.obj) : what === 'creatures' ? isCreature(x.obj) : isType(x.obj, 'Artifact'))).length;
 }
 
-const sameTarget = (a: TargetRef, b: TargetRef) => a.kind === b.kind && a.id === b.id;
+export const sameTarget = (a: TargetRef, b: TargetRef) => a.kind === b.kind && a.id === b.id;
 
 export function resolveEffects(state: GameState, player: PlayerId, source: CardObject, effects0: Effect[], targets: TargetRef[], item?: StackItem) {
   if (item && ITEM21?.id !== item.id) ITEM21 = item;
@@ -4000,10 +4004,7 @@ export function resolveEffects(state: GameState, player: PlayerId, source: CardO
       }
       case 'regenerate': {
         const x = findPerm(state, source.id);
-        if (x) {
-          x.regen = (x.regen ?? 0) + 1;
-          log(state, `${nm(state, source)} ottiene uno scudo di rigenerazione.`, player);
-        }
+        if (x) addRegenShield(state, x, player);
         break;
       }
       case 'counter': {
@@ -6488,10 +6489,6 @@ function resolveC10(state: GameState, player: PlayerId, source: CardObject, e: E
       }
       return true;
     }
-    case 'impulse': {
-      impulse10(state, player, p.library.slice(0, e.n ?? 1));
-      return true;
-    }
     case 'nobleH23': {
       for (const q of alivePlayers(state)) {
         const mine = state.battlefield.filter((y) => y.controller === q.id && isCreature(y.obj));
@@ -6504,26 +6501,12 @@ function resolveC10(state: GameState, player: PlayerId, source: CardObject, e: E
       }
       return true;
     }
-    case 'impEver23': {
-      impulse10(state, player, p.library.slice(0, e.n ?? 1), false, false, source.id);
-      return true;
-    }
     case 'valakut23': {
       const ids = new Set((state.impulse10 ?? []).filter((x) => x.src23 === source.id).map((x) => x.obj));
       let n = 0;
       for (const q of state.players) for (const o of q.exile.filter((x) => ids.has(x.id))) { q.exile.splice(q.exile.indexOf(o), 1); q.graveyard.push(o); n++; }
       state.impulse10 = (state.impulse10 ?? []).filter((x) => x.src23 !== source.id);
       if (n) for (const q of opponents(state, player)) if (!q.lost) dealDamage(state, source, { kind: 'player', id: q.id }, n);
-      return true;
-    }
-    case 'impulseNext17': {
-      impulse10(state, player, p.library.slice(0, e.n ?? 1), false, true);
-      return true;
-    }
-    case 'impulseThat': {
-      const who = item?.subjectPlayer;
-      if (who === undefined) return true;
-      impulse10(state, player, state.players[who].library.slice(0, 1));
       return true;
     }
     case 'exileTopSelf': {
@@ -6558,14 +6541,6 @@ function resolveC10(state: GameState, player: PlayerId, source: CardObject, e: E
       const lands = state.battlefield.filter((x) => x.controller === player && isLand(x.obj)).length;
       const eff = parseEffects('Search your library for a basic land card, put it onto the battlefield tapped, then shuffle.') ?? [];
       resolveEffects(state, player, source, eff.map((x) => (x.kind === 'search' ? { ...x, tapped: lands + 1 < 4 } : x)), [], item);
-      return true;
-    }
-    case 'akromaProt': {
-      for (const c of creaturesOf(state, player)) {
-        addTemp(c, 0, 0, ['lifelink', 'indestructible']);
-        c.tempBonus = { ...c.tempBonus!, prot10: [...COLORS] };
-      }
-      log(state, `Le creature di ${p.name} ottengono legame vitale, indistruttibile e protezione da tutti i colori.`, player);
       return true;
     }
     case 'heraldsHorn': {
@@ -6626,15 +6601,6 @@ function resolveC10(state: GameState, player: PlayerId, source: CardObject, e: E
       log(state, 'Living Death: le creature dei cimiteri tornano, quelle sul campo vengono sacrificate.', player);
       return true;
     }
-    case 'protColor': {
-      const c = target?.kind === 'perm' ? findPerm(state, target.id) : undefined;
-      if (!c) return true;
-      const cols = ['W', 'U', 'B', 'R', 'G'] as Color[];
-      const threat = opponents(state, player).flatMap((o) => state.battlefield.filter((x) => x.controller === o.id).flatMap((x) => colorsOf(x.obj)));
-      const best = cols.map((col, i) => ({ i, n: threat.filter((t) => t === col).length })).sort((a, b) => b.n - a.n)[0].i;
-      askOpt10(state, player, source, { why: 'protColor', options: ['Bianco', 'Blu', 'Nero', 'Rosso', 'Verde'], min: 1, max: 1, ai: [best], ids: [c.obj.id] }, `protezione da quale colore per ${c.obj.card.name}?`);
-      return true;
-    }
     case 'thresholdBB':
       if (p.graveyard.length >= 7) {
         p.manaPool.push('B', 'B');
@@ -6691,30 +6657,6 @@ function resolveC10(state: GameState, player: PlayerId, source: CardObject, e: E
         enterBattlefield(state, o, player);
       }
       log(state, `${p.name} mette sul campo ${cs.length} creature dalla mano.`, player);
-      return true;
-    }
-    case 'retarget': {
-      const it = target?.kind === 'stack' ? state.stack.find((x) => x.id === target.id) : undefined;
-      if (!it) return true;
-      if (e.n === 1) {
-        loseLife(state, p.id, cmcOf(it.source));
-        log(state, `${p.name} perde ${cmcOf(it.source)} punti vita.`, player);
-      }
-      const eff = it.effects.filter(effectNeedsTarget);
-      if (eff.length > 1 && eff.length === it.targets?.length) {
-        newTargets13(state, player, source, it, true);
-        return true;
-      }
-      if (eff.length !== 1 || it.targets?.length !== 1) return true;
-      const cur = it.targets[0];
-      const opts = legalTargets(state, it.controller, eff[0], it.source).filter((t) => !sameTarget(t, cur));
-      if (!opts.length) return true;
-      const label = (t: TargetRef) => (t.kind === 'player' ? state.players[t.id].name : t.kind === 'perm' ? `${findPerm(state, t.id)?.obj.card.name ?? '?'} (${state.players[findPerm(state, t.id)?.controller ?? 0].name})` : 'magia');
-      const ctrlOf = (t: TargetRef) => (t.kind === 'player' ? t.id : t.kind === 'perm' ? findPerm(state, t.id)?.controller : undefined);
-      const score = (t: TargetRef) => (ctrlOf(t) === player ? -10 : ctrlOf(t) === it.controller ? 5 : 2);
-      const best = opts.map((t, i) => ({ i, s: score(t) })).sort((a, b) => b.s - a.s)[0];
-      RETARGET10.set(source.id, { item: it.id, opts });
-      askOpt10(state, player, source, { why: 'retarget', options: opts.map(label), min: 0, max: 1, ai: best.s > score(cur) ? [best.i] : [] }, `nuovo bersaglio per ${it.source.card.name}? (ora: ${label(cur)})`);
       return true;
     }
     case 'counterEachVig':
@@ -6774,20 +6716,6 @@ function resolveC10(state: GameState, player: PlayerId, source: CardObject, e: E
       (state.uncounterNext10 ??= []).push({ player, turn: state.turn });
       log(state, `La prossima magia di ${p.name} in questo turno non può essere neutralizzata.`, player);
       return true;
-    case 'copySpell': {
-      const it = target?.kind === 'stack' ? state.stack.find((x) => x.id === target.id) : undefined;
-      if (!it || it.kind !== 'spell' || !(isType(it.source, 'Instant') || isType(it.source, 'Sorcery'))) return true;
-      const cp: StackItem = { ...it, id: state.nextId++, controller: player, copy: true, castFree: true, text: `Copia di ${it.source.card.name}`, ...(it.targets && { targets: [...it.targets] }) };
-      pushStack(state, cp);
-      log(state, `${p.name} copia ${it.source.card.name}.`, player);
-      newTargets13(state, player, source, cp);
-      if (e.n === 1) {
-        state.stack.splice(state.stack.indexOf(it), 1);
-        if (!it.copy) state.players[it.source.owner].hand.push(it.source);
-        log(state, `${it.source.card.name} torna in mano al suo proprietario.`, player);
-      }
-      return true;
-    }
     case 'destroyThenSearch': {
       const x = tPerm10(state, target);
       if (!x) return true;
@@ -6861,18 +6789,8 @@ function freeCast10(state: GameState, obj: CardObject): boolean {
 }
 
 /** Esilia `cards` e li rende giocabili da `player` fino a fine turno. */
-function impulse10(state: GameState, player: PlayerId, cards: CardObject[], free = false, next17 = false, src23?: number) {
-  for (const o of cards) {
-    const owner = state.players[o.owner];
-    for (const z of [owner.library, owner.hand, owner.graveyard]) if (z.includes(o)) z.splice(z.indexOf(o), 1);
-    if (!owner.exile.includes(o)) owner.exile.push(o);
-    (state.impulse10 ??= []).push({ player, obj: o.id, turn: state.turn, ...(free && { free }), ...(next17 && { next17: true }), ...(src23 !== undefined && { src23 }) });
-  }
-  if (cards.length) log(state, `${state.players[player].name} esilia ${cards.map((o) => o.card.name).join(', ')}: può giocarle ${src23 !== undefined ? 'finché restano in esilio' : next17 ? 'fino alla fine del suo prossimo turno' : 'in questo turno'}.`, player);
-}
-
 /** Ondata 22: l'ultima carta macinata o esiliata dalla cima ("You may play that card this turn"). */
-let LASTZ22: number | undefined;
+export let LASTZ22: number | undefined;
 /** Ondata 22: carte esiliate dal campo durante la risoluzione corrente ("those cards"). */
 let EXW22: number[] = [];
 
@@ -6954,16 +6872,6 @@ function resolveOpt10b(state: GameState, player: PlayerId, item: StackItem, c: C
       enterBattlefield(state, src, player);
       return;
     }
-    case 'retarget': {
-      const r = RETARGET10.get(src.id);
-      RETARGET10.delete(src.id);
-      const it = r && state.stack.find((x) => x.id === r.item);
-      const t = r?.opts[picks[0] ?? -1];
-      if (!it || !t || !it.targets) return;
-      it.targets = [t];
-      log(state, `${it.source.card.name} ora ha un nuovo bersaglio.`, player);
-      return;
-    }
     case 'clone': {
       const of = findPerm(state, c.ids?.[picks[0] ?? -1] ?? -1);
       clone10Apply(state, player, src, of);
@@ -6978,14 +6886,6 @@ function resolveOpt10b(state: GameState, player: PlayerId, item: StackItem, c: C
       sacrifice(state, perm);
       log(state, `${p.name} sacrifica ${perm.obj.card.name}.`, player);
       resolveEffects(state, player, src, inner, [], item);
-      return;
-    }
-    case 'protColor': {
-      const perm = findPerm(state, c.ids?.[0] ?? -1);
-      const col = (['W', 'U', 'B', 'R', 'G'] as Color[])[picks[0] ?? 0];
-      if (!perm) return;
-      perm.tempBonus = { ...(perm.tempBonus ?? { power: 0, toughness: 0, keywords: [] }), prot10: [...(perm.tempBonus?.prot10 ?? []), col] };
-      log(state, `${perm.obj.card.name} ottiene protezione dal ${c.options[picks[0] ?? 0].toLowerCase()}.`, player);
       return;
     }
     case 'freeFromHand': {
@@ -7122,7 +7022,6 @@ function clone10Apply(state: GameState, player: PlayerId, obj: CardObject, of: P
 }
 
 /** Cambio di bersaglio in attesa della scelta: la magia e i bersagli possibili. */
-const RETARGET10 = new Map<number, { item: number; opts: TargetRef[] }>();
 
 /** Fact or Fiction: le due pile in attesa della scelta. */
 const FOF10 = new Map<number, CardObject[][]>();
@@ -7275,11 +7174,6 @@ function resolveC11(state: GameState, player: PlayerId, source: CardObject, e: E
         return true;
       }
       askOpt10(state, caster, source, { why: 'esperPay', options: [`Paga {${xv}}`, `Non pagare: ${p.name} pesca`], min: 1, max: 1, ai: [availableMana(state, caster) >= xv + 3 ? 0 : 1], n: xv, ids: [player] }, `paghi {${xv}} o ${p.name} pesca una carta?`);
-      return true;
-    }
-    case 'protAll11': {
-      (st11(state).protAll ??= {})[player] = state.turn;
-      log(state, `${p.name} ha protezione da tutto fino al suo prossimo turno.`, player);
       return true;
     }
     case 'loseNamed11': {
@@ -7562,19 +7456,6 @@ function resolveC11(state: GameState, player: PlayerId, source: CardObject, e: E
       pickCards11(state, player, source, 'emry', bestFirst(cs), 'quale artefatto potrai lanciare dal cimitero in questo turno?', 1, 1);
       return true;
     }
-    case 'retargetSelf11': {
-      const it = target?.kind === 'stack' ? state.stack.find((s) => s.id === target.id) : undefined;
-      const sp = srcPerm();
-      if (!it || !sp || it.targets?.length !== 1 || !(isType(it.source, 'Instant') || isType(it.source, 'Sorcery'))) return true;
-      askOpt10(state, player, source, { why: 'retargetSelf', options: [`Sì: ${it.source.card.name} ora bersaglia ${source.card.name}`, 'No'], min: 1, max: 1, ai: [it.controller !== player ? 0 : 1], ids: [it.id] }, 'cambi il bersaglio della magia?');
-      return true;
-    }
-    case 'copyTrigger11': {
-      const trs = state.stack.filter((it) => it.kind === 'trigger' && it.controller === player && !it.choice);
-      if (!trs.length) return true;
-      askOpt10(state, player, source, { why: 'copyTrigger', options: trs.map((it) => `${it.source.card.name}: ${it.text.slice(0, 60)}`), min: 1, max: 1, ai: [trs.length - 1], ids: trs.map((it) => it.id) }, 'quale abilità innescata copi?');
-      return true;
-    }
     case 'deathrite11': {
       const cs = state.players.flatMap((q) => q.graveyard).filter((o) => (e.s === 'land' ? isLand(o) : e.s === 'creature' ? isCreature(o) : isType(o, 'Instant') || isType(o, 'Sorcery')));
       if (!cs.length) return true;
@@ -7726,11 +7607,6 @@ function resolveC11(state: GameState, player: PlayerId, source: CardObject, e: E
       addExtraCombat11(state);
       return true;
     }
-    case 'copySpellCast11': {
-      const it = state.stack.find((s) => s.kind === 'spell' && s.source.id === item?.subject);
-      if (it) copyStackItem11(state, player, it);
-      return true;
-    }
     case 'whip11': {
       const cs = p.graveyard.filter((o) => isCreature(o));
       if (!cs.length) return true;
@@ -7803,7 +7679,7 @@ function resolveC11(state: GameState, player: PlayerId, source: CardObject, e: E
     case 'urzaPlay11': {
       rng(state).shuffle(p.library);
       const o = p.library[0];
-      if (o) impulse10(state, player, [o], true);
+      if (o) exileToPlay(state, player, [o], { free: true });
       return true;
     }
     case 'highTide11':
@@ -7895,11 +7771,6 @@ function resolveC11(state: GameState, player: PlayerId, source: CardObject, e: E
       log(state, 'Ogni giocatore macina dieci carte.', player);
       st11(state).breachQ = alivePlayers(state).map((q) => q.id);
       breachNext11(state, player, source);
-      return true;
-    }
-    case 'goadAll11': {
-      for (const x of state.battlefield.filter((c) => c.controller !== player && isCreature(c.obj))) { bag(x).goad = { by: player, turn: state.turn }; if (e.m === 1) bag(x).noBlk23 = { by: player, turn: state.turn }; }
-      log(state, `${p.name} provoca tutte le creature che non controlla.`, player);
       return true;
     }
     case 'boromir11': {
@@ -8140,16 +8011,6 @@ function loseGame11(state: GameState, pid: PlayerId, why: string) {
   q.lost = true;
   q.lostReason = why;
   log(state, `${q.name} perde la partita (${why}).`, pid);
-}
-
-/** Copia una magia in pila (stessi bersagli). */
-function copyStackItem11(state: GameState, player: PlayerId, it: StackItem) {
-  const copy: CardObject = { ...it.source, id: state.nextId++, owner: player, isCommander: false, x11: { ...(it.source.x11 ?? {}), copy: true } };
-  if (!isType(it.source, 'Instant') && !isType(it.source, 'Sorcery')) copy.isToken = true;
-  const cp: StackItem = { ...it, id: state.nextId++, source: copy, controller: player, ...(it.targets && { targets: [...it.targets] }) };
-  pushStack(state, cp);
-  log(state, `${state.players[player].name} copia ${it.source.card.name}.`, player);
-  newTargets13(state, player, it.source, cp);
 }
 
 function discover11(state: GameState, player: PlayerId, source: CardObject, n: number) {
@@ -8519,22 +8380,6 @@ function resolveOpt11(state: GameState, player: PlayerId, item: StackItem, c: Ch
       if (o) (st11(state).graveCast ??= []).push({ player, obj: o.id, turn: state.turn });
       return;
     }
-    case 'retargetSelf': {
-      const it = state.stack.find((s) => s.id === ids[0]);
-      if (picks[0] === 0 && it) {
-        it.targets = [{ kind: 'perm', id: src.id }];
-        log(state, `${it.source.card.name} ora bersaglia ${src.card.name}.`, player);
-      }
-      return;
-    }
-    case 'copyTrigger': {
-      const it = state.stack.find((s) => s.id === pickedIds[0]);
-      if (it) {
-        pushStack(state, { ...it, id: state.nextId++ });
-        log(state, `${p.name} copia l'abilità di ${it.source.card.name}.`, player);
-      }
-      return;
-    }
     case 'deathrite': {
       const o = anyGrave(pickedIds[0] ?? -1);
       if (!o) return;
@@ -8663,7 +8508,7 @@ function resolveOpt11(state: GameState, player: PlayerId, item: StackItem, c: Ch
       }
       const rest = all.filter((x) => x !== o);
       if (rest.length < 2) {
-        for (const x of rest) impulse10(state, player, [x]);
+        for (const x of rest) exileToPlay(state, player, [x]);
         return;
       }
       pickCards11(state, player, src, 'expressive2', rest, 'quale carta va in fondo al grimorio? (L\'altra resta esiliata e puoi giocarla in questo turno)', 1, 1, [rest[0].card.cmc > rest[1].card.cmc ? 0 : 1]);
@@ -8676,7 +8521,7 @@ function resolveOpt11(state: GameState, player: PlayerId, item: StackItem, c: Ch
         p.exile.splice(p.exile.indexOf(bottom), 1);
         p.library.push(bottom);
       }
-      impulse10(state, player, all.filter((x) => x !== bottom));
+      exileToPlay(state, player, all.filter((x) => x !== bottom));
       return;
     }
     case 'swine': {
@@ -8826,7 +8671,7 @@ function resolveOpt11(state: GameState, player: PlayerId, item: StackItem, c: Ch
     }
     case 'dauthiPlay': {
       const o = state.players.flatMap((q) => q.exile).find((c) => c.id === pickedIds[0]);
-      if (o) impulse10(state, player, [o], true);
+      if (o) exileToPlay(state, player, [o], { free: true });
       return;
     }
     case 'ancient': {
@@ -9964,7 +9809,7 @@ function resolveOpt12(state: GameState, player: PlayerId, item: StackItem, c: Ch
     case 'arena12': {
       const x = findPerm(state, pickedIds[0] ?? -1);
       if (x) {
-        bag(x).goad = { by: player, turn: state.turn };
+        goad(state, x, player);
         log(state, `${nm(state, x.obj)} viene provocata.`, player);
       }
       return;
@@ -10079,7 +9924,7 @@ export function dredgeDraw12(state: GameState, player: PlayerId): boolean {
 }
 
 /** Lancia una copia di una carta senza pagarne il costo (Cifrare). */
-function castCopy12(state: GameState, player: PlayerId, o: CardObject) {
+export function castCopy12(state: GameState, player: PlayerId, o: CardObject) {
   const copy: CardObject = { id: state.nextId++, card: o.card, owner: player, isCommander: false, isToken: true };
   bag(copy).copy = true;
   castFreeAsAbility(state, player, copy, 'Cifrare');
@@ -10332,7 +10177,7 @@ function label13(state: GameState, t: TargetRef): string {
 }
 
 /** "Puoi scegliere nuovi bersagli": per ogni bersaglio, il giocatore lo tiene o ne sceglie un altro. */
-function newTargets13(state: GameState, player: PlayerId, source: CardObject, it: StackItem, retarget = false) {
+export function newTargets13(state: GameState, player: PlayerId, source: CardObject, it: StackItem, retarget = false) {
   const eff = it.effects.filter(effectNeedsTarget);
   if (!it.targets?.length || eff.length !== it.targets.length || !state.players[player].isHuman) return;
   st12(state).nt13 = { item: it.id, i: 0, retarget };
@@ -10812,7 +10657,7 @@ function resolveOpt14(state: GameState, player: PlayerId, c: Choice & { kind: 'o
       if (cs.length !== 2 || !it) return;
       for (const x of cs) x.tapped = true;
       log(state, `${p.name} cospira: TAPpa ${cs.map((x) => nm(state, x.obj)).join(' e ')}.`, player);
-      copyStackItem11(state, player, it);
+      copyStackItem(state, player, it);
       return;
     }
     case 'gift14': {
@@ -11283,7 +11128,7 @@ function cast15(state: GameState, player: PlayerId, obj: CardObject, ch: CastCho
     pickPerms11(state, player, obj, 'teamwork15', [...cs].sort((a, b) => power(b) - power(a)), `Teamwork ${f.teamwork15}: quali creature TAPpi (forza totale ${f.teamwork15} o più)?`, 1, cs.length, teamworkAi15(cs, Number(f.teamwork15)), Number(f.teamwork15));
   }
   if (f?.replicate15 && it && (ch.kicks11 ?? 0) > 0) {
-    for (let i = 0; i < (ch.kicks11 ?? 0); i++) copyStackItem11(state, player, it);
+    for (let i = 0; i < (ch.kicks11 ?? 0); i++) copyStackItem(state, player, it);
     log(state, `Replicare: ${p.name} copia ${obj.card.name} ${ch.kicks11} ${ch.kicks11 === 1 ? 'volta' : 'volte'}.`, player);
   }
   for (const t of scriptFor(obj.card).triggers) {
@@ -12255,16 +12100,6 @@ function resolveC16(state: GameState, player: PlayerId, source: CardObject, e: E
   const p = state.players[player];
   const tp = () => (target?.kind === 'perm' ? findPerm(state, target.id) : undefined);
   switch (e.id) {
-    case 'regen16':
-    case 'regenAtt16':
-    case 'regenSame16': {
-      const x = e.id === 'regen16' ? tp() : e.id === 'regenAtt16' ? host16(state, source) : itPerm16(state, source, item);
-      if (x) {
-        x.regen = (x.regen ?? 0) + 1;
-        log(state, `${nm(state, x.obj)} ottiene uno scudo di rigenerazione.`, player);
-      }
-      return true;
-    }
     case 'tuck16': {
       const x = tp();
       if (!x) return true;
@@ -12550,14 +12385,6 @@ function resolveC17(state: GameState, player: PlayerId, source: CardObject, e: E
     case 'mayPay17':
       mayPay17(state, player, source, JSON.parse(String(e.s)) as MayCost17);
       return true;
-    case 'goad17': {
-      const x = tp();
-      if (x) {
-        bag(x).goad = { by: player, turn: state.turn };
-        log(state, `${nm(state, x.obj)} è provocata.`, player);
-      }
-      return true;
-    }
     case 'retEnd17': {
       const l = LAST16;
       if (l?.kind !== 'perm') return true;
@@ -12678,15 +12505,6 @@ function resolveC17(state: GameState, player: PlayerId, source: CardObject, e: E
     case 'noDefender17': {
       const x = findPerm(state, source.id);
       if (x) restrict16(state, x, 'lose:defender');
-      return true;
-    }
-    case 'protChoice17': {
-      const x = e.s === 'self' ? findPerm(state, source.id) : e.s === 'att' ? host16(state, source) : tp();
-      if (!x) return true;
-      const cols = ['W', 'U', 'B', 'R', 'G'] as Color[];
-      const freq = cols.map((c) => state.battlefield.filter((y) => y.controller !== x.controller && colorsOf(y.obj).includes(c)).length);
-      const best = freq.indexOf(Math.max(...freq));
-      askOpt10(state, player, source, { why: 'prot17', options: ['Bianco', 'Blu', 'Nero', 'Rosso', 'Verde'], min: 1, max: 1, ai: [best], ids: [x.obj.id] }, `protezione da quale colore per ${nm(state, x.obj)}?`);
       return true;
     }
     case 'selfHit17': {
@@ -12819,14 +12637,7 @@ function resolveOpt17(state: GameState, player: PlayerId, c: Choice & { kind: 'o
     }
     return;
   }
-  if (c.why === 'prot17') {
-    const x = findPerm(state, ids[0]);
-    const col = (['W', 'U', 'B', 'R', 'G'] as Color[])[picks[0] ?? 0];
-    if (x && col) {
-      bag(x.obj).prot17 = col;
-      log(state, `${nm(state, x.obj)} ha protezione dal ${['bianco', 'blu', 'nero', 'rosso', 'verde'][picks[0] ?? 0]} fino a fine turno.`, player);
-    }
-  } else if (c.why === 'populate17') {
+  if (c.why === 'populate17') {
     const x = findPerm(state, ids[picks[0] ?? 0]);
     if (x) populate17(state, player, x);
   }
@@ -13059,22 +12870,6 @@ function craftDo21(state: GameState, player: PlayerId, source: CardObject, ids: 
   flipObj(source);
   log(state, `${p.name} crea ${source.card.name}.`, player);
   enterBattlefield(state, source, source.owner);
-}
-
-/** Ondata 21: le abilità in pila che si possono copiare. */
-function copyAbCands21(state: GameState, player: PlayerId, source: CardObject, s: string): StackItem[] {
-  const f = JSON.parse(s) as { k: string; src: string };
-  return state.stack.filter((it) => it.controller === player && !it.choice && it.source !== source
-    && (it.kind === 'trigger' ? f.k !== 'activated' : it.kind === 'ability' ? f.k !== 'triggered' : false)
-    && (!f.src || (f.src === 'colorless' ? colorsOf(it.source).length === 0 : isType(it.source, f.src === 'creature' ? 'Creature' : 'Artifact'))));
-}
-function copyAbDo21(state: GameState, player: PlayerId, source: CardObject, id: number) {
-  const it = state.stack.find((x) => x.id === id);
-  if (!it) return;
-  const cp: StackItem = { ...it, id: state.nextId++, controller: player, ...(it.targets && { targets: [...it.targets] }) };
-  pushStack(state, cp);
-  log(state, `${state.players[player].name} copia l'abilità di ${it.source.card.name}.`, player);
-  newTargets13(state, player, source, cp);
 }
 
 /** Ondata 21: il costo di Ward stampato sulla carta (n > 0 mana, life = punti vita). */
@@ -13793,7 +13588,7 @@ function resolveOpt18(state: GameState, player: PlayerId, c: Choice & { kind: 'o
         continue;
       }
       if (v === 'goad') {
-        if (x.controller !== player) { bag(x).goad = { by: player, turn: state.turn }; log(state, `${nm(state, x.obj)} è provocata.`, player); }
+        if (x.controller !== player) { goad(state, x, player); log(state, `${nm(state, x.obj)} è provocata.`, player); }
         continue;
       }
       if (v === 'detain') {
@@ -14487,7 +14282,7 @@ function enterRoom18(state: GameState, pid: PlayerId, src: CardObject, d: number
     case '1:0': gainLife(state, pid, 1); break;
     case '1:3': if (cr.length) pickPerms11(state, pid, src, 'twisted18', [...cr].sort((a, c) => Number(a.controller === pid) - Number(c.controller === pid) || power(c) - power(a)), 'quale creatura non può attaccare fino al tuo prossimo turno?', 1, 1); break;
     case '1:4': fx([{ kind: 'scry', n: 2 }]); break;
-    case '1:5': impulse10(state, pid, p.library.slice(0, 2)); break;
+    case '1:5': exileToPlay(state, pid, p.library.slice(0, 2)); break;
     case '1:6':
       makeToken(state, pid, 'Scheletro', 1, 1, ['B']);
       makeToken(state, pid, 'Scheletro', 1, 1, ['B']);
@@ -14745,10 +14540,6 @@ function resolveOpt19(state: GameState, player: PlayerId, c: Choice & { kind: 'o
     craftDo21(state, player, src, picks.map((i) => ids[i]));
     return true;
   }
-  if (c.why === 'copyAb21' && src) {
-    if (picks.length) copyAbDo21(state, player, src, ids[picks[0]]);
-    return true;
-  }
   if (c.why === 'ward21') {
     const it = state.stack.find((x) => x.id === ids[0]);
     if (it) ward21Do(state, it, picks[0] === 1, Number(c.n ?? 0));
@@ -14838,27 +14629,6 @@ function resolveOpt19(state: GameState, player: PlayerId, c: Choice & { kind: 'o
     for (const o of same) if (!castFreeAsAbility(state, player, o, 'Increspatura')) p.library.push(o);
     return true;
   }
-  if (c.why === 'digCast22' && src) {
-    const q = state.players[player];
-    const all = String(bag(src).dc22 ?? '').split(',').filter(Boolean).map(Number);
-    const pick = picks.length ? ids[picks[0]] : undefined;
-    const rest: CardObject[] = [];
-    for (const id of all) {
-      const o = q.exile.find((x) => x.id === id);
-      if (!o) continue;
-      if (id === pick) continue;
-      q.exile.splice(q.exile.indexOf(o), 1);
-      rest.push(o);
-    }
-    const chosen = pick !== undefined ? q.exile.find((x) => x.id === pick) : undefined;
-    if (chosen) {
-      q.exile.splice(q.exile.indexOf(chosen), 1);
-      if (!castFreeAsAbility(state, player, chosen, src.card.name)) rest.push(chosen);
-    }
-    rng(state).shuffle(rest);
-    q.library.push(...rest);
-    return true;
-  }
   if (c.why === 'stackTop22') {
     const q = state.players[player];
     const chosen = picks.map((i) => q.library.find((x) => x.id === ids[i])).filter((o): o is CardObject => !!o);
@@ -14934,20 +14704,6 @@ function resolveOpt19(state: GameState, player: PlayerId, c: Choice & { kind: 'o
     const p = state.players[player];
     for (let i = 0; i < (c.n ?? 0); i++) p.manaPool.push((i < a ? cols[0] : cols[1]) as ManaSymbol);
     log(state, `${p.name} aggiunge ${a} {${cols[0]}} e ${(c.n ?? 0) - a} {${cols[1]}}.`, player);
-    return true;
-  }
-  if (c.why === 'impCh22' || c.why === 'impChN23') {
-    const o = state.players[player].exile.find((x) => x.id === ids[picks[0] ?? 0]);
-    if (o) impulse10(state, player, [o], false, c.why === 'impChN23');
-    return true;
-  }
-  if (c.why === 'protC22') {
-    const x = findPerm(state, ids[0]);
-    const col = ['W', 'U', 'B', 'R', 'G', c.options[5] === 'Incolore' ? 'C' : 'A'][picks[0] ?? 0];
-    if (x && col) {
-      bag(x.obj).prot17 = col;
-      log(state, `${nm(state, x.obj)} ha protezione (${c.options[picks[0] ?? 0]}) fino a fine turno.`, player);
-    }
     return true;
   }
   if (c.why === 'discUnl22' && src) {
@@ -15038,27 +14794,12 @@ function resolveOpt19(state: GameState, player: PlayerId, c: Choice & { kind: 'o
     if (o) { log(state, `${q.name} scarta ${o.card.name}.`, d.q); discardObj(state, d.q, o); }
     return true;
   }
-  if (c.why === 'exCopy23' && src) {
-    const o = state.players.flatMap((q) => q.graveyard).find((x) => x.id === ids[picks[0] ?? -1]);
-    if (!o) return true;
-    const q = state.players[o.owner];
-    q.graveyard.splice(q.graveyard.indexOf(o), 1);
-    q.exile.push(o);
-    log(state, `${state.players[player].name} esilia ${o.card.name} dal cimitero.`, player);
-    askOpt10(state, player, src, { why: 'exCpC23', options: [`Lancia una copia di ${o.card.name} gratis`, 'Non lanciarla'], min: 1, max: 1, ai: [isPlayable(o.card) ? 0 : 1], ids: [o.id] }, `lanci una copia di ${o.card.name} senza pagarne il costo?`);
-    return true;
-  }
-  if (c.why === 'exCpC23') {
-    const o = state.players.flatMap((q) => q.exile).find((x) => x.id === ids[0]);
-    if (picks[0] === 0 && o) castCopy12(state, player, o);
-    return true;
-  }
   if (c.why === 'demo23' && src) {
     const opp = ids[picks[0] ?? 0];
     const it = state.stack.find((x) => x.kind === 'spell' && x.source.id === src.id);
     if (opp === undefined || opp < 0 || !it) return true;
-    copyStackItem11(state, player, it);
-    copyStackItem11(state, opp as PlayerId, it);
+    copyStackItem(state, player, it);
+    copyStackItem(state, opp as PlayerId, it);
     return true;
   }
   if (c.why === 'chCol23') {
@@ -15097,12 +14838,6 @@ function resolveOpt19(state: GameState, player: PlayerId, c: Choice & { kind: 'o
     const pr = pairs[picks[0] ?? 0];
     state.players[player].manaPool.push(pr[0], pr[1]);
     log(state, `${state.players[player].name} aggiunge {${pr[0]}}{${pr[1]}}.`, player);
-    return true;
-  }
-  if (c.why === 'protAll21') {
-    const col = (['W', 'U', 'B', 'R', 'G'] as Color[])[picks[0] ?? 0];
-    for (const id of ids) { const x = findPerm(state, id); if (x) bag(x.obj).prot17 = col; }
-    log(state, `${ids.length} permanenti hanno protezione dal ${['bianco', 'blu', 'nero', 'rosso', 'verde'][picks[0] ?? 0]} fino a fine turno.`, player);
     return true;
   }
   if (c.why === 'clash21' && src) {
@@ -15373,17 +15108,6 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       resolveEffects(state, player, source, withX(e.inner ?? [], item?.amount ?? 0), [], item);
       return true;
     }
-    case 'copy20': {
-      const it = target?.kind === 'stack' ? state.stack.find((x) => x.id === target.id) : undefined;
-      if (!it || it.kind !== 'spell' || !copy20Ok(it, player, String(e.s))) return true;
-      for (let i = 0; i < Number(d.n ?? 1); i++) {
-        const cp: StackItem = { ...it, id: state.nextId++, controller: player, copy: true, castFree: true, text: `Copia di ${it.source.card.name}`, ...(it.targets && { targets: [...it.targets] }) };
-        pushStack(state, cp);
-        log(state, `${state.players[player].name} copia ${it.source.card.name}.`, player);
-        newTargets13(state, player, source, cp);
-      }
-      return true;
-    }
     case 'exSelf20': {
       const x = findPerm(state, source.id);
       if (x) {
@@ -15582,10 +15306,6 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       pickCards11(state, player, source, 'shufT21', [...q.graveyard], `Quali carte del cimitero di ${q.name} rimescoli nel suo grimorio? (fino a ${e.n ?? 1})`, 0, e.n ?? 1, q.id === player ? [...Array(Math.min(e.n ?? 1, q.graveyard.length)).keys()] : []);
       return true;
     }
-    case 'nextCopy21': {
-      ((st11(state).nc21 ??= []) as unknown[]).push({ p: player, turn: state.turn, spec: String(e.s), src: source, n: e.n ?? 1 });
-      return true;
-    }
     case 'reorder21': {
       const q = target?.kind === 'player' ? state.players[target.id] : state.players[player];
       const top = q.library.slice(0, Math.max(0, e.n ?? 1));
@@ -15730,16 +15450,6 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       craftDo21(state, player, source, [best.id]);
       return true;
     }
-    case 'copyAb21': {
-      const its = copyAbCands21(state, player, source, String(e.s));
-      if (!its.length) return true;
-      if (state.players[player].isHuman) {
-        askOpt10(state, player, source, { why: 'copyAb21', options: its.map((it) => `${it.source.card.name}: ${it.text.slice(0, 60)}`), min: 1, max: 1, ai: [its.length - 1], ids: its.map((it) => it.id) }, 'quale abilità copi?');
-        return true;
-      }
-      copyAbDo21(state, player, source, its[its.length - 1].id);
-      return true;
-    }
     case 'endTurn21': {
       // Termina il turno: esilia tutto ciò che è in pila, toglie le creature dal combattimento e passa alla fase di cancellazione.
       for (const it of state.stack.splice(0)) {
@@ -15866,21 +15576,6 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       log(state, `${state.players[player].name} lancia una moneta e ${COIN21 ? 'vince' : 'perde'} il lancio.`, player);
       return true;
     }
-    case 'impOpp21': {
-      const pid = target?.kind === 'player' ? target.id : undefined;
-      if (pid === undefined) return true;
-      impulse10(state, player, state.players[pid].library.slice(0, e.n ?? 1), false, e.m === 1);
-      return true;
-    }
-    case 'protAll21': {
-      const sp = filterSpec(String(e.s));
-      const xs = state.battlefield.filter((x) => specMatches(x, sp, player, source));
-      if (!xs.length) return true;
-      const cols = ['W', 'U', 'B', 'R', 'G'] as Color[];
-      const freq = cols.map((c) => state.battlefield.filter((y) => y.controller !== player && colorsOf(y.obj).includes(c)).length);
-      askOpt10(state, player, source, { why: 'protAll21', options: ['Bianco', 'Blu', 'Nero', 'Rosso', 'Verde'], min: 1, max: 1, ai: [freq.indexOf(Math.max(...freq))], ids: xs.map((x) => x.obj.id) }, 'protezione da quale colore?');
-      return true;
-    }
     case 'mayPayX21': {
       let mx = 0;
       while (mx < 30 && planPayment(state, player, { generic: mx + 1, pips: [] })) mx++;
@@ -15892,14 +15587,6 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       pay(state, player, planPayment(state, player, { generic: mx, pips: [] })!);
       XPAY21 = mx;
       log(state, `${state.players[player].name} paga {${mx}}.`, player);
-      return true;
-    }
-    case 'exCopy23': {
-      const d2 = JSON.parse(String(e.s)) as { spec: string; upTo: boolean; w: string };
-      const graves = d2.w === 'you' ? [state.players[player]] : d2.w === 'opp' ? opponents(state, player) : alivePlayers(state);
-      const cs = graves.flatMap((q) => q.graveyard).filter((o) => o !== source && castSpec16(o, d2.spec));
-      if (!cs.length) return true;
-      pickCards11(state, player, source, 'exCopy23', bestFirst(cs), 'quale carta esili dal cimitero (potrai lanciarne una copia gratis)?', d2.upTo ? 0 : 1, 1);
       return true;
     }
     case 'chCol23': {
@@ -15927,18 +15614,6 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       COIN21 = o && castSpec16(o, String(e.s)) ? 1 : 0;
       REVMV23 = o ? cmcOf(o) : 0;
       log(state, `${state.players[player].name} rivela ${o?.card.name ?? 'niente'} dalla cima del grimorio.`, player);
-      return true;
-    }
-    case 'digCast22': {
-      const q = state.players[player];
-      const top = q.library.slice(0, e.n ?? 4);
-      if (!top.length) return true;
-      for (const o of top) q.library.splice(q.library.indexOf(o), 1);
-      q.exile.push(...top);
-      bag(source).dc22 = top.map((o) => o.id).join(',');
-      log(state, `${q.name} guarda ${top.map((o) => o.card.name).join(', ')}.`, player);
-      const cs = bestFirst(top.filter((o) => !isLand(o)));
-      pickCards11(state, player, source, 'digCast22', cs, 'quale magia lanci senza pagarne il costo? (nessuna = tutte in fondo)', 0, 1);
       return true;
     }
     case 'stackTop22': {
@@ -15994,29 +15669,6 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
     }
     case 'named22': {
       for (const x of state.battlefield) if (x.controller === player && isCreature(x.obj) && x.obj.card.name === source.card.name) addTemp(x, e.n ?? 0, e.m ?? 0, []);
-      return true;
-    }
-    case 'protC22': {
-      const x = e.m === 0 ? findPerm(state, source.id) : e.m === 2 ? host16(state, source) : target?.kind === 'perm' ? findPerm(state, target.id) : undefined;
-      if (!x) return true;
-      const sp = String(e.s ?? '');
-      if (!sp.startsWith('ch')) {
-        bag(x.obj).prot17 = sp;
-        log(state, `${nm(state, x.obj)} ha protezione fino a fine turno.`, player);
-        return true;
-      }
-      const extra = sp.slice(2);
-      const cols = ['W', 'U', 'B', 'R', 'G'] as Color[];
-      const freq = cols.map((c) => state.battlefield.filter((y) => y.controller !== x.controller && colorsOf(y.obj).includes(c)).length);
-      const opts = ['Bianco', 'Blu', 'Nero', 'Rosso', 'Verde', ...(extra === 'C' ? ['Incolore'] : extra === 'A' ? ['Artefatti'] : [])];
-      const who = e.n === 1 ? x.controller : player;
-      askOpt10(state, who, source, { why: 'protC22', options: opts, min: 1, max: 1, ai: [freq.indexOf(Math.max(...freq))], ids: [x.obj.id] }, `protezione da cosa per ${nm(state, x.obj)}?`);
-      return true;
-    }
-    case 'playThat22': {
-      const id = LASTZ22;
-      const o = id === undefined ? undefined : state.players.flatMap((q) => [...q.exile, ...q.graveyard]).find((y) => y.id === id);
-      if (o) impulse10(state, player, [o]);
       return true;
     }
     case 'discUnl22': {
@@ -16131,11 +15783,6 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       t.tapped = true;
       if (state.attacks.length) state.attacks.push({ attacker: t.obj.id, defender: def });
       log(state, `${state.players[who].name} crea ${o.nm}, che attacca ${state.players[def].name}.`, player);
-      return true;
-    }
-    case 'goadS22': {
-      const x = subj17(state, source, item, e.m === 1);
-      if (x && x.controller !== player) { bag(x).goad = e.n === 1 ? { by: player, turn: 1e9, src23: source.id } : { by: player, turn: state.turn }; log(state, `${nm(state, x.obj)} è provocata.`, player); }
       return true;
     }
     case 'kwCh22': {
@@ -16373,15 +16020,6 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       if (!sp) return true;
       askOpt10(state, player, source, { why: 'stoMix22', options: [...Array(n + 1).keys()].map((i) => `${i}`), min: 1, max: 1, ai: [n], n: e.m ?? 0, ids: [sp.obj.id] }, `quanti segnalini ${k === 'charge' ? 'carica' : 'deposito'} togli?`);
       bag(source).sto22 = String(e.s);
-      return true;
-    }
-    case 'impCh22': {
-      const p = state.players[player];
-      const cs = p.library.slice(0, e.n ?? 2);
-      if (!cs.length) return true;
-      for (const o of cs) { p.library.splice(p.library.indexOf(o), 1); p.exile.push(o); }
-      log(state, `${p.name} esilia ${cs.map((o) => o.card.name).join(', ')} dalla cima del grimorio.`, player);
-      pickCards11(state, player, source, e.m === 1 ? 'impChN23' : 'impCh22', bestFirst(cs), e.m === 1 ? 'quale carta potrai giocare fino alla fine del tuo prossimo turno?' : 'quale carta potrai giocare in questo turno?', 1, 1);
       return true;
     }
     case 'ctrCast22': {
@@ -16862,14 +16500,6 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       for (const w of who) st11(state)[`noGain19:${w}`] = state.turn;
       return true;
     }
-    case 'noRegen19': {
-      if (e.s === 'all') st11(state).noRegen19 = state.turn;
-      else if (target?.kind === 'perm') {
-        const x = findPerm(state, target.id);
-        if (x) bag(x).noRegen19 = state.turn;
-      }
-      return true;
-    }
     case 'shufSelf19': {
       const owner = state.players[source.owner];
       const x = findPerm(state, source.id);
@@ -17078,15 +16708,6 @@ function counter19Ok(state: GameState, player: PlayerId, it: StackItem, filter: 
     if (!ok) return false;
   }
   return true;
-}
-
-/** Ondata 20: la magia può essere copiata da questo effetto ("Copy target instant or sorcery spell you control")? */
-function copy20Ok(it: StackItem, player: PlayerId, s: string): boolean {
-  const f = JSON.parse(s) as { sp: string; you: boolean; mv?: number };
-  if (f.you && it.controller !== player) return false;
-  if (f.mv !== undefined && cmcOf(it.source) > f.mv) return false;
-  if (!isType(it.source, 'Instant') && !isType(it.source, 'Sorcery')) return false;
-  return !f.sp || f.sp.split(' or ').some((a) => castSpec16(it.source, a));
 }
 
 /** Ondata 20: sistema le carte guardate da dig17 (prese e resto). */
@@ -17316,7 +16937,7 @@ function eachOpp23(state: GameState, player: PlayerId, src: CardObject, xs: Perm
     else if (v === 'exile') removePermanent(state, x, 'exile');
     else if (v === 'tap') x.tapped = true;
     else if (v === 'return') removePermanent(state, x, 'hand');
-    else if (v === 'goad') bag(x.obj).goad = { by: player, turn: state.turn };
+    else if (v === 'goad') goad(state, x, player);
     else if (v === 'ctl') {
       x.controller = player;
       state.attacks = state.attacks.filter((a) => a.attacker !== x.obj.id);

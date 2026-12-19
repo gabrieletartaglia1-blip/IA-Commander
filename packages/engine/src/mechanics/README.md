@@ -60,6 +60,13 @@ Moduli presenti:
   aggiunge mana alla riserva. Le abilità di mana restano in `src/mana.ts`.
 - `blink.ts` — Esiliare e far tornare (`flickerPerm`, `exileUntilEnd`) e fuori fase
   (`phaseOut`: con quello che è attaccato, ed esce dal combattimento).
+- `impulse.ts` — Pescata impulsiva: `exileToPlay` esilia carte che si possono giocare
+  in questo turno, fino alla fine del prossimo o finché restano esiliate.
+- `protection.ts` — Protezione fino a fine turno (da un colore scelto o scritto, da tutto).
+- `goad.ts` — Provocare: `goad` è l'unico modo di provocare una creatura.
+- `regenerate.ts` — Scudi di rigenerazione (`addRegenShield`) e "can't be regenerated".
+- `copies.ts` — Copiare magie (`copySpell`, `copyStackItem`) e abilità in pila, cambiare
+  bersaglio a una magia.
 
 `registry.ts` non importa nulla del motore; `text.ts` (fuori da qui) tiene numeri e parole
 comuni a tutte le frasi.
