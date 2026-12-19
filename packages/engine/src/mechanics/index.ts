@@ -16,3 +16,4 @@ import './library.ts';
 import './control.ts';
 import './sacrifice.ts';
 import './mana.ts';
+import './blink.ts';
