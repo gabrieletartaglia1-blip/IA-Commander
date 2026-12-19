@@ -409,7 +409,7 @@ export function sacrificeCandidates(state: GameState, player: PlayerId, kind: st
   return state.battlefield.filter((x) => x.controller === player && !(other && x === self) && permMatches(x.obj, k));
 }
 
-function permMatches(o: CardObject, kind: string): boolean {
+export function permMatches(o: CardObject, kind: string): boolean {
   switch (kind) {
     case 'land':
       return isLand(o);
@@ -4089,7 +4089,7 @@ function resolveSame(state: GameState, player: PlayerId, source: CardObject, e: 
 }
 
 /** Le persone a cui tocca scegliere cosa sacrificare (editti): umani con una scelta, l'IA i meno preziosi. */
-function edictFor(state: GameState, victim: PlayerId, n: number, filter: string, source: CardObject) {
+export function edictFor(state: GameState, victim: PlayerId, n: number, filter: string, source: CardObject) {
   const v = state.players[victim];
   if (v.lost) return;
   const gp = /\|gp23:(-?)(pow|tgh|mv)$/.exec(filter);
@@ -5782,12 +5782,6 @@ function resolveC9(state: GameState, player: PlayerId, source: CardObject, e: Ef
       }
       return true;
     }
-    case 'thatPlayerSacrifices': {
-      const who = item?.subjectPlayer;
-      if (who === undefined) return true;
-      edictOne(state, who, source, 'creature');
-      return true;
-    }
     case 'gainLostX': {
       const n = (item?.x ?? 0) * opponents(state, player).length;
       if (n) gainLife(state, player, n);
@@ -6112,7 +6106,7 @@ function taxEffect(state: GameState, owner: PlayerId, what?: string) {
 }
 
 /** Un giocatore sacrifica un permanente del tipo indicato (scelta sua se umano). */
-function edictOne(state: GameState, who: PlayerId, source: CardObject, kind: string) {
+export function edictOne(state: GameState, who: PlayerId, source: CardObject, kind: string) {
   const cands = state.battlefield.filter((x) => x.controller === who && permMatches(x.obj, kind));
   if (!cands.length) return;
   if (state.players[who].isHuman && cands.length > 1) {
@@ -6756,14 +6750,6 @@ function resolveC10(state: GameState, player: PlayerId, source: CardObject, e: E
     }
     case 'goreclaw':
       for (const c of creaturesOf(state, player).filter((x) => power(x) >= 4)) addTemp(c, 1, 1, ['trample']);
-      return true;
-    case 'sacSelfNow': {
-      const perm = findPerm(state, source.id);
-      if (perm) sacrifice(state, perm);
-      return true;
-    }
-    case 'sacLands':
-      edictFor(state, player, e.n ?? 1, 'land', source);
       return true;
     case 'allIsDust':
       for (const x of state.battlefield.filter((y) => colorsOf(y.obj).length > 0)) sacrifice(state, x);
@@ -7498,18 +7484,6 @@ function resolveC11(state: GameState, player: PlayerId, source: CardObject, e: E
       if (!army) return true;
       addPlusCounters(state, army, (e.n ?? 1));
       log(state, `${p.name} ammassa Orchi ${e.n ?? 1}.`, player);
-      return true;
-    }
-    case 'sacN11': {
-      const n = e.n ?? 1;
-      const cands = state.battlefield.filter((x) => x.controller === player && x.obj.id !== source.id && (e.s === 'other artifact or creature' ? isCreature(x.obj) || isType(x.obj, 'Artifact') : permMatches(x.obj, e.s!)));
-      if (cands.length < n) return true;
-      if (human && cands.length > n) {
-        pickPerms11(state, player, source, 'sacN', worstFirst(cands), `scegli ${n} permanenti da sacrificare.`, n, n, undefined, n);
-        return true;
-      }
-      for (const x of worstFirst(cands).slice(0, n)) sacrifice(state, x);
-      log(state, `${p.name} sacrifica ${n} permanenti.`, player);
       return true;
     }
     case 'etali11': {
@@ -8577,13 +8551,6 @@ function resolveOpt11(state: GameState, player: PlayerId, item: StackItem, c: Ch
         log(state, `${p.name} paga ${4 * pay4} punti vita per tenere ${pay4} carte (Sylvan Library).`, player);
       }
       if (back.length) log(state, `${p.name} rimette ${back.length} carte in cima al grimorio.`, player);
-      return;
-    }
-    case 'sacN': {
-      for (const id of pickedIds) {
-        const x = findPerm(state, id);
-        if (x) sacrifice(state, x);
-      }
       return;
     }
     case 'etali': {
@@ -12532,14 +12499,6 @@ function resolveC16(state: GameState, player: PlayerId, source: CardObject, e: E
       }
       return true;
     }
-    case 'sacYou16': {
-      const cands = state.battlefield.filter((x) => x.controller === player && castSpec16(x.obj, String(e.s)) && !(e.m === 1 && x.obj === source));
-      const n = Math.min(e.n ?? 1, cands.length);
-      if (!n) return true;
-      if (p.isHuman && cands.length > n) pickPerms11(state, player, source, 'sacYou16', cands, `quale ${e.s} sacrifichi?`, n, n);
-      else for (const x of worstFirst(cands).slice(0, n)) { noteSac24(x); sacrifice(state, x); }
-      return true;
-    }
     case 'ctrlSame16': {
       const l = LAST16;
       const ctl = l && l.kind !== 'player' ? CTL16.get(`${l.kind}:${l.id}`) ?? itPerm16(state, source, item)?.controller : itPerm16(state, source, item)?.controller;
@@ -12620,14 +12579,6 @@ function resolveOpt16(state: GameState, player: PlayerId, c: Choice & { kind: 'o
     const x = findPerm(state, pickedIds[0]);
     if (x) { log(state, `${state.players[player].name} sacrifica ${nm(state, x.obj)}.`, player); sacrifice(state, x); }
     grSac24(state, player, src, Number(src.x11?.gr24 ?? 0) + 1);
-    return;
-  }
-  if (why === 'sacYou16') {
-    for (const id of pickedIds) {
-      const x = findPerm(state, id);
-      if (x) noteSac24(x);
-      if (x) sacrifice(state, x);
-    }
     return;
   }
   resolveOpt17(state, player, c, picks, src);
@@ -12897,15 +12848,6 @@ function resolveC17(state: GameState, player: PlayerId, source: CardObject, e: E
         addTemp(x, e.n ?? 0, e.m ?? 0);
         refreshAttachments(state);
       }
-      return true;
-    }
-    case 'sacLater17': {
-      const x = e.m === 1 ? subj17(state, source, item, true) : findPerm(state, source.id);
-      if (!x) return true;
-      if (e.m) { const s = st11(state); s.end17 = [...((s.end17 ?? []) as unknown[]), { id: x.obj.id, act: e.s === 'exileEnd' ? 'exile' : 'sac', player }]; return true; }
-      const s = st11(state);
-      if (e.s === 'eoc') s.eoc17 = [...((s.eoc17 ?? []) as unknown[]), { id: x.obj.id, act: 'sac', player }];
-      else s.end17 = [...((s.end17 ?? []) as unknown[]), { id: x.obj.id, act: e.s === 'exileEnd' ? 'exile' : 'sac', player: state.active }];
       return true;
     }
     case 'switch17': {
@@ -13712,7 +13654,7 @@ export function maxSacX24(state: GameState, player: PlayerId, perm: Permanent, a
   return c ? costPerms17(state, player, perm, ab, c).length : 0;
 }
 /** Ondata 24: ricorda la creatura sacrificata ("that creature's power"). */
-function noteSac24(x: Permanent) { LAST_SAC10 = isCreature(x.obj) ? power(x) : 0; LAST_SAC17 = { p: LAST_SAC10, t: isCreature(x.obj) ? toughness(x) : 0, m: cmcOf(x.obj) }; }
+export function noteSac24(x: Permanent) { LAST_SAC10 = isCreature(x.obj) ? power(x) : 0; LAST_SAC17 = { p: LAST_SAC10, t: isCreature(x.obj) ? toughness(x) : 0, m: cmcOf(x.obj) }; }
 
 /** Ondata 17: inneschi con un'altra creatura come soggetto (blocchi, danno a una creatura). */
 function pairTrig17(state: GameState, perm: Permanent, event: TriggerEvent, other: Permanent) {
@@ -16197,12 +16139,6 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       const cols = ['W', 'U', 'B', 'R', 'G'] as Color[];
       const freq = cols.map((c) => state.battlefield.filter((y) => y.controller !== player && colorsOf(y.obj).includes(c)).length);
       askOpt10(state, player, source, { why: 'protAll21', options: ['Bianco', 'Blu', 'Nero', 'Rosso', 'Verde'], min: 1, max: 1, ai: [freq.indexOf(Math.max(...freq))], ids: xs.map((x) => x.obj.id) }, 'protezione da quale colore?');
-      return true;
-    }
-    case 'noCtrSac21': {
-      const x = findPerm(state, source.id);
-      const k = String(e.s);
-      if (x && (x.named?.[k] ?? (k === 'charge' ? x.obj.charge ?? 0 : 0)) <= 0) sacrifice(state, x);
       return true;
     }
     case 'mayPayX21': {

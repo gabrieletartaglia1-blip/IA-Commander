@@ -53,6 +53,8 @@ Moduli presenti:
   stesso nome, rimettere un permanente in cima (`putOnTop`).
 - `control.ts` — Controllo: `takeControl` (per sempre), "fino a fine turno" tramite
   `threaten21` in game.ts, dare e restituire il controllo.
+- `sacrifice.ts` — Sacrificare i propri permanenti come effetto, editti e sacrifici rimandati
+  (fine combattimento, fine turno). Il sacrificio passa sempre da `sacrifice` in game.ts.
 
 `registry.ts` non importa nulla del motore; `text.ts` (fuori da qui) tiene numeri e parole
 comuni a tutte le frasi.

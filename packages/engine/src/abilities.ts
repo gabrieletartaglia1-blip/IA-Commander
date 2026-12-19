@@ -3430,7 +3430,6 @@ function parseEffect9(s: string): Effect[] | undefined {
   if ((m = /^(Each opponent|Target opponent|Target player|Each player) sacrifices an? (creature|creature or planeswalker|artifact|nonland permanent) (?:they control )?with the (greatest|least) (power|mana value|toughness) among (?:creatures|creatures and planeswalkers|artifacts|nonland permanents) they control$/.exec(s))) {
     return [{ kind: 'edict', who: m[1] === 'Each player' ? 'each' : m[1] === 'Each opponent' ? 'eachOpponent' : 'target', n: 1, filter: `${m[2]}|gp23:${m[3] === 'least' ? '-' : ''}${m[4] === 'power' ? 'pow' : m[4] === 'toughness' ? 'tgh' : 'mv'}` }];
   }
-  if (/^That player sacrifices a creature of their choice$/.test(s)) return [C9('thatPlayerSacrifices')];
   if ((m = /^Each player sacrifices a (nontoken creature|creature or planeswalker) of their choice$/.exec(s))) return [{ kind: 'edict', who: 'each', n: 1, filter: m[1] === 'nontoken creature' ? 'nontoken creature' : 'creature' }];
   if ((m = /^Each opponent loses X life\. You gain life equal to the life lost this way$/.exec(s))) return [{ kind: 'eachOpponentLoses', n: X_N }, C9('gainLostX')];
   if (/^Look at target player's hand$/.test(s)) return [C9('lookHand', { target: 'player' })];
@@ -3877,7 +3876,6 @@ function parseEffect10(s: string): Effect[] | undefined {
   if (/^(?:You may choose new targets for target spell or ability|Change the target of target spell or ability with a single target)$/.test(s)) return [C9('retarget', { target: 'spell' })];
   if (/^Change the target of target spell with a single target$/.test(s)) return [C9('retarget', { target: 'spell', n: 2 })];
   if (/^Change the target of target spell with a single target\. You lose life equal to that spell's mana value$/.test(s)) return [C9('retarget', { target: 'spell', n: 1 })];
-  if ((m = new RegExp(`^Sacrifice ${NUMW} lands$`).exec(s))) return [C9('sacLands', { n: num(m[1]) })];
   if (/^Each player sacrifices all permanents they control that are one or more colors$/.test(s)) return [C9('allIsDust')];
   if (/^Target opponent sacrifices a creature or planeswalker of their choice, discards a card, and loses 3 life\. You draw a card and gain 3 life$/.test(s)) return [C9('archon', { target: 'opponent' })];
   if ((m = /^You may draw (two|three) cards\. If you do, discard (a card|two cards)$/.exec(s))) return [C9('may', { inner: [{ kind: 'draw', n: num(m[1]) }, ...(parseEffects(`Discard ${m[2]}.`) ?? [])] })];
@@ -6461,8 +6459,6 @@ export function parseEffect17(s: string): Effect[] | undefined {
   if ((m = /^That creature gets ([+-]\d+)\/([+-]\d+) until end of turn$/.exec(s))) return [C9('subj17', { s: 'pump', n: Number(m[1]), m: Number(m[2]) })];
   if ((m = /^Return (that creature|that permanent|that artifact|that enchantment|that land|that token|it) to its owner's hand$/.exec(s))) return [C9('subj17', { s: 'bounce', m: m[1] === 'it' ? 1 : 0 })];
   if ((m = /^(Destroy|Exile|Tap|Untap) (that artifact|that enchantment|that land|that token|that planeswalker)$/.exec(s))) return [C9('subj17', { s: m[1].toLowerCase(), m: 0 })];
-  if ((m = /^Sacrifice (?:it|~)( at end of combat| at the beginning of the next end step)$/.exec(s))) return [C9('sacLater17', { s: m[1].includes('combat') ? 'eoc' : 'end' })];
-  if ((m = /^Exile (?:it|~) at the beginning of the next end step$/.exec(s))) return [C9('sacLater17', { s: 'exileEnd' })];
   if ((m = /^(Sacrifice|Exile) (it|~|that creature|that token|the token) at the beginning of your next end step$/.exec(s))) return [C9('sacLater17', { s: m[1] === 'Exile' ? 'exileEnd' : 'end', m: m[2] === '~' ? 2 : 1 })];
   // "… for each …": lo stesso effetto moltiplicato.
   if ((m = /^(.+) for each (.+)$/.exec(s))) {
@@ -7593,7 +7589,6 @@ function parse19b(s: string): Effect[] | undefined {
   if (/^Move a \+1\/\+1 counter from ~ onto (?:another )?target creature$/.test(s)) return [C9('moveCtr21', { target: /another/.test(s) ? 'another creature' as PermanentFilter : 'creature' })];
   if (/^Vehicles you control become artifact creatures until end of turn$/.test(s)) return [C9('vehAll21')];
   if ((m = /^(?:Put|Return) target (creature|artifact or creature|permanent|artifact) card from an opponent's graveyard (?:onto|to) the battlefield under your control$/.exec(s))) return [C9('reanOpp21', { s: m[1] })];
-  if (/^At the beginning of the next end step, sacrifice (?:it|that creature|that token)$/.test(s)) return [C9('sacLater17', { s: 'end' })];
   // Ondata 22: morso generico "Target X deals damage equal to its power to [another] target Y".
   if ((m = /^Target ((?:[A-Z][a-z]+ )?creature(?: you control| an opponent controls)?) deals damage equal to its power to (another |other )?target (.+)$/.exec(s)) && !/^creature you control$/.test(m[1])) {
     const f1 = filterFrom(m[1]);
@@ -8096,7 +8091,6 @@ function parse19b(s: string): Effect[] | undefined {
     const inner = parseEffects(`${m[1][0].toUpperCase()}${m[1].slice(1)}${/\.$/.test(m[1]) ? '' : '.'}`);
     if (inner?.length && usesX(inner)) return [C9('mayPayX21'), ...inner];
   }
-  if ((m = /^If there are no ([a-z]+) counters on ~, sacrifice (?:it|~)$/.exec(s))) return [C9('noCtrSac21', { s: m[1] })];
   { const sa = /^Sacrifice all (.+? you control)$/.exec(s); const sp = sa ? single16(sa[1]) : undefined; if (sp && !/\b(?:target|that|those)\b/.test(sa![1])) return [C9('massDo18', { s: JSON.stringify({ v: 'sac23', spec: sp }) })]; }
   { const rn = /^Return all cards named ~ from your graveyard to the battlefield$/.exec(s); if (rn) return [C9('retNamed23')]; }
   if (/^Destroy target Aura attached to a creature$/.test(s)) return [{ kind: 'destroy', target: 'Aura' as PermanentFilter, controllerGainsLifeEqualPower: false }];
