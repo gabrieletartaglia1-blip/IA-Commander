@@ -60,6 +60,8 @@ Moduli presenti:
   aggiunge mana alla riserva. Le abilità di mana restano in `src/mana.ts`.
 - `blink.ts` — Esiliare e far tornare (`flickerPerm`, `exileUntilEnd`) e fuori fase
   (`phaseOut`: con quello che è attaccato, ed esce dal combattimento).
+- `impulse.ts` — Pescata impulsiva: `exileToPlay` esilia carte che si possono giocare
+  in questo turno, fino alla fine del prossimo o finché restano esiliate.
 
 `registry.ts` non importa nulla del motore; `text.ts` (fuori da qui) tiene numeri e parole
 comuni a tutte le frasi.

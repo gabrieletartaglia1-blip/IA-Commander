@@ -3888,8 +3888,6 @@ function parseEffect10(s: string): Effect[] | undefined {
     const cx = m[3] ? cnt19(m[3].replace(/^, where X is /, '')) : undefined;
     if (!m[3] || cx) return [{ ...C9('freeFromHand', { n: m[2] === 'X' ? X_N : m[2] ? Number(m[2]) : 99, ...(m[1] && { s: m[1] }) }), ...(cx && { x20: `c19:${JSON.stringify(cx)}` }) } as Effect];
   }
-  if ((m = new RegExp(`^Exile the top (?:${NUMW} )?cards? of your library\\. (?:You may play (?:them|that card|those cards|it) this turn|Until end of turn, you may play (?:them|that card|those cards|it))$`).exec(s))) return [C9('impulse', { n: m[1] ? num(m[1]) : 1 })];
-  if (/^(?:Create a Treasure token and )?exile the top card of that player's library\. Until end of turn, you may cast that card$/i.test(s)) return [...(/^Create/.test(s) ? [{ kind: 'treasure', n: 1 } as Effect] : []), C9('impulseThat')];
   if (/^Exile the top card of your library$/.test(s)) return [C9('exileTopSelf')];
   if (/^The owner of target permanent shuffles it into their library, then reveals the top card of their library\. If it's a permanent card, they put it onto the battlefield$/.test(s)) return [C9('chaosWarp', { target: 'permanent' })];
   if (/^Search your library for a basic land card, put it onto the battlefield tapped, then shuffle\. Then if you control four or more lands, untap that land$/.test(s)) return [C9('fabledPassage')];
@@ -6397,7 +6395,6 @@ export function parseEffect17(s: string): Effect[] | undefined {
     if (g && kws && !/X/.test(m[2] + m[3])) return [C9('groupPump17', { s: g, n: Number(m[2]), m: Number(m[3]), ...(kws.length && { inner: kws as never }), ...(tp17 && { target: 'player' }) })];
   }
   if ((m = new RegExp(`^Target player gains ${NUM_RE} life$`).exec(s)) && m[1] !== 'X') return [C9('gainTarget17', { n: num(m[1]), target: 'player' })];
-  if ((m = new RegExp(`^Exile the top (?:${NUM_RE} )?cards? of your library\\. (?:Until the end of your next turn, you may play (?:that card|those cards|them|it|the exiled cards|cards exiled this way)|You may play (?:that card|those cards|them|it) until the end of your next turn)$`).exec(s))) return [C9('impulseNext17', { n: m[1] ? num(m[1]) : 1 })];
   if (/^Draw that many cards$/.test(s)) return [C9('amt17', { s: 'draw' })];
   if (/^You gain that much life$/.test(s)) return [C9('amt17', { s: 'gain' })];
   if (/^Put that many \+1\/\+1 counters on ~$/.test(s)) return [C9('amt17', { s: 'ctr' })];
@@ -7739,7 +7736,6 @@ function parse19b(s: string): Effect[] | undefined {
   if (/ each opponent controls$/.test(s) && / each [a-z]+ each opponent controls$/.test(s)) { const r = parseEffectSentence(s.replace(/ each opponent controls$/, ' an opponent controls')); if (r) return r; }
   { const ru = /^Return up to (one|two|three|four|five|X) (?!target)(.+? cards? from your graveyard to your hand)$/.exec(s); if (ru) { const r = parseEffectSentence(`Return up to ${ru[1]} target ${ru[2]}`); if (r) return r; } }
   if (/^As long as ~ remains on the battlefield, (?:that creature|it) is (?:also )?goaded$/.test(s)) return [C9('goadS22', { m: 0, n: 1 })];
-  if (/^Exile the top card of your library\. You may play (?:that card|it) for as long as it remains exiled$/.test(s)) return [C9('impEver23', { n: 1 })];
   if (/^Put them into their owner's graveyard, then ~ deals that much damage to each opponent$/.test(s)) return [C9('valakut23')];
   { const ld = /^~ deals damage to each of those creatures equal to the number of attacking creatures$/.test(s); if (ld) return parseEffectSentence('~ deals damage to each attacking creature equal to the number of attacking creatures'); }
   { const el = /^[Tt]hat attacking player creates a tapped (\d+)\/(\d+) (white|blue|black|red|green) ((?:[A-Z][a-z]+ )+)creature token named ([A-Z][\w',]*(?: [A-Z][\w',]*)*) that's attacking that opponent$/.exec(s);
@@ -8014,7 +8010,6 @@ function parse19b(s: string): Effect[] | undefined {
   if ((m = /^[Ii]f that player has (one|two|three|four) or fewer cards in hand, ~ deals (\d+) damage to (?:that player|them)$/.exec(s))) return [C9('handLe22', { n: NUM[m[1]], m: Number(m[2]) })];
   if ((m = /^~ deals X damage to that player, where X is (\d+) minus the number of cards in their hand$/.exec(s))) return [C9('handDiff22', { n: Number(m[1]) })];
   if ((m = /^Search your library for any number of ([A-Z][a-z]+) cards, reveal them, then shuffle and put those cards on top in any order$/.exec(s))) return [C9('stackTop22', { s: m[1] })];
-  if ((m = /^Look at the top (three|four|five|six|seven|eight) cards of your library\. You may cast a spell from among them without paying its mana cost\. Put the rest on the bottom of your library in a random order$/.exec(s))) return [C9('digCast22', { n: NUM[m[1]] })];
   if (s === 'Target player discards their hand') return [C9('discHand22', { target: 'player' as never })];
   if ((m = /^(you may )?[Pp]ut (?:it|~) on (top|the bottom) of its owner's library$/.exec(s))) return [C9('selfTuck22', { m: m[2] === 'top' ? 1 : 0, ...(m[1] && { n: 1 }) })];
   // "Target creature gets +1/+1 [and has trample] for as long as ~ remains tapped".
@@ -8022,9 +8017,6 @@ function parse19b(s: string): Effect[] | undefined {
     const f = m[1] === 'creature' ? 'creature' : filterSpec(m[1]) ? m[1] : undefined;
     if (f) return [C9('tapPump22', { target: f as PermanentFilter, s: JSON.stringify({ p: Number(m[2] ?? 0), t: Number(m[3] ?? 0), kw: m[4] ?? '' }) })];
   }
-  if ((m = /^Exile the top (two|three|four|five) cards of your library(?:\. Choose one(?: of them)?|, then choose one of them)\. (?:You may play that card this turn|Until end of turn, you may play that card)$/.exec(s))) return [C9('impCh22', { n: NUM[m[1]] })];
-  if ((m = /^Exile the top (two|three|four|five) cards of your library(?:\. Choose one(?: of them)?|, then choose one of them)\. (?:You may play that card until the end of your next turn|Until the end of your next turn, you may play that card)$/.exec(s))) return [C9('impCh22', { n: NUM[m[1]], m: 1 })];
-  if ((m = new RegExp(`^Exile the top (?:${NUM_RE} )?cards? of your library\\. You may play (?:those cards|them|that card|it) until end of turn$`).exec(s))) return [C9('impulse', { n: m[1] ? num(m[1]) : 1 })];
   if ((m = /^(Untap (?:up to two|one or two|two) target creatures)\. They each get ([+-]\d+)\/([+-]\d+) until end of turn$/.exec(s))) {
     return [C9('multiT18', { s: JSON.stringify({ v: 'pump', n: 2, f: 'creature', upTo: !/^Untap two/.test(m[1]), p: Number(m[2]), t: Number(m[3]), un21: 1 }) })];
   }
@@ -8128,9 +8120,8 @@ function parse19b(s: string): Effect[] | undefined {
     const nx = m[2] === 'until the end of your next turn' || m[3] === 'the end of your next turn';
     if (c) return [{ ...C9(nx ? 'impulseNext17' : 'impulse', { n: X_N }), x20: `c19:${JSON.stringify(c)}` } as unknown as Effect];
   }
-  if ((m = new RegExp(`^(?:Exile the top (?:${NUM_RE} )?cards? of target (opponent|player)'s library|Target (opponent|player) exiles the top (?:${NUM_RE} )?cards? of their library)\\. You may play (?:those cards|that card|them|it|the exiled cards?) (this turn|until the end of your next turn)$`).exec(s))) {
-    const n0 = m[1] ?? m[4];
-    return [C9('impOpp21', { target: (m[2] ?? m[3]) as 'opponent' | 'player', n: n0 ? num(n0) : 1, m: m[5] === 'this turn' ? 0 : 1 })];
+  if ((m = new RegExp(`^Target (opponent|player) exiles the top (?:${NUM_RE} )?cards? of their library\\. You may play (?:those cards|that card|them|it|the exiled cards?) (this turn|until the end of your next turn)$`).exec(s))) {
+    return [C9('impOpp21', { target: m[1] as 'opponent' | 'player', n: m[2] ? num(m[2]) : 1, m: m[3] === 'this turn' ? 0 : 1 })];
   }
   if ((m = new RegExp(`^Exile the top (?:${NUM_RE} )?cards? of your library\\. You may play (?:cards exiled this way|the exiled cards?) (this turn|until the end of your next turn)$`).exec(s))) return [C9(m[2] === 'this turn' ? 'impulse' : 'impulseNext17', { n: m[1] ? num(m[1]) : 1 })];
   // Ondata 21: più bersagli che non possono bloccare / furto di gruppo / "Choose ... target creatures. Put a counter on each of them".

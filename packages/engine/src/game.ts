@@ -6,6 +6,7 @@ import { setLandType21, setManaGate20, setNoAct21, abilityProduces, costValue, a
 import { Rng } from './rng.ts';
 import { effectDef } from './mechanics/registry.ts';
 import { exileUntilEnd, phaseOut } from './mechanics/blink.ts';
+import { exileToPlay } from './mechanics/impulse.ts';
 import { addCounters, addPlusCounters, proliferate } from './mechanics/counters.ts';
 import { gainLife, loseLife } from './mechanics/life.ts';
 import { untapWhere } from './mechanics/tapping.ts';
@@ -610,7 +611,7 @@ function spellMatches(o: CardObject, kind: string): boolean {
  * Lancia una carta senza pagarne il costo (Cascata, Ripresa). I permanenti vanno in pila come magie;
  * istantanei e stregonerie come un'abilità che sceglie i bersagli quando si risolve. False se non si può.
  */
-function castFreeAsAbility(state: GameState, player: PlayerId, o: CardObject, why: string): boolean {
+export function castFreeAsAbility(state: GameState, player: PlayerId, o: CardObject, why: string): boolean {
   const s = scriptFor(o.card);
   const isSp = isType(o, 'Instant') || isType(o, 'Sorcery');
   if (!isSp && (isType(o, 'Aura') || isLand(o))) return false;
@@ -6488,10 +6489,6 @@ function resolveC10(state: GameState, player: PlayerId, source: CardObject, e: E
       }
       return true;
     }
-    case 'impulse': {
-      impulse10(state, player, p.library.slice(0, e.n ?? 1));
-      return true;
-    }
     case 'nobleH23': {
       for (const q of alivePlayers(state)) {
         const mine = state.battlefield.filter((y) => y.controller === q.id && isCreature(y.obj));
@@ -6504,26 +6501,12 @@ function resolveC10(state: GameState, player: PlayerId, source: CardObject, e: E
       }
       return true;
     }
-    case 'impEver23': {
-      impulse10(state, player, p.library.slice(0, e.n ?? 1), false, false, source.id);
-      return true;
-    }
     case 'valakut23': {
       const ids = new Set((state.impulse10 ?? []).filter((x) => x.src23 === source.id).map((x) => x.obj));
       let n = 0;
       for (const q of state.players) for (const o of q.exile.filter((x) => ids.has(x.id))) { q.exile.splice(q.exile.indexOf(o), 1); q.graveyard.push(o); n++; }
       state.impulse10 = (state.impulse10 ?? []).filter((x) => x.src23 !== source.id);
       if (n) for (const q of opponents(state, player)) if (!q.lost) dealDamage(state, source, { kind: 'player', id: q.id }, n);
-      return true;
-    }
-    case 'impulseNext17': {
-      impulse10(state, player, p.library.slice(0, e.n ?? 1), false, true);
-      return true;
-    }
-    case 'impulseThat': {
-      const who = item?.subjectPlayer;
-      if (who === undefined) return true;
-      impulse10(state, player, state.players[who].library.slice(0, 1));
       return true;
     }
     case 'exileTopSelf': {
@@ -6861,18 +6844,8 @@ function freeCast10(state: GameState, obj: CardObject): boolean {
 }
 
 /** Esilia `cards` e li rende giocabili da `player` fino a fine turno. */
-function impulse10(state: GameState, player: PlayerId, cards: CardObject[], free = false, next17 = false, src23?: number) {
-  for (const o of cards) {
-    const owner = state.players[o.owner];
-    for (const z of [owner.library, owner.hand, owner.graveyard]) if (z.includes(o)) z.splice(z.indexOf(o), 1);
-    if (!owner.exile.includes(o)) owner.exile.push(o);
-    (state.impulse10 ??= []).push({ player, obj: o.id, turn: state.turn, ...(free && { free }), ...(next17 && { next17: true }), ...(src23 !== undefined && { src23 }) });
-  }
-  if (cards.length) log(state, `${state.players[player].name} esilia ${cards.map((o) => o.card.name).join(', ')}: può giocarle ${src23 !== undefined ? 'finché restano in esilio' : next17 ? 'fino alla fine del suo prossimo turno' : 'in questo turno'}.`, player);
-}
-
 /** Ondata 22: l'ultima carta macinata o esiliata dalla cima ("You may play that card this turn"). */
-let LASTZ22: number | undefined;
+export let LASTZ22: number | undefined;
 /** Ondata 22: carte esiliate dal campo durante la risoluzione corrente ("those cards"). */
 let EXW22: number[] = [];
 
@@ -7803,7 +7776,7 @@ function resolveC11(state: GameState, player: PlayerId, source: CardObject, e: E
     case 'urzaPlay11': {
       rng(state).shuffle(p.library);
       const o = p.library[0];
-      if (o) impulse10(state, player, [o], true);
+      if (o) exileToPlay(state, player, [o], { free: true });
       return true;
     }
     case 'highTide11':
@@ -8663,7 +8636,7 @@ function resolveOpt11(state: GameState, player: PlayerId, item: StackItem, c: Ch
       }
       const rest = all.filter((x) => x !== o);
       if (rest.length < 2) {
-        for (const x of rest) impulse10(state, player, [x]);
+        for (const x of rest) exileToPlay(state, player, [x]);
         return;
       }
       pickCards11(state, player, src, 'expressive2', rest, 'quale carta va in fondo al grimorio? (L\'altra resta esiliata e puoi giocarla in questo turno)', 1, 1, [rest[0].card.cmc > rest[1].card.cmc ? 0 : 1]);
@@ -8676,7 +8649,7 @@ function resolveOpt11(state: GameState, player: PlayerId, item: StackItem, c: Ch
         p.exile.splice(p.exile.indexOf(bottom), 1);
         p.library.push(bottom);
       }
-      impulse10(state, player, all.filter((x) => x !== bottom));
+      exileToPlay(state, player, all.filter((x) => x !== bottom));
       return;
     }
     case 'swine': {
@@ -8826,7 +8799,7 @@ function resolveOpt11(state: GameState, player: PlayerId, item: StackItem, c: Ch
     }
     case 'dauthiPlay': {
       const o = state.players.flatMap((q) => q.exile).find((c) => c.id === pickedIds[0]);
-      if (o) impulse10(state, player, [o], true);
+      if (o) exileToPlay(state, player, [o], { free: true });
       return;
     }
     case 'ancient': {
@@ -14487,7 +14460,7 @@ function enterRoom18(state: GameState, pid: PlayerId, src: CardObject, d: number
     case '1:0': gainLife(state, pid, 1); break;
     case '1:3': if (cr.length) pickPerms11(state, pid, src, 'twisted18', [...cr].sort((a, c) => Number(a.controller === pid) - Number(c.controller === pid) || power(c) - power(a)), 'quale creatura non può attaccare fino al tuo prossimo turno?', 1, 1); break;
     case '1:4': fx([{ kind: 'scry', n: 2 }]); break;
-    case '1:5': impulse10(state, pid, p.library.slice(0, 2)); break;
+    case '1:5': exileToPlay(state, pid, p.library.slice(0, 2)); break;
     case '1:6':
       makeToken(state, pid, 'Scheletro', 1, 1, ['B']);
       makeToken(state, pid, 'Scheletro', 1, 1, ['B']);
@@ -14838,27 +14811,6 @@ function resolveOpt19(state: GameState, player: PlayerId, c: Choice & { kind: 'o
     for (const o of same) if (!castFreeAsAbility(state, player, o, 'Increspatura')) p.library.push(o);
     return true;
   }
-  if (c.why === 'digCast22' && src) {
-    const q = state.players[player];
-    const all = String(bag(src).dc22 ?? '').split(',').filter(Boolean).map(Number);
-    const pick = picks.length ? ids[picks[0]] : undefined;
-    const rest: CardObject[] = [];
-    for (const id of all) {
-      const o = q.exile.find((x) => x.id === id);
-      if (!o) continue;
-      if (id === pick) continue;
-      q.exile.splice(q.exile.indexOf(o), 1);
-      rest.push(o);
-    }
-    const chosen = pick !== undefined ? q.exile.find((x) => x.id === pick) : undefined;
-    if (chosen) {
-      q.exile.splice(q.exile.indexOf(chosen), 1);
-      if (!castFreeAsAbility(state, player, chosen, src.card.name)) rest.push(chosen);
-    }
-    rng(state).shuffle(rest);
-    q.library.push(...rest);
-    return true;
-  }
   if (c.why === 'stackTop22') {
     const q = state.players[player];
     const chosen = picks.map((i) => q.library.find((x) => x.id === ids[i])).filter((o): o is CardObject => !!o);
@@ -14934,11 +14886,6 @@ function resolveOpt19(state: GameState, player: PlayerId, c: Choice & { kind: 'o
     const p = state.players[player];
     for (let i = 0; i < (c.n ?? 0); i++) p.manaPool.push((i < a ? cols[0] : cols[1]) as ManaSymbol);
     log(state, `${p.name} aggiunge ${a} {${cols[0]}} e ${(c.n ?? 0) - a} {${cols[1]}}.`, player);
-    return true;
-  }
-  if (c.why === 'impCh22' || c.why === 'impChN23') {
-    const o = state.players[player].exile.find((x) => x.id === ids[picks[0] ?? 0]);
-    if (o) impulse10(state, player, [o], false, c.why === 'impChN23');
     return true;
   }
   if (c.why === 'protC22') {
@@ -15866,12 +15813,6 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       log(state, `${state.players[player].name} lancia una moneta e ${COIN21 ? 'vince' : 'perde'} il lancio.`, player);
       return true;
     }
-    case 'impOpp21': {
-      const pid = target?.kind === 'player' ? target.id : undefined;
-      if (pid === undefined) return true;
-      impulse10(state, player, state.players[pid].library.slice(0, e.n ?? 1), false, e.m === 1);
-      return true;
-    }
     case 'protAll21': {
       const sp = filterSpec(String(e.s));
       const xs = state.battlefield.filter((x) => specMatches(x, sp, player, source));
@@ -15927,18 +15868,6 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       COIN21 = o && castSpec16(o, String(e.s)) ? 1 : 0;
       REVMV23 = o ? cmcOf(o) : 0;
       log(state, `${state.players[player].name} rivela ${o?.card.name ?? 'niente'} dalla cima del grimorio.`, player);
-      return true;
-    }
-    case 'digCast22': {
-      const q = state.players[player];
-      const top = q.library.slice(0, e.n ?? 4);
-      if (!top.length) return true;
-      for (const o of top) q.library.splice(q.library.indexOf(o), 1);
-      q.exile.push(...top);
-      bag(source).dc22 = top.map((o) => o.id).join(',');
-      log(state, `${q.name} guarda ${top.map((o) => o.card.name).join(', ')}.`, player);
-      const cs = bestFirst(top.filter((o) => !isLand(o)));
-      pickCards11(state, player, source, 'digCast22', cs, 'quale magia lanci senza pagarne il costo? (nessuna = tutte in fondo)', 0, 1);
       return true;
     }
     case 'stackTop22': {
@@ -16011,12 +15940,6 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       const opts = ['Bianco', 'Blu', 'Nero', 'Rosso', 'Verde', ...(extra === 'C' ? ['Incolore'] : extra === 'A' ? ['Artefatti'] : [])];
       const who = e.n === 1 ? x.controller : player;
       askOpt10(state, who, source, { why: 'protC22', options: opts, min: 1, max: 1, ai: [freq.indexOf(Math.max(...freq))], ids: [x.obj.id] }, `protezione da cosa per ${nm(state, x.obj)}?`);
-      return true;
-    }
-    case 'playThat22': {
-      const id = LASTZ22;
-      const o = id === undefined ? undefined : state.players.flatMap((q) => [...q.exile, ...q.graveyard]).find((y) => y.id === id);
-      if (o) impulse10(state, player, [o]);
       return true;
     }
     case 'discUnl22': {
@@ -16373,15 +16296,6 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       if (!sp) return true;
       askOpt10(state, player, source, { why: 'stoMix22', options: [...Array(n + 1).keys()].map((i) => `${i}`), min: 1, max: 1, ai: [n], n: e.m ?? 0, ids: [sp.obj.id] }, `quanti segnalini ${k === 'charge' ? 'carica' : 'deposito'} togli?`);
       bag(source).sto22 = String(e.s);
-      return true;
-    }
-    case 'impCh22': {
-      const p = state.players[player];
-      const cs = p.library.slice(0, e.n ?? 2);
-      if (!cs.length) return true;
-      for (const o of cs) { p.library.splice(p.library.indexOf(o), 1); p.exile.push(o); }
-      log(state, `${p.name} esilia ${cs.map((o) => o.card.name).join(', ')} dalla cima del grimorio.`, player);
-      pickCards11(state, player, source, e.m === 1 ? 'impChN23' : 'impCh22', bestFirst(cs), e.m === 1 ? 'quale carta potrai giocare fino alla fine del tuo prossimo turno?' : 'quale carta potrai giocare in questo turno?', 1, 1);
       return true;
     }
     case 'ctrCast22': {
