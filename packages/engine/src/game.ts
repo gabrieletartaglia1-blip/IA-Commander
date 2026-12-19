@@ -5,6 +5,7 @@ import { KWLINE20, X_N, SUF20, CUSTOM_TARGETS, NAMED_TOKENS16, parseEffects, eff
 import { setLandType21, setManaGate20, setNoAct21, abilityProduces, costValue, availableMana, canTapForMana, manaAbilitiesOf, parseCost, planPayment, spendOk10, type ManaCost, type PaymentPlan } from './mana.ts';
 import { Rng } from './rng.ts';
 import { effectDef } from './mechanics/registry.ts';
+import { cardTokens, createArtifactToken, createTreasure, makeToken, tokenCard, tokenCopy } from './mechanics/tokens.ts';
 import type { Action, Attack, Bag11, Block, CardObject, Choice, GameState, Permanent, PlayerId, PlayerState, StackItem, TargetRef } from './types.ts';
 
 export const STARTING_LIFE = 40;
@@ -127,10 +128,10 @@ export function log(state: GameState, text: string, player?: PlayerId) {
   if (state.log.length > 400) state.log.splice(0, state.log.length - 400);
 }
 
-function rng(state: GameState): Rng {
+export function rng(state: GameState): Rng {
   return new Rng(state.rngState);
 }
-function saveRng(state: GameState, r: Rng) {
+export function saveRng(state: GameState, r: Rng) {
   state.rngState = r.state;
 }
 
@@ -597,48 +598,6 @@ function spellMatches(o: CardObject, kind: string): boolean {
     default:
       return true;
   }
-}
-
-/** Crea una pedina creatura. */
-/** Raddoppi delle pedine (Elspeth, Storm Slayer…). */
-function tokenMultiplier(state: GameState, player: PlayerId): number {
-  return 2 ** state.battlefield.filter((x) => x.controller === player && !x.obj.token && scriptFor(x.obj.card).statics.doubleTokens).length * w9Perms(state, player, (f) => f.creatureTokenMult).reduce((m, w) => m * W9OF(w)!.creatureTokenMult!, 1);
-}
-
-const TOKEN_CARDS = new Map<string, Card>();
-/** Una carta-pedina per testo (così l'analisi del testo resta in cache). */
-function tokenCard(c: Card): Card {
-  const hit = TOKEN_CARDS.get(c.id);
-  if (hit) return hit;
-  TOKEN_CARDS.set(c.id, c);
-  return c;
-}
-
-function makeToken(state: GameState, player: PlayerId, name: string, pw: number, tg: number, colors: Color[], keywords: Keyword[], text?: string): Permanent {
-  const card: Card = {
-    id: `token-${name}`,
-    name: `${name} (pedina)`,
-    manaCost: '',
-    cmc: 0,
-    typeLine: `Token Creature — ${name}`,
-    oracleText: '',
-    colors,
-    colorIdentity: colors,
-    keywords: [],
-    layout: 'token',
-    legality: 'legal',
-    firstReleased: '',
-    power: String(pw),
-    toughness: String(tg),
-  };
-  if (text) {
-    // Pedina con abilità: una carta vera (le abilità si leggono dal testo).
-    card.oracleText = [keywords.join(', '), text].filter(Boolean).join('\n');
-    card.id = `token-${name}-${text}`;
-    return enterBattlefield(state, { id: state.nextId++, card: tokenCard(card), owner: player, isCommander: false, isToken: true }, player);
-  }
-  const obj: CardObject = { id: state.nextId++, card, owner: player, isCommander: false, token: { power: pw, toughness: tg, colors, keywords } };
-  return enterBattlefield(state, obj, player);
 }
 
 /**
@@ -2414,11 +2373,12 @@ export function perform(state: GameState, player: PlayerId, action: Action): voi
       if (scriptFor(obj.card).graveReturn!.encore12) {
         p.exile.push(obj);
         for (const q of opponents(state, player)) {
-          const t = tokenCopy(state, player, obj);
-          addTemp(t, 0, 0, ['haste']);
-          bag(t).goad = { by: -1, turn: state.turn };
-          bag(t).encoreTo = q.id;
-          (st11(state).sacAtEnd ??= []).push(t.obj.id);
+          for (const t of tokenCopy(state, player, obj)) {
+            addTemp(t, 0, 0, ['haste']);
+            bag(t).goad = { by: -1, turn: state.turn };
+            bag(t).encoreTo = q.id;
+            (st11(state).sacAtEnd ??= []).push(t.obj.id);
+          }
         }
         log(state, `${p.name} usa Bis su ${obj.card.name}: una copia per ogni avversario.`, player);
         return;
@@ -2671,7 +2631,7 @@ function entersTapped(state: GameState, obj: CardObject, controller: PlayerId, p
   }
 }
 
-function enterBattlefield(state: GameState, obj: CardObject, controller: PlayerId, payLife?: boolean): Permanent {
+export function enterBattlefield(state: GameState, obj: CardObject, controller: PlayerId, payLife?: boolean): Permanent {
   const s = scriptFor(obj.card);
   void s;
   const perm: Permanent = { obj, controller, tapped: entersTapped(state, obj, controller, payLife), enteredTurn: state.turn, damage: 0, deathtouched: false };
@@ -2802,13 +2762,13 @@ function enterBattlefield(state: GameState, obj: CardObject, controller: PlayerI
     if (state.dayNight === 'night' && !obj.front) flipObj(obj);
   }
   if (!obj.token && s.livingWeapon) {
-    const germ = makeToken(state, controller, 'Germe', 0, 0, ['B'], []);
-    perm.attachedTo = germ.obj.id;
+    const [germ] = makeToken(state, controller, 'Germe', 0, 0, ['B'], []);
+    if (germ) perm.attachedTo = germ.obj.id;
     refreshAttachments(state);
   }
   if (!obj.token && s.jobSelect) {
-    const hero = makeToken(state, controller, 'Eroe', 1, 1, [], []);
-    perm.attachedTo = hero.obj.id;
+    const [hero] = makeToken(state, controller, 'Eroe', 1, 1, [], []);
+    if (hero) perm.attachedTo = hero.obj.id;
     refreshAttachments(state);
     log(state, `${obj.card.name} crea un Eroe 1/1 e gli si attacca.`, controller);
   }
@@ -3842,8 +3802,7 @@ function resolveEffects(state: GameState, player: PlayerId, source: CardObject, 
         break;
       }
       case 'token': {
-        const n = e.n * tokenMultiplier(state, player);
-        for (let i = 0; i < n; i++) makeToken(state, player, e.name, e.power, e.toughness, e.colors, e.keywords, e.text);
+        const n = makeToken(state, player, e.name, e.power, e.toughness, e.colors, e.keywords, e.text, { n: e.n }).length;
         log(state, `${p.name} crea ${n} ${e.name} ${e.power}/${e.toughness}.`, player);
         break;
       }
@@ -4574,8 +4533,7 @@ function resolveCustom(state: GameState, player: PlayerId, source: CardObject, e
       break;
     case 'gristInsects': {
       for (let guard = 0; guard < 60; guard++) {
-        const n = tokenMultiplier(state, player);
-        for (let i = 0; i < n; i++) makeToken(state, player, 'Insetto', 1, 1, ['B', 'G'], []);
+        makeToken(state, player, 'Insetto', 1, 1, ['B', 'G'], []);
         if (!p.library.length) break;
         const milled = millCards(state, p, 1)[0];
         if (!milled) break;
@@ -4633,51 +4591,6 @@ function counterItem(state: GameState, it: StackItem) {
   if (owner.lost) return;
   if (it.source.isCommander) owner.commandZone.push(it.source);
   else (it.flashback ? owner.exile : owner.graveyard).push(it.source);
-}
-
-const ARTIFACT_TOKENS: Record<'Food' | 'Clue', { name: string; text: string }> = {
-  Food: { name: 'Cibo (pedina)', text: '{2}, {T}, Sacrifice this artifact: You gain 3 life.' },
-  Clue: { name: 'Indizio (pedina)', text: '{2}, Sacrifice this artifact: Draw a card.' },
-};
-
-function createArtifactToken(state: GameState, player: PlayerId, kind: 'Food' | 'Clue', noRepl = false) {
-  if (!noRepl && manufactor11(state, player)) return;
-  const t = ARTIFACT_TOKENS[kind];
-  const card: Card = {
-    id: `token-${kind}`,
-    name: t.name,
-    manaCost: '',
-    cmc: 0,
-    typeLine: `Token Artifact — ${kind}`,
-    oracleText: t.text,
-    colors: [],
-    colorIdentity: [],
-    keywords: [],
-    layout: 'token',
-    legality: 'legal',
-    firstReleased: '',
-  };
-  enterBattlefield(state, { id: state.nextId++, card, owner: player, isCommander: false, isToken: true }, player);
-}
-
-function createTreasure(state: GameState, player: PlayerId, noRepl = false) {
-  if (!noRepl && manufactor11(state, player)) return;
-  const card: Card = {
-    id: 'token-treasure',
-    name: 'Tesoro (pedina)',
-    manaCost: '',
-    cmc: 0,
-    typeLine: 'Token Artifact — Treasure',
-    oracleText: '{T}, Sacrifice this artifact: Add one mana of any color.',
-    colors: [],
-    colorIdentity: [],
-    keywords: [],
-    layout: 'token',
-    legality: 'legal',
-    firstReleased: '',
-  };
-  const obj: CardObject = { id: state.nextId++, card, owner: player, isCommander: false, isToken: true };
-  enterBattlefield(state, obj, player);
 }
 
 export function dealDamage(state: GameState, source: CardObject, target: TargetRef, n: number, deathtouch = false, lifelinkController?: PlayerId) {
@@ -4811,7 +4724,7 @@ function regenerate(state: GameState, perm: Permanent): boolean {
   return true;
 }
 
-function addTemp(perm: Permanent, power: number, toughness: number, keywords: Keyword[] = []) {
+export function addTemp(perm: Permanent, power: number, toughness: number, keywords: Keyword[] = []) {
   const cur = perm.tempBonus ?? { power: 0, toughness: 0, keywords: [] };
   perm.tempBonus = { power: cur.power + power, toughness: cur.toughness + toughness, keywords: [...cur.keywords, ...keywords] };
 }
@@ -5370,13 +5283,6 @@ export function cmcOf(o: CardObject): number {
 // ————— ondata 8 —————
 
 /** Una pedina che copia una carta (Prole, Myriad): stesse abilità, forza/costituzione a scelta. */
-function tokenCopy(state: GameState, player: PlayerId, of: CardObject, pt?: { power: number; toughness: number }): Permanent {
-  const copy: CardObject = { id: state.nextId++, card: of.front ?? of.card, owner: player, isCommander: false, isToken: true, ...(of.image && { image: of.image }) };
-  const perm = enterBattlefield(state, copy, player);
-  if (pt) perm.dyn = { power: pt.power, toughness: pt.toughness };
-  return perm;
-}
-
 /** Costo aggiuntivo "sacrifica una creatura" (o "un artefatto o una creatura"). */
 export function additionalSacrifice(state: GameState, player: PlayerId, obj: CardObject): Permanent[] {
   const f = scriptFor(obj.card).sacrificeFilter;
@@ -5581,10 +5487,11 @@ function resolveCustom8(state: GameState, player: PlayerId, source: CardObject, 
       if (!att) return true;
       for (const o of opponents(state, player)) {
         if (o.id === att.defender) continue;
-        const t = tokenCopy(state, player, source);
-        t.obj.myriad = true;
-        t.tapped = true;
-        state.attacks.push({ attacker: t.obj.id, defender: o.id });
+        for (const t of tokenCopy(state, player, source)) {
+          t.obj.myriad = true;
+          t.tapped = true;
+          state.attacks.push({ attacker: t.obj.id, defender: o.id });
+        }
       }
       log(state, `${nm(state, source)}: myriad, una copia attacca ogni altro avversario.`, player);
       return true;
@@ -5597,8 +5504,8 @@ function resolveCustom8(state: GameState, player: PlayerId, source: CardObject, 
       return true;
     }
     case 'forMirrodin': {
-      const rebel = makeToken(state, player, 'Ribelle', 2, 2, ['R'], []);
-      if (self) {
+      const [rebel] = makeToken(state, player, 'Ribelle', 2, 2, ['R'], []);
+      if (self && rebel) {
         self.attachedTo = rebel.obj.id;
         refreshAttachments(state);
       }
@@ -5658,9 +5565,9 @@ function transmute(state: GameState, player: PlayerId, id: number) {
 
 // ───────────────────────── Ondata 9: le carte più giocate ─────────────────────────
 
-const W9OF = (p: Permanent) => (p.obj.token || p.obj.faceDown ? undefined : scriptFor(p.obj.card).statics.w9);
+export const W9OF = (p: Permanent) => (p.obj.token || p.obj.faceDown ? undefined : scriptFor(p.obj.card).statics.w9);
 /** I permanenti del giocatore (o di chiunque, se player è undefined) con una regola dell'ondata 9. */
-function w9Perms(state: GameState, player: PlayerId | undefined, pred: (f: NonNullable<ReturnType<typeof W9OF>>) => unknown): Permanent[] {
+export function w9Perms(state: GameState, player: PlayerId | undefined, pred: (f: NonNullable<ReturnType<typeof W9OF>>) => unknown): Permanent[] {
   return state.battlefield.filter((x) => (player === undefined || x.controller === player) && W9OF(x) && pred(W9OF(x)!));
 }
 const w9st = (state: GameState) => (state.w9 ??= {});
@@ -5779,12 +5686,11 @@ function resolve9(state: GameState, player: PlayerId, source: CardObject, e: Eff
       if (ctrl === undefined || state.players[ctrl].lost) return true;
       const cp = state.players[ctrl];
       if (e.what === 'token' && e.token) {
-        const n = e.n * tokenMultiplier(state, ctrl);
-        for (let i = 0; i < n; i++) makeToken(state, ctrl, e.token.name, e.token.power, e.token.toughness, e.token.colors, e.token.keywords);
+        const n = makeToken(state, ctrl, e.token.name, e.token.power, e.token.toughness, e.token.colors, e.token.keywords, undefined, { n: e.n }).length;
         log(state, `${cp.name} crea ${n === 1 ? 'una pedina' : `${n} pedine`} ${e.token.name} ${e.token.power}/${e.token.toughness}.`, ctrl);
       } else if (e.what === 'treasure') {
-        for (let i = 0; i < e.n; i++) createTreasure(state, ctrl);
-        log(state, `${cp.name} crea ${e.n === 1 ? 'un Tesoro' : `${e.n} Tesori`}.`, ctrl);
+        const n = createTreasure(state, ctrl, false, e.n).length;
+        log(state, `${cp.name} crea ${n === 1 ? 'un Tesoro' : `${n} Tesori`}.`, ctrl);
       } else if (e.what === 'life') {
         gainLife(state, ctrl, e.n);
       } else {
@@ -6300,8 +6206,7 @@ function resolveC9(state: GameState, player: PlayerId, source: CardObject, e: Ef
     case 'copyToken': {
       const x = tPerm();
       if (!x) return true;
-      const n = (item?.source.kicked && scriptFor(source.card).kicker ? 5 : 1) * tokenMultiplier(state, player);
-      for (let i = 0; i < n; i++) tokenCopy(state, player, x.obj);
+      const n = tokenCopy(state, player, x.obj, undefined, item?.source.kicked && scriptFor(source.card).kicker ? 5 : 1).length;
       log(state, `${p.name} crea ${n === 1 ? 'una copia' : `${n} copie`} di ${nm(state, x.obj)}.`, player);
       return true;
     }
@@ -6405,12 +6310,6 @@ function resolveC9(state: GameState, player: PlayerId, source: CardObject, e: Ef
       if (n) log(state, `${p.name} aggiunge ${n} mana nero.`, player);
       return true;
     }
-    case 'd20Treasure': {
-      const n = 1 + Math.floor(rng(state).next() * 20);
-      for (let i = 0; i < n; i++) createTreasure(state, player);
-      log(state, `${p.name} tira un d20: ${n}. Crea ${n} Tesori.`, player);
-      return true;
-    }
     case 'glimmerReturn': {
       const o = state.players[source.owner].graveyard.find((c) => c.id === source.id);
       if (!o || !/\bCreature\b/.test(frontTypeLine(o.card))) return true;
@@ -6422,8 +6321,7 @@ function resolveC9(state: GameState, player: PlayerId, source: CardObject, e: Ef
     }
     case 'krenko': {
       const x = findPerm(state, source.id);
-      const n = (x ? power(x) : 0) * tokenMultiplier(state, player);
-      for (let i = 0; i < n; i++) makeToken(state, player, 'Goblin', 1, 1, ['R'], []);
+      const n = x && power(x) > 0 ? makeToken(state, player, 'Goblin', 1, 1, ['R'], [], undefined, { n: power(x) }).length : 0;
       if (n) log(state, `${p.name} crea ${n} Goblin.`, player);
       return true;
     }
@@ -7181,9 +7079,6 @@ function resolveC10(state: GameState, player: PlayerId, source: CardObject, e: E
       askOpt10(state, player, source, { why: 'heraldsHorn', options: [`Metti ${top.card.name} in mano`, 'Lasciala in cima'], min: 1, max: 1, ai: [0], ids: [top.id] }, `in cima c'è ${top.card.name}, del tipo scelto.`);
       return true;
     }
-    case 'foodOrTreasure':
-      askOpt10(state, player, source, { why: 'foodOrTreasure', options: ['Cibo', 'Tesoro'], min: 1, max: 1, ai: [1] }, 'crea un Cibo o un Tesoro?');
-      return true;
     case 'counterEachType': {
       const cs = creaturesOf(state, player).filter((c) => hasSubtype(c.obj, e.s));
       for (const c of cs) c.counters = (c.counters ?? 0) + 1;
@@ -7324,12 +7219,6 @@ function resolveC10(state: GameState, player: PlayerId, source: CardObject, e: E
       }
       drawCards(state, player, 1);
       gainLife(state, player, 3);
-      return true;
-    }
-    case 'treasureThatMuch': {
-      const n = item?.amount ?? 0;
-      for (let i = 0; i < n; i++) createTreasure(state, player);
-      if (n) log(state, `${p.name} crea ${n} Tesori.`, player);
       return true;
     }
     case 'sacMay': {
@@ -7482,10 +7371,7 @@ function resolveC10(state: GameState, player: PlayerId, source: CardObject, e: E
       return true;
     }
     case 'sokenzan':
-      for (let i = 0; i < 2 * tokenMultiplier(state, player); i++) {
-        const t = makeToken(state, player, 'Spirit', 1, 1, [], []);
-        addTemp(t, 0, 0, ['haste']);
-      }
+      for (const t of makeToken(state, player, 'Spirit', 1, 1, [], [], undefined, { n: 2 })) addTemp(t, 0, 0, ['haste']);
       return true;
     case 'greaterGood':
       drawCards(state, player, LAST_SAC10);
@@ -7497,8 +7383,7 @@ function resolveC10(state: GameState, player: PlayerId, source: CardObject, e: E
       if (!host) return true;
       const base = host.obj.front ?? host.obj.card;
       const fake: CardObject = { ...host.obj, card: { ...base, typeLine: base.typeLine.replace(/^Legendary /, '') }, front: undefined };
-      const t = tokenCopy(state, player, fake);
-      t.permKw = [...(t.permKw ?? []), 'haste'];
+      for (const t of tokenCopy(state, player, fake)) t.permKw = [...(t.permKw ?? []), 'haste'];
       log(state, `${p.name} crea una copia non leggendaria di ${host.obj.card.name}.`, player);
       return true;
     }
@@ -7594,7 +7479,7 @@ function oneOrMoreCombat10(state: GameState, hits: { atk: Permanent; defender: P
 }
 
 /** Chiede una scelta a parole: all'umano con una domanda, all'IA subito. */
-function askOpt10(state: GameState, player: PlayerId, source: CardObject, c: Omit<Choice & { kind: 'opt' }, 'kind' | 'perm'>, text: string) {
+export function askOpt10(state: GameState, player: PlayerId, source: CardObject, c: Omit<Choice & { kind: 'opt' }, 'kind' | 'perm'>, text: string) {
   const choice: Choice = { kind: 'opt', perm: source.id, ...c };
   if (state.players[player].isHuman) {
     askChoice(state, player, source, choice, `${source.card.name}: ${text}`);
@@ -7610,11 +7495,6 @@ function resolveOpt10(state: GameState, player: PlayerId, item: StackItem, c: Ch
   // Le scelte degli effetti definiti in mechanics/ (registro).
   { const def = effectDef(c.why); if (def?.pick && def.pick({ state, player, choice: c, picks, ids: (c.ids ?? []) as number[], src })) return; }
   switch (c.why) {
-    case 'foodOrTreasure':
-      if (picks[0] === 0) createArtifactToken(state, player, 'Food');
-      else createTreasure(state, player);
-      log(state, `${p.name} crea ${picks[0] === 0 ? 'un Cibo' : 'un Tesoro'}.`, player);
-      return;
     default:
       resolveOpt10b(state, player, item, c, picks, src);
   }
@@ -7900,10 +7780,6 @@ function fromZones(state: GameState, o: CardObject) {
 }
 
 /** Pedina con un nome e P/F, eventualmente TAPpata e attaccante. */
-function token11(state: GameState, player: PlayerId, name: string, p: number, t: number, colors: Color[], kws: Keyword[] = [], text?: string): Permanent {
-  return makeToken(state, player, name, p, t, colors, kws, text);
-}
-
 function untapAll11(state: GameState, player: PlayerId, pred: (x: Permanent) => boolean) {
   for (const x of state.battlefield) if (x.controller === player && pred(x)) x.tapped = false;
 }
@@ -8012,9 +7888,7 @@ function resolveC11(state: GameState, player: PlayerId, source: CardObject, e: E
       return true;
     }
     case 'construct11': {
-      token11(state, player, 'Construct', 0, 0, [], [], "~ gets +1/+1 for each artifact you control.");
-      const t = state.battlefield[state.battlefield.length - 1];
-      if (t) bag(t.obj).artifactTok = true;
+      for (const t of makeToken(state, player, 'Construct', 0, 0, [], [], "~ gets +1/+1 for each artifact you control.")) bag(t.obj).artifactTok = true;
       return true;
     }
     case 'victimize11': {
@@ -8090,7 +7964,7 @@ function resolveC11(state: GameState, player: PlayerId, source: CardObject, e: E
     case 'scute11': {
       const lands = state.battlefield.filter((x) => x.controller === player && isLand(x.obj)).length;
       if (lands >= 6 && srcPerm()) tokenCopy(state, player, source);
-      else token11(state, player, 'Insect', 1, 1, ['G']);
+      else makeToken(state, player, 'Insect', 1, 1, ['G']);
       return true;
     }
     case 'discardRandom11': {
@@ -8107,7 +7981,8 @@ function resolveC11(state: GameState, player: PlayerId, source: CardObject, e: E
     }
     case 'amass11': {
       let army = state.battlefield.find((x) => x.controller === player && hasSubtype(x.obj, 'Army'));
-      if (!army) army = token11(state, player, 'Orc Army', 0, 0, ['B']);
+      if (!army) army = makeToken(state, player, 'Orc Army', 0, 0, ['B'])[0];
+      if (!army) return true;
       army.counters = (army.counters ?? 0) + (e.n ?? 1);
       log(state, `${p.name} ammassa Orchi ${e.n ?? 1}.`, player);
       return true;
@@ -8197,12 +8072,6 @@ function resolveC11(state: GameState, player: PlayerId, source: CardObject, e: E
     case 'pact11':
       (st11(state).pacts ??= []).push({ player, cost: e.s, name: source.card.name });
       return true;
-    case 'treasureX11': {
-      const n = item?.x ?? 0;
-      for (let i = 0; i < n; i++) createTreasure(state, player);
-      log(state, `${p.name} crea ${n} Tesori.`, player);
-      return true;
-    }
     case 'exileSameIf11': {
       const t = item?.targets?.[0];
       const x = t ? tPerm10(state, t) : undefined;
@@ -8388,14 +8257,15 @@ function resolveC11(state: GameState, player: PlayerId, source: CardObject, e: E
     case 'fireCrystal11': {
       const x = tp();
       if (!x) return true;
-      const t = tokenCopy(state, player, x.obj);
-      addTemp(t, 0, 0, ['haste']);
-      (st11(state).sacAtEnd ??= []).push(t.obj.id);
+      for (const t of tokenCopy(state, player, x.obj)) {
+        addTemp(t, 0, 0, ['haste']);
+        (st11(state).sacAtEnd ??= []).push(t.obj.id);
+      }
       return true;
     }
     case 'squids11': {
       const n = Math.max(0, source.x11?.lastCounters ?? 0);
-      for (let i = 0; i < n; i++) token11(state, player, 'Squid', 1, 1, ['U'], ['islandwalk']);
+      for (let i = 0; i < n; i++) makeToken(state, player, 'Squid', 1, 1, ['U'], ['islandwalk']);
       if (n) log(state, `${p.name} crea ${n} Calamari 1/1.`, player);
       return true;
     }
@@ -8598,11 +8468,6 @@ function resolveC11(state: GameState, player: PlayerId, source: CardObject, e: E
       const lands = p.hand.filter(isLand);
       if (!lands.length) return true;
       pickCards11(state, player, source, 'cave', [...lands].sort((a, b) => Number(/\bCave\b/.test(tl11(b))) - Number(/\bCave\b/.test(tl11(a)))), 'puoi mettere sul campo una terra dalla mano.', 0, 1, [0]);
-      return true;
-    }
-    case 'thopterHaste11': {
-      const t = token11(state, player, 'Thopter', 1, 1, [], ['flying']);
-      addTemp(t, 0, 0, ['haste']);
       return true;
     }
     case 'oranRief11': {
@@ -8811,12 +8676,6 @@ function resolveC11(state: GameState, player: PlayerId, source: CardObject, e: E
       st11(state).pact = { names: [] as string[] };
       taintedNext11(state, player, source);
       return true;
-    case 'tappedTreasure11': {
-      createTreasure(state, player);
-      const t = state.battlefield[state.battlefield.length - 1];
-      if (t) t.tapped = true;
-      return true;
-    }
     case 'battlesphere11': {
       const myr = creaturesOf(state, player).filter((c) => !c.tapped && hasSubtype(c.obj, 'Myr') && c.obj.id !== source.id);
       if (!myr.length) return true;
@@ -8869,8 +8728,7 @@ function resolveC11(state: GameState, player: PlayerId, source: CardObject, e: E
       card.typeLine = card.typeLine.replace(/^Legendary /, '');
       card.oracleText = `Flying\n${card.oracleText}`;
       card.id = `${card.id}:flying11`;
-      const copy: CardObject = { id: state.nextId++, card, owner: player, isCommander: false, isToken: true, ...(x.obj.image && { image: x.obj.image }) };
-      enterBattlefield(state, copy, player);
+      tokenCopy(state, player, { ...x.obj, card, front: undefined });
       return true;
     }
     case 'mechanized11': {
@@ -8914,7 +8772,7 @@ function resolveC11(state: GameState, player: PlayerId, source: CardObject, e: E
         askOpt10(state, player, source, { why: 'springheart', options: [`Paga {1}{G}: copia di ${host.obj.card.name}`, 'Crea un Insetto 1/1'], min: 1, max: 1, ai: [0], ids: [host.obj.id] }, 'paghi {1}{G} per copiare la creatura?');
         return true;
       }
-      token11(state, player, 'Insect', 1, 1, ['G']);
+      makeToken(state, player, 'Insect', 1, 1, ['G']);
       return true;
     }
     case 'ripplesPhase11': {
@@ -8927,7 +8785,7 @@ function resolveC11(state: GameState, player: PlayerId, source: CardObject, e: E
       log(state, `Le creature di ${p.name} sono indistruttibili fino alla fine del turno.`, player);
       return true;
     case 'boromirToken11':
-      if (!creaturesOf(state, player).some((x) => /\bLegendary\b/.test(typeLine(x.obj)))) token11(state, player, 'Human Soldier', 1, 1, ['W'], [], 'Whenever this creature attacks, the Ring tempts you.');
+      if (!creaturesOf(state, player).some((x) => /\bLegendary\b/.test(typeLine(x.obj)))) makeToken(state, player, 'Human Soldier', 1, 1, ['W'], [], 'Whenever this creature attacks, the Ring tempts you.');
       return true;
     case 'tempt11': {
       const r = ((st11(state).ring ??= {})[player] ??= { n: 0 });
@@ -8979,8 +8837,7 @@ function resolveC11(state: GameState, player: PlayerId, source: CardObject, e: E
     case 'mobilize11': {
       const atk = state.attacks.find((a) => a.attacker === source.id);
       const n = e.n ?? 1;
-      for (let i = 0; i < n; i++) {
-        const t = token11(state, player, 'Warrior', 1, 1, ['R']);
+      for (const t of makeToken(state, player, 'Warrior', 1, 1, ['R'], [], undefined, { n })) {
         t.tapped = true;
         if (atk) state.attacks.push({ attacker: t.obj.id, defender: atk.defender, ...(atk.planeswalker !== undefined && { planeswalker: atk.planeswalker }) });
         (st11(state).sacAtEnd ??= []).push(t.obj.id);
@@ -9011,7 +8868,7 @@ function manifest11(state: GameState, player: PlayerId) {
 
 function createGold11(state: GameState, player: PlayerId) {
   const card: Card = { id: 'token-gold', name: 'Oro (pedina)', manaCost: '', cmc: 0, typeLine: 'Token Artifact — Gold', oracleText: 'Sacrifice this artifact: Add one mana of any color.', colors: [], colorIdentity: [], keywords: [], layout: 'token', legality: 'legal', firstReleased: '' };
-  enterBattlefield(state, { id: state.nextId++, card: tokenCard(card), owner: player, isCommander: false, isToken: true }, player);
+  cardTokens(state, player, tokenCard(card));
 }
 
 function bestColor11(state: GameState, player: PlayerId): ManaSymbol {
@@ -9635,7 +9492,7 @@ function resolveOpt11(state: GameState, player: PlayerId, item: StackItem, c: Ch
         if (!x) continue;
         const ctl = x.controller;
         removePermanent(state, x, 'exile');
-        token11(state, ctl, 'Boar', 2, 2, ['G']);
+        makeToken(state, ctl, 'Boar', 2, 2, ['G']);
       }
       return;
     }
@@ -9853,7 +9710,7 @@ function resolveOpt11(state: GameState, player: PlayerId, item: StackItem, c: Ch
           return;
         }
       }
-      token11(state, player, 'Insect', 1, 1, ['G']);
+      makeToken(state, player, 'Insect', 1, 1, ['G']);
       return;
     }
     default:
@@ -10291,7 +10148,7 @@ function lostKw11(state: GameState) {
 /** Inkshield: previene il danno da combattimento e crea Inkling. */
 function inkshield11(state: GameState, pid: PlayerId, n: number): boolean {
   if (st11(state).inkshield?.[pid] !== state.turn) return false;
-  for (let i = 0; i < n; i++) token11(state, pid, 'Inkling', 2, 1, ['W', 'B'], ['flying']);
+  for (let i = 0; i < n; i++) makeToken(state, pid, 'Inkling', 2, 1, ['W', 'B'], ['flying']);
   log(state, `Inkshield previene ${n} danni: ${state.players[pid].name} crea ${n} Inkling 2/1 volanti.`, pid);
   return true;
 }
@@ -10477,9 +10334,10 @@ function attacked11(state: GameState, player: PlayerId, attacks: Attack[]) {
   // Adeline: per ogni avversario, un Umano 1/1 TAPpato e attaccante.
   for (const ad of x11Perms(state, 'adeline', player)) {
     for (const o of opponents(state, player)) {
-      const t = token11(state, player, 'Human', 1, 1, ['W']);
-      t.tapped = true;
-      state.attacks.push({ attacker: t.obj.id, defender: o.id });
+      for (const t of makeToken(state, player, 'Human', 1, 1, ['W'])) {
+        t.tapped = true;
+        state.attacks.push({ attacker: t.obj.id, defender: o.id });
+      }
     }
     log(state, `${ad.obj.card.name} crea ${opponents(state, player).length} Umani 1/1 attaccanti.`, player);
   }
@@ -10671,7 +10529,7 @@ export function goldspanTreasure11(state: GameState, perm: Permanent): boolean {
 }
 
 /** Academy Manufactor: invece di un Indizio, Cibo o Tesoro, uno di ciascuno. */
-function manufactor11(state: GameState, player: PlayerId): boolean {
+export function manufactor11(state: GameState, player: PlayerId): boolean {
   const n = x11Perms(state, 'manufactor', player).length;
   if (!n) return false;
   const k = 3 ** (n - 1);
@@ -10697,7 +10555,7 @@ function mana11(state: GameState, player: PlayerId, perm: Permanent, used: Perma
   if (sc.x11?.orchard) {
     const opp = [...opponents(state, player)].sort((a, b) => creaturesOf(state, a.id).length - creaturesOf(state, b.id).length)[0];
     if (opp) {
-      token11(state, opp.id, 'Spirit', 1, 1, [], []);
+      makeToken(state, opp.id, 'Spirit', 1, 1, [], []);
       log(state, `${perm.obj.card.name}: ${opp.name} crea uno Spirito 1/1.`, player);
     }
   }
@@ -10790,7 +10648,7 @@ function enterRoom12(state: GameState, pid: PlayerId, src: CardObject, room: num
       drawCards(state, pid, 1);
       return;
     case 7:
-      token11(state, pid, 'Skeleton', 4, 1, ['B'], ['menace']);
+      makeToken(state, pid, 'Skeleton', 4, 1, ['B'], ['menace']);
       return;
     case 8: {
       const top = p.library.slice(0, 10);
@@ -11788,9 +11646,6 @@ function resolveC14(state: GameState, player: PlayerId, source: CardObject, e: E
       dealDamage(state, source, target, e.n ?? 0);
       return true;
     }
-    case 'incubate14':
-      incubate14(state, player, e.n ?? 1);
-      return true;
     case 'haunt14': {
       const owner = state.players[source.owner];
       const x = tp();
@@ -11809,15 +11664,6 @@ function resolveC14(state: GameState, player: PlayerId, source: CardObject, e: E
       if (promised === (e.id === 'ifGift14')) resolveEffects(state, player, source, e.inner ?? [], []);
       return true;
     }
-    case 'incubFlip14': {
-      const x = findPerm(state, source.id);
-      if (!x || isCreature(x.obj)) return true;
-      x.obj.card = { ...x.obj.card, id: 'Phyrexian Token', name: 'Phyrexian Token', typeLine: 'Token Artifact Creature — Phyrexian', oracleText: '', power: '0', toughness: '0' };
-      if (x.obj.token) x.obj.token = { ...x.obj.token, power: 0, toughness: 0 };
-      bag(x.obj).tl = 'Token Artifact Creature — Phyrexian';
-      log(state, `L'Incubatrice si trasforma in una creatura artefatto Phyrexiana.`, player);
-      return true;
-    }
     default:
       void p;
       return false;
@@ -11825,15 +11671,6 @@ function resolveC14(state: GameState, player: PlayerId, source: CardObject, e: E
 }
 
 /** Incubare N: una pedina Incubatrice con N segnalini +1/+1 e "{2}: trasforma". */
-function incubate14(state: GameState, player: PlayerId, n: number) {
-  const k = tokenMultiplier(state, player);
-  for (let i = 0; i < k; i++) {
-    const t = makeToken(state, player, 'Incubator', 0, 0, [], [], '{2}: Transform this artifact.');
-    bag(t.obj).tl = 'Token Artifact — Incubator';
-    t.counters = (t.counters ?? 0) + n;
-  }
-  log(state, `${state.players[player].name} incuba ${n}.`, player);
-}
 
 function resolveOpt14(state: GameState, player: PlayerId, c: Choice & { kind: 'opt' }, picks: number[], src: CardObject) {
   const p = state.players[player];
@@ -11926,7 +11763,7 @@ function giveGift14(state: GameState, player: PlayerId, o: CardObject) {
       log(state, `${q.name} riceve il dono: un Tesoro.`, player);
       break;
     case 'tapped Fish':
-      makeToken(state, who, 'Fish', 1, 1, ['U'], []).tapped = true;
+      for (const t of makeToken(state, who, 'Fish', 1, 1, ['U'], [])) t.tapped = true;
       log(state, `${q.name} riceve il dono: un Pesce 1/1 TAPpato.`, player);
       break;
     case 'Octopus':
@@ -12446,8 +12283,8 @@ function resolveC15(state: GameState, player: PlayerId, source: CardObject, e: E
       const me = findPerm(state, source.id);
       const a = me && state.attacks.find((y) => y.attacker === me.obj.id);
       const [name, col] = String(e.s).split(':');
-      const t = makeToken(state, player, name, e.n ?? 1, e.m ?? 1, [COLOR_LETTER15[col] ?? 'R'], []);
-      if (a) {
+      for (const t of makeToken(state, player, name, e.n ?? 1, e.m ?? 1, [COLOR_LETTER15[col] ?? 'R'], [])) {
+        if (!a) continue;
         t.tapped = true;
         state.attacks.push({ ...a, attacker: t.obj.id });
       }
@@ -12494,19 +12331,14 @@ function resolveC15(state: GameState, player: PlayerId, source: CardObject, e: E
     case 'amass15': {
       let army = state.battlefield.find((x) => x.controller === player && hasSubtype(x.obj, 'Army'));
       if (!army) {
-        army = makeToken(state, player, `${e.s} Army`, 0, 0, ['B'], []);
+        army = makeToken(state, player, `${e.s} Army`, 0, 0, ['B'], [])[0];
+        if (!army) return true;
         bag(army.obj).tl = `Token Creature — ${e.s} Army`;
       }
       addPlusCounters(state, army, e.n ?? 1);
       log(state, `${p.name} ammassa ${e.n} (${e.s}).`, player);
       return true;
     }
-    case 'blood15':
-      for (let i = 0; i < (e.n ?? 1) * tokenMultiplier(state, player); i++) {
-        const t = makeToken(state, player, 'Blood', 0, 0, [], [], '{1}, {T}, Discard a card, Sacrifice this artifact: Draw a card.');
-        bag(t.obj).tl = 'Token Artifact — Blood';
-      }
-      return true;
     case 'mayPay15': {
       const cost = String(e.s);
       if (!planPayment(state, player, parseCost(cost))) return true;
@@ -13530,11 +13362,7 @@ function resolveC16(state: GameState, player: PlayerId, source: CardObject, e: E
       return true;
     case 'named16': {
       const kind = String(e.s);
-      for (let i = 0; i < (e.n ?? 1) * tokenMultiplier(state, player); i++) {
-        const t = makeToken(state, player, NAMED_IT16[kind] ?? kind, 0, 0, [], [], NAMED_TOKENS16[kind]);
-        bag(t.obj).tl = `Token Artifact — ${kind}`;
-        if (e.m) t.tapped = true;
-      }
+      for (const t of makeToken(state, player, NAMED_IT16[kind] ?? kind, 0, 0, [], [], NAMED_TOKENS16[kind], { n: e.n ?? 1, artifact: kind })) if (e.m) t.tapped = true;
       log(state, `${p.name} crea ${e.n} ${NAMED_IT16[kind] ?? kind}.`, player);
       return true;
     }
@@ -14019,7 +13847,7 @@ function resolveC17(state: GameState, player: PlayerId, source: CardObject, e: E
     }
     case 'copySelf17': {
       const orig = (source.x11?.orig10 as Card | undefined) ?? source.card;
-      for (let i = 0; i < (e.n ?? 1) * tokenMultiplier(state, player); i++) enterBattlefield(state, { id: state.nextId++, card: orig, owner: player, isCommander: false, isToken: true }, player);
+      cardTokens(state, player, orig, e.n ?? 1);
       log(state, `${p.name} crea ${e.n} copie di ${orig.name}.`, player);
       return true;
     }
@@ -14074,7 +13902,7 @@ function resolveC17(state: GameState, player: PlayerId, source: CardObject, e: E
 function populate17(state: GameState, player: PlayerId, x: Permanent) {
   const t = x.obj.token;
   if (t) makeToken(state, player, x.obj.card.name.replace(/ \(pedina\)$/, ''), t.power, t.toughness, t.colors, t.keywords);
-  else enterBattlefield(state, { id: state.nextId++, card: x.obj.card, owner: player, isCommander: false, isToken: true }, player);
+  else cardTokens(state, player, x.obj.card);
   log(state, `${state.players[player].name} popola: copia di ${nm(state, x.obj)}.`, player);
 }
 
@@ -15084,13 +14912,6 @@ function resolveC18(state: GameState, player: PlayerId, source: CardObject, e: E
       else if (d.life === 'gain') gainLife(state, player, cmcOf(o));
       return true;
     }
-    case 'tapTreasure18':
-      for (let i = 0; i < (e.n ?? 1); i++) {
-        createTreasure(state, player);
-        const t = state.battlefield[state.battlefield.length - 1];
-        if (t) t.tapped = true;
-      }
-      return true;
     case 'graveTop18': {
       const cs = p.graveyard.filter((o) => !d.spec || castSpec16(o, d.spec));
       if (cs.length) pickCards11(state, player, source, 'graveToTop', bestFirst(cs), 'quale carta metti in cima al grimorio?', 1, 1);
@@ -15853,7 +15674,7 @@ function endure18(state: GameState, player: PlayerId, src: CardObject, pick: num
     addPlusCounters(state, x, n);
     log(state, `${nm(state, src)} resiste: ${n} segnalini +1/+1.`, player);
   } else {
-    token11(state, player, 'Spirito', n, n, ['W']);
+    makeToken(state, player, 'Spirito', n, n, ['W']);
     log(state, `${nm(state, src)} resiste: pedina Spirito ${n}/${n}.`, player);
   }
 }
@@ -15935,7 +15756,7 @@ function enterRoom18(state: GameState, pid: PlayerId, src: CardObject, d: number
   const cr = state.battlefield.filter((x) => isCreature(x.obj) && !hasKw(x.obj, 'shroud') && !(hasKw(x.obj, 'hexproof') && x.controller !== pid));
   switch (k) {
     case '0:0': case '1:1': fx([{ kind: 'scry', n: 1 }]); break;
-    case '0:1': token11(state, pid, 'Goblin', 1, 1, ['R']); break;
+    case '0:1': makeToken(state, pid, 'Goblin', 1, 1, ['R']); break;
     case '0:2': case '1:2': createTreasure(state, pid); break;
     case '0:3': if (cr.length) pickPerms11(state, pid, src, 'storeroom18', [...cr].sort((a, c) => Number(c.controller === pid) - Number(a.controller === pid) || permValue0(c) - permValue0(a)), 'su quale creatura metti un segnalino +1/+1?', 1, 1); break;
     case '0:4':
@@ -15949,8 +15770,8 @@ function enterRoom18(state: GameState, pid: PlayerId, src: CardObject, d: number
     case '1:4': fx([{ kind: 'scry', n: 2 }]); break;
     case '1:5': impulse10(state, pid, p.library.slice(0, 2)); break;
     case '1:6':
-      token11(state, pid, 'Scheletro', 1, 1, ['B']);
-      token11(state, pid, 'Scheletro', 1, 1, ['B']);
+      makeToken(state, pid, 'Scheletro', 1, 1, ['B']);
+      makeToken(state, pid, 'Scheletro', 1, 1, ['B']);
       break;
     case '1:7': fx([{ kind: 'scry', n: 3 }]); break;
     case '1:8': {
@@ -15981,7 +15802,7 @@ function enterRoom18(state: GameState, pid: PlayerId, src: CardObject, d: number
       }
       break;
     }
-    case '2:4': token11(state, pid, 'Dio Orrore', 4, 4, ['B'], ['deathtouch']); break;
+    case '2:4': makeToken(state, pid, 'Dio Orrore', 4, 4, ['B'], ['deathtouch']); break;
   }
   if (!DUNGEONS18[d].rooms[room].next.length) {
     delete b.dg18;
@@ -16977,12 +16798,10 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
     }
     case 'ncTok21': {
       const d = JSON.parse(String(e.s)) as { tl: string; nm: string; text: string; colors: Color[]; tapped: boolean };
-      const n = (e.n ?? 1) * tokenMultiplier(state, player);
-      for (let i = 0; i < n; i++) {
-        const card = { id: `token-${d.nm}-${d.text}`, name: d.nm, manaCost: '', cmc: 0, typeLine: d.tl, oracleText: d.text, colors: d.colors, colorIdentity: d.colors, keywords: [], layout: 'token', legality: 'legal', firstReleased: '' } as Card;
-        const x = enterBattlefield(state, { id: state.nextId++, card, owner: player, isCommander: false, isToken: true }, player);
-        if (d.tapped && x) x.tapped = true;
-      }
+      const card = { id: `token-${d.nm}-${d.text}`, name: d.nm, manaCost: '', cmc: 0, typeLine: d.tl, oracleText: d.text, colors: d.colors, colorIdentity: d.colors, keywords: [], layout: 'token', legality: 'legal', firstReleased: '' } as Card;
+      const made = cardTokens(state, player, card, e.n ?? 1);
+      if (d.tapped) for (const x of made) x.tapped = true;
+      const n = made.length;
       log(state, `${state.players[player].name} crea ${n} ${d.nm}.`, player);
       return true;
     }
@@ -17144,9 +16963,7 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       const fl = String(e.s ?? '').split(',');
       if (fl.includes('nl')) { const base = o.front ?? o.card; o = { ...o, card: { ...base, typeLine: base.typeLine.replace(/^Legendary /, '') }, front: undefined }; }
       o = exc23Card(o, fl);
-      const n = tokenMultiplier(state, player);
-      for (let i = 0; i < n; i++) {
-        const t = tokenCopy(state, player, o);
+      for (const t of tokenCopy(state, player, o)) {
         for (const k of ['haste', 'flying'] as Keyword[]) if (fl.includes(k)) t.permKw = [...(t.permKw ?? []), k];
         for (const f of fl) if (f.startsWith('kw=')) t.permKw = [...(t.permKw ?? []), f.slice(3) as Keyword];
         if (fl.includes('ctr=1')) addPlusCounters(state, t, 1);
