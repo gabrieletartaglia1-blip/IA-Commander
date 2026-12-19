@@ -79,3 +79,22 @@ describe('Pedine: raddoppi', () => {
     expect(named(g, /^Tesoro/).length).toBeGreaterThan(0);
   });
 });
+
+describe('Pedine: copie', () => {
+  const castT = (g: GameState, text: string, id: number) => {
+    const c = obj(g, card({ name: `Magia ${g.nextId}`, typeLine: 'Sorcery', oracleText: text }));
+    expect(scriptFor(c.card).unsupported).toEqual([]);
+    g.players[0].hand.push(c);
+    perform(g, 0, { type: 'cast', card: c.id, targets: [{ kind: 'perm', id }] });
+    resolveAll(g);
+  };
+
+  it('copia non leggendaria di una creatura', () => {
+    const g = game();
+    const a = onField(g, card({ name: 'Eroe', typeLine: 'Legendary Creature — Human', oracleText: '', power: '2', toughness: '2' }), 1);
+    castT(g, "Create a token that's a copy of target creature, except it isn't legendary.", a.id);
+    const t = g.battlefield.find((x) => x.controller === 0 && x.obj.isToken);
+    expect(t).toBeDefined();
+    expect(t!.obj.card.typeLine.startsWith('Legendary')).toBe(false);
+  });
+});
