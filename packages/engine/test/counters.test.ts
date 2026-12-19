@@ -69,3 +69,64 @@ describe('Segnalini: sostituzioni', () => {
     expect(permOf(g, b).counters).toBe(2);
   });
 });
+
+const pickId = (g: GameState, why: string, id: number) => {
+  const top = g.stack.at(-1)!;
+  expect(top.choice?.kind === 'opt' && top.choice.why).toBe(why);
+  const ids = top.choice?.kind === 'opt' ? top.choice.ids ?? [] : [];
+  perform(g, 0, { type: 'resolve', pick: [ids.indexOf(id)] });
+  resolveAll(g);
+};
+
+describe('Segnalini: distribuire, scegliere, togliere', () => {
+  it('"Distribute three +1/+1 counters": uno alla volta, con le sostituzioni', () => {
+    const g = game();
+    g.players[0].isHuman = true;
+    onField(g, SCALES);
+    const a = onField(g, bear());
+    const b = onField(g, bear());
+    cast(g, 'Distribute three +1/+1 counters among one, two, or three target creatures you control.');
+    pickId(g, 'distCtr21', a.id);
+    pickId(g, 'distCtr21', a.id);
+    pickId(g, 'distCtr21', b.id);
+    expect(permOf(g, a).counters).toBe(4);
+    expect(permOf(g, b).counters).toBe(2);
+    expect(g.stack.length).toBe(0);
+  });
+
+  it('"Put two +1/+1 counters on a creature you control": l\'umano sceglie', () => {
+    const g = game();
+    g.players[0].isHuman = true;
+    const a = onField(g, bear());
+    const b = onField(g, bear());
+    cast(g, 'Put two +1/+1 counters on a creature you control.');
+    pickId(g, 'ctrChoose23', b.id);
+    expect(permOf(g, b).counters).toBe(2);
+    expect(permOf(g, a).counters ?? 0).toBe(0);
+  });
+
+  it('"Remove a counter from target permanent": si sceglie il tipo', () => {
+    const g = game();
+    g.players[0].isHuman = true;
+    const a = onField(g, bear());
+    permOf(g, a).counters = 2;
+    permOf(g, a).named = { oil: 3 };
+    cast(g, 'Remove a counter from target permanent.', [{ kind: 'perm', id: a.id }]);
+    const top = g.stack.at(-1)!;
+    expect(top.choice?.kind === 'opt' && top.choice.options).toEqual(['+1/+1', 'oil']);
+    perform(g, 0, { type: 'resolve', pick: [1] });
+    expect(permOf(g, a).named?.oil).toBe(2);
+    expect(permOf(g, a).counters).toBe(2);
+  });
+
+  it('"Move a +1/+1 counter from ~ onto another target creature"', () => {
+    const g = game();
+    const a = onField(g, card({ name: 'Mentore', typeLine: 'Creature — Human', oracleText: '{T}: Move a +1/+1 counter from this creature onto another target creature.', power: '1', toughness: '1' }));
+    const b = onField(g, bear());
+    permOf(g, a).counters = 2;
+    perform(g, 0, { type: 'activate', perm: a.id, ability: 0, targets: [{ kind: 'perm', id: b.id }] });
+    resolveAll(g);
+    expect(permOf(g, a).counters).toBe(1);
+    expect(permOf(g, b).counters).toBe(1);
+  });
+});

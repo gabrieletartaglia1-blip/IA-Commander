@@ -1242,7 +1242,7 @@ export function countSpecOk(c: string): boolean {
   return /^(?:the number of )?(?:(?:green|white|blue|black|red) )?(creatures?|lands?|artifacts?|planeswalkers?|[A-Z][a-z]+s?) you control$/.test(c) || /^(?:the number of )?(creature|instant and sorcery|land|artifact)? ?cards in your (graveyard|hand)$/.test(c) || c === 'your life total' || c === 'the greatest power among creatures you control';
 }
 
-function filterFrom(s: string): PermanentFilter | undefined {
+export function filterFrom(s: string): PermanentFilter | undefined {
   const t0 = s.trim();
   if (!filterMap(t0.toLowerCase()) && filterSpec(t0)) return t0;
   return filterMap(t0.toLowerCase());
@@ -3458,7 +3458,6 @@ function parseEffect9(s: string): Effect[] | undefined {
   if ((m = /^Choose a color\. Add an amount of mana of that color equal to your devotion to that color$/.exec(s))) return [C9('nykthos')];
   if ((m = /^Choose a color\. Add an amount of mana of that color equal to the number of creatures you control of that color$/.exec(s))) return [C9('threeTree')];
   // Varie.
-  if (/^Proliferate$/.test(s)) return [C9('proliferate')];
   if (/^You may cast spells this turn as though they had flash$/.test(s)) return [C9('flashTurn')];
   if ((m = /^You may cast (.+?) spells this turn as though they had flash$/.exec(s))) {
     const sp0 = m[1].replace(/ spells and /g, ' or ').replace(/,? and /g, ' or ').replace(/, /g, ' or ');
@@ -6335,7 +6334,6 @@ export function parseEffect17(s: string): Effect[] | undefined {
     return [C9('powDmg18', { target: f as PermanentFilter })];
   }
   if ((m = /^Return that card to (the battlefield under your control|the battlefield under its owner's control|its owner's hand)$/.exec(s))) return [C9('retThat18', { s: JSON.stringify({ dest: /hand/.test(m[1]) ? 'hand' : /owner/.test(m[1]) ? 'owner' : 'you' }) })];
-  if ((m = /^Put its counters on target (.+)$/.exec(s)) && (f = filterFrom(m[1]))) return [C9('moveCtr18', { target: f })];
   if ((m = /^(Target opponent|Target player|Each opponent|That player|Defending player) loses half (?:their|his or her) life, rounded up$/.exec(s))) {
     const w = m[1] === 'Each opponent' ? 'each' : m[1].startsWith('Target') ? 'target' : m[1] === 'Defending player' ? 'def' : 'that';
     return [C9('halfLife18', { s: JSON.stringify({ w }), ...(w === 'target' && { target: m[1] === 'Target opponent' ? 'opponent' : 'player' }) })];
@@ -7441,7 +7439,6 @@ function parse19b(s: string): Effect[] | undefined {
   if (/^Exile ~$/.test(s)) return [C9('exSelf20')];
   if ((m = new RegExp(`^Exile ~ with ${NUMW} time counters? on it$`).exec(s))) return [C9('exSelf20', { n: num(m[1]) })];
   if (/^You skip your next turn$/.test(s)) return [C9('skip20')];
-  if ((m = /^Proliferate (two|three) times$/.exec(s))) return Array.from({ length: num(m[1]) }, () => C9('proliferate'));
   // Ondata 21.
   if ((m = new RegExp(`^(Each opponent|Target player|Target opponent) gets? ${NUMW} poison counters?$`).exec(s))) return [C9('poison18', { n: num(m[2]), s: JSON.stringify({ w: m[1] === 'Each opponent' ? 'each' : 'tgt' }), ...(m[1] !== 'Each opponent' && { target: m[1] === 'Target player' ? 'player' : 'opponent' }) })];
   if ((m = /^(Another )?[Tt]arget (.+?) can't be blocked this turn$/.exec(s))) {
@@ -7506,7 +7503,6 @@ function parse19b(s: string): Effect[] | undefined {
   if (/^Creatures you control can't be blocked this turn$/.test(s)) return [C9('unblAll21')];
   if (/^Each player discards their hand$/.test(s)) return [C9('discHandAll21')];
   if (/^Return all creature cards from your graveyard to the battlefield$/.test(s)) return [C9('massRean21')];
-  if (/^Put a (?:\+1\/\+1|-1\/-1) counter on each creature target (?:player|opponent) controls$/.test(s)) return [C9('ctrEachT21', { target: /opponent controls$/.test(s) ? 'opponent' : 'player', ...(/^Put a -/.test(s) && { m: 1 }) })];
   if ((m = /^Double the power(?: and toughness)? of each (?:(other) )?creature you control until end of turn$/.exec(s))) return [C9('dblPowAll23', { m: m[1] ? 1 : 0, ...(/toughness/.test(s) && { s: 'pt' }) })];
   if ((m = /^Double (~'s|its|that creature's) power(?: and toughness)? until end of turn$/.exec(s))) return [C9('dblPow21', { m: m[1] === "~'s" ? 1 : 2, ...(/toughness/.test(s) && { s: 'pt' }) })];
   if ((m = /^Two target (.+? each .+)$/.exec(s))) {
@@ -7519,7 +7515,6 @@ function parse19b(s: string): Effect[] | undefined {
   if ((m = /^You lose half your life, rounded (up|down)$/.exec(s))) return [C9('halfLife21', { m: m[1] === 'up' ? 1 : 0 })];
   if ((m = /^Target (player|opponent) takes an extra turn after this one$/.exec(s))) return [C9('xturn21', { target: m[1] as 'player' | 'opponent' })];
   if (/^Put a \+1\/\+1 counter on each creature you control with a \+1\/\+1 counter on it$/.test(s)) return [C9('ctrEachMod21')];
-  if (/^Remove all -1\/-1 counters from (?:it|~|that creature)$/.test(s)) return [C9('rmMinus21', { m: /~/.test(s) ? 1 : 2 })];
   if ((m = /^Target (land|land you control|nonbasic land|land an opponent controls) becomes (?:a |an |the )(Plains|Island|Swamp|Mountain|Forest|basic land type of your choice)( until end of turn)?$/.exec(s))) return [C9('lt21', { target: m[1] as PermanentFilter, s: m[2].startsWith('basic') ? 'choice' : m[2], m: m[3] ? 1 : 0 })];
   if (/^(?:~|It) becomes an artifact creature until end of turn$/.test(s)) return [C9('crewSelf20')];
   if ((m = /^Target (player|opponent) skips their next turn$/.exec(s))) return [C9('skip20', { target: m[1] as 'player' | 'opponent' })];
@@ -7583,7 +7578,6 @@ function parse19b(s: string): Effect[] | undefined {
   if (ex22) return undefined;
   if (/^After this (?:main )?phase, there is an additional combat phase(?: followed by an additional main phase)?$/.test(s)) return [C9('extraCombat11')];
   if (/^Untap all (?:attacking creatures|creatures that attacked this turn|creatures you control|each creature you control)$/.test(s.replace('Untap each creature you control', 'Untap all creatures you control'))) return [C9(/attack/.test(s) ? 'untapAtk21' : 'untapAllCreatures11')];
-  if (/^Move a \+1\/\+1 counter from ~ onto (?:another )?target creature$/.test(s)) return [C9('moveCtr21', { target: /another/.test(s) ? 'another creature' as PermanentFilter : 'creature' })];
   if (/^Vehicles you control become artifact creatures until end of turn$/.test(s)) return [C9('vehAll21')];
   if ((m = /^(?:Put|Return) target (creature|artifact or creature|permanent|artifact) card from an opponent's graveyard (?:onto|to) the battlefield under your control$/.exec(s))) return [C9('reanOpp21', { s: m[1] })];
   // Ondata 22: morso generico "Target X deals damage equal to its power to [another] target Y".
@@ -7674,9 +7668,6 @@ function parse19b(s: string): Effect[] | undefined {
       if (d.v === 'tap') return [{ ...a[0], s: JSON.stringify({ ...d, v: 'tapStun' }) }];
     }
   }
-  if ((m = /^Distribute (two|three|four|five|six|X) (\+1\/\+1|-1\/-1) counters among (one or two|up to two|one, two, or three|up to three|one, two, three, or four|any number of) target (creatures?(?: you control| your opponents control)?)$/.exec(s))) {
-    return [C9('distCtr21', { n: m[1] === 'X' ? X_N : num(m[1]), m: /two$/.test(m[3]) ? 2 : /three$/.test(m[3]) ? 3 : m[3] === 'any number of' ? 99 : 4, s: JSON.stringify({ k: m[2], you: /you control/.test(m[4]), opp: /opponents/.test(m[4]) }) })];
-  }
   if ((m = /^Return (X|two|three) target (creature|artifact|enchantment|permanent) cards from your graveyard to the battlefield$/.exec(s))) return [C9('gyToHandN21', { s: m[2], n: m[1] === 'X' ? X_N : num(m[1]), m: 2 })];
   if ((m = /^Return (up to )?(X|two|three|four|five) target (creature|artifact|enchantment|land|permanent|instant|sorcery|instant and\/or sorcery|artifact and\/or enchantment|creature and\/or land) cards from your graveyard to your hand$/.exec(s))) return [C9('gyToHandN21', { s: m[3].replace(' and/or ', ' or '), n: m[2] === 'X' ? X_N : num(m[2]), ...(m[1] && { m: 1 }) })];
   if (/^Target opponent puts a card from their hand on top of their library$/.test(s)) return [C9('oppTop21', { target: 'opponent' })];
@@ -7753,7 +7744,6 @@ function parse19b(s: string): Effect[] | undefined {
   { const th = /^Untap target (.+?) and gain control of it until end of turn$/.exec(s); if (th) { const r = parseEffects(`Gain control of target ${th[1]} until end of turn. Untap that creature`); if (r) return r; } }
   if (s === 'Sacrifice it') return [C9('subj17', { s: 'sac', m: 1 })];
   if (s === 'Return it to your hand') return parseEffectSentence("Return it to its owner's hand");
-  if (s === 'Proliferate twice') return [C9('proliferate'), C9('proliferate')];
   if (/ each opponent controls$/.test(s) && / each [a-z]+ each opponent controls$/.test(s)) { const r = parseEffectSentence(s.replace(/ each opponent controls$/, ' an opponent controls')); if (r) return r; }
   { const ru = /^Return up to (one|two|three|four|five|X) (?!target)(.+? cards? from your graveyard to your hand)$/.exec(s); if (ru) { const r = parseEffectSentence(`Return up to ${ru[1]} target ${ru[2]}`); if (r) return r; } }
   if (/^As long as ~ remains on the battlefield, (?:that creature|it) is (?:also )?goaded$/.test(s)) return [C9('goadS22', { m: 0, n: 1 })];
@@ -7989,7 +7979,6 @@ function parse19b(s: string): Effect[] | undefined {
   if ((m = /^([A-Z][a-z]+) creatures you control get (.+?) and gain (.+? until end of turn)$/.exec(s))) return parseEffectSentence(`Each ${m[1]} creature you control gets ${m[2]} and gains ${m[3]}`);
   if (s === "The damage can't be prevented") return [C9('none20')];
   // Ondata 23: "Put a +1/+1 counter on a creature you control" (scelta alla risoluzione, senza bersaglio).
-  if ((m = new RegExp(`^Put (${N}) (\\+1/\\+1|-1/-1|[a-z]+) counters? on (a|an|another|one|up to one other) (.+?) you control$`).exec(s)) && spec16Ok(m[4])) return [C9('ctrChoose23', { n: num(m[1]), m: /another|other/.test(m[3]) ? 1 : 0, s: JSON.stringify({ k: m[2], spec: m[4] }) })];
   if ((m = new RegExp(`^(Each opponent|Target opponent|Target player|Each player) exiles (${N}) cards? from their hand$`).exec(s))) return [C9('handEx23', { n: num(m[2]), m: m[1] === 'Each opponent' ? 1 : m[1] === 'Each player' ? 2 : 0, ...(m[1].startsWith('Target') && { target: (m[1] === 'Target opponent' ? 'opponent' : 'player') as 'opponent' }) })];
   if ((m = /^Return target (.+?) and all other (?:.+?) with the same name as that (?:.+?) to their owners' hands$/.exec(s))) { const f = filterFrom(m[1]); if (f) return [C9('sameName23', { s: 'bounce', target: f })]; }
   if ((m = /^Target (creature) and all other creatures with the same name as that creature (get [+-]\d+\/[+-]\d+(?: and gain .+?)? until end of turn|gain .+? until end of turn)$/.exec(s))) { const pm = /^get ([+-]\d+)\/([+-]\d+) until end of turn$/.exec(m[2]); const r = pm ? [{ kind: 'pump', power: Number(pm[1]), toughness: Number(pm[2]), keywords: [] } as Effect] : parseEffectSentence(`Creatures you control ${m[2]}`); if (r?.length === 1 && r[0].kind === 'pump') return [C9('sameName23', { s: 'pump', target: 'creature', inner: r })]; }
@@ -8285,7 +8274,6 @@ function parse19b(s: string): Effect[] | undefined {
   if ((m = new RegExp(`^Target (player|opponent) discards (${N}) cards? at random$`).exec(s))) return [C9('randDisc19', { n: num(m[2]), target: m[1] as 'player' | 'opponent' })];
   // Segnalini tolti.
   // Ondata 22: "Remove a counter from target permanent" (tipo a scelta).
-  if ((m = /^Remove a counter from (~|target (?:creature|permanent|artifact|planeswalker))$/.exec(s))) return [C9('rmAny22', m[1] === '~' ? {} : { target: m[1].slice(7) as PermanentFilter })];
   if ((m = new RegExp(`^Remove (all|${N}) ([+-]1/[+-]1|[a-z]+) counters? from (~|enchanted creature|equipped creature|target (?:creature|permanent|artifact))$`).exec(s))) {
     const w = m[3] === '~' ? 'self' : m[3].startsWith('target') ? 'target' : 'host';
     const d = JSON.stringify({ k: m[2], n: m[1] === 'all' ? -1 : num(m[1]), w });
