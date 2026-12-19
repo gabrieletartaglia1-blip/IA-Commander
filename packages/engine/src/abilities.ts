@@ -3442,7 +3442,6 @@ function parseEffect9(s: string): Effect[] | undefined {
   if (/^Untap all nonland permanents you control$/.test(s)) return [C9('untapAll', { s: 'nonland' })];
   if (/^Untap all creatures you control$/.test(s)) return [C9('untapAll', { s: 'creature' })];
   if (/^Untap all lands you control$/.test(s)) return [C9('untapAll', { s: 'land' })];
-  if (/^Return all attacking creatures to their owner's hand$/.test(s)) return [C9('bounceAttackers')];
   if (/^Destroy all nonland permanents your opponents control$/.test(s)) return [C9('wipeOpponents')];
   if ((m = /^~ deals X damage to each creature, where X is the number of creatures on the battlefield$/.exec(s))) return [C9('chainReaction')];
   if ((m = /^Creatures your opponents control get ([+-]\d+)\/([+-]\d+) until end of turn$/.exec(s))) return [C9('oppCreaturesPump', { n: Number(m[1]), m: Number(m[2]) })];
@@ -6292,7 +6291,6 @@ export function parseEffect17(s: string): Effect[] | undefined {
   if ((m = /^Reveal the top card of your library and put that card into your hand\. You (lose|gain) life equal to its mana value$/.exec(s))) return [C9('bob18', { s: JSON.stringify({ life: m[1] }) })];
   if ((m = /^Put target (?:(.+?) )?card from your graveyard on top of your library$/.exec(s)) && (!m[1] || spec16Ok(m[1]))) return [C9('graveTop18', { s: JSON.stringify({ spec: m[1] ?? '' }) })];
   if ((m = /^(?:~|It) deals (\d+) damage to defending player$/.exec(s))) return [C9('dmgDef18', { n: Number(m[1]) })];
-  if (/^Return enchanted creature to its owner's hand$/.test(s)) return [C9('bounceHost18')];
   if ((m = /^Gain control of target (.+)$/.exec(s)) && !/until|for as long/.test(m[1]) && (f = filterFrom(m[1]))) return [C9('steal18', { target: f })];
   if (/^You lose that much life$/.test(s)) return [C9('amt17', { s: 'loseSelf' })];
   if (/^(?:~|It) deals that much damage to each opponent$/.test(s)) return [C9('amt17', { s: 'dmgOpp' })];
@@ -6510,7 +6508,6 @@ export function parseEffect17(s: string): Effect[] | undefined {
   }
   if (/^~ can attack this turn as though it didn't have defender$/.test(s)) return [C9('noDefender17')];
   if ((m = /^Target (.+?) deals damage to itself equal to its power$/.exec(s)) && (f = filterFrom(m[1]))) return [C9('selfHit17', { target: f })];
-  if (/^If (?:a|that|one) creature(?: or planeswalker)?(?: dealt damage(?: this way| by ~ this turn))? would die this turn, exile it instead$/.test(s) || /^If (?:that creature|that permanent|it) would die this turn, exile it instead$/.test(s)) return [C9('exileDie17')];
   if (/^If that spell is countered this way, exile it instead of putting it into its owner's graveyard$/.test(s)) return [C9('ctrMove17', { s: 'exile' })];
   if (/^If that spell is countered this way, put it on top of its owner's library instead of into that player's graveyard$/.test(s)) return [C9('ctrMove17', { s: 'top' })];
   // Copie di sé e popolare.
@@ -7678,7 +7675,6 @@ function parse19b(s: string): Effect[] | undefined {
   if ((m = /^(?:Mill (two|three|four|five) cards, then you may|You may) return (?:a|an) (creature|land|artifact|enchantment|instant or sorcery|permanent|creature or land) card from your graveyard to your hand$/.exec(s))) return [...(m[1] ? [{ kind: 'mill', n: num(m[1]) } as Effect] : []), C9('gyToHand21', { s: m[2] })];
   if ((m = /^Return all (.+?) cards from your graveyard to the battlefield( tapped)?$/.exec(s)) && spec16Ok(m[1].replace(/ and /g, ' or '))) return [C9('massRean21', { s: m[1].replace(/ and /g, ' or '), m: m[2] ? 1 : 0 })];
   if ((m = /^Target (opponent|player) gains (\d+|one|two|three|four|five) life$/.exec(s))) return [C9('tGain21', { target: m[1] as 'opponent' | 'player', n: num(m[2]) })];
-  if ((m = /^Return target (creature|nonland permanent|permanent|artifact or creature) to its owner's hand unless its controller pays \{(\d)\}$/.exec(s))) return [C9('bounceUnl21', { target: m[1] as PermanentFilter, n: Number(m[2]) })];
   if ((m = /^Exile up to (two|three|four|five) target cards from (?:a single graveyard|graveyards)$/.exec(s))) return [C9('exGy21', { n: num(m[1]) })];
   if ((m = /^(~ gets [+-]\d+\/[+-]\d+ until end of turn) and (deals \d+ damage to you|can attack this turn as though it didn't have defender|gains [a-z ]+ until end of turn)$/.exec(s))) {
     const a = parseEffects(`${m[1]}.`);

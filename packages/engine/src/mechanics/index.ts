@@ -8,3 +8,4 @@ import './counters.ts';
 import './graveyard.ts';
 import './life.ts';
 import './draw.ts';
+import './removal.ts';
