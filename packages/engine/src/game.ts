@@ -6017,11 +6017,6 @@ function resolveC9(state: GameState, player: PlayerId, source: CardObject, e: Ef
       taxEffect(state, player, e.s);
       return true;
     }
-    case 'subjectPowerDamage': {
-      const sub = item?.subject !== undefined ? findPerm(state, item.subject) : undefined;
-      if (sub && target) dealDamage(state, sub.obj, target, power(sub));
-      return true;
-    }
     case 'worldTree': {
       const sub = item?.subject !== undefined ? findPerm(state, item.subject) : undefined;
       if (!sub) return true;
@@ -6085,9 +6080,6 @@ function resolveC9(state: GameState, player: PlayerId, source: CardObject, e: Ef
       resolveEffects(state, player, source, e.inner ?? [], [], item);
       return true;
     }
-    case 'selfDamage':
-      dealDamage(state, source, { kind: 'player', id: player }, e.n ?? 1);
-      return true;
     case 'grayMerchant': {
       const n = devotionTo(state, player, 'B');
       let lost = 0;
@@ -6747,16 +6739,6 @@ function resolveC10(state: GameState, player: PlayerId, source: CardObject, e: E
         c.tempBonus = { ...c.tempBonus!, prot10: [...COLORS] };
       }
       log(state, `Le creature di ${p.name} ottengono legame vitale, indistruttibile e protezione da tutti i colori.`, player);
-      return true;
-    }
-    case 'eachCreatureHitsCtrl': {
-      for (const c of state.battlefield.filter((x) => isCreature(x.obj))) dealDamage(state, c.obj, { kind: 'player', id: c.controller }, 1);
-      return true;
-    }
-    case 'vaultDmg': {
-      const perm = findPerm(state, source.id);
-      if (!perm || !perm.tapped || state.active !== perm.controller) return true;
-      dealDamage(state, source, { kind: 'player', id: perm.controller }, 1);
       return true;
     }
     case 'manaDrain': {
@@ -8146,14 +8128,6 @@ function resolveC11(state: GameState, player: PlayerId, source: CardObject, e: E
         return true;
       }
       pickCards11(state, player, source, 'mizzix', bestFirst(cs), 'quale istantaneo o stregoneria esili e copi?', 1, 1);
-      return true;
-    }
-    case 'fightSelf11': {
-      const x = tp();
-      const me = srcPerm();
-      if (!x || !me || x === me) return true;
-      dealDamage(state, me.obj, { kind: 'perm', id: x.obj.id }, Math.max(0, power(me)));
-      dealDamage(state, x.obj, { kind: 'perm', id: me.obj.id }, Math.max(0, power(x)));
       return true;
     }
     case 'hasteThat11': {
@@ -10246,9 +10220,6 @@ function resolveC12(state: GameState, player: PlayerId, source: CardObject, e: E
       if (h) addTemp(h, e.n ?? 0, e.m ?? 0);
       return true;
     }
-    case 'damageEachPlayer12':
-      for (const q of state.players.filter((x) => !x.lost)) dealDamage(state, source, { kind: 'player', id: q.id }, e.n ?? 0);
-      return true;
     case 'enlist12': {
       const sp = srcPerm();
       const cs = creaturesOf(state, player).filter((x) => x !== sp && !x.tapped && !state.attacks.some((a) => a.attacker === x.obj.id) && (x.enteredTurn !== state.turn || hasKw(x.obj, 'haste')));
@@ -11830,17 +11801,6 @@ function resolveC15(state: GameState, player: PlayerId, source: CardObject, e: E
       }
       return true;
     }
-    case 'dmgFilter15': {
-      if (target) dealDamage(state, source, target, e.n ?? 0);
-      return true;
-    }
-    case 'dmgEach15': {
-      const spec = filterSpec(String(e.s));
-      const hit15 = state.battlefield.filter((y) => specMatches(y, spec, player, source));
-      for (const x of hit15) dealDamage(state, source, { kind: 'perm', id: x.obj.id }, e.n ?? 0);
-      if (e.m === 1) for (const x of hit15) if (state.battlefield.includes(x)) x.tapped = true;
-      return true;
-    }
     case 'playerGain15':
       if (target?.kind === 'player') gainLife(state, target.id, e.n ?? 0);
       return true;
@@ -12251,7 +12211,7 @@ export function alone15(state: GameState, player: PlayerId, ids: number[], what:
 export let LAST16: TargetRef | undefined;
 
 /** Chi controllava i bersagli quando l'effetto è iniziato ("its controller" dopo una distruzione o una contromagia). */
-const CTL16 = new Map<string, PlayerId>();
+export const CTL16 = new Map<string, PlayerId>();
 function note16(state: GameState, t: TargetRef | undefined) {
   if (!t) return;
   if (t.kind === 'perm') {
@@ -12817,9 +12777,6 @@ function resolveC16(state: GameState, player: PlayerId, source: CardObject, e: E
       if (q) log(state, `Mano di ${q.name}: ${q.hand.map((o) => o.card.name).join(', ') || 'vuota'}.`, player);
       return true;
     }
-    case 'selfDmg16':
-      dealDamage(state, source, { kind: 'player', id: player }, e.n ?? 1);
-      return true;
     case 'named16': {
       const kind = String(e.s);
       for (const t of makeToken(state, player, NAMED_IT16[kind] ?? kind, 0, 0, [], [], NAMED_TOKENS16[kind], { n: e.n ?? 1, artifact: kind })) if (e.m) t.tapped = true;
@@ -13040,7 +12997,7 @@ function graveOnly17(state: GameState, obj: CardObject, t: Trigger): boolean {
 }
 
 /** "That creature" / "it": il bersaglio precedente, l'oggetto dell'innesco, l'ospite o la fonte. */
-function subj17(state: GameState, source: CardObject, item: StackItem | undefined, it: boolean): Permanent | undefined {
+export function subj17(state: GameState, source: CardObject, item: StackItem | undefined, it: boolean): Permanent | undefined {
   const l = LAST16;
   if (l?.kind === 'perm') return findPerm(state, l.id);
   if (item?.subject !== undefined && item.subject !== source.id) {
@@ -13076,12 +13033,6 @@ function resolveC17(state: GameState, player: PlayerId, source: CardObject, e: E
       (s.ret17 ??= []).push({ id: l.id, ctl: e.m === 1 ? player : -1, turn: state.turn, step: state.step });
       return true;
     }
-    case 'dmgCtl17': {
-      const l = LAST16;
-      const who = l?.kind === 'perm' ? CTL16.get(`perm:${l.id}`) : undefined;
-      if (who !== undefined) dealDamage(state, source, { kind: 'player', id: who }, e.n ?? 1);
-      return true;
-    }
     case 'gainLki17': {
       const l = LAST16;
       const lki = e.m === 1 ? LAST_SAC17 : l?.kind === 'perm' ? LKI17.get(l.id) : undefined;
@@ -13090,14 +13041,6 @@ function resolveC17(state: GameState, player: PlayerId, source: CardObject, e: E
       const v = e.s === 'mv' ? anyObj?.card.cmc ?? 0 : x ? (e.s === 'power' ? power(x) : toughness(x)) : lki ? (e.s === 'power' ? lki.p : lki.t) : 0;
       const who = e.n === 1 ? (x?.controller ?? anyObj?.owner ?? player) : player;
       if (v > 0) gainLife(state, who, v);
-      return true;
-    }
-    case 'dmgSac17': {
-      const v = e.s === 'power' ? LAST_SAC17.p : LAST_SAC17.t;
-      if (v <= 0) return true;
-      if (e.target) {
-        if (target) dealDamage(state, source, target, v);
-      } else for (const q of opponents(state, player)) dealDamage(state, source, { kind: 'player', id: q.id }, v);
       return true;
     }
     case 'groupPump17': {
@@ -13973,7 +13916,7 @@ const C9X17 = (id: string): Effect => ({ kind: 'c9', id }) as Effect;
 
 /** Ondata 17: forza e costituzione dei bersagli e dell'ultima creatura sacrificata (ultima informazione nota). */
 const LKI17 = new Map<number, { p: number; t: number }>();
-let LAST_SAC17 = { p: 0, t: 0, m: 0 };
+export let LAST_SAC17 = { p: 0, t: 0, m: 0 };
 /** Ondata 24: "Sacrifice a Swamp and a Forest: Return ~ from your graveyard…": ci sono permanenti distinti per ogni parte? */
 function sac24Ok(state: GameState, player: PlayerId, specs: string[]): boolean {
   const used = new Set<number>();
@@ -14115,13 +14058,6 @@ function resolveC18(state: GameState, player: PlayerId, source: CardObject, e: E
       const x = item?.subject !== undefined ? findPerm(state, item.subject) : undefined;
       const n = x ? power(x) : 0;
       if (x && target && n > 0) dealDamage(state, x.obj, target, n);
-      return true;
-    }
-    case 'powDmg18': {
-      const x = findPerm(state, source.id);
-      const n = x ? power(x) : LKI18.get(source.id)?.p ?? 0;
-      const t = e.target === undefined ? (() => { const y = itPerm16(state, source, item); return y && y.obj.id !== source.id ? ({ kind: 'perm', id: y.obj.id } as TargetRef) : undefined; })() : target;
-      if (t && n > 0) dealDamage(state, source, t, n);
       return true;
     }
     case 'retThat18': {
@@ -14306,10 +14242,6 @@ function resolveC18(state: GameState, player: PlayerId, source: CardObject, e: E
       log(state, `${p.name} rivela ${o.card.name} e la mette in mano.`, player);
       if (d.life === 'lose') loseLife(state, player, cmcOf(o));
       else if (d.life === 'gain') gainLife(state, player, cmcOf(o));
-      return true;
-    }
-    case 'dmgDef18': {
-      for (const a of state.attacks.filter((z) => z.attacker === source.id)) dealDamage(state, source, { kind: 'player', id: a.defender }, e.n ?? 1);
       return true;
     }
     case 'steal18': {
@@ -14986,7 +14918,7 @@ function attSpec18(x: Permanent, spec: string): boolean {
   return permSpec18(x, spec);
 }
 
-const LKI18 = new Map<number, { p: number; t: number; c: number; ctl: PlayerId }>();
+export const LKI18 = new Map<number, { p: number; t: number; c: number; ctl: PlayerId }>();
 
 /** Trattenere: non attacca, non blocca e non attiva abilità fino al prossimo turno di chi l'ha trattenuta. */
 function detained18(state: GameState, x: Permanent): boolean {
@@ -16014,10 +15946,6 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       for (const who of order) if (!state.players[who].lost) resolveEffects(state, player, source, e.inner ?? [], [{ kind: 'player', id: who }], item);
       return true;
     }
-    case 'dmgSelf19': {
-      if (findPerm(state, source.id)) dealDamage(state, source, { kind: 'perm', id: source.id }, e.n ?? 0);
-      return true;
-    }
     case 'tok19': {
       const mark = state.nextId;
       resolveEffects(state, player, source, e.inner ?? [], []);
@@ -16098,12 +16026,6 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       }
       (x.obj.x11 ??= {}).lt21 = JSON.stringify({ t: e.s, turn: e.m === 1 ? state.turn : -1 });
       log(state, `${nm(state, x.obj)} diventa ${e.s === 'Island' ? 'un\'' : 'un '}${e.s}${e.m === 1 ? ' fino alla fine del turno' : ''}.`, player);
-      return true;
-    }
-    case 'backDmg21': {
-      const x = subj17(state, source, item, false);
-      const me = findPerm(state, source.id);
-      if (x && me && x !== me && isCreature(x.obj)) dealDamage(state, x.obj, { kind: 'perm', id: me.obj.id }, Math.max(0, power(x)), hasKw(x.obj, 'deathtouch'));
       return true;
     }
     case 'ncTok21': {
@@ -16980,17 +16902,6 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       for (const x of state.battlefield.filter((y) => isLand(y.obj) && (who === 'all' || y.controller === player) && (!ty || hasSubtype(y.obj, ty)))) anim17(state, player, x, e);
       return true;
     }
-    case 'dmgAtk22': {
-      const hid = host16(state, source)?.obj.id;
-      const aid = item?.subject !== undefined && state.attacks.some((z) => z.attacker === item.subject) ? item.subject : hid !== undefined && state.attacks.some((z) => z.attacker === hid) ? hid : source.id;
-      const at = state.attacks.find((z) => z.attacker === aid);
-      const ap = findPerm(state, aid);
-      if (!at) return true;
-      const n = e.n === -1 ? (ap ? Math.max(0, power(ap)) : 0) : e.n ?? 1;
-      const tgt: TargetRef = at.planeswalker !== undefined && findPerm(state, at.planeswalker) ? { kind: 'perm', id: at.planeswalker } : { kind: 'player', id: at.defender };
-      if (n > 0) dealDamage(state, e.m === 1 && ap ? ap.obj : source, tgt, n);
-      return true;
-    }
     case 'blkGrp22': {
       const sid = blkSubj22(state, source, item);
       const bs = state.blocks.filter((b) => b.attacker === sid).map((b) => findPerm(state, b.blocker)).filter((x): x is Permanent => !!x);
@@ -17027,16 +16938,6 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       (bag(source) as Record<string, unknown>).tapIn22 = e.inner ?? [];
       const ai = cands.map((_, i) => i).filter((i) => !state.attacks.some((a) => a.attacker === cands[i].obj.id) || hasKw(cands[i].obj, 'vigilance'));
       pickPerms11(state, player, source, 'tapAny22', cands, 'quali permanenti TAPpi?', 0, cands.length, ai);
-      return true;
-    }
-    case 'fight22': {
-      const a = e.m === 1 ? host16(state, source) : subj17(state, source, item, true);
-      const b = target?.kind === 'perm' ? findPerm(state, target.id) : undefined;
-      if (a && b && a !== b && isCreature(a.obj) && isCreature(b.obj)) {
-        log(state, `${nm(state, a.obj)} lotta con ${nm(state, b.obj)}.`, player);
-        dealDamage(state, a.obj, { kind: 'perm', id: b.obj.id }, power(a), hasKw(a.obj, 'deathtouch'));
-        dealDamage(state, b.obj, { kind: 'perm', id: a.obj.id }, power(b), hasKw(b.obj, 'deathtouch'));
-      }
       return true;
     }
     case 'rmAny22': {
@@ -17567,20 +17468,6 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       }
       return true;
     }
-    case 'dmgShare23': {
-      const t = LAST16?.kind === 'perm' ? findPerm(state, LAST16.id) : undefined;
-      if (!t) return true;
-      const cols = new Set(t.obj.card.colors);
-      for (const x of state.battlefield.filter((y) => y !== t && isCreature(y.obj) && (e.s === 'name' ? y.obj.card.name === t.obj.card.name : y.obj.card.colors.some((c) => cols.has(c))))) dealDamage(state, source, { kind: 'perm', id: x.obj.id }, e.n ?? 0);
-      return true;
-    }
-    case 'dmgEachCrP20': {
-      const t = LAST16;
-      const pid = t?.kind === 'player' ? (t.id as PlayerId) : t?.kind === 'perm' ? findPerm(state, t.id)?.controller : undefined;
-      if (pid === undefined) return true;
-      for (const x of state.battlefield.filter((y) => y.controller === pid && (isCreature(y.obj) || (e.m === 1 && y.obj.card.typeLine.includes('Planeswalker'))))) dealDamage(state, source, { kind: 'perm', id: x.obj.id }, e.n ?? 0);
-      return true;
-    }
     case 'prep20': {
       const x = e.target ? (target?.kind === 'perm' ? findPerm(state, target.id) : undefined) : findPerm(state, source.id);
       if (x && !x.prepared) prepare(state, x);
@@ -17623,16 +17510,6 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
     case 'kwPerm20': {
       const x = subj17(state, source, item, true);
       if (x) x.permKw = [...(x.permKw ?? []), e.s as Keyword];
-      return true;
-    }
-    case 'fight20': {
-      const a = findPerm(state, source.id);
-      const b = target?.kind === 'perm' ? findPerm(state, target.id) : undefined;
-      if (a && b && a !== b && isCreature(a.obj) && isCreature(b.obj)) {
-        log(state, `${nm(state, a.obj)} lotta con ${nm(state, b.obj)}.`, player);
-        dealDamage(state, a.obj, { kind: 'perm', id: b.obj.id }, power(a), hasKw(a.obj, 'deathtouch'));
-        dealDamage(state, b.obj, { kind: 'perm', id: a.obj.id }, power(b), hasKw(b.obj, 'deathtouch'));
-      }
       return true;
     }
     case 'noLand20':
@@ -17800,11 +17677,6 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
         const x = findPerm(state, target.id);
         if (x) bag(x).noRegen19 = state.turn;
       }
-      return true;
-    }
-    case 'dmgOther19': {
-      const spec = filterSpec(String(e.s));
-      for (const x of state.battlefield.filter((y) => y.obj.id !== source.id && specMatches(y, spec, player, source))) dealDamage(state, source, { kind: 'perm', id: x.obj.id }, e.n ?? 0);
       return true;
     }
     case 'shufSelf19': {
