@@ -9,3 +9,4 @@ import './graveyard.ts';
 import './life.ts';
 import './draw.ts';
 import './removal.ts';
+import './damage.ts';

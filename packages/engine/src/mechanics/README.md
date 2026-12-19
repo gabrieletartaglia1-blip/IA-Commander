@@ -42,6 +42,9 @@ Moduli presenti:
 - `removal.ts` — Rimozione: effetti che distruggono, esiliano o fanno tornare in mano permanenti
   e magie. Le primitive restano in game.ts: `destroy` (indistruttibile, rigenerazione, armatura
   umbra) e `removePermanent` (con le sostituzioni "exile it instead").
+- `damage.ts` — Danno: chi infligge quanto danno a chi (giocatori, permanenti, "each …",
+  danno pari alla forza). Il danno vero e proprio passa sempre da `dealDamage` in game.ts;
+  `fight` è l'unica strada per lottare (con tocco letale).
 
 `registry.ts` non importa nulla del motore; `text.ts` (fuori da qui) tiene numeri e parole
 comuni a tutte le frasi.

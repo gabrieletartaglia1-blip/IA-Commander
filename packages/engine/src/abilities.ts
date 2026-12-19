@@ -3322,7 +3322,6 @@ function parseEffect9(s: string): Effect[] | undefined {
   s = s.charAt(0).toUpperCase() + s.slice(1);
   const w10 = parseEffect10(s);
   if (w10) return w10;
-  if ((m = /^~ deals (\d+) damage to you$/.exec(s))) return [C9('selfDamage', { n: Number(m[1]) })];
   if (/^Each opponent loses X life, where X is your devotion to black\. You gain life equal to the life lost this way$/.test(s)) return [C9('grayMerchant')];
   if (/^You may put a land card from your hand onto the battlefield$/.test(s)) return [C9('landFromHand')];
   if ((m = /^Its controller may draw up to (one|two) cards? at the beginning of the next turn's upkeep$/.exec(s))) return [C9('delayedDrawCtrl', { n: m[1] === 'one' ? 1 : 2 })];
@@ -3916,7 +3915,6 @@ function parseEffect10(s: string): Effect[] | undefined {
   if (/^Search your library for a basic land card, put it onto the battlefield tapped, then shuffle\. Then if you control four or more lands, untap that land$/.test(s)) return [C9('fabledPassage')];
   if ((m = /^Non-Human creatures you control get \+(\d+)\/\+(\d+) until end of turn$/.exec(s))) return [C9('pumpNonHuman', { n: Number(m[1]), m: Number(m[2]) })];
   if (/^Creatures you control gain lifelink, indestructible, and protection from each color until end of turn$/.test(s)) return [C9('akromaProt')];
-  if (/^Each creature deals 1 damage to its controller$/.test(s)) return [C9('eachCreatureHitsCtrl')];
   // Ondata 23: "Return ~ to your hand" (dal campo o dal cimitero, dove si trova).
   if (/^Return ~ to your hand$/.test(s)) return [C9('selfHand23')];
   if (/^Destroy ~$/.test(s)) return [C9('destSelf23')];
@@ -6065,7 +6063,6 @@ export function parseEffect16(s0: string): Effect[] | undefined {
   if (/^(?:That land|That permanent|That artifact) doesn't untap during its controller's next untap step$/.test(s)) return [C9('freezeSame16')];
   if ((m = /^(?:That creature|It|That permanent|That artifact|That land) doesn't untap during its controller's untap step for as long as (~ remains tapped|you control ~)$/.exec(s))) return [C9('lock21', { s: m[1] === '~ remains tapped' ? 'tapped' : 'ctl' })];
   if (/^Lands you control don't untap during your next untap step$/.test(s)) return [C9('landFreeze21')];
-  if (/^That creature deals damage equal to its power to ~$/.test(s)) return [C9('backDmg21')];
   // Ondata 23: "Destroy/Exile all <tipo>s with/that/you control …" con filtro generico.
   if ((m = /^(Destroy|Exile) all ([a-z][a-z -]*?[^s])s ((?:with|without|that|you|an opponent|your opponents) .+)$/.exec(s)) && !/\b(?:target|~|it|that creature|its|their)\b/.test(m[3])) {
     const f = `${m[2]} ${m[3].replace(/ on them$/, ' on it')}`;
@@ -6108,7 +6105,6 @@ export function parseEffect16(s0: string): Effect[] | undefined {
   if ((m = new RegExp(`^(?:Its|That creature's|That permanent's) controller (loses|gains|mills|draws|discards) ${NUM_RE} (?:life|cards?)$`).exec(s))) return [C9('ctrlSame16', { s: m[1], n: num(m[2]) })];
   if ((m = new RegExp(`^Defending player (loses|discards|mills|sacrifices) ${NUM_RE} (life|cards?|creatures?|permanents?)$`).exec(s))) return [C9('defending16', { s: m[1], n: num(m[2]) })];
   if (/^(?:Look at target (?:opponent's|player's) hand|Target (?:opponent|player) reveals their hand)$/.test(s)) return [C9('lookHand16', { target: /opponent/.test(s) ? 'opponent' : 'player' })];
-  if ((m = new RegExp(`^~ deals ${NUM_RE} damage to any target and ${NUM_RE} damage to you$`).exec(s))) return [{ kind: 'damage', n: num(m[1]), target: 'any' }, C9('selfDmg16', { n: num(m[2]) })];
   // Pedine con un nome.
   if ((m = new RegExp(`^Create ${NUM_RE} (tapped )?(Powerstone|Map|Lander|Mutagen|Gold|Shard|Junk) tokens?$`).exec(s))) return [C9('named16', { n: num(m[1]), s: m[3], m: m[2] ? 1 : 0 })];
   if ((m = new RegExp(`^Create ${NUM_RE} tapped (\\d+)/(\\d+) (.+)$`).exec(s))) {
@@ -6290,7 +6286,6 @@ export function parseEffect17(s: string): Effect[] | undefined {
   if (/^Reveal the top card of your library and put that card into your hand$/.test(s)) return [C9('bob18', { s: '{}' })];
   if ((m = /^Reveal the top card of your library and put that card into your hand\. You (lose|gain) life equal to its mana value$/.exec(s))) return [C9('bob18', { s: JSON.stringify({ life: m[1] }) })];
   if ((m = /^Put target (?:(.+?) )?card from your graveyard on top of your library$/.exec(s)) && (!m[1] || spec16Ok(m[1]))) return [C9('graveTop18', { s: JSON.stringify({ spec: m[1] ?? '' }) })];
-  if ((m = /^(?:~|It) deals (\d+) damage to defending player$/.exec(s))) return [C9('dmgDef18', { n: Number(m[1]) })];
   if ((m = /^Gain control of target (.+)$/.exec(s)) && !/until|for as long/.test(m[1]) && (f = filterFrom(m[1]))) return [C9('steal18', { target: f })];
   if (/^You lose that much life$/.test(s)) return [C9('amt17', { s: 'loseSelf' })];
   if (/^(?:~|It) deals that much damage to each opponent$/.test(s)) return [C9('amt17', { s: 'dmgOpp' })];
@@ -6442,7 +6437,6 @@ export function parseEffect17(s: string): Effect[] | undefined {
     const ex = parseEffects(m[1]);
     if (ex?.length === 1 && ex[0].kind === 'exile') return [...ex, C9('retEnd17', { m: m[2] === 'your' ? 1 : 0 })];
   }
-  if ((m = /^~ deals (\d+) damage to that (?:creature|permanent)'s controller$/.exec(s))) return [C9('dmgCtl17', { n: Number(m[1]) })];
   if ((m = /^You gain life equal to (that creature's|its|the sacrificed creature's) (power|toughness)$/.exec(s))) return [C9('gainLki17', { s: m[2], m: m[1].startsWith('the sac') ? 1 : 0 })];
   if ((m = /^(You gain|Its controller gains) life equal to (?:its|that card's|that creature's|that permanent's) (mana value|power|toughness)$/.exec(s))) return [C9('gainLki17', { s: m[2] === 'mana value' ? 'mv' : m[2], m: 0, n: m[1] === 'You gain' ? 0 : 1 })];
   if ((m = /^~ deals damage equal to the sacrificed creature's (power|toughness) to (any target|target creature|target player or planeswalker|each opponent)$/.exec(s))) {
@@ -8309,7 +8303,6 @@ function parse19b(s: string): Effect[] | undefined {
     const js = r ? JSON.stringify(r) : '';
     if (r && js.split('9999').length === 2 && r.filter((e) => 'n' in e && e.n === 9999).length === 1) return r.map((e) => ('n' in e && e.n === 9999 ? ({ ...e, n: X_N } as Effect) : e));
   }
-  if ((m = /^~ deals (\d+) damage to (?:itself|~)$/.exec(s))) return [C9('dmgSelf19', { n: Number(m[1]) })];
   if ((m = /^~ deals (\d+) damage to (.+?) and (\d+) damage to itself$/.exec(s))) {
     const a = parseEffectSentence(`~ deals ${m[1]} damage to ${m[2]}`);
     if (a) return [...a, C9('dmgSelf19', { n: Number(m[3]) })];
