@@ -15,6 +15,10 @@ Per spostare qui una meccanica che oggi sta in abilities.ts/game.ts senza cambia
 tieni gli stessi id e gli stessi campi, togli le righe vecchie e controlla nel workflow
 "Copertura carte" che `CARTE LETTE IN MODO DIVERSO` sia 0.
 
+Le frasi delle meccaniche si provano prima di tutte le altre: non devono accettare forme che
+una regola generale già gestisce meglio (per esempio "You may …", che diventa un effetto
+facoltativo `may`). Il confronto in CI lo segnala con le carte lette in modo diverso.
+
 Moduli presenti:
 
 - `mill.ts` — Macinare (la macina vera e propria è `millCards` in game.ts);
@@ -25,6 +29,9 @@ Moduli presenti:
   Innkeeper's Talent…) per ogni segnalino +1/+1 messo, `addCounters` per gli altri tipi.
   Eccezione: `enterBattlefield` somma prima i segnalini con cui il permanente entra e poi
   applica le sostituzioni una volta sola sul totale.
+- `graveyard.ts` — Cimitero: riprendere in mano, rimettere in cima o sul campo, esiliare e
+  rimescolare cimiteri; `takeFromGraveyard` toglie una carta dal cimitero in cui si trova.
+  Le scelte con `why` del tipo `grave16:0` arrivano al `pick` dell'effetto `grave16`.
 
 `registry.ts` non importa nulla del motore; `text.ts` (fuori da qui) tiene numeri e parole
 comuni a tutte le frasi.
