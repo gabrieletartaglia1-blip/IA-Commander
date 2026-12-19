@@ -6,6 +6,7 @@ import { setLandType21, setManaGate20, setNoAct21, abilityProduces, costValue, a
 import { Rng } from './rng.ts';
 import { effectDef } from './mechanics/registry.ts';
 import { addCounters, addPlusCounters } from './mechanics/counters.ts';
+import { gainLife, loseLife } from './mechanics/life.ts';
 import { cardTokens, createArtifactToken, createTreasure, makeToken, tokenCard, tokenCopy } from './mechanics/tokens.ts';
 import type { Action, Attack, Bag11, Block, CardObject, Choice, GameState, Permanent, PlayerId, PlayerState, StackItem, TargetRef } from './types.ts';
 
@@ -530,7 +531,7 @@ function fireTriggers(state: GameState, event: TriggerEvent, perms: { obj: CardO
 }
 
 /** Abilità che guardano altri oggetti: "quando una terra entra", "quando lanci una magia", "quando una creatura muore". */
-function fireWatchers(state: GameState, event: TriggerEvent, subject: { obj: CardObject; controller: PlayerId }, subjectPlayer?: PlayerId, self?: { obj: CardObject; controller: PlayerId }, amount10?: number) {
+export function fireWatchers(state: GameState, event: TriggerEvent, subject: { obj: CardObject; controller: PlayerId }, subjectPlayer?: PlayerId, self?: { obj: CardObject; controller: PlayerId }, amount10?: number) {
   for (const w of [...state.battlefield, ...emblemPerms(state), ...(self ? [self] : []), ...graveWatchers17(state)]) {
     if (w.obj.token || w.obj.faceDown) continue;
     for (const t of scriptFor(w.obj.card).triggers) {
@@ -640,7 +641,7 @@ function permValue0(p: Permanent): number {
 }
 
 /** Velocità: sale di uno (max 4) la prima volta per turno che un avversario perde vita nel tuo turno. */
-function lifeLost(state: GameState, pid: PlayerId) {
+export function lifeLost(state: GameState, pid: PlayerId) {
   const a = state.players[state.active];
   if (pid === state.active || !a.speed || a.speed >= 4 || a.speedTurn === state.turn) return;
   a.speed++;
@@ -2969,7 +2970,7 @@ function castSpell(state: GameState, player: PlayerId, obj: CardObject, targets:
     zone.splice(zone.indexOf(obj), 1);
     state.impulse10 = (state.impulse10 ?? []).filter((x) => x.obj !== obj.id);
     if (top10Cast && scriptFor(top10Cast.card).statics.w9?.castFromTop === 'citadel') {
-      p.life -= obj.card.cmc;
+      loseLife(state, p.id, obj.card.cmc);
       log(state, `${p.name} paga ${obj.card.cmc} punti vita (${top10Cast.card.name}).`, player);
     }
   } else if (obj.x11?.adventure15 && p.exile.includes(obj)) {
@@ -3737,7 +3738,7 @@ function resolveEffects(state: GameState, player: PlayerId, source: CardObject, 
           let n = e.n;
           if (e.count) { const sv = THP20; THP20 = o.id; n = e.n * evalCount(state, player, e.count); THP20 = sv; }
           if (n <= 0) continue;
-          o.life -= n;
+          loseLife(state, o.id, n);
           lifeLost(state, o.id);
         }
         log(state, `Ogni avversario di ${p.name} perde ${e.n} punti vita.`, player);
@@ -3758,7 +3759,7 @@ function resolveEffects(state: GameState, player: PlayerId, source: CardObject, 
         const ctrl = perm.controller;
         if (e.kind === 'destroy') destroy(state, perm);
         else removePermanent(state, perm, 'exile');
-        if (gain > 0) state.players[ctrl].life += gain;
+        if (gain > 0) gainLife(state, ctrl, gain);
         break;
       }
       case 'bounce': {
@@ -3885,7 +3886,7 @@ function resolveEffects(state: GameState, player: PlayerId, source: CardObject, 
         const v = state.players[who];
         if (e.what === 'damage') dealDamage(state, source, { kind: 'player', id: who }, e.n);
         else if (e.what === 'loseLife') {
-          v.life -= e.n;
+          loseLife(state, v.id, e.n);
           log(state, `${v.name} perde ${e.n} punti vita.`, who);
         } else if (e.what === 'discard') discardCards(state, who, e.n);
         else {
@@ -4117,7 +4118,7 @@ function resolveEffects(state: GameState, player: PlayerId, source: CardObject, 
         break;
       }
       case 'loseLife':
-        p.life -= e.n;
+        loseLife(state, p.id, e.n);
         log(state, `${p.name} perde ${e.n} punti vita.`, player);
         break;
       case 'counters': {
@@ -4131,26 +4132,6 @@ function resolveEffects(state: GameState, player: PlayerId, source: CardObject, 
   }
 }
 
-function gainLife(state: GameState, player: PlayerId, n: number) {
-  const p = state.players[player];
-  if (noGain14(state) || oppNoGain21(state, player)) return;
-  if (st11(state)[`noGain19:${player}`] === state.turn) return;
-  n = lifePlus15(state, player, n);
-  n *= 2 ** w9Perms(state, player, (f) => f.doubleLifeGain).length;
-  w9st(state).life ??= state.players.map((x) => x.life);
-  if (n > 0) w9st(state).life![player] += n;
-  if (n > 0) {
-    const k = `gl18:${player}`;
-    const cur = st11(state)[k] as { t: number; n: number } | undefined;
-    st11(state)[k] = { t: state.turn, n: (cur?.t === state.turn ? cur.n : 0) + n };
-    const kc = `glc20:${player}`;
-    const cc = st11(state)[kc] as { t: number; n: number } | undefined;
-    st11(state)[kc] = { t: state.turn, n: (cc?.t === state.turn ? cc.n : 0) + 1 };
-  }
-  p.life += n;
-  log(state, `${p.name} guadagna ${n} punti vita.`, player);
-  if (n > 0) fireWatchers(state, 'gainLife', { obj: p.hand[0] ?? p.library[0] ?? { id: -1, card: p.commandZone[0]?.card, owner: player, isCommander: false } as CardObject, controller: player }, undefined, undefined, n);
-}
 
 /** Effetti che usano il bersaglio precedente ("It gains…", "Untap it"). */
 function resolveSame(state: GameState, player: PlayerId, source: CardObject, e: Effect, t: TargetRef) {
@@ -4277,7 +4258,7 @@ function resolveMore(state: GameState, player: PlayerId, source: CardObject, e: 
       if (who === undefined || state.players[who].lost) return true;
       if (e.what === 'damage') dealDamage(state, source, { kind: 'player', id: who }, e.n);
       else if (e.what === 'loses') {
-        state.players[who].life -= e.n;
+        loseLife(state, state.players[who].id, e.n);
         log(state, `${state.players[who].name} perde ${e.n} punti vita.`, who);
       } else loses(state, state.players[who], `effetto di ${source.card.name}`);
       return true;
@@ -4665,13 +4646,13 @@ export function dealDamage(state: GameState, source: CardObject, target: TargetR
     if (isType(perm.obj, 'Battle')) {
       perm.defense = (perm.defense ?? 0) - n;
       log(state, `${nm(state, source)} infligge ${n} danni a ${nm(state, perm.obj)} (difesa ${Math.max(0, perm.defense)}).`);
-      if (lifelinkController !== undefined && !noGain14(state) && !oppNoGain21(state, lifelinkController)) state.players[lifelinkController].life += lifePlus15(state, lifelinkController, n);
+      if (lifelinkController !== undefined) gainLife(state, lifelinkController, n);
       return;
     }
     if (isType(perm.obj, 'Planeswalker') && !isCreature(perm.obj)) {
       perm.loyalty = (perm.loyalty ?? 0) - n;
       log(state, `${nm(state, source)} infligge ${n} danni a ${nm(state, perm.obj)} (fedeltà ${Math.max(0, perm.loyalty)}).`);
-      if (lifelinkController !== undefined && !noGain14(state) && !oppNoGain21(state, lifelinkController)) state.players[lifelinkController].life += lifePlus15(state, lifelinkController, n);
+      if (lifelinkController !== undefined) gainLife(state, lifelinkController, n);
       return;
     }
     if (infect || hasKw(source, 'wither')) {
@@ -4679,7 +4660,7 @@ export function dealDamage(state: GameState, source: CardObject, target: TargetR
       perm.counters = (perm.counters ?? 0) - n;
       if (deathtouch) perm.deathtouched = true;
       log(state, `${nm(state, source)} mette ${n} segnalini -1/-1 su ${nm(state, perm.obj)}.`);
-      if (lifelinkController !== undefined && !noGain14(state) && !oppNoGain21(state, lifelinkController)) state.players[lifelinkController].life += lifePlus15(state, lifelinkController, n);
+      if (lifelinkController !== undefined) gainLife(state, lifelinkController, n);
       return;
     }
     perm.damage += n;
@@ -4687,7 +4668,7 @@ export function dealDamage(state: GameState, source: CardObject, target: TargetR
     log(state, `${nm(state, source)} infligge ${n} danni a ${nm(state, perm.obj)}.`);
   }
   dmg16(state, source, target, n);
-  if (lifelinkController !== undefined && !noGain14(state) && !oppNoGain21(state, lifelinkController)) state.players[lifelinkController].life += lifePlus15(state, lifelinkController, n);
+  if (lifelinkController !== undefined) gainLife(state, lifelinkController, n);
 }
 
 export function destroy(state: GameState, perm: Permanent) {
@@ -5434,7 +5415,7 @@ function extortPay(state: GameState, player: PlayerId, permId: number) {
   pay(state, player, plan);
   let lost = 0;
   for (const o of opponents(state, player)) {
-    o.life -= 1;
+    loseLife(state, o.id, 1);
     lost++;
   }
   gainLife(state, player, lost);
@@ -5571,7 +5552,7 @@ export const W9OF = (p: Permanent) => (p.obj.token || p.obj.faceDown ? undefined
 export function w9Perms(state: GameState, player: PlayerId | undefined, pred: (f: NonNullable<ReturnType<typeof W9OF>>) => unknown): Permanent[] {
   return state.battlefield.filter((x) => (player === undefined || x.controller === player) && W9OF(x) && pred(W9OF(x)!));
 }
-const w9st = (state: GameState) => (state.w9 ??= {});
+export const w9st = (state: GameState) => (state.w9 ??= {});
 /** Controllore e valore di mana dell'ultimo bersaglio (per "its controller…"). */
 let LAST_CTRL: PlayerId | undefined;
 let LAST_MV = 0;
@@ -5713,7 +5694,7 @@ function resolve9(state: GameState, player: PlayerId, source: CardObject, e: Eff
     }
     case 'loseLifeMv':
       if (LAST_MV > 0) {
-        p.life -= LAST_MV;
+        loseLife(state, p.id, LAST_MV);
         log(state, `${p.name} perde ${LAST_MV} punti vita.`, player);
       }
       return true;
@@ -5911,16 +5892,10 @@ function resolveC9(state: GameState, player: PlayerId, source: CardObject, e: Ef
       log(state, `${p.name} esilia le sue creature: torneranno alla fine del turno.`, player);
       return true;
     }
-    case 'targetLoses': {
-      if (target?.kind !== 'player') return true;
-      state.players[target.id].life -= e.n ?? 1;
-      log(state, `${state.players[target.id].name} perde ${e.n ?? 1} punti vita.`, player);
-      return true;
-    }
     case 'lastPlayerLoses': {
       const v = LAST_CTRL !== undefined ? state.players[LAST_CTRL] : undefined;
       if (v) {
-        v.life -= e.n ?? 1;
+        loseLife(state, v.id, e.n ?? 1);
         log(state, `${v.name} perde ${e.n ?? 1} punti vita.`, player);
       }
       return true;
@@ -5931,15 +5906,6 @@ function resolveC9(state: GameState, player: PlayerId, source: CardObject, e: Ef
       edictOne(state, who, source, 'creature');
       return true;
     }
-    case 'oppLosesThatMuch': {
-      if (target?.kind !== 'player' || !amount) return true;
-      state.players[target.id].life -= amount;
-      log(state, `${state.players[target.id].name} perde ${amount} punti vita.`, player);
-      return true;
-    }
-    case 'gainThatMuch':
-      if (amount) gainLife(state, player, amount);
-      return true;
     case 'eachLoot':
       for (const pl of alivePlayers(state)) {
         drawCards(state, pl.id, 1);
@@ -6264,7 +6230,7 @@ function resolveC9(state: GameState, player: PlayerId, source: CardObject, e: Ef
       const n = devotionTo(state, player, 'B');
       let lost = 0;
       for (const o of opponents(state, player)) {
-        o.life -= n;
+        loseLife(state, o.id, n);
         lost += n;
       }
       log(state, `Ogni avversario perde ${n} punti vita (devozione al nero).`, player);
@@ -6490,7 +6456,7 @@ function lifeWatch9(state: GameState) {
     const blood = w9Perms(state, state.active, (f) => f.doubleOppLifeLoss).length;
     if (blood && p.id !== state.active) {
       const extra = lost * (2 ** blood - 1);
-      p.life -= extra;
+      loseLife(state, p.id, extra);
       total += extra;
       log(state, `${p.name} perde ${extra} punti vita in più.`, p.id);
     }
@@ -6580,7 +6546,7 @@ function choiceCard9(state: GameState, player: PlayerId, c: Choice & { kind: 'ca
       if (c.tapped) perm.tapped = true;
       log(state, `${o.card.name} entra sul campo sotto il controllo di ${state.players[ctl].name}.`, player);
       if (c.thenDraw === -1 && cmcOf(o) > 0) {
-        p.life -= cmcOf(o);
+        loseLife(state, p.id, cmcOf(o));
         log(state, `${p.name} perde ${cmcOf(o)} punti vita.`, player);
       }
     }
@@ -6941,12 +6907,6 @@ function resolveC10(state: GameState, player: PlayerId, source: CardObject, e: E
       if (n > 0) (state.manaDrain10 ??= []).push({ player, n });
       return true;
     }
-    case 'payLifeCI': {
-      const n = p.colorIdentity.length;
-      p.life -= n;
-      log(state, `${p.name} paga ${n} punti vita.`, player);
-      return true;
-    }
     case 'heraldsHorn': {
       const top = p.library[0];
       const perm = findPerm(state, source.id);
@@ -7073,10 +7033,6 @@ function resolveC10(state: GameState, player: PlayerId, source: CardObject, e: E
         if (q.hand.length) discardCards(state, q.id, 1);
       }
       return true;
-    case 'loseHandSize':
-      p.life -= p.hand.length;
-      log(state, `${p.name} perde ${p.hand.length} punti vita.`, player);
-      return true;
     case 'sacLands':
       edictFor(state, player, e.n ?? 1, 'land', source);
       return true;
@@ -7089,7 +7045,7 @@ function resolveC10(state: GameState, player: PlayerId, source: CardObject, e: E
       if (who !== undefined) {
         edictFor(state, who, 1, 'creature', source);
         if (state.players[who].hand.length) discardCards(state, who, 1);
-        state.players[who].life -= 3;
+        loseLife(state, state.players[who].id, 3);
         log(state, `${state.players[who].name} perde 3 punti vita.`, player);
       }
       drawCards(state, player, 1);
@@ -7124,7 +7080,7 @@ function resolveC10(state: GameState, player: PlayerId, source: CardObject, e: E
       const it = target?.kind === 'stack' ? state.stack.find((x) => x.id === target.id) : undefined;
       if (!it) return true;
       if (e.n === 1) {
-        p.life -= cmcOf(it.source);
+        loseLife(state, p.id, cmcOf(it.source));
         log(state, `${p.name} perde ${cmcOf(it.source)} punti vita.`, player);
       }
       const eff = it.effects.filter(effectNeedsTarget);
@@ -7605,7 +7561,7 @@ function double10(state: GameState, item: StackItem, event: TriggerEvent, cause:
 let ST11: GameState | undefined;
 const X11OF = (o: CardObject) => (o.token ? undefined : scriptFor(o.card).x11);
 export const x11Perms = (state: GameState, key: string, player?: PlayerId) => state.battlefield.filter((x) => (player === undefined || x.controller === player) && !x.obj.faceDown && X11OF(x.obj)?.[key] !== undefined);
-const st11 = (state: GameState) => (state.x11 ??= {});
+export const st11 = (state: GameState) => (state.x11 ??= {});
 export const bag = (x: { x11?: Bag11 }) => (x.x11 ??= {});
 const ANY11: Color[] = ['W', 'U', 'B', 'R', 'G'];
 
@@ -7721,7 +7677,7 @@ function resolveC11(state: GameState, player: PlayerId, source: CardObject, e: E
     case 'loseNamed11': {
       const n = srcPerm()?.named?.[e.s!] ?? 0;
       if (n) {
-        p.life -= n;
+        loseLife(state, p.id, n);
         log(state, `${p.name} perde ${n} punti vita (${source.card.name}).`, player);
       }
       return true;
@@ -8797,7 +8753,7 @@ function tormentPick11(state: GameState, who: PlayerId, opts: string[], i: numbe
     const o = [...q.hand].sort((a, b) => discardValue(a, lands) - discardValue(b, lands))[0];
     if (o) discardObj(state, who, o);
   } else {
-    q.life -= 3;
+    loseLife(state, q.id, 3);
     log(state, `${q.name} perde 3 punti vita.`, who);
   }
 }
@@ -8995,7 +8951,7 @@ function resolveOpt11(state: GameState, player: PlayerId, item: StackItem, c: Ch
       }
       const pay4 = Math.max(0, 2 - back.length);
       if (pay4) {
-        p.life -= 4 * pay4;
+        loseLife(state, p.id, 4 * pay4);
         log(state, `${p.name} paga ${4 * pay4} punti vita per tenere ${pay4} carte (Sylvan Library).`, player);
       }
       if (back.length) log(state, `${p.name} rimette ${back.length} carte in cima al grimorio.`, player);
@@ -9181,7 +9137,7 @@ function resolveOpt11(state: GameState, player: PlayerId, item: StackItem, c: Ch
       if (c.n === 0) askChoice(state, player, src, { kind: 'color', perm: src.id, mana: true, options: [...ANY11] as ('W' | 'U' | 'B' | 'R' | 'G')[] }, `${src.card.name}: quale colore di mana aggiungi?`);
       if (c.n === 0 && !p.isHuman) p.manaPool.push(bestColor11(state, player));
       if (c.n === 1) for (const q of opponents(state, player)) {
-        q.life -= 2;
+        loseLife(state, q.id, 2);
         lifeLost(state, q.id);
       }
       if (c.n === 2) gainLife(state, player, 2);
@@ -9540,7 +9496,7 @@ function resolveOpt11(state: GameState, player: PlayerId, item: StackItem, c: Ch
       b.monument.used.push(i);
       if (i === 0) drawCards(state, player, 1);
       else if (i === 1) createTreasure(state, player);
-      else for (const q of opponents(state, player)) loseLife11(state, q.id, 3);
+      else for (const q of opponents(state, player)) loseLife(state, q.id, 3);
       return;
     }
     case 'springheart': {
@@ -9594,7 +9550,7 @@ function braidsNext11(state: GameState, src: CardObject) {
   st11(state).braids = undefined;
 }
 function braidsPunish11(state: GameState, who: PlayerId, owner: PlayerId) {
-  state.players[who].life -= 2;
+  loseLife(state, state.players[who].id, 2);
   lifeLost(state, who);
   log(state, `${state.players[who].name} perde 2 punti vita; ${state.players[owner].name} pesca.`, owner);
   drawCards(state, owner, 1);
@@ -9796,7 +9752,7 @@ function afterLeave11(state: GameState, perm: Permanent, to: 'graveyard' | 'exil
   // Pedine che se ne vanno (Elas il-Kor / Nightblade).
   if (o.token || o.isToken) {
     for (const nb of x11Perms(state, 'nightblade', ctl)) {
-      for (const q of opponents(state, ctl)) loseLife11(state, q.id, 1);
+      for (const q of opponents(state, ctl)) loseLife(state, q.id, 1);
       gainLife(state, ctl, 1);
       log(state, `${nb.obj.card.name}: una pedina se ne va, gli avversari perdono 1 e ${state.players[ctl].name} guadagna 1.`, ctl);
     }
@@ -9815,13 +9771,6 @@ function C11(id: string, n?: number, s?: string): Effect {
   return { kind: 'c9', id, ...(n !== undefined && { n }), ...(s !== undefined && { s }) } as Effect;
 }
 
-function loseLife11(state: GameState, pid: PlayerId, n: number) {
-  const q = state.players[pid];
-  if (q.lost || n <= 0) return;
-  if (st11(state).lifeLock?.[pid]) return;
-  q.life -= n;
-  lifeLost(state, pid);
-}
 
 /** The Gitrog Monster: una o più carte terra nel tuo cimitero. */
 function gitrog11(state: GameState, owner: PlayerId) {
@@ -9851,7 +9800,7 @@ function discarded11(state: GameState, pid: PlayerId, o: CardObject) {
 /** Una tua pedina creata o sacrificata (Pitiless Plunderer e simili). */
 function batsDrain11(state: GameState, ctl: PlayerId) {
   for (const b of x11Perms(state, 'bats', ctl)) {
-    for (const q of opponents(state, ctl)) loseLife11(state, q.id, 1);
+    for (const q of opponents(state, ctl)) loseLife(state, q.id, 1);
     log(state, `${b.obj.card.name}: ogni avversario perde 1 punto vita.`, ctl);
   }
 }
@@ -10197,7 +10146,7 @@ function targeted11(state: GameState, targets: TargetRef[], caster: PlayerId, sp
       pushStack(state, { id: state.nextId++, kind: 'trigger', source: x.obj, controller: x.controller, effects: [{ kind: 'treasure', n: 1 } as Effect], text: `${x.obj.card.name} è bersaglio di una magia: crea un Tesoro.` });
     }
     if (spell && f.terror && caster !== x.controller) {
-      loseLife11(state, caster, 3);
+      loseLife(state, caster, 3);
       log(state, `${state.players[caster].name} paga 3 punti vita in più (${x.obj.card.name}).`, caster);
     }
   }
@@ -10294,7 +10243,7 @@ function addCostPay11(state: GameState, player: PlayerId, obj: CardObject, kind:
     }
     case 'life5':
     case 'life3':
-      p.life -= kind === 'life5' ? 5 : 3;
+      loseLife(state, p.id, kind === 'life5' ? 5 : 3);
       lifeLost(state, player);
       log(state, `${p.name} paga ${kind === 'life5' ? 5 : 3} punti vita (costo aggiuntivo).`, player);
       return;
@@ -10410,7 +10359,7 @@ function ringHit11(state: GameState, source: CardObject) {
   if (!x) return;
   const ring = st11(state).ring?.[x.controller];
   if (!ring || ring.n < 4 || ring.bearer !== source.id) return;
-  for (const q of opponents(state, x.controller)) loseLife11(state, q.id, 3);
+  for (const q of opponents(state, x.controller)) loseLife(state, q.id, 3);
   log(state, `L'Anello: ogni avversario di ${state.players[x.controller].name} perde 3 punti vita.`, x.controller);
 }
 
@@ -10652,7 +10601,7 @@ function resolveOpt12(state: GameState, player: PlayerId, item: StackItem, c: Ch
     case 'trap12': {
       const q = ids[picks[0] ?? 0];
       if (q !== undefined) {
-        loseLife11(state, q, 5);
+        loseLife(state, q, 5);
         log(state, `${state.players[q].name} perde 5 punti vita (Trappola!).`, player);
       }
       return;
@@ -11170,11 +11119,11 @@ const F14 = (o: CardObject) => X11OF(o);
 
 /** Nessuno può guadagnare punti vita (Erebos, Balefang…). */
 /** Ondata 21: "Your opponents can't gain life". */
-function oppNoGain21(state: GameState, player: PlayerId): boolean {
+export function oppNoGain21(state: GameState, player: PlayerId): boolean {
   return state.battlefield.some((x) => x.controller !== player && !x.obj.faceDown && !!scriptFor(x.obj.card).oppNoGain21);
 }
 
-function noGain14(state: GameState): boolean {
+export function noGain14(state: GameState): boolean {
   return x11Perms(state, 'noGain14').length > 0;
 }
 
@@ -11771,7 +11720,7 @@ function prot15(o: CardObject, source: CardObject): boolean {
 }
 
 /** Vita guadagnata: "guadagni quella quantità più N". */
-function lifePlus15(state: GameState, player: PlayerId, n: number): number {
+export function lifePlus15(state: GameState, player: PlayerId, n: number): number {
   if (n <= 0) return n;
   for (const w of x11Perms(state, 'lifePlus15', player)) n += Number(F15(w.obj)!.lifePlus15);
   return n;
@@ -12157,13 +12106,6 @@ function resolveC15(state: GameState, player: PlayerId, source: CardObject, e: E
       refreshAttachments(state);
       return true;
     }
-    case 'eachLose15':
-      for (const q of alivePlayers(state)) {
-        q.life -= e.n ?? 0;
-        lifeLost(state, q.id);
-      }
-      log(state, `Ogni giocatore perde ${e.n} punti vita.`, player);
-      return true;
     case 'amass15': {
       let army = state.battlefield.find((x) => x.controller === player && hasSubtype(x.obj, 'Army'));
       if (!army) {
@@ -13161,7 +13103,7 @@ function doPlayer16(state: GameState, player: PlayerId, source: CardObject, who:
   const q = state.players[who];
   switch (what) {
     case 'loses':
-      q.life -= n;
+      loseLife(state, q.id, n);
       lifeLost(state, who);
       log(state, `${q.name} perde ${n} punti vita.`, player);
       break;
@@ -13427,27 +13369,20 @@ function resolveC17(state: GameState, player: PlayerId, source: CardObject, e: E
       refreshAttachments(state);
       return true;
     }
-    case 'gainTarget17':
-      if (target?.kind === 'player') {
-        state.players[target.id].life += e.n ?? 0;
-        log(state, `${state.players[target.id].name} guadagna ${e.n} punti vita.`, player);
-      }
-      return true;
     case 'amt17': {
       const n = (item?.amount ?? 0) * (e.m ?? 1);
       if (n <= 0) return true;
       const act = String(e.s);
       if (act === 'draw') drawCards(state, player, n);
       else if (act === 'gain') {
-        p.life += n;
-        log(state, `${p.name} guadagna ${n} punti vita.`, player);
+        gainLife(state, player, n);
       } else if (act === 'ctr') {
         const x = findPerm(state, source.id);
         if (x) addPlusCounters(state, x, n);
       } else if (act === 'dmg') {
         if (target) dealDamage(state, source, target, n);
-      } else if (act === 'oppLose') for (const q of opponents(state, player)) { q.life -= n; }
-      else if (act === 'loseSelf') loseLife11(state, player, n);
+      } else if (act === 'oppLose') for (const q of opponents(state, player)) { loseLife(state, q.id, n); }
+      else if (act === 'loseSelf') loseLife(state, player, n);
       else if (act === 'dmgOpp' || act === 'dmgOtherOpp') for (const q of opponents(state, player)) { if (act === 'dmgOtherOpp' && q.id === item?.subjectPlayer) continue; dealDamage(state, source, { kind: 'player', id: q.id }, n); }
       else if (act === 'mill') millCards(state, p, n);
       return true;
@@ -14489,7 +14424,7 @@ function resolveC18(state: GameState, player: PlayerId, source: CardObject, e: E
         const q = state.players[id];
         if (!q || q.lost) continue;
         const n = Math.ceil(Math.max(0, q.life) / 2);
-        q.life -= n;
+        loseLife(state, q.id, n);
         log(state, `${q.name} perde ${n} punti vita (metà).`, player);
       }
       return true;
@@ -14646,7 +14581,7 @@ function resolveC18(state: GameState, player: PlayerId, source: CardObject, e: E
       if (!o) return true;
       p.hand.push(o);
       log(state, `${p.name} rivela ${o.card.name} e la mette in mano.`, player);
-      if (d.life === 'lose') loseLife11(state, player, cmcOf(o));
+      if (d.life === 'lose') loseLife(state, player, cmcOf(o));
       else if (d.life === 'gain') gainLife(state, player, cmcOf(o));
       return true;
     }
@@ -14853,7 +14788,7 @@ function resolveOpt18(state: GameState, player: PlayerId, c: Choice & { kind: 'o
         const xs = state.battlefield.filter((x) => x.controller === player && (isCreature(x.obj) || isLand(x.obj) || isType(x.obj, 'Artifact')));
         if (xs.length) pickPerms11(state, player, src ?? xs[0].obj, 'sac18', worstFirst(xs), 'cosa sacrifichi (un artefatto, una creatura o una terra)?', 1, 1);
       }
-    } else loseLife11(state, player, 2);
+    } else loseLife(state, player, 2);
     return;
   }
   if (c.why === 'discard18') {
@@ -15470,7 +15405,7 @@ function enterRoom18(state: GameState, pid: PlayerId, src: CardObject, d: number
     case '0:2': case '1:2': createTreasure(state, pid); break;
     case '0:3': if (cr.length) pickPerms11(state, pid, src, 'storeroom18', [...cr].sort((a, c) => Number(c.controller === pid) - Number(a.controller === pid) || permValue0(c) - permValue0(a)), 'su quale creatura metti un segnalino +1/+1?', 1, 1); break;
     case '0:4':
-      for (const q of opponents(state, pid)) loseLife11(state, q.id, 1);
+      for (const q of opponents(state, pid)) loseLife(state, q.id, 1);
       gainLife(state, pid, 1);
       break;
     case '0:5': if (cr.length) pickPerms11(state, pid, src, 'fungi18', [...cr].sort((a, c) => Number(a.controller === pid) - Number(c.controller === pid) || power(c) - power(a)), 'quale creatura prende -4/-0 fino al tuo prossimo turno?', 1, 1); break;
@@ -15493,12 +15428,12 @@ function enterRoom18(state: GameState, pid: PlayerId, src: CardObject, d: number
       if (ok.length) pickCards11(state, pid, src, 'lair18', bestFirst(ok), 'quale lanci senza pagarne il costo?', 0, 1);
       break;
     }
-    case '2:0': for (const q of alivePlayers(state)) loseLife11(state, q.id, 1); break;
+    case '2:0': for (const q of alivePlayers(state)) loseLife(state, q.id, 1); break;
     case '2:1': case '2:2':
       for (const q of alivePlayers(state)) {
         const has = room === 1 ? q.hand.length > 0 : state.battlefield.some((x) => x.controller === q.id && (isCreature(x.obj) || isLand(x.obj) || isType(x.obj, 'Artifact')));
         if (!has) {
-          loseLife11(state, q.id, 2);
+          loseLife(state, q.id, 2);
           continue;
         }
         askOpt10(state, q.id, src, { why: room === 1 ? 'veils18' : 'sandfall18', options: ['Perdi 2 punti vita', room === 1 ? 'Scarta una carta' : 'Sacrifica un artefatto, una creatura o una terra'], min: 1, max: 1, ai: [q.life > 10 ? 0 : 1], ids: [] }, room === 1 ? 'perdi 2 punti vita o scarti una carta?' : 'perdi 2 punti vita o sacrifichi un permanente?');
@@ -16553,7 +16488,7 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
     case 'halfLife21': {
       const q = state.players[player];
       const n = e.m === 1 ? Math.ceil(q.life / 2) : Math.floor(q.life / 2);
-      q.life -= n;
+      loseLife(state, q.id, n);
       log(state, `${q.name} perde ${n} punti vita (metà).`, player);
       return true;
     }
@@ -17232,7 +17167,7 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       for (const id of String(bag(source).ce22l ?? '').split(',').filter(Boolean).map(Number)) {
         const q = state.players[id];
         if (q.lost) continue;
-        loseLife11(state, id, e.n ?? 1);
+        loseLife(state, id, e.n ?? 1);
         log(state, `${q.name} non può scartare e perde ${e.n ?? 1} punti vita.`, player);
       }
       return true;
@@ -18743,7 +18678,7 @@ function rad22(state: GameState, pid: PlayerId) {
   const k = milled.filter((o) => !isLand(o)).length;
   b.rad22 = n - k;
   log(state, `Radiazioni: ${q.name} macina ${milled.length} carte, perde ${k} punti vita e ${k} segnalini.`, pid);
-  loseLife11(state, pid, k);
+  loseLife(state, pid, k);
 }
 /** Ondata 22: la creatura di cui si contano i bloccanti (soggetto dell'innesco, ospite o la carta). */
 function blkSubj22(state: GameState, source: CardObject, item?: StackItem): number {

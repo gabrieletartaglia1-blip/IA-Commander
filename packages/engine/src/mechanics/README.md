@@ -32,6 +32,9 @@ Moduli presenti:
 - `graveyard.ts` — Cimitero: riprendere in mano, rimettere in cima o sul campo, esiliare e
   rimescolare cimiteri; `takeFromGraveyard` toglie una carta dal cimitero in cui si trova.
   Le scelte con `why` del tipo `grave16:0` arrivano al `pick` dell'effetto `grave16`.
+- `life.ts` — Vita: `gainLife` (anche per il legame vitale) e `loseLife` sono le sole funzioni
+  che cambiano la vita per un effetto; il danno passa da `dealDamage`, i costi in vita si pagano
+  dove servono.
 
 `registry.ts` non importa nulla del motore; `text.ts` (fuori da qui) tiene numeri e parole
 comuni a tutte le frasi.
