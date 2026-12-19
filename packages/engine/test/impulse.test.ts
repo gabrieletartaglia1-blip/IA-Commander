@@ -71,4 +71,16 @@ describe('Pescata impulsiva', () => {
     expect(g.players[0].exile).toEqual(expect.arrayContaining([a, b, c]));
     expect(g.impulse10?.map((x) => x.obj)).toEqual([b.id]);
   });
+
+  it('"Target player exiles the top two cards … You may play those cards": le gioca chi lancia, non il bersaglio', () => {
+    const g = game();
+    const [a, b] = g.players[1].library;
+    const c = obj(g, card({ name: 'Magia', typeLine: 'Sorcery', oracleText: 'Target player exiles the top two cards of their library. You may play those cards until the end of your next turn.' }));
+    expect(scriptFor(c.card).unsupported).toEqual([]);
+    g.players[0].hand.push(c);
+    perform(g, 0, { type: 'cast', card: c.id, targets: [{ kind: 'player', id: 1 } as never] });
+    resolveAll(g);
+    const perms = g.impulse10?.filter((x) => x.obj === a.id || x.obj === b.id) ?? [];
+    expect(perms.map((x) => x.player)).toEqual([0, 0]);
+  });
 });

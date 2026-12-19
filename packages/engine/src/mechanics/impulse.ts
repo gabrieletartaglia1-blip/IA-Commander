@@ -38,9 +38,10 @@ defineSentence((s) => {
   if ((m = new RegExp(`^Exile the top (?:${NUM_RE} )?cards? of your library\\. (?:Until the end of your next turn, you may play (?:that card|those cards|them|it|the exiled cards|cards exiled this way)|You may play (?:that card|those cards|them|it) until the end of your next turn)$`).exec(s))) return [c9('impulseNext17', { n: m[1] ? num(m[1]) : 1 })];
   if (/^Exile the top card of your library\. You may play (?:that card|it) for as long as it remains exiled$/.test(s)) return [c9('impEver23', { n: 1 })];
   if (/^(?:Create a Treasure token and )?exile the top card of that player's library\. Until end of turn, you may cast that card$/i.test(s)) return [...(/^Create/.test(s) ? [{ kind: 'treasure', n: 1 } as const] : []), c9('impulseThat')];
-  // "Target player exiles the top … You may play …" la legge prima asP22 (abilities.ts): resta là.
-  if ((m = new RegExp(`^Exile the top (?:${NUM_RE} )?cards? of target (opponent|player)'s library\\. You may play (?:those cards|that card|them|it|the exiled cards?) (this turn|until the end of your next turn)$`).exec(s))) {
-    return [c9('impOpp21', { target: m[2] as 'opponent' | 'player', n: m[1] ? num(m[1]) : 1, m: m[3] === 'this turn' ? 0 : 1 })];
+  // Anche "Target player exiles the top …": chi può giocare le carte è chi controlla l'effetto ("You may play").
+  if ((m = new RegExp(`^(?:Exile the top (?:${NUM_RE} )?cards? of target (opponent|player)'s library|Target (opponent|player) exiles the top (?:${NUM_RE} )?cards? of their library)\\. You may play (?:those cards|that card|them|it|the exiled cards?) (this turn|until the end of your next turn)$`).exec(s))) {
+    const n0 = m[1] ?? m[4];
+    return [c9('impOpp21', { target: (m[2] ?? m[3]) as 'opponent' | 'player', n: n0 ? num(n0) : 1, m: m[5] === 'this turn' ? 0 : 1 })];
   }
   if ((m = /^Exile the top (two|three|four|five) cards of your library(?:\. Choose one(?: of them)?|, then choose one of them)\. (?:You may play that card this turn|Until end of turn, you may play that card)$/.exec(s))) return [c9('impCh22', { n: NUM[m[1]] })];
   if ((m = /^Exile the top (two|three|four|five) cards of your library(?:\. Choose one(?: of them)?|, then choose one of them)\. (?:You may play that card until the end of your next turn|Until the end of your next turn, you may play that card)$/.exec(s))) return [c9('impCh22', { n: NUM[m[1]], m: 1 })];

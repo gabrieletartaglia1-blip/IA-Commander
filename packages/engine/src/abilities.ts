@@ -8092,9 +8092,6 @@ function parse19b(s: string): Effect[] | undefined {
     const nx = m[2] === 'until the end of your next turn' || m[3] === 'the end of your next turn';
     if (c) return [{ ...C9(nx ? 'impulseNext17' : 'impulse', { n: X_N }), x20: `c19:${JSON.stringify(c)}` } as unknown as Effect];
   }
-  if ((m = new RegExp(`^Target (opponent|player) exiles the top (?:${NUM_RE} )?cards? of their library\\. You may play (?:those cards|that card|them|it|the exiled cards?) (this turn|until the end of your next turn)$`).exec(s))) {
-    return [C9('impOpp21', { target: m[1] as 'opponent' | 'player', n: m[2] ? num(m[2]) : 1, m: m[3] === 'this turn' ? 0 : 1 })];
-  }
   if ((m = new RegExp(`^Exile the top (?:${NUM_RE} )?cards? of your library\\. You may play (?:cards exiled this way|the exiled cards?) (this turn|until the end of your next turn)$`).exec(s))) return [C9(m[2] === 'this turn' ? 'impulse' : 'impulseNext17', { n: m[1] ? num(m[1]) : 1 })];
   // Ondata 21: più bersagli che non possono bloccare / furto di gruppo / "Choose ... target creatures. Put a counter on each of them".
   if ((m = new RegExp(`^(?:Up to )?(two|three|nine|X) target (creatures(?: your opponents control)?) can't (block|attack)(?: or block)? this turn$`).exec(s))) return [C9('multiT18', { s: JSON.stringify({ v: m[3] === 'block' ? 'noBlock21' : 'noAtk21', n: m[1] === 'X' ? X_N : num(m[1]), f: m[2].replace('creatures', 'creature'), upTo: /^Up/.test(s) }) })];
