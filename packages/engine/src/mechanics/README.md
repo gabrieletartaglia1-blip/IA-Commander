@@ -21,6 +21,10 @@ Moduli presenti:
 - `tokens.ts` — Pedine: `makeToken`, `tokenCopy`, `cardTokens`, `createTreasure`,
   `createArtifactToken`. Ognuna applica da sola i raddoppi (Doubling Season, Ojer Taq…) e
   restituisce tutte le pedine create: non serve, e non si deve, moltiplicare fuori.
+- `counters.ts` — Segnalini: `addPlusCounters` (con Hardened Scales, Doubling Season,
+  Innkeeper's Talent…) per ogni segnalino +1/+1 messo, `addCounters` per gli altri tipi.
+  Eccezione: `enterBattlefield` somma prima i segnalini con cui il permanente entra e poi
+  applica le sostituzioni una volta sola sul totale.
 
 `registry.ts` non importa nulla del motore; `text.ts` (fuori da qui) tiene numeri e parole
 comuni a tutte le frasi.

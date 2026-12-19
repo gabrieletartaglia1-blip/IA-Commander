@@ -3463,11 +3463,7 @@ function parseEffect9(s: string): Effect[] | undefined {
   if ((m = /^~ deals X damage to each creature, where X is the number of creatures on the battlefield$/.exec(s))) return [C9('chainReaction')];
   if ((m = /^Creatures your opponents control get ([+-]\d+)\/([+-]\d+) until end of turn$/.exec(s))) return [C9('oppCreaturesPump', { n: Number(m[1]), m: Number(m[2]) })];
   if ((m = /^Each creature gets -X\/-X until end of turn$/.exec(s))) return [{ kind: 'pump', power: -X_N, toughness: -X_N, keywords: [], all: true }];
-  if (/^Put a \+1\/\+1 counter on each artifact creature you control$/.test(s)) return [C9('countersEach', { s: 'artifact creature' })];
   if ((m = /^Put a \+1\/\+1 counter on each of up to two target creatures$/.exec(s))) return [{ kind: 'counters', n: 1, on: 'target', filter: 'creature' }, { kind: 'counters', n: 1, on: 'target', filter: 'creature' }];
-  if (/^Put a -1\/-1 counter on up to one target creature and draw a card$/.test(s)) return [C9('minusCounter', { target: 'creature' }), { kind: 'draw', n: 1 }];
-  if (/^Double the number of \+1\/\+1 counters on ~$/.test(s)) return [C9('doubleCountersSelf')];
-  if (/^Double the number of \+1\/\+1 counters on each creature you control$/.test(s)) return [C9('doubleCountersAll')];
   if (/^Double the power and toughness of each creature you control until end of turn$/.test(s)) return [C9('doublePT')];
   if ((m = /^Until end of turn, creatures you control gain (.+?) and get \+X\/\+X, where X is the greatest power among creatures you control$/.exec(s))) {
     const kws = kwList(m[1]);
@@ -3891,7 +3887,6 @@ function parseEffect10(s: string): Effect[] | undefined {
   if (w11) return w11;
   let m: RegExpExecArray | null;
   if (/^All creatures get -X\/-X until end of turn$/.test(s)) return [C9('allMinus', { n: X_N })];
-  if ((m = /^Put a \+1\/\+1 counter on each ([A-Z][a-z]+) creature you control$/.exec(s))) return [C9('counterEachType', { s: m[1] })];
   if (/^Create a token that's a copy of target creature\. If ~ was kicked, create five of those tokens instead$/.test(s)) return [C9('copyToken', { target: 'creature' })];
   if (/^Destroy each nonland permanent with mana value 2 or less\. Add \{B\} or \{G\} for each permanent destroyed this way$/.test(s)) return [C9('culling')];
   if (/^Reveal the top five cards of your library\. An opponent separates those cards into two piles\. Put one pile into your hand and the other into your graveyard$/.test(s)) return [C9('factOrFiction')];
