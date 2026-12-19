@@ -39,6 +39,9 @@ Moduli presenti:
   vuoto), `discardObj` (Follia, inneschi "whenever you discard") e `discardCards` (l'umano
   sceglie, l'IA scarta le meno utili) sono le sole strade tra grimorio, mano e cimitero per
   pescare e scartare. Qui anche ruote (Wheel of Fortune, Windfall), frugare e tramare.
+- `removal.ts` — Rimozione: effetti che distruggono, esiliano o fanno tornare in mano permanenti
+  e magie. Le primitive restano in game.ts: `destroy` (indistruttibile, rigenerazione, armatura
+  umbra) e `removePermanent` (con le sostituzioni "exile it instead").
 
 `registry.ts` non importa nulla del motore; `text.ts` (fuori da qui) tiene numeri e parole
 comuni a tutte le frasi.
