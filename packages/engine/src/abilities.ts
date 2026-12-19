@@ -3425,15 +3425,8 @@ function parseEffect9(s: string): Effect[] | undefined {
     return [C9('flicker', { target: 'artifact, creature, or land you control' }), C9('flicker', { target: 'artifact, creature, or land you control' })];
   }
   // Cimiteri.
-  if ((m = /^Exile target player's graveyard$/.exec(s))) return [C9('exileGraveyard', { target: 'player' })];
   if ((m = /^(?:You may )?[Rr]eturn (?:up to one )?(?:another )?target (creature|artifact|enchantment|instant or sorcery|permanent|land)? ?card from your graveyard to your hand$/.exec(s))) return [{ kind: 'raiseDead', filter: (m[1] ?? 'card') as 'creature', optional: true }];
   if ((m = /^(?:You may )?[Rr]eturn (?:up to one )?target (creature|artifact|enchantment|permanent) card with mana value (\d+) or less from your graveyard to the battlefield$/.exec(s))) return [{ kind: 'raiseDead', filter: m[1] as 'creature', dest: 'battlefield', maxCmc: Number(m[2]), optional: true }];
-  if ((m = /^(?:You may )?[Pp]ut target (artifact|enchantment|creature|instant or sorcery) card from your graveyard on top of your library$/.exec(s))) return [C9('graveToTop', { s: m[1] })];
-  if (/^Put target card from a graveyard on top of its owner's library$/.test(s)) return [C9('graveToTop', { s: 'card', n: 1 })];
-  if (/^Put target creature card from a graveyard onto the battlefield under your control$/.test(s)) return [C9('reanimateAny')];
-  if ((m = /^Return up to (two|three) target (land|creature) cards from your graveyard to your hand$/.exec(s))) return [C9('graveToHandN', { n: num(m[1]), s: m[2] })];
-  if (/^Return all land cards from your graveyard to the battlefield tapped$/.test(s)) return [C9('landsGraveToBattlefield')];
-  if (/^Exile target card from a graveyard$/.test(s)) return [C9('exileGraveCard')];
   // Giocatori.
   if ((m = new RegExp(`^Target (player|opponent) loses ${NUMW} life$`).exec(s))) return [C9('targetLoses', { target: m[1] === 'player' ? 'player' : 'opponent', n: num(m[2]) })];
   if ((m = new RegExp(`^Target player loses ${NUMW} life and you gain ${NUMW} life$`).exec(s))) return [C9('targetLoses', { target: 'player', n: num(m[1]) }), { kind: 'gainLife', n: num(m[2]) }];
@@ -3897,7 +3890,6 @@ function parseEffect10(s: string): Effect[] | undefined {
   if (/^Copy target instant or sorcery spell, then return it to its owner's hand\. You may choose new targets for the copy$/.test(s)) return [C9('copySpell', { target: 'spell', n: 1 })];
   if (/^Destroy target artifact, enchantment, or nonbasic land an opponent controls\. That player may search their library for a land card with a basic land type, put it onto the battlefield, then shuffle$/.test(s)) return [C9('destroyThenSearch', { target: 'artifact, enchantment, or nonbasic land an opponent controls', s: 'that' })];
   if (/^Destroy target nonbasic land an opponent controls\. (?:Each player searches their library for a basic land card, puts it onto the battlefield, then shuffles|That land's controller may search their library for a basic land card, put it onto the battlefield, then shuffle\. You may search your library for a basic land card, put it onto the battlefield, then shuffle)$/.test(s)) return [C9('destroyThenSearch', { target: 'nonbasic land an opponent controls', s: 'both' })];
-  if (/^Mill three cards, then return a creature or planeswalker card from your graveyard to your hand$/.test(s)) return [{ kind: 'mill', n: 3 } as Effect, C9('graveToHandCP')];
   if (/^Create two 1\/1 colorless Spirit creature tokens\. They gain haste until end of turn$/.test(s)) return [C9('sokenzan')];
   if (/^Draw cards equal to the sacrificed creature's power, then discard three cards$/.test(s)) return [C9('greaterGood')];
   if (/^Create a token that's a copy of equipped creature, except the token isn't legendary\. That token gains haste$/.test(s)) return [C9('helm')];
@@ -3936,7 +3928,6 @@ function parseEffect10(s: string): Effect[] | undefined {
   if (/^(?:Create a Treasure token and )?exile the top card of that player's library\. Until end of turn, you may cast that card$/i.test(s)) return [...(/^Create/.test(s) ? [{ kind: 'treasure', n: 1 } as Effect] : []), C9('impulseThat')];
   if (/^Exile the top card of your library$/.test(s)) return [C9('exileTopSelf')];
   if (/^Add \{R\} for each card in target opponent's hand$/.test(s)) return [C9('manaOppHand', { target: 'opponent' })];
-  if (/^Exile all graveyards$/.test(s)) return [C9('exileAllGraves')];
   if (/^The owner of target permanent shuffles it into their library, then reveals the top card of their library\. If it's a permanent card, they put it onto the battlefield$/.test(s)) return [C9('chaosWarp', { target: 'permanent' })];
   if (/^Search your library for a basic land card, put it onto the battlefield tapped, then shuffle\. Then if you control four or more lands, untap that land$/.test(s)) return [C9('fabledPassage')];
   if (/^Draw cards equal to the greatest power among non-Human creatures you control$/.test(s)) return [C9('drawPowerNonHuman')];
@@ -5026,7 +5017,6 @@ const N15 = (w: string) => ({ a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, fi
 function parseEffect15(s: string): Effect[] | undefined {
   let m: RegExpExecArray | null;
   if ((m = /^Empower Jace (\d+)$/i.exec(s))) return [C9('empowerJace15', { n: Number(m[1]) })];
-  if ((m = /^Return all creature cards with power (\d+) or less from your graveyard to your hand$/.exec(s))) return [C9('smallPowGraveHand15', { n: Number(m[1]) })];
   if ((m = /^~ deals (\d+) damage to target (.+)$/.exec(s)) && !/\b(any|target)\b|(?:^|or )(?:player|opponent)\b|\b(?:and|unless|instead|where|that's)\b/.test(m[2]) && filterSpec(m[2]) && /creature|permanent|artifact|planeswalker/.test(m[2])) return [C9('dmgFilter15', { n: Number(m[1]), target: m[2] })];
   // Ondata 23: "~ deals N damage to each <descrizione qualsiasi>" (senza giocatori).
   if ((m = /^(?:~|It) deals (\d+) damage to each (.+?)\. Tap (?:those creatures|them)$/.exec(s))) { const r = parseEffectSentence(`~ deals ${m[1]} damage to each ${m[2]}`); if (r?.length === 1 && r[0].kind === 'c9' && r[0].id === 'dmgEach15') return [{ ...r[0], m: 1 }]; }
@@ -6130,8 +6120,6 @@ export function parseEffect16(s0: string): Effect[] | undefined {
   }
   if ((m = /^Put target card from (a|your|an opponent's) graveyard on the bottom of (?:its owner's|your) library$/.exec(s))) return [C9('graveHate16', { n: 1, s: `bottom:${m[1]}` })];
   if ((m = new RegExp(`^Exile (?:(up to ${NUM_RE}) )?target cards? from (a|an opponent's|a single|target player's) graveyard$`).exec(s))) return [C9('graveHate16', { n: m[1] ? num(m[2]) : 1, s: `exile:${m[3]}` })];
-  if (/^Target player shuffles their graveyard into their library$/.test(s)) return [C9('graveShuffle16', { target: 'player' })];
-  if (/^Each player shuffles their graveyard into their library$/.test(s)) return [C9('graveShuffleAll16')];
   // Sacrifici e ritorni propri.
   if ((m = /^Sacrifice (?:a|an) ([a-z]+) other than ~$/.exec(s)) && spec16Ok(m[1])) return [C9('sacYou16', { n: 1, s: m[1], m: 1 })];
   if ((m = new RegExp(`^Sacrifice ${NUM_RE} (.+?)s?$`).exec(s)) && spec16Ok(m[2].replace(/s$/, '')) && !/\b(you|target|with|that)\b/.test(m[2])) return [C9('sacYou16', { n: num(m[1]), s: m[2].replace(/s$/, '') })];
@@ -7661,7 +7649,6 @@ function parse19b(s: string): Effect[] | undefined {
   // Ondata 24: Burn Together / Ram Through.
   if ((m = /^Target creature you control deals damage equal to its power to (?:any other target|another target creature or player|any target)(\. Then sacrifice it)?$/.exec(s))) return [{ kind: 'pump', power: 0, toughness: 0, keywords: [], target: 'creature you control' }, C9('bite15', { target: 'any', ...(m[1] && { m: 2 }) })];
   if ((m = /^Target creature you control deals damage equal to its power to target (creature you don't control|creature an opponent controls|creature or planeswalker you don't control)\. If the creature you control has trample, excess damage is dealt to that (?:creature's|permanent's) controller instead$/.exec(s))) return [{ kind: 'pump', power: 0, toughness: 0, keywords: [], target: 'creature you control' }, C9('bite15', { target: m[1] === 'creature an opponent controls' ? "creature you don't control" : m[1], m: 1 })];
-  if (/^Exile target opponent's graveyard$/.test(s)) return [C9('exileGraveyard', { target: 'opponent' })];
   if ((m = new RegExp(`^Put (?:a|${NUM_RE}) \\+1/\\+1 counters? on each of (up to )?(two|three|four) (?:other )?target (creatures?(?: you control)?)$`).exec(s))) {
     const k = /^Put a /.test(s) ? 1 : num(m[1]);
     const f = filterFrom(m[4].replace('creatures', 'creature'));

@@ -25,6 +25,9 @@ Moduli presenti:
   Innkeeper's Talent…) per ogni segnalino +1/+1 messo, `addCounters` per gli altri tipi.
   Eccezione: `enterBattlefield` somma prima i segnalini con cui il permanente entra e poi
   applica le sostituzioni una volta sola sul totale.
+- `graveyard.ts` — Cimitero: riprendere in mano, rimettere in cima o sul campo, esiliare e
+  rimescolare cimiteri; `takeFromGraveyard` toglie una carta dal cimitero in cui si trova.
+  Le scelte con `why` del tipo `grave16:0` arrivano al `pick` dell'effetto `grave16`.
 
 `registry.ts` non importa nulla del motore; `text.ts` (fuori da qui) tiene numeri e parole
 comuni a tutte le frasi.

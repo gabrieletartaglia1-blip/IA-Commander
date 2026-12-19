@@ -5,3 +5,4 @@
 import './mill.ts';
 import './tokens.ts';
 import './counters.ts';
+import './graveyard.ts';

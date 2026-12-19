@@ -5911,88 +5911,6 @@ function resolveC9(state: GameState, player: PlayerId, source: CardObject, e: Ef
       log(state, `${p.name} esilia le sue creature: torneranno alla fine del turno.`, player);
       return true;
     }
-    case 'exileGraveyard': {
-      if (target?.kind !== 'player') return true;
-      const v = state.players[target.id];
-      v.exile.push(...v.graveyard);
-      v.graveyard = [];
-      log(state, `${v.name} esilia il proprio cimitero.`, player);
-      return true;
-    }
-    case 'graveToTop': {
-      const filter = e.s ?? 'card';
-      const pool = e.n ? alivePlayers(state).flatMap((pl) => pl.graveyard) : p.graveyard;
-      const cands = pool.filter((o) => cardMatches(o, filter));
-      if (!cands.length) return true;
-      if (human && !e.n) {
-        askChoice(state, player, source, { kind: 'card', ids: cands.map((o) => o.id), zone: 'graveyard', dest: 'top', optional: true }, `${source.card.name}: scegli la carta da mettere in cima al grimorio.`);
-        return true;
-      }
-      if (human) {
-        askChoice(state, player, source, { kind: 'card', ids: cands.map((o) => o.id), zone: 'graveyard', dest: 'top', anyGrave: true }, `${source.card.name}: scegli la carta da mettere in cima al grimorio del suo proprietario.`);
-        return true;
-      }
-      const best = [...cands].sort((a, b) => b.card.cmc - a.card.cmc)[0];
-      const owner = state.players[best.owner];
-      owner.graveyard.splice(owner.graveyard.indexOf(best), 1);
-      owner.library.unshift(best);
-      log(state, `${p.name} mette ${best.card.name} in cima al grimorio.`, player);
-      return true;
-    }
-    case 'reanimateAny': {
-      const cands = alivePlayers(state).flatMap((pl) => pl.graveyard.filter((o) => /\bCreature\b/.test(frontTypeLine(o.card))));
-      if (!cands.length) return true;
-      if (human) {
-        askChoice(state, player, source, { kind: 'card', ids: cands.map((o) => o.id), zone: 'graveyard', dest: 'battlefield', anyGrave: true, control: player, thenDraw: -1 }, `${source.card.name}: scegli la creatura da mettere sul campo (perdi punti vita pari al suo valore di mana).`);
-        return true;
-      }
-      const best = [...cands].sort((a, b) => b.card.cmc - a.card.cmc)[0];
-      const owner = state.players[best.owner];
-      owner.graveyard.splice(owner.graveyard.indexOf(best), 1);
-      enterBattlefield(state, best, player);
-      p.life -= cmcOf(best);
-      log(state, `${p.name} rianima ${best.card.name} e perde ${cmcOf(best)} punti vita.`, player);
-      return true;
-    }
-    case 'graveToHandN': {
-      const cands = p.graveyard.filter((o) => cardMatches(o, e.s ?? 'card'));
-      const n = Math.min(e.n ?? 1, cands.length);
-      if (!n) return true;
-      if (human) {
-        askChoice(state, player, source, { kind: 'card', ids: cands.map((o) => o.id), zone: 'graveyard', dest: 'hand', optional: true, max: n }, `${source.card.name}: scegli fino a ${n} carte da riprendere in mano.`);
-        return true;
-      }
-      const picks = [...cands].sort((a, b) => b.card.cmc - a.card.cmc).slice(0, n);
-      for (const o of picks) {
-        p.graveyard.splice(p.graveyard.indexOf(o), 1);
-        p.hand.push(o);
-      }
-      log(state, `${p.name} riprende in mano ${picks.map((o) => o.card.name).join(', ')}.`, player);
-      return true;
-    }
-    case 'landsGraveToBattlefield': {
-      const ls = p.graveyard.filter(isLand);
-      for (const o of ls) {
-        p.graveyard.splice(p.graveyard.indexOf(o), 1);
-        enterBattlefield(state, o, player).tapped = true;
-      }
-      if (ls.length) log(state, `${p.name} rimette sul campo ${ls.length} terre dal cimitero.`, player);
-      return true;
-    }
-    case 'exileGraveCard': {
-      const cands = alivePlayers(state).flatMap((pl) => pl.graveyard);
-      if (!cands.length) return true;
-      const pick = human ? undefined : [...cands].filter((o) => o.owner !== player).sort((a, b) => b.card.cmc - a.card.cmc)[0] ?? cands[0];
-      if (human) {
-        askChoice(state, player, source, { kind: 'card', ids: cands.map((o) => o.id), zone: 'graveyard', dest: 'discard', anyGrave: true, control: -1 }, `${source.card.name}: scegli la carta da esiliare da un cimitero.`);
-        return true;
-      }
-      const owner = state.players[pick!.owner];
-      owner.graveyard.splice(owner.graveyard.indexOf(pick!), 1);
-      owner.exile.push(pick!);
-      log(state, `${pick!.card.name} viene esiliata dal cimitero.`, player);
-      return true;
-    }
     case 'targetLoses': {
       if (target?.kind !== 'player') return true;
       state.players[target.id].life -= e.n ?? 1;
@@ -6965,14 +6883,6 @@ function resolveC10(state: GameState, player: PlayerId, source: CardObject, e: E
       log(state, `${p.name} aggiunge ${n} mana {R}.`, player);
       return true;
     }
-    case 'exileAllGraves': {
-      for (const q of state.players) {
-        q.exile.push(...q.graveyard);
-        q.graveyard = [];
-      }
-      log(state, 'Tutti i cimiteri vengono esiliati.', player);
-      return true;
-    }
     case 'chaosWarp': {
       const perm = target?.kind === 'perm' ? findPerm(state, target.id) : undefined;
       if (!perm) return true;
@@ -7317,19 +7227,6 @@ function resolveC10(state: GameState, player: PlayerId, source: CardObject, e: E
       for (const who of e.s === 'both' ? [ctrl, player] : [ctrl]) if (!state.players[who].lost) resolveEffects(state, who, source, eff, [], item);
       return true;
     }
-    case 'graveToHandCP': {
-      const cs = p.graveyard.filter((o) => isCreature(o) || isType(o, 'Planeswalker'));
-      if (!cs.length) return true;
-      if (p.isHuman) {
-        askChoice(state, player, source, { kind: 'card', ids: cs.map((o) => o.id), zone: 'graveyard', dest: 'hand' }, `${source.card.name}: scegli una creatura o un planeswalker da riprendere in mano.`);
-        return true;
-      }
-      const o = [...cs].sort((a, b) => cmcOf(b) - cmcOf(a))[0];
-      p.graveyard.splice(p.graveyard.indexOf(o), 1);
-      p.hand.push(o);
-      log(state, `${p.name} riprende in mano ${o.card.name}.`, player);
-      return true;
-    }
     case 'sokenzan':
       for (const t of makeToken(state, player, 'Spirit', 1, 1, [], [], undefined, { n: 2 })) addTemp(t, 0, 0, ['haste']);
       return true;
@@ -7453,7 +7350,7 @@ function resolveOpt10(state: GameState, player: PlayerId, item: StackItem, c: Ch
   const p = state.players[player];
   const src = item.source;
   // Le scelte degli effetti definiti in mechanics/ (registro).
-  { const def = effectDef(c.why); if (def?.pick && def.pick({ state, player, choice: c, picks, ids: (c.ids ?? []) as number[], src })) return; }
+  { const def = effectDef(c.why) ?? effectDef(c.why.split(':')[0]); if (def?.pick && def.pick({ state, player, choice: c, picks, ids: (c.ids ?? []) as number[], src })) return; }
   switch (c.why) {
     default:
       resolveOpt10b(state, player, item, c, picks, src);
@@ -7869,12 +7766,6 @@ function resolveC11(state: GameState, player: PlayerId, source: CardObject, e: E
       if (!o) return true;
       const copy: CardObject = { id: state.nextId++, card: o.card, owner: player, isCommander: false, x11: { copy: true } };
       castFreeAsAbility(state, player, copy, source.card.name);
-      return true;
-    }
-    case 'graveToTop11': {
-      const cs = p.graveyard.filter((o) => (e.s === 'creature' ? isCreature(o) : isType(o, 'Instant') || isType(o, 'Sorcery')));
-      if (!cs.length) return true;
-      pickCards11(state, player, source, 'graveToTop', bestFirst(cs), 'quale carta metti in cima al grimorio?', 0, 1);
       return true;
     }
     case 'hideaway11': {
@@ -9052,14 +8943,6 @@ function resolveOpt11(state: GameState, player: PlayerId, item: StackItem, c: Ch
       bag(sp).imprinted = o.id;
       bag(sp).imprintColors = [...o.card.colors];
       log(state, `${p.name} imprime ${o.card.name} su ${src.card.name}.`, player);
-      return;
-    }
-    case 'graveToTop': {
-      const o = cardIn(p.graveyard, pickedIds[0] ?? -1);
-      if (!o) return;
-      take(o);
-      p.library.unshift(o);
-      log(state, `${p.name} mette ${o.card.name} in cima al grimorio.`, player);
       return;
     }
     case 'hideaway': {
@@ -12274,13 +12157,6 @@ function resolveC15(state: GameState, player: PlayerId, source: CardObject, e: E
       refreshAttachments(state);
       return true;
     }
-    case 'smallPowGraveHand15': {
-      const all = p.graveyard.filter((o) => isType(o, 'Creature') && Number(o.card.power ?? 0) <= (e.n ?? 2));
-      for (const o of all) p.graveyard.splice(p.graveyard.indexOf(o), 1);
-      p.hand.push(...all);
-      log(state, `${p.name} riprende in mano ${all.length} creature.`, player);
-      return true;
-    }
     case 'eachLose15':
       for (const q of alivePlayers(state)) {
         q.life -= e.n ?? 0;
@@ -13224,32 +13100,6 @@ function resolveC16(state: GameState, player: PlayerId, source: CardObject, e: E
       }
       return true;
     }
-    case 'grave16': {
-      const cands = p.graveyard.filter((o) => o !== source && castSpec16(o, String(e.s)) && (e.m === 0 || e.m === 3 || !isType(o, 'Instant') && !isType(o, 'Sorcery')));
-      if (!cands.length) return true;
-      const dest = ['in mano', 'sul campo', 'sul campo TAPpata', 'in cima al grimorio'][e.m ?? 0];
-      pickCards11(state, player, source, `grave16:${e.m ?? 0}`, [...cands].sort((a, b) => cmcOf(b) - cmcOf(a)), `quale carta riporti ${dest}?`, 1, e.n ?? 1);
-      return true;
-    }
-    case 'graveHate16': {
-      const [how, where] = String(e.s).split(':');
-      const owners = where === 'your' ? [p] : where === "an opponent's" ? opponents(state, player) : alivePlayers(state);
-      const cands = owners.flatMap((q) => q.graveyard);
-      if (!cands.length) return true;
-      const ai = [...cands.keys()].filter((i) => cands[i].owner !== player).slice(0, e.n ?? 1);
-      pickCards11(state, player, source, `graveHate16:${how}:${where}`, cands, `quali carte ${how === 'exile' ? 'esili' : 'metti in fondo al grimorio'}?`, 1, e.n ?? 1, ai.length ? ai : [0]);
-      return true;
-    }
-    case 'graveShuffle16':
-    case 'graveShuffleAll16': {
-      const who = e.id === 'graveShuffle16' ? (target?.kind === 'player' ? [state.players[target.id]] : []) : alivePlayers(state);
-      for (const q of who) {
-        q.library.push(...q.graveyard.splice(0));
-        shuffle16(state, q.library);
-        log(state, `${q.name} rimescola il cimitero nel grimorio.`, player);
-      }
-      return true;
-    }
     case 'sacYou16': {
       const cands = state.battlefield.filter((x) => x.controller === player && castSpec16(x.obj, String(e.s)) && !(e.m === 1 && x.obj === source));
       const n = Math.min(e.n ?? 1, cands.length);
@@ -13335,7 +13185,7 @@ function doPlayer16(state: GameState, player: PlayerId, source: CardObject, who:
   }
 }
 
-function shuffle16(state: GameState, cards: CardObject[]) {
+export function shuffle16(state: GameState, cards: CardObject[]) {
   const r = rng(state);
   r.shuffle(cards);
   saveRng(state, r);
@@ -13367,41 +13217,6 @@ function resolveOpt16(state: GameState, player: PlayerId, c: Choice & { kind: 'o
       const x = findPerm(state, id);
       if (x && why === 'sacYou16') noteSac24(x);
       if (x) (why === 'sacYou16' ? sacrifice(state, x) : removePermanent(state, x, 'hand'));
-    }
-    return;
-  }
-  if (why.startsWith('grave16:')) {
-    const dest = Number(why.slice(8));
-    for (const id of pickedIds) {
-      const o = p.graveyard.find((x) => x.id === id);
-      if (!o) continue;
-      p.graveyard.splice(p.graveyard.indexOf(o), 1);
-      if (dest === 0) {
-        p.hand.push(o);
-        log(state, `${p.name} riprende in mano ${o.card.name}.`, player);
-      } else if (dest === 3) {
-        p.library.unshift(o);
-        log(state, `${p.name} mette ${o.card.name} in cima al grimorio.`, player);
-      } else {
-        const x = enterBattlefield(state, o, player);
-        if (dest === 2) x.tapped = true;
-      }
-    }
-    return;
-  }
-  if (why.startsWith('graveHate16:')) {
-    const [, how, where] = why.split(':');
-    let firstOwner: PlayerId | undefined;
-    for (const id of pickedIds) {
-      const q = state.players.find((y) => y.graveyard.some((o) => o.id === id));
-      const o = q?.graveyard.find((x) => x.id === id);
-      if (!q || !o) continue;
-      if ((where === 'a single' || where === "target player's") && firstOwner !== undefined && q.id !== firstOwner) continue;
-      firstOwner ??= q.id;
-      q.graveyard.splice(q.graveyard.indexOf(o), 1);
-      if (how === 'exile') q.exile.push(o);
-      else q.library.push(o);
-      log(state, `${o.card.name} ${how === 'exile' ? 'viene esiliata dal cimitero' : 'finisce in fondo al grimorio'}.`, player);
     }
     return;
   }
@@ -14835,11 +14650,6 @@ function resolveC18(state: GameState, player: PlayerId, source: CardObject, e: E
       else if (d.life === 'gain') gainLife(state, player, cmcOf(o));
       return true;
     }
-    case 'graveTop18': {
-      const cs = p.graveyard.filter((o) => !d.spec || castSpec16(o, d.spec));
-      if (cs.length) pickCards11(state, player, source, 'graveToTop', bestFirst(cs), 'quale carta metti in cima al grimorio?', 1, 1);
-      return true;
-    }
     case 'dmgDef18': {
       for (const a of state.attacks.filter((z) => z.attacker === source.id)) dealDamage(state, source, { kind: 'player', id: a.defender }, e.n ?? 1);
       return true;
@@ -14876,15 +14686,6 @@ function resolveC18(state: GameState, player: PlayerId, source: CardObject, e: E
         return true;
       }
       pickCards11(state, player, source, 'tutorName18', cs, `quante copie di ${source.card.name} prendi dal grimorio?`, d.may ? 0 : Math.min(1, cs.length), d.n);
-      return true;
-    }
-    case 'exGrave18': {
-      const graves = d.w === 'opp' ? opponents(state, player) : alivePlayers(state);
-      const cs = graves.flatMap((q) => q.graveyard).filter((o) => !d.spec || castSpec16(o, d.spec));
-      if (!cs.length) return true;
-      const order = [...cs].sort((a, b) => (a.owner === player ? 1 : 0) - (b.owner === player ? 1 : 0) || cmcOf(b) - cmcOf(a));
-      bag(source).exg18 = d.single ? 1 : 0;
-      pickCards11(state, player, source, 'exGrave18', order, `quali carte esili dai cimiteri?${d.single ? ' (tutte dallo stesso cimitero)' : ''}`, d.upTo ? 0 : Math.min(d.n, order.length), d.n);
       return true;
     }
   }
@@ -15089,21 +14890,7 @@ function resolveOpt18(state: GameState, player: PlayerId, c: Choice & { kind: 'o
     shuffle16(state, p.library);
     return;
   }
-  if (c.why === 'exGrave18' && src) {
-    let owner: PlayerId | undefined;
-    for (const id of chosen) {
-      const q = state.players.find((z) => z.graveyard.some((o) => o.id === id));
-      if (!q) continue;
-      if (src.x11?.exg18) {
-        if (owner === undefined) owner = q.id;
-        else if (owner !== q.id) continue;
-      }
-      const o = q.graveyard.find((z) => z.id === id)!;
-      q.graveyard.splice(q.graveyard.indexOf(o), 1);
-      q.exile.push(o);
-      log(state, `${o.card.name} viene esiliata dal cimitero di ${q.name}.`, player);
-    }
-  }
+
 }
 
 /** Ondata 18: condizioni degli inneschi ("if you attacked this turn" …). */
