@@ -11,3 +11,4 @@ import './draw.ts';
 import './removal.ts';
 import './damage.ts';
 import './tapping.ts';
+import './pump.ts';

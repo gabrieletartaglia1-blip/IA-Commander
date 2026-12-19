@@ -47,6 +47,8 @@ Moduli presenti:
   `fight` è l'unica strada per lottare (con tocco letale).
 - `tapping.ts` — TAPpare e STAPpare con un effetto (non come costo); `untapWhere` STAPpa i
   permanenti di un giocatore che rispettano una condizione.
+- `pump.ts` — Potenziare fino a fine turno (+X/+Y, abilità guadagnate o perse, "can't be
+  blocked"): ogni bonus passa da `addTemp` in game.ts.
 
 `registry.ts` non importa nulla del motore; `text.ts` (fuori da qui) tiene numeri e parole
 comuni a tutte le frasi.
