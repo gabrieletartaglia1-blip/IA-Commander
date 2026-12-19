@@ -3854,8 +3854,6 @@ function parseEffect10(s: string): Effect[] | undefined {
   if (/^Destroy each nonland permanent with mana value 2 or less\. Add \{B\} or \{G\} for each permanent destroyed this way$/.test(s)) return [C9('culling')];
   if (/^Reveal the top five cards of your library\. An opponent separates those cards into two piles\. Put one pile into your hand and the other into your graveyard$/.test(s)) return [C9('factOrFiction')];
   if (/^The next spell you cast this turn can't be countered$/.test(s)) return [C9('uncounterNext')];
-  if (/^Copy target instant or sorcery spell\. You may choose new targets for the copy$/.test(s)) return [C9('copySpell', { target: 'spell' })];
-  if (/^Copy target instant or sorcery spell, then return it to its owner's hand\. You may choose new targets for the copy$/.test(s)) return [C9('copySpell', { target: 'spell', n: 1 })];
   if (/^Destroy target artifact, enchantment, or nonbasic land an opponent controls\. That player may search their library for a land card with a basic land type, put it onto the battlefield, then shuffle$/.test(s)) return [C9('destroyThenSearch', { target: 'artifact, enchantment, or nonbasic land an opponent controls', s: 'that' })];
   if (/^Destroy target nonbasic land an opponent controls\. (?:Each player searches their library for a basic land card, puts it onto the battlefield, then shuffles|That land's controller may search their library for a basic land card, put it onto the battlefield, then shuffle\. You may search your library for a basic land card, put it onto the battlefield, then shuffle)$/.test(s)) return [C9('destroyThenSearch', { target: 'nonbasic land an opponent controls', s: 'both' })];
   if (/^Create two 1\/1 colorless Spirit creature tokens\. They gain haste until end of turn$/.test(s)) return [C9('sokenzan')];
@@ -3863,9 +3861,6 @@ function parseEffect10(s: string): Effect[] | undefined {
   if (/^Create a token that's a copy of equipped creature, except the token isn't legendary\. That token gains haste$/.test(s)) return [C9('helm')];
   if (/^Put a \+1\/\+1 counter on each creature you control\. Those creatures gain vigilance until end of turn$/.test(s)) return [C9('counterEachVig')];
   if (/^Look at the top X cards of your library, where X is your devotion to blue\. Put up to one of them on top of your library and the rest on the bottom of your library in a random order\. If X is greater than or equal to the number of cards in your library, you win the game$/.test(s)) return [C9('thassa')];
-  if (/^(?:You may choose new targets for target spell or ability|Change the target of target spell or ability with a single target)$/.test(s)) return [C9('retarget', { target: 'spell' })];
-  if (/^Change the target of target spell with a single target$/.test(s)) return [C9('retarget', { target: 'spell', n: 2 })];
-  if (/^Change the target of target spell with a single target\. You lose life equal to that spell's mana value$/.test(s)) return [C9('retarget', { target: 'spell', n: 1 })];
   if (/^Each player sacrifices all permanents they control that are one or more colors$/.test(s)) return [C9('allIsDust')];
   if (/^Target opponent sacrifices a creature or planeswalker of their choice, discards a card, and loses 3 life\. You draw a card and gain 3 life$/.test(s)) return [C9('archon', { target: 'opponent' })];
   if ((m = /^You may draw (two|three) cards\. If you do, discard (a card|two cards)$/.exec(s))) return [C9('may', { inner: [{ kind: 'draw', n: num(m[1]) }, ...(parseEffects(`Discard ${m[2]}.`) ?? [])] })];
@@ -4126,7 +4121,6 @@ function parseEffect11(s: string): Effect[] | undefined {
   if (w15) return w15;
   let m: RegExpExecArray | null;
   if (/^One or two target creatures can't block this turn$/.test(s)) return [C9('cantBlock11', { target: 'creature' })];
-  if (/^Copy target instant spell, sorcery spell, activated ability, or triggered ability\. You may choose new targets for the copy$/.test(s)) return [C9('copySpell', { target: 'spell' })];
   if (/^Put a \+1\/\+1 counter on target creature you control\. It deals damage equal to its power to target creature you don't control$/.test(s)) return [C9('biteCounter11', { target: 'creature you control' })];
   if (/^Search your library for a creature or land card and reveal it\. Put it onto the battlefield tapped if it's a land card\. Otherwise, put it into your hand\. Then shuffle$/.test(s)) return [C9('archdruid11')];
   if (/^Target permanent gains hexproof and indestructible until end of turn(\. You gain 3 life)?$/.test(s)) return [C9('hexInd11', { target: 'permanent' }), ...(/3 life/.test(s) ? [{ kind: 'gainLife', n: 3 } as Effect] : [])];
@@ -7677,15 +7671,7 @@ function parse19b(s: string): Effect[] | undefined {
     }
   }
   // Ondata 21: "copy that spell" negli inneschi di lancio (la magia dell'evento).
-  if ((m = /^[Cc]opy (?:that spell|it|the spell|that spell or ability)( twice| an additional time| three times)?(?:\. You may choose new targets for the cop(?:y|ies))?$/.exec(s))) {
-    const k = m[1] === ' twice' ? 2 : m[1] === ' three times' ? 3 : 1;
-    return Array.from({ length: k }, () => C9('copySpellCast11'));
-  }
   // Ondata 20: copie di magie descritte.
-  if ((m = /^Copy target ([a-z ,]*?)spell(?: you control)?(?: with mana value (\d+) or less)?( twice)?(?:\. You may choose new targets for the cop(?:y|ies))?$/.exec(s))) {
-    const sp = m[1].trim().replace(/,? or /g, ' or ').replace(/, /g, ' or ');
-    if (!sp || spec16Ok(sp)) return [C9('copy20', { target: 'spell', s: JSON.stringify({ sp, you: / you control/.test(s), n: m[3] ? 2 : 1, ...(m[2] && { mv: Number(m[2]) }) }) })];
-  }
   if (s === 'End the turn') return [C9('endTurn21')];
   if (/^(?:Until end of turn, )?[Yy]ou may (?:play|cast) (?:that card|it) this turn$|^Until end of turn, you may (?:play|cast) that card$/.test(s)) return [C9('playThat22')];
   if ((m = /^(?:Then )?[Dd]iscard (two|three|four) cards unless you discard (?:a|an) (.+?) card$/.exec(s)) && spec16Ok(m[2])) return [C9('discUnl22', { n: num(m[1]), s: m[2] })];
@@ -8133,9 +8119,6 @@ function parse19b(s: string): Effect[] | undefined {
   if ((m = /^That creature deals damage equal to its power to (any target|target creature|target player|target opponent)$/.exec(s))) { const f = m[1] === 'any target' ? 'any' : filterFrom(m[1].replace(/^target /, '')); if (f) return [C9('subjPow23', { target: f as PermanentFilter })]; }
   if ((m = /^[Cc]ounter that spell or ability(?: unless its controller pays \{(\d+)\})?$/.exec(s))) return [C9('ward21', { n: m[1] ? Number(m[1]) : 0, m: m[1] ? 1 : 0 })];
   // Ondata 21: "Copy target activated or triggered ability you control [from a creature source]."
-  if ((m = /^Copy target (activated or triggered|triggered|activated) ability you control(?: from an? (colorless|creature|artifact) source)?(?:\. You may choose new targets for the copy)?$/.exec(s))) {
-    return [C9('copyAb21', { s: JSON.stringify({ k: m[1], src: m[2] ?? '' }) })];
-  }
   // Ondata 20: "target creature an opponent controls" = "target creature you don't control" (in Commander non ci sono compagni).
   if (/\btarget [a-z ]+? an opponent controls\b/.test(s)) {
     const r = parseEffectSentence(s.replace(/\b(target [a-z ]+?) an opponent controls\b/g, "$1 you don't control"));

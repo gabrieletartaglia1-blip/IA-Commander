@@ -65,6 +65,8 @@ Moduli presenti:
 - `protection.ts` — Protezione fino a fine turno (da un colore scelto o scritto, da tutto).
 - `goad.ts` — Provocare: `goad` è l'unico modo di provocare una creatura.
 - `regenerate.ts` — Scudi di rigenerazione (`addRegenShield`) e "can't be regenerated".
+- `copies.ts` — Copiare magie (`copySpell`, `copyStackItem`) e abilità in pila, cambiare
+  bersaglio a una magia.
 
 `registry.ts` non importa nulla del motore; `text.ts` (fuori da qui) tiene numeri e parole
 comuni a tutte le frasi.

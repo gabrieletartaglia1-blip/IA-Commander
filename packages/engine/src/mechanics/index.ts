@@ -21,3 +21,4 @@ import './impulse.ts';
 import './protection.ts';
 import './goad.ts';
 import './regenerate.ts';
+import './copies.ts';
