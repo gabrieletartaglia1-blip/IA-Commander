@@ -5480,7 +5480,7 @@ export function w9Perms(state: GameState, player: PlayerId | undefined, pred: (f
 export const w9st = (state: GameState) => (state.w9 ??= {});
 /** Controllore e valore di mana dell'ultimo bersaglio (per "its controller…"). */
 let LAST_CTRL: PlayerId | undefined;
-let LAST_MV = 0;
+export let LAST_MV = 0;
 
 function noteTarget(state: GameState, t: TargetRef | undefined) {
   if (!t) return;
@@ -5839,12 +5839,6 @@ function resolveC9(state: GameState, player: PlayerId, source: CardObject, e: Ef
       const n = 2 + alivePlayers(state).reduce((k, pl) => k + pl.graveyard.filter((o) => o.card.name === source.card.name).length, 0);
       for (let i = 0; i < n; i++) p.manaPool.push('R');
       log(state, `${p.name} aggiunge ${'{R}'.repeat(n)}.`, player);
-      return true;
-    }
-    case 'manaGeyser': {
-      const n = state.battlefield.filter((x) => x.controller !== player && isLand(x.obj) && x.tapped).length;
-      for (let i = 0; i < n; i++) p.manaPool.push('R');
-      log(state, `${p.name} aggiunge ${n} mana rosso.`, player);
       return true;
     }
     case 'nykthos':
@@ -6620,14 +6614,6 @@ function resolveC10(state: GameState, player: PlayerId, source: CardObject, e: E
       }
       return true;
     }
-    case 'manaOppHand': {
-      const who = target?.kind === 'player' ? target.id : undefined;
-      if (who === undefined) return true;
-      const n = state.players[who].hand.length;
-      for (let i = 0; i < n; i++) p.manaPool.push('R');
-      log(state, `${p.name} aggiunge ${n} mana {R}.`, player);
-      return true;
-    }
     case 'chaosWarp': {
       const perm = target?.kind === 'perm' ? findPerm(state, target.id) : undefined;
       if (!perm) return true;
@@ -6659,11 +6645,6 @@ function resolveC10(state: GameState, player: PlayerId, source: CardObject, e: E
         c.tempBonus = { ...c.tempBonus!, prot10: [...COLORS] };
       }
       log(state, `Le creature di ${p.name} ottengono legame vitale, indistruttibile e protezione da tutti i colori.`, player);
-      return true;
-    }
-    case 'manaDrain': {
-      const n = LAST_MV;
-      if (n > 0) (state.manaDrain10 ??= []).push({ player, n });
       return true;
     }
     case 'heraldsHorn': {
@@ -7272,7 +7253,7 @@ const X11OF = (o: CardObject) => (o.token ? undefined : scriptFor(o.card).x11);
 export const x11Perms = (state: GameState, key: string, player?: PlayerId) => state.battlefield.filter((x) => (player === undefined || x.controller === player) && !x.obj.faceDown && X11OF(x.obj)?.[key] !== undefined);
 export const st11 = (state: GameState) => (state.x11 ??= {});
 export const bag = (x: { x11?: Bag11 }) => (x.x11 ??= {});
-const ANY11: Color[] = ['W', 'U', 'B', 'R', 'G'];
+export const ANY11: Color[] = ['W', 'U', 'B', 'R', 'G'];
 
 function tl11(o: CardObject): string {
   return frontTypeLine(o.card);
@@ -7884,13 +7865,6 @@ function resolveC11(state: GameState, player: PlayerId, source: CardObject, e: E
     case 'winGame11':
       for (const q of opponents(state, player)) loseGame11(state, q.id, `${source.card.name}`);
       return true;
-    case 'lotus11':
-      askChoice(state, player, source, { kind: 'color', perm: source.id, mana: true, options: [...ANY11] as ('W' | 'U' | 'B' | 'R' | 'G')[] }, `${source.card.name}: di quale colore sono i tre mana?`);
-      if (!human) {
-        const c = bestColor11(state, player);
-        for (let i = 0; i < (e.n ?? 3); i++) p.manaPool.push(c);
-      } else st11(state).lotusN = e.n ?? 3;
-      return true;
     case 'flare11': {
       (st11(state).lifeLock ??= {})[player] = { life: p.life, until: 'eot', turn: state.turn };
       const cmd = e.s !== 'noCmd' && state.battlefield.some((x) => x.controller === player && x.obj.isCommander);
@@ -8274,7 +8248,7 @@ function createGold11(state: GameState, player: PlayerId) {
   cardTokens(state, player, tokenCard(card));
 }
 
-function bestColor11(state: GameState, player: PlayerId): ManaSymbol {
+export function bestColor11(state: GameState, player: PlayerId): ManaSymbol {
   const ci = state.players[player].colorIdentity;
   return (ci[0] ?? 'C') as ManaSymbol;
 }
@@ -17085,10 +17059,6 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       if (!cands.length) return true;
       const sorted = [...cands].sort((a, b) => permValue0(a) - permValue0(b));
       pickPerms11(state, player, source, 'retOther20', sorted, 'quale permanente fai tornare in mano?', 1, 1, [0]);
-      return true;
-    }
-    case 'keepMana20': {
-      ((st11(state) as { keep20?: Record<number, number> }).keep20 ??= {})[player] = state.turn;
       return true;
     }
     case 'graveSelf20': {

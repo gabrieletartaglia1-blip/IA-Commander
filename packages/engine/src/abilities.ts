@@ -3455,7 +3455,6 @@ function parseEffect9(s: string): Effect[] | undefined {
   if ((m = /^Target creature gets -(\d+)\/-(\d+) until end of turn$/.exec(s))) return [{ kind: 'pump', power: -Number(m[1]), toughness: -Number(m[2]), keywords: [], target: 'creature' }];
   // Mana.
   if ((m = /^Add \{([WUBRG])\}\{\1\}, then add \{\1\} for each card named ~ in each graveyard$/.exec(s))) return [C9('riteOfFlame')];
-  if (/^Add \{R\} for each tapped land your opponents control$/.test(s)) return [C9('manaGeyser')];
   if ((m = /^Choose a color\. Add an amount of mana of that color equal to your devotion to that color$/.exec(s))) return [C9('nykthos')];
   if ((m = /^Choose a color\. Add an amount of mana of that color equal to the number of creatures you control of that color$/.exec(s))) return [C9('threeTree')];
   // Varie.
@@ -3901,7 +3900,6 @@ function parseEffect10(s: string): Effect[] | undefined {
   if ((m = new RegExp(`^Exile the top (?:${NUMW} )?cards? of your library\\. (?:You may play (?:them|that card|those cards|it) this turn|Until end of turn, you may play (?:them|that card|those cards|it))$`).exec(s))) return [C9('impulse', { n: m[1] ? num(m[1]) : 1 })];
   if (/^(?:Create a Treasure token and )?exile the top card of that player's library\. Until end of turn, you may cast that card$/i.test(s)) return [...(/^Create/.test(s) ? [{ kind: 'treasure', n: 1 } as Effect] : []), C9('impulseThat')];
   if (/^Exile the top card of your library$/.test(s)) return [C9('exileTopSelf')];
-  if (/^Add \{R\} for each card in target opponent's hand$/.test(s)) return [C9('manaOppHand', { target: 'opponent' })];
   if (/^The owner of target permanent shuffles it into their library, then reveals the top card of their library\. If it's a permanent card, they put it onto the battlefield$/.test(s)) return [C9('chaosWarp', { target: 'permanent' })];
   if (/^Search your library for a basic land card, put it onto the battlefield tapped, then shuffle\. Then if you control four or more lands, untap that land$/.test(s)) return [C9('fabledPassage')];
   if (/^Creatures you control gain lifelink, indestructible, and protection from each color until end of turn$/.test(s)) return [C9('akromaProt')];
@@ -7321,7 +7319,6 @@ function parse19b(s: string): Effect[] | undefined {
     if (inner && inner.filter(effectNeedsTarget).length === 1 && effectNeedsTarget(inner[0])) return [C9('eachP19', { s: m[1] === 'Each player' ? 'all' : 'opp', inner })];
   }
   if (/^Discard your hand$/.test(s)) return [C9('discHand19')];
-  if (/^Until end of turn, you don't lose this mana as steps and phases end$/.test(s)) return [C9('keepMana20')];
   if (/^(?:~|It) assigns no combat damage this turn$/.test(s)) return [C9('noCd20')];
   // Ondata 20: "~ becomes prepared" (la magia della carta si può lanciare dall'esilio).
   if (/^(?:If ~ isn't prepared, )?(?:~|it|It) becomes prepared$/.test(s)) return [C9('prep20', { m: 1 })];
