@@ -3428,8 +3428,6 @@ function parseEffect9(s: string): Effect[] | undefined {
   if ((m = /^(?:You may )?[Rr]eturn (?:up to one )?(?:another )?target (creature|artifact|enchantment|instant or sorcery|permanent|land)? ?card from your graveyard to your hand$/.exec(s))) return [{ kind: 'raiseDead', filter: (m[1] ?? 'card') as 'creature', optional: true }];
   if ((m = /^(?:You may )?[Rr]eturn (?:up to one )?target (creature|artifact|enchantment|permanent) card with mana value (\d+) or less from your graveyard to the battlefield$/.exec(s))) return [{ kind: 'raiseDead', filter: m[1] as 'creature', dest: 'battlefield', maxCmc: Number(m[2]), optional: true }];
   // Giocatori.
-  if ((m = new RegExp(`^Target (player|opponent) loses ${NUMW} life$`).exec(s))) return [C9('targetLoses', { target: m[1] === 'player' ? 'player' : 'opponent', n: num(m[2]) })];
-  if ((m = new RegExp(`^Target player loses ${NUMW} life and you gain ${NUMW} life$`).exec(s))) return [C9('targetLoses', { target: 'player', n: num(m[1]) }), { kind: 'gainLife', n: num(m[2]) }];
   if ((m = new RegExp(`^Target player draws ${NUMW} cards? and loses ${NUMW} life$`).exec(s))) return [{ kind: 'playerDraw', n: num(m[1]), who: 'target' }, C9('lastPlayerLoses', { n: num(m[2]) })];
   if ((m = new RegExp(`^(?:They|That player) loses? ${NUMW} life$`).exec(s))) return [{ kind: 'thatPlayer', what: 'loses', n: num(m[1]) }];
   if (/^(?:Each other player|Each opponent) sacrifices a creature of their choice$/.test(s)) return [{ kind: 'edict', who: 'eachOpponent', n: 1, filter: 'creature' }];
@@ -3438,8 +3436,6 @@ function parseEffect9(s: string): Effect[] | undefined {
   }
   if (/^That player sacrifices a creature of their choice$/.test(s)) return [C9('thatPlayerSacrifices')];
   if ((m = /^Each player sacrifices a (nontoken creature|creature or planeswalker) of their choice$/.exec(s))) return [{ kind: 'edict', who: 'each', n: 1, filter: m[1] === 'nontoken creature' ? 'nontoken creature' : 'creature' }];
-  if (/^Target opponent loses that much life$/.test(s)) return [C9('oppLosesThatMuch', { target: 'opponent' })];
-  if (/^You gain that much life$/.test(s)) return [C9('gainThatMuch')];
   if (/^Each player draws a card, then discards a card$/.test(s)) return [C9('eachLoot')];
   if (/^Each opponent draws a card, then you draw a card for each opponent who drew a card this way$/.test(s)) return [C9('cutADeal')];
   if ((m = /^Each opponent loses X life\. You gain life equal to the life lost this way$/.exec(s))) return [{ kind: 'eachOpponentLoses', n: X_N }, C9('gainLostX')];
@@ -3898,7 +3894,6 @@ function parseEffect10(s: string): Effect[] | undefined {
   if (/^(?:You may choose new targets for target spell or ability|Change the target of target spell or ability with a single target)$/.test(s)) return [C9('retarget', { target: 'spell' })];
   if (/^Change the target of target spell with a single target$/.test(s)) return [C9('retarget', { target: 'spell', n: 2 })];
   if (/^Change the target of target spell with a single target\. You lose life equal to that spell's mana value$/.test(s)) return [C9('retarget', { target: 'spell', n: 1 })];
-  if (/^Draw a card, then you lose life equal to the number of cards in your hand$/.test(s)) return [{ kind: 'draw', n: 1 }, C9('loseHandSize')];
   if ((m = new RegExp(`^Sacrifice ${NUMW} lands$`).exec(s))) return [C9('sacLands', { n: num(m[1]) })];
   if (/^Each player sacrifices all permanents they control that are one or more colors$/.test(s)) return [C9('allIsDust')];
   if (/^Target opponent sacrifices a creature or planeswalker of their choice, discards a card, and loses 3 life\. You draw a card and gain 3 life$/.test(s)) return [C9('archon', { target: 'opponent' })];
@@ -5024,7 +5019,6 @@ function parseEffect15(s: string): Effect[] | undefined {
   if ((m = /^~ deals (\d+) damage to each (creature without flying|creature with flying|attacking creature|blocking creature|attacking or blocking creature|creature you don't control|creature your opponents control|tapped creature|untapped creature)$/.exec(s))) return [C9('dmgEach15', { n: Number(m[1]), s: m[2].replace('your opponents control', "you don't control") })];
   if ((m = /^Target player gains (\d+) life$/.exec(s))) return [C9('playerGain15', { n: Number(m[1]), target: 'player' })];
   if ((m = /^(Attacking|Blocking) creatures( you control)? get \+(\d+)\/\+(\d+) until end of turn$/.exec(s))) return [C9('pumpCombat15', { n: Number(m[3]), m: Number(m[4]), s: `${m[1]}${m[2] ? ':you' : ''}` })];
-  if ((m = /^Each player loses (\d+) life$/.exec(s))) return [C9('eachLose15', { n: Number(m[1]) })];
   if ((m = /^Up to (two|three) target creatures can't block this turn$/.exec(s))) return Array.from({ length: m[1] === 'two' ? 2 : 3 }, () => C9('cantBlock14', { target: 'creature' }));
   if ((m = /^Target creature gets \+(\d+)\/\+(\d+) until end of turn\. Another target creature gets -(\d+)\/-(\d+) until end of turn$/.exec(s)))
     return [{ kind: 'pump', power: Number(m[1]), toughness: Number(m[2]), keywords: [], target: 'creature' }, { kind: 'pump', power: -Number(m[3]), toughness: -Number(m[4]), keywords: [], target: 'creature' }];
