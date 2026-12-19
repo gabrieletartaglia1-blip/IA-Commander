@@ -3436,6 +3436,7 @@ function parseEffect9(s: string): Effect[] | undefined {
   if (/^Look at target player's hand$/.test(s)) return [C9('lookHand', { target: 'player' })];
   if (/^Put your commander into your hand from the command zone$/.test(s)) return [C9('commanderToHand')];
   // Permanenti.
+  if (/^Untap ~$/.test(s)) return [C9('untapSelf')];
   if ((m = /^Target (creature|creature with power (\d+) or less) can't be blocked this turn$/.exec(s))) return [C9('unblockable', { target: m[2] ? `creature with power ${m[2]} or less` : 'creature' })];
   if (/^Destroy all nonland permanents your opponents control$/.test(s)) return [C9('wipeOpponents')];
   if ((m = /^~ deals X damage to each creature, where X is the number of creatures on the battlefield$/.exec(s))) return [C9('chainReaction')];

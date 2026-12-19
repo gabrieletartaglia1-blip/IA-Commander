@@ -37,7 +37,6 @@ export function untapWhere(state: GameState, player: PlayerId, pred: (x: Permane
 
 defineSentence((s) => {
   let m: RegExpExecArray | null;
-  if (/^Untap ~$/.test(s)) return [c9('untapSelf')];
   if (/^Untap all nonland permanents you control$/.test(s)) return [c9('untapAll', { s: 'nonland' })];
   if (/^Untap all creatures you control$/.test(s)) return [c9('untapAll', { s: 'creature' })];
   if (/^Untap all lands you control$/.test(s)) return [c9('untapAll', { s: 'land' })];
@@ -51,7 +50,8 @@ defineSentence((s) => {
 // STAPpare
 // ---------------------------------------------------------------------------------------------
 
-/** "Untap ~" / "Tap ~" (la fonte). */
+/** "Untap ~" / "Tap ~" (la fonte). La frase "Untap ~" resta in abilities.ts: qui la leggerebbe prima
+ * anche il parser generico degli inneschi, cambiando il testo di carte come Tiger-Seal. */
 for (const [id, tapped] of [['untapSelf', false], ['untapSelf17', false], ['tapSelf17', true], ['tapSelf22', true]] as const) {
   defineEffect({
     id,
