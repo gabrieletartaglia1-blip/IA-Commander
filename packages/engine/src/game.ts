@@ -5897,24 +5897,6 @@ function resolveC9(state: GameState, player: PlayerId, source: CardObject, e: Ef
     case 'noMaxT23':
       ((st11(state).nmh23 ??= {}) as Record<number, { t: number; next?: boolean }>)[player] = { t: state.turn, ...(e.m === 1 && { next: true }) };
       return true;
-    case 'copyToken': {
-      const x = tPerm();
-      if (!x) return true;
-      const n = tokenCopy(state, player, x.obj, undefined, item?.source.kicked && scriptFor(source.card).kicker ? 5 : 1).length;
-      log(state, `${p.name} crea ${n === 1 ? 'una copia' : `${n} copie`} di ${nm(state, x.obj)}.`, player);
-      return true;
-    }
-    case 'secondHarvest': {
-      const toks = state.battlefield.filter((x) => x.controller === player && (x.obj.token || x.obj.isToken));
-      for (const t of toks) {
-        if (t.obj.token) {
-          const tk = t.obj.token;
-          makeToken(state, player, t.obj.card.name.replace(/ \(pedina\)$/, ''), tk.power, tk.toughness, tk.colors, tk.keywords);
-        } else tokenCopy(state, player, t.obj);
-      }
-      log(state, `${p.name} copia ${toks.length} pedine.`, player);
-      return true;
-    }
     case 'bounceSpell':
     case 'bounceSpellOrPerm': {
       if (target?.kind === 'stack') {
@@ -6927,9 +6909,6 @@ function resolveC10(state: GameState, player: PlayerId, source: CardObject, e: E
       for (const who of e.s === 'both' ? [ctrl, player] : [ctrl]) if (!state.players[who].lost) resolveEffects(state, who, source, eff, [], item);
       return true;
     }
-    case 'sokenzan':
-      for (const t of makeToken(state, player, 'Spirit', 1, 1, [], [], undefined, { n: 2 })) addTemp(t, 0, 0, ['haste']);
-      return true;
     case 'greaterGood':
       drawCards(state, player, LAST_SAC10);
       discardCards(state, player, 3);
@@ -7436,10 +7415,6 @@ function resolveC11(state: GameState, player: PlayerId, source: CardObject, e: E
     }
     case 'sagaLevel11': {
       source.charge = e.n;
-      return true;
-    }
-    case 'construct11': {
-      for (const t of makeToken(state, player, 'Construct', 0, 0, [], [], "~ gets +1/+1 for each artifact you control.")) bag(t.obj).artifactTok = true;
       return true;
     }
     case 'victimize11': {
@@ -8256,9 +8231,6 @@ function resolveC11(state: GameState, player: PlayerId, source: CardObject, e: E
     case 'indYours11':
       for (const x of creaturesOf(state, player)) addTemp(x, 0, 0, ['indestructible']);
       log(state, `Le creature di ${p.name} sono indistruttibili fino alla fine del turno.`, player);
-      return true;
-    case 'boromirToken11':
-      if (!creaturesOf(state, player).some((x) => /\bLegendary\b/.test(typeLine(x.obj)))) makeToken(state, player, 'Human Soldier', 1, 1, ['W'], [], 'Whenever this creature attacks, the Ring tempts you.');
       return true;
     case 'tempt11': {
       const r = ((st11(state).ring ??= {})[player] ??= { n: 0 });
@@ -12609,12 +12581,6 @@ function resolveC16(state: GameState, player: PlayerId, source: CardObject, e: E
       log(state, `${p.name} crea ${e.n} ${NAMED_IT16[kind] ?? kind}.`, player);
       return true;
     }
-    case 'tappedTok16': {
-      const mark = state.nextId;
-      resolveEffects(state, player, source, e.inner ?? [], []);
-      for (const x of state.battlefield) if (x.obj.id >= mark && x.controller === player) x.tapped = true;
-      return true;
-    }
     default:
       void item;
       return false;
@@ -13413,7 +13379,7 @@ function ward21Do(state: GameState, it: StackItem, payIt: boolean, n: number) {
   counterItem(state, it);
 }
 
-const ROLES21: Record<string, [string, string]> = {
+export const ROLES21: Record<string, [string, string]> = {
   Cursed: ['Maledetto', 'Enchanted creature has base power and toughness 1/1.'],
   Monster: ['Mostro', 'Enchanted creature gets +1/+1 and has trample.'],
   Royal: ['Regale', 'Enchanted creature gets +1/+1 and has ward {1}.'],
@@ -15281,12 +15247,6 @@ function resolveOpt19(state: GameState, player: PlayerId, c: Choice & { kind: 'o
     if (o) impulse10(state, player, [o], false, c.why === 'impChN23');
     return true;
   }
-  if (c.why === 'chTok22' && src) {
-    const inner = JSON.parse(String(src.x11?.chTok22 ?? '[]')) as Effect[];
-    const e = inner[picks[0] ?? 0];
-    if (e) resolveEffects(state, player, src, [e], []);
-    return true;
-  }
   if (c.why === 'protC22') {
     const x = findPerm(state, ids[0]);
     const col = ['W', 'U', 'B', 'R', 'G', c.options[5] === 'Incolore' ? 'C' : 'A'][picks[0] ?? 0];
@@ -15772,15 +15732,6 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       log(state, `${nm(state, x.obj)} diventa ${e.s === 'Island' ? 'un\'' : 'un '}${e.s}${e.m === 1 ? ' fino alla fine del turno' : ''}.`, player);
       return true;
     }
-    case 'ncTok21': {
-      const d = JSON.parse(String(e.s)) as { tl: string; nm: string; text: string; colors: Color[]; tapped: boolean };
-      const card = { id: `token-${d.nm}-${d.text}`, name: d.nm, manaCost: '', cmc: 0, typeLine: d.tl, oracleText: d.text, colors: d.colors, colorIdentity: d.colors, keywords: [], layout: 'token', legality: 'legal', firstReleased: '' } as Card;
-      const made = cardTokens(state, player, card, e.n ?? 1);
-      if (d.tapped) for (const x of made) x.tapped = true;
-      const n = made.length;
-      log(state, `${state.players[player].name} crea ${n} ${d.nm}.`, player);
-      return true;
-    }
     case 'swapLife21':
       if (target?.kind === 'player') {
         const a = state.players[player];
@@ -15929,24 +15880,6 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
         else if (e.s === 'sacrifice') (st11(state).sacAtEnd ??= []).push(x.obj.id);
         else (st11(state).exileAtEnd ??= []).push(x.obj.id);
       }
-      return true;
-    }
-    case 'cpTok21': {
-      const me3 = e.m === 3 ? findPerm(state, source.id) : undefined;
-      const x = e.m === 3 ? (me3?.attachedTo !== undefined ? findPerm(state, me3.attachedTo) : undefined) : target?.kind === 'perm' ? findPerm(state, target.id) : subj17(state, source, item, false);
-      let o = x?.obj;
-      if (!o) return true;
-      const fl = String(e.s ?? '').split(',');
-      if (fl.includes('nl')) { const base = o.front ?? o.card; o = { ...o, card: { ...base, typeLine: base.typeLine.replace(/^Legendary /, '') }, front: undefined }; }
-      o = exc23Card(o, fl);
-      for (const t of tokenCopy(state, player, o)) {
-        for (const k of ['haste', 'flying'] as Keyword[]) if (fl.includes(k)) t.permKw = [...(t.permKw ?? []), k];
-        for (const f of fl) if (f.startsWith('kw=')) t.permKw = [...(t.permKw ?? []), f.slice(3) as Keyword];
-        if (fl.includes('ctr=1')) addPlusCounters(state, t, 1);
-        if (fl.includes('sacEnd')) (st11(state).sacAtEnd ??= []).push(t.obj.id);
-        if (fl.includes('exEnd')) (st11(state).exileAtEnd ??= []).push(t.obj.id);
-      }
-      log(state, `${state.players[player].name} crea una copia di ${nm(state, o)}.`, player);
       return true;
     }
     case 'randSelf21': {
@@ -16212,20 +16145,6 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       ward21Do(state, it, can, e.m === 2 ? -n : n);
       return true;
     }
-    case 'role21': {
-      // Pedina Ruolo: Aura attaccata alla creatura bersaglio; i Ruoli più vecchi dello stesso giocatore su quella creatura vanno nel cimitero.
-      const host = target?.kind === 'perm' ? findPerm(state, target.id) : e.m === 1 ? findPerm(state, source.id) : e.m === 2 ? findPerm(state, item?.subject ?? source.id) : undefined;
-      if (!host) return true;
-      const r = ROLES21[String(e.s)];
-      if (!r) return true;
-      const card = { id: `token-role-${e.s}`, name: `Ruolo ${r[0]}`, manaCost: '', cmc: 0, typeLine: 'Token Enchantment — Aura Role', oracleText: `Enchant creature\n${r[1]}`, colors: [], colorIdentity: [], keywords: [], layout: 'token', legality: 'legal', firstReleased: '' } as Card;
-      for (const old of state.battlefield.filter((x) => x.attachedTo === host.obj.id && x.controller === player && /\bRole\b/.test(typeLine(x.obj)))) removePermanent(state, old, 'graveyard');
-      const x = enterBattlefield(state, { id: state.nextId++, card, owner: player, isCommander: false, isToken: true }, player);
-      x.attachedTo = host.obj.id;
-      refreshAttachments(state);
-      log(state, `${state.players[player].name} crea un Ruolo ${r[0]} su ${nm(state, host.obj)}.`, player);
-      return true;
-    }
     case 'flip21': {
       // Carte "flip" di Kamigawa: la carta si capovolge sulla seconda metà.
       const x = findPerm(state, source.id);
@@ -16437,12 +16356,6 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
         log(state, `${q.name} non può scartare e perde ${e.n ?? 1} punti vita.`, player);
       }
       return true;
-    case 'chTok22': {
-      const parts = JSON.parse(String(e.s)) as string[];
-      bag(source).chTok22 = JSON.stringify(e.inner ?? []);
-      askOpt10(state, player, source, { why: 'chTok22', options: parts.map((x) => x.replace(/^(?:a|an) /, '')), min: 1, max: 1, ai: [parts.findIndex((x) => /Treasure/.test(x)) >= 0 ? parts.findIndex((x) => /Treasure/.test(x)) : 0] }, 'quale pedina crei?');
-      return true;
-    }
     case 'selfDo22': {
       const me = findPerm(state, source.id);
       if (!me) return true;
@@ -18008,7 +17921,7 @@ function hexFrom23(p: Permanent, source?: CardObject): boolean {
 }
 
 /** Ondata 23: applica le eccezioni di una copia (forza/costituzione, colori, tipi) alla carta copiata. */
-function exc23Card(o: CardObject, fl: string[]): CardObject {
+export function exc23Card(o: CardObject, fl: string[]): CardObject {
   if (!fl.some((f) => /^(?:pt|col|ty|sub|setSub)=/.test(f))) return o;
   const base = o.front ?? o.card;
   let [sup, sub] = base.typeLine.split(' — ');

@@ -10,10 +10,10 @@
  * Per questo restituiscono sempre un elenco: tutte le pedine create.
  */
 import type { Card, Color } from '@iac/cards';
-import type { Keyword } from '../abilities.ts';
+import type { Effect, Keyword } from '../abilities.ts';
 import { scriptFor } from '../abilities.ts';
 import type { CardObject, GameState, Permanent, PlayerId } from '../types.ts';
-import { addTemp, askOpt10, bag, enterBattlefield, findPerm, isCreature, log, manufactor11, rng, saveRng, w9Perms, W9OF } from '../game.ts';
+import { ROLES21, addTemp, askOpt10, bag, creaturesOf, enterBattlefield, exc23Card, findPerm, isCreature, log, manufactor11, nm, refreshAttachments, removePermanent, resolveEffects, rng, saveRng, st11, subj17, typeLine, w9Perms, W9OF } from '../game.ts';
 import { NUM_RE, NUMW, X_N, num } from '../text.ts';
 import { addPlusCounters } from './counters.ts';
 import { c9, defineEffect, defineSentence } from './registry.ts';
@@ -269,6 +269,148 @@ defineEffect({
     if (x.obj.token) x.obj.token = { ...x.obj.token, power: 0, toughness: 0 };
     bag(x.obj).tl = 'Token Artifact Creature — Phyrexian';
     log(state, `L'Incubatrice si trasforma in una creatura artefatto Phyrexiana.`, player);
+    return true;
+  },
+});
+
+// ---------------------------------------------------------------------------------------------
+// Copie, Ruoli e pedine particolari
+// ---------------------------------------------------------------------------------------------
+
+/** "Create a token that's a copy of target …" (con rinforzo: 5 copie). */
+defineEffect({
+  id: 'copyToken',
+  resolve: ({ state, player, source, target, item }) => {
+    const x = target?.kind === 'perm' ? findPerm(state, target.id) : undefined;
+    if (!x) return true;
+    const n = tokenCopy(state, player, x.obj, undefined, item?.source.kicked && scriptFor(source.card).kicker ? 5 : 1).length;
+    log(state, `${state.players[player].name} crea ${n === 1 ? 'una copia' : `${n} copie`} di ${nm(state, x.obj)}.`, player);
+    return true;
+  },
+});
+
+/** Second Harvest: copia ogni pedina che controlli. */
+defineEffect({
+  id: 'secondHarvest',
+  resolve: ({ state, player }) => {
+    const toks = state.battlefield.filter((x) => x.controller === player && (x.obj.token || x.obj.isToken));
+    for (const t of toks) {
+      if (t.obj.token) {
+        const tk = t.obj.token;
+        makeToken(state, player, t.obj.card.name.replace(/ \(pedina\)$/, ''), tk.power, tk.toughness, tk.colors, tk.keywords);
+      } else tokenCopy(state, player, t.obj);
+    }
+    log(state, `${state.players[player].name} copia ${toks.length} pedine.`, player);
+    return true;
+  },
+});
+
+/** "Create a token that's a copy of …" con varianti (fl: nl = non leggendaria, haste, flying, kw=, ctr=1, sacEnd, exEnd). */
+defineEffect<{ m?: number; s?: string }>({
+  id: 'cpTok21',
+  resolve: ({ state, player, source, e, target, item }) => {
+    const me3 = e.m === 3 ? findPerm(state, source.id) : undefined;
+    const x = e.m === 3 ? (me3?.attachedTo !== undefined ? findPerm(state, me3.attachedTo) : undefined) : target?.kind === 'perm' ? findPerm(state, target.id) : subj17(state, source, item, false);
+    let o = x?.obj;
+    if (!o) return true;
+    const fl = String(e.s ?? '').split(',');
+    if (fl.includes('nl')) { const base = o.front ?? o.card; o = { ...o, card: { ...base, typeLine: base.typeLine.replace(/^Legendary /, '') }, front: undefined }; }
+    o = exc23Card(o, fl);
+    for (const t of tokenCopy(state, player, o)) {
+      for (const k of ['haste', 'flying'] as Keyword[]) if (fl.includes(k)) t.permKw = [...(t.permKw ?? []), k];
+      for (const f of fl) if (f.startsWith('kw=')) t.permKw = [...(t.permKw ?? []), f.slice(3) as Keyword];
+      if (fl.includes('ctr=1')) addPlusCounters(state, t, 1);
+      if (fl.includes('sacEnd')) (st11(state).sacAtEnd ??= []).push(t.obj.id);
+      if (fl.includes('exEnd')) (st11(state).exileAtEnd ??= []).push(t.obj.id);
+    }
+    log(state, `${state.players[player].name} crea una copia di ${nm(state, o)}.`, player);
+    return true;
+  },
+});
+
+/** Pedine non creatura descritte per intero (tipo, nome, testo, colori; s = JSON). */
+defineEffect<{ s?: string; n?: number }>({
+  id: 'ncTok21',
+  resolve: ({ state, player, e }) => {
+    const d = JSON.parse(String(e.s)) as { tl: string; nm: string; text: string; colors: Color[]; tapped: boolean };
+    const card = { id: `token-${d.nm}-${d.text}`, name: d.nm, manaCost: '', cmc: 0, typeLine: d.tl, oracleText: d.text, colors: d.colors, colorIdentity: d.colors, keywords: [], layout: 'token', legality: 'legal', firstReleased: '' } as Card;
+    const made = cardTokens(state, player, card, e.n ?? 1);
+    if (d.tapped) for (const x of made) x.tapped = true;
+    log(state, `${state.players[player].name} crea ${made.length} ${d.nm}.`, player);
+    return true;
+  },
+});
+
+/** Pedina Ruolo: Aura sulla creatura; i Ruoli più vecchi dello stesso giocatore su quella creatura vanno nel cimitero. */
+defineEffect<{ m?: number; s?: string }>({
+  id: 'role21',
+  resolve: ({ state, player, source, e, target, item }) => {
+    const host = target?.kind === 'perm' ? findPerm(state, target.id) : e.m === 1 ? findPerm(state, source.id) : e.m === 2 ? findPerm(state, item?.subject ?? source.id) : undefined;
+    if (!host) return true;
+    const r = ROLES21[String(e.s)];
+    if (!r) return true;
+    const card = { id: `token-role-${e.s}`, name: `Ruolo ${r[0]}`, manaCost: '', cmc: 0, typeLine: 'Token Enchantment — Aura Role', oracleText: `Enchant creature\n${r[1]}`, colors: [], colorIdentity: [], keywords: [], layout: 'token', legality: 'legal', firstReleased: '' } as Card;
+    for (const old of state.battlefield.filter((x) => x.attachedTo === host.obj.id && x.controller === player && /\bRole\b/.test(typeLine(x.obj)))) removePermanent(state, old, 'graveyard');
+    const x = enterBattlefield(state, { id: state.nextId++, card, owner: player, isCommander: false, isToken: true }, player);
+    x.attachedTo = host.obj.id;
+    refreshAttachments(state);
+    log(state, `${state.players[player].name} crea un Ruolo ${r[0]} su ${nm(state, host.obj)}.`, player);
+    return true;
+  },
+});
+
+/** "Create a Treasure token or a Food token" e simili: si sceglie quale (gli effetti interni sono le alternative). */
+defineEffect<{ s?: string }>({
+  id: 'chTok22',
+  resolve: ({ state, player, source, e }) => {
+    const parts = JSON.parse(String(e.s)) as string[];
+    bag(source).chTok22 = JSON.stringify(e.inner ?? []);
+    askOpt10(state, player, source, { why: 'chTok22', options: parts.map((x) => x.replace(/^(?:a|an) /, '')), min: 1, max: 1, ai: [parts.findIndex((x) => /Treasure/.test(x)) >= 0 ? parts.findIndex((x) => /Treasure/.test(x)) : 0] }, 'quale pedina crei?');
+    return true;
+  },
+  pick: ({ state, player, picks, src }) => {
+    if (!src) return false;
+    const inner = JSON.parse(String(src.x11?.chTok22 ?? '[]')) as Effect[];
+    const e = inner[picks[0] ?? 0];
+    if (e) resolveEffects(state, player, src, [e], []);
+    return true;
+  },
+});
+
+/** Gli effetti interni creano pedine: quelle nuove entrano TAPpate. */
+defineEffect({
+  id: 'tappedTok16',
+  resolve: ({ state, player, source, e }) => {
+    const mark = state.nextId;
+    resolveEffects(state, player, source, e.inner ?? [], []);
+    for (const x of state.battlefield) if (x.obj.id >= mark && x.controller === player) x.tapped = true;
+    return true;
+  },
+});
+
+/** Sokenzan: due Spiriti 1/1 con rapidità. */
+defineEffect({
+  id: 'sokenzan',
+  resolve: ({ state, player }) => {
+    for (const t of makeToken(state, player, 'Spirit', 1, 1, [], [], undefined, { n: 2 })) addTemp(t, 0, 0, ['haste']);
+    return true;
+  },
+});
+
+/** Costrutto 0/0 che prende +1/+1 per ogni artefatto. */
+defineEffect({
+  id: 'construct11',
+  resolve: ({ state, player }) => {
+    for (const t of makeToken(state, player, 'Construct', 0, 0, [], [], '~ gets +1/+1 for each artifact you control.')) bag(t.obj).artifactTok = true;
+    return true;
+  },
+});
+
+/** Boromir: un Umano Soldato se non controlli creature leggendarie. */
+defineEffect({
+  id: 'boromirToken11',
+  resolve: ({ state, player }) => {
+    if (!creaturesOf(state, player).some((x) => /\bLegendary\b/.test(typeLine(x.obj)))) makeToken(state, player, 'Human Soldier', 1, 1, ['W'], [], 'Whenever this creature attacks, the Ring tempts you.');
     return true;
   },
 });
