@@ -7883,7 +7883,6 @@ function parse19b(s: string): Effect[] | undefined {
     if (m[2] === undefined || spec16Ok(sp)) return [C9('noCastT23', { s: sp, m: /^Target/.test(m[1]) ? 0 : /opponent/i.test(m[1]) ? 1 : 2, ...(/^Target/.test(m[1]) && { target: m[1] === 'Target opponent' ? 'opponent' : 'player' }) })];
   }
   if (/^Double (?:your|target player's) life total$/.test(s)) return [C9('dblLife23', /target/.test(s) ? { target: 'player' } : {})];
-  { const ga = /^(?:You gain|Gain) control of all (creatures|artifacts|enchantments|lands|permanents|nonland permanents)(?: you don't control)?$/.exec(s); if (ga) return [C9('ctlAllP23', { s: ga[1].replace(/s$/, '') })]; }
   { const oc = /^(?:Each player gains|(Gain)) control of all (creatures|permanents|nontoken permanents) (?:they|you) own$/.exec(s); if (oc) return [C9('ownCtl23', { s: oc[2].replace(/s$/, ''), ...(oc[1] && { m: 1 }) })]; }
   if (/^Remove target creature from combat$/.test(s)) return [C9('unCombat22', { m: 1, target: 'creature' })];
   if ((m = /^Remove target (attacking or blocking|attacking|blocking) creature from combat$/.exec(s))) return [C9('unCombat22', { m: 1, target: `${m[1]} creature` as PermanentFilter })];
@@ -8301,7 +8300,6 @@ function parse19b(s: string): Effect[] | undefined {
     const d = JSON.stringify({ k: m[2], n: m[1] === 'all' ? -1 : num(m[1]), w });
     return w === 'target' ? [C9('rmCtr19', { s: d, target: m[3].slice(7) as PermanentFilter })] : [C9('rmCtr19', { s: d })];
   }
-  if ((m = /^Target (opponent|player) gains control of ~$/.exec(s))) return [C9('giveCtl19', { target: m[1] as 'player' | 'opponent' })];
   if ((m = /^(Your opponents|Players|Each opponent|Each player) can't gain life this turn$/.exec(s))) return [C9('noGain19', { s: /opponent/i.test(m[1]) ? 'opp' : 'all' })];
   if ((m = /^Target (opponent|player) can't gain life this turn$/.exec(s))) return [C9('noGain19', { s: 'target', target: m[1] as 'player' | 'opponent' })];
   // Sacrifici di creature in combattimento o TAPpate.

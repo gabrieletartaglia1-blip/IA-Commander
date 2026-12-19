@@ -7785,10 +7785,6 @@ function resolveC11(state: GameState, player: PlayerId, source: CardObject, e: E
       log(state, `Ogni giocatore ora ha ${v} punti vita.`, player);
       return true;
     }
-    case 'ctlAllP23': {
-      for (const x of state.battlefield.filter((y) => y.controller !== player && castSpec16(y.obj, String(e.s)))) { x.controller = player; x.enteredTurn = state.turn; log(state, `${state.players[player].name} prende il controllo di ${nm(state, x.obj)}.`, player); }
-      return true;
-    }
     case 'noCastT23': {
       const who = e.m === 0 ? (target?.kind === 'player' ? [target.id] : []) : state.players.filter((q) => e.m === 2 || q.id !== player).map((q) => q.id);
       for (const q of who) ((st11(state).noCastT23 ??= []) as { p: PlayerId; t: number; s: string }[]).push({ p: q, t: state.turn, s: String(e.s) });
@@ -7841,10 +7837,6 @@ function resolveC11(state: GameState, player: PlayerId, source: CardObject, e: E
     case 'dblLife23': {
       const q = state.players[e.target && target?.kind === 'player' ? target.id : player];
       if (q.life > 0) gainLife(state, q.id, q.life);
-      return true;
-    }
-    case 'ownCtl23': {
-      for (const x of state.battlefield) if (x.controller !== x.obj.owner && (e.m !== 1 || x.obj.owner === player) && castSpec16(x.obj, String(e.s)) && !state.players[x.obj.owner].lost) { x.controller = x.obj.owner; log(state, `${state.players[x.obj.owner].name} riprende il controllo di ${nm(state, x.obj)}.`, player); }
       return true;
     }
     case 'discAll23': {
@@ -7915,14 +7907,6 @@ function resolveC11(state: GameState, player: PlayerId, source: CardObject, e: E
     case 'discover11':
       discover11(state, player, source, e.n ?? 0);
       return true;
-    case 'stealArtifacts11': {
-      const who = item?.subjectPlayer;
-      if (who === undefined) return true;
-      const arts = state.battlefield.filter((x) => x.controller === who && isType(x.obj, 'Artifact'));
-      for (const a of arts) a.controller = player;
-      log(state, `${p.name} prende il controllo di ${arts.length} artefatti di ${state.players[who].name}.`, player);
-      return true;
-    }
     case 'winGame11':
       for (const q of opponents(state, player)) loseGame11(state, q.id, `${source.card.name}`);
       return true;
@@ -14000,17 +13984,6 @@ function resolveC18(state: GameState, player: PlayerId, source: CardObject, e: E
       else if (d.life === 'gain') gainLife(state, player, cmcOf(o));
       return true;
     }
-    case 'steal18': {
-      const x = tp();
-      if (x && x.controller !== player) {
-        x.controller = player;
-        x.threatenedFrom = undefined;
-        x.enteredTurn = state.turn;
-        refreshAttachments(state);
-        log(state, `${p.name} prende il controllo di ${nm(state, x.obj)}.`, player);
-      }
-      return true;
-    }
   }
   return false;
 }
@@ -14455,7 +14428,7 @@ function colorsOf19(o: CardObject): string[] {
 }
 
 /** Una descrizione a parole confrontata con un permanente, con forza/costituzione attuali. */
-function permSpec18(x: Permanent, spec0: string, self?: number): boolean {
+export function permSpec18(x: Permanent, spec0: string, self?: number): boolean {
   let spec = spec0;
   let mm: RegExpExecArray | null;
   while ((mm = /^(other|tapped|untapped) /.exec(spec))) {
@@ -14506,7 +14479,7 @@ function cmcOk21(o: CardObject, sp: string): boolean {
 }
 
 /** Ondata 21: prende il controllo fino a fine turno, STAPpa e dà rapidità. */
-function threaten21(state: GameState, player: PlayerId, x: Permanent) {
+export function threaten21(state: GameState, player: PlayerId, x: Permanent) {
   if (x.threatenedFrom === undefined) x.threatenedFrom = x.controller;
   x.controller = player;
   x.tapped = false;
@@ -15431,16 +15404,6 @@ function resolveOpt19(state: GameState, player: PlayerId, c: Choice & { kind: 'o
     if (i >= 0 && picks[0] === 1) lib.push(...lib.splice(i, 1));
     return true;
   }
-  if (c.why === 'ctlEach21') {
-    const seen = new Set<PlayerId>();
-    for (const id of picks.map((i) => ids[i])) {
-      const x = findPerm(state, id);
-      if (!x || x.controller === player || seen.has(x.controller)) continue;
-      seen.add(x.controller);
-      threaten21(state, player, x);
-    }
-    return true;
-  }
   if (c.why === 'shufT21' && src) {
     const q = state.players[Number(src.x11?.shT21 ?? player)];
     for (const id of picks.map((i) => ids[i])) {
@@ -15922,24 +15885,6 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
     case 'exploreT21': {
       const x = target?.kind === 'perm' ? findPerm(state, target.id) : undefined;
       if (x) resolveEffects(state, x.controller, x.obj, [{ kind: 'explore' }], [], item);
-      return true;
-    }
-    case 'ctlAll21': {
-      const who = e.m ? state.players.filter((q) => q.id !== player).map((q) => q.id) : target?.kind === 'player' ? [target.id] : undefined;
-      for (const x of state.battlefield.filter((y) => (who ? who.includes(y.controller) : y.controller !== player) && permSpec18(y, String(e.s)))) threaten21(state, player, x);
-      return true;
-    }
-    case 'ctlEach21': {
-      const sp = String(e.s);
-      const mv = / with mana value (\d+) or less$/.exec(sp);
-      const base = sp.replace(/ with mana value \d+ or less$/, '');
-      const cs = state.battlefield.filter((x) => x.controller !== player && permSpec18(x, base.replace(' or ', ' or ')) && (!mv || cmcOf(x.obj) <= Number(mv[1])) && !hasKw(x.obj, 'shroud') && !hasKw(x.obj, 'hexproof'));
-      if (!cs.length) return true;
-      const order = [...cs].sort((a, b) => permValue0(b) - permValue0(a));
-      const ai: number[] = [];
-      const seen = new Set<PlayerId>();
-      order.forEach((x, i) => { if (!seen.has(x.controller)) { seen.add(x.controller); ai.push(i); } });
-      pickPerms11(state, player, source, 'ctlEach21', order, 'Di quali creature prendi il controllo? (al massimo una per avversario)', 0, seen.size, ai);
       return true;
     }
     case 'shufT21': {
@@ -17104,19 +17049,6 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       pickCards11(state, player, source, 'srchLG20', cs, `cerchi ${e.s} nel grimorio o nel cimitero?`, 0, 1, [0]);
       return true;
     }
-    case 'ctl20': {
-      const x = target?.kind === 'perm' ? findPerm(state, target.id) : undefined;
-      if (!x) return true;
-      if (e.s === 'eot') {
-        if (x.threatenedFrom === undefined) x.threatenedFrom = x.controller;
-      } else bag(x).ctl20 = { src: source.id, ctl: player, back: x.controller, how: e.s } as never;
-      x.controller = player;
-      state.attacks = state.attacks.filter((a) => a.attacker !== x.obj.id);
-      state.blocks = state.blocks.filter((b) => b.blocker !== x.obj.id);
-      log(state, `${state.players[player].name} prende il controllo di ${nm(state, x.obj)}${e.s === 'eot' ? ' fino a fine turno' : ''}.`, player);
-      refreshAttachments(state);
-      return true;
-    }
     case 'later20': {
       const x = e.m === 1 ? findPerm(state, source.id) : subj17(state, source, item, true);
       if (!x) return true;
@@ -17273,16 +17205,6 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       else if (x.named?.[k]) x.named[k] = Math.max(0, x.named[k] - n);
       if (!Number.isFinite(x.counters ?? 0)) x.counters = 0;
       log(state, `Tolti segnalini ${k} da ${nm(state, x.obj)}.`, player);
-      return true;
-    }
-    case 'giveCtl19': {
-      const x = findPerm(state, source.id);
-      if (!x || target?.kind !== 'player' || state.players[target.id].lost) return true;
-      x.controller = target.id;
-      x.threatenedFrom = undefined;
-      x.enteredTurn = state.turn;
-      refreshAttachments(state);
-      log(state, `${state.players[target.id].name} prende il controllo di ${nm(state, x.obj)}.`, target.id);
       return true;
     }
     case 'noGain19': {
