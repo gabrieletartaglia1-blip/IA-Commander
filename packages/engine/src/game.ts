@@ -3929,8 +3929,7 @@ function resolveEffects(state: GameState, player: PlayerId, source: CardObject, 
           log(state, `${v.name} perde ${e.n} punti vita.`, who);
         } else if (e.what === 'discard') discardCards(state, who, e.n);
         else {
-          const milled = v.library.splice(0, e.n);
-          v.graveyard.push(...milled);
+          const milled = millCards(state, v, e.n);
           log(state, `${v.name} macina ${milled.length} carte.`, who);
         }
         break;
@@ -4005,8 +4004,7 @@ function resolveEffects(state: GameState, player: PlayerId, source: CardObject, 
       }
       case 'playerMill': {
         const t = state.players[(target as TargetRef).id];
-        const milled = t.library.splice(0, e.n);
-        t.graveyard.push(...milled);
+        const milled = millCards(state, t, e.n);
         log(state, `${t.name} macina ${milled.length} ${milled.length === 1 ? 'carta' : 'carte'}.`, player);
         break;
       }
@@ -4136,8 +4134,7 @@ function resolveEffects(state: GameState, player: PlayerId, source: CardObject, 
         break;
       }
       case 'mill': {
-        const milled = p.library.splice(0, e.n);
-        p.graveyard.push(...milled);
+        const milled = millCards(state, p, e.n);
         if (milled.length) LASTZ22 = milled[milled.length - 1].id;
         log(state, `${p.name} macina ${milled.length} ${milled.length === 1 ? 'carta' : 'carte'}.`, player);
         break;
@@ -4579,9 +4576,9 @@ function resolveCustom(state: GameState, player: PlayerId, source: CardObject, e
       for (let guard = 0; guard < 60; guard++) {
         const n = tokenMultiplier(state, player);
         for (let i = 0; i < n; i++) makeToken(state, player, 'Insetto', 1, 1, ['B', 'G'], []);
-        const milled = p.library.shift();
+        if (!p.library.length) break;
+        const milled = millCards(state, p, 1)[0];
         if (!milled) break;
-        p.graveyard.push(milled);
         log(state, `${p.name} crea un Insetto e macina ${milled.card.name}.`, player);
         if (!hasSubtype(milled, 'Insect')) break;
         const me = findPerm(state, source.id);
@@ -8274,8 +8271,7 @@ function resolveC11(state: GameState, player: PlayerId, source: CardObject, e: E
       return true;
     }
     case 'ripples11': {
-      const milled = p.library.splice(0, 3);
-      p.graveyard.push(...milled);
+      const milled = millCards(state, p, 3);
       log(state, `${p.name} macina ${milled.map((o) => o.card.name).join(', ')}.`, player);
       if (!milled.length || p.life <= 3 || !planPayment(state, player, { generic: 1, pips: [] })) return true;
       pickCards11(state, player, source, 'ripples', bestFirst(milled), 'paghi {1} e 3 vita per prenderne una in mano?', 0, 1, p.life > 15 ? [0] : []);
@@ -8757,8 +8753,7 @@ function resolveC11(state: GameState, player: PlayerId, source: CardObject, e: E
     }
     case 'breachMulti11': {
       for (const q of alivePlayers(state)) {
-        const m = q.library.splice(0, 10);
-        q.graveyard.push(...m);
+        const m = millCards(state, q, 10);
       }
       log(state, 'Ogni giocatore macina dieci carte.', player);
       st11(state).breachQ = alivePlayers(state).map((q) => q.id);
@@ -10059,6 +10054,25 @@ function leave11(state: GameState, perm: Permanent, to: 'graveyard' | 'exile' | 
   return to;
 }
 
+/**
+ * Macinare: le prime `n` carte del grimorio di `q` vanno nel cimitero; con Dauthi Voidwalker
+ * di un avversario vanno invece in esilio con un segnalino vuoto. Restituisce le carte finite
+ * nel cimitero (quelle "macinate in questo modo").
+ */
+export function millCards(state: GameState, q: PlayerState, n: number): CardObject[] {
+  const out: CardObject[] = [];
+  for (const o of q.library.splice(0, Math.max(0, n))) {
+    if (dauthi11(state, o)) {
+      q.exile.push(o);
+      bag(o).void = true;
+    } else {
+      q.graveyard.push(o);
+      out.push(o);
+    }
+  }
+  return out;
+}
+
 /** Dauthi Voidwalker: le carte degli avversari vanno in esilio con un segnalino vuoto. */
 export function dauthi11(state: GameState, o: CardObject): boolean {
   if (o.token || o.isToken) return false;
@@ -11033,8 +11047,7 @@ let NO_DREDGE12 = false;
 
 function dredge12(state: GameState, player: PlayerId, o: CardObject, n: number) {
   const p = state.players[player];
-  const milled = p.library.splice(0, n);
-  p.graveyard.push(...milled);
+  const milled = millCards(state, p, n);
   p.graveyard.splice(p.graveyard.indexOf(o), 1);
   p.hand.push(o);
   log(state, `${p.name} usa Dragare: macina ${n} carte e riprende ${o.card.name}.`, player);
@@ -13550,8 +13563,7 @@ function doPlayer16(state: GameState, player: PlayerId, source: CardObject, who:
       gainLife(state, who, n);
       break;
     case 'mills': {
-      const milled = q.library.splice(0, n);
-      q.graveyard.push(...milled);
+      const milled = millCards(state, q, n);
       log(state, `${q.name} macina ${milled.length} carte.`, player);
       break;
     }
@@ -13866,7 +13878,7 @@ function resolveC17(state: GameState, player: PlayerId, source: CardObject, e: E
       } else if (act === 'oppLose') for (const q of opponents(state, player)) { q.life -= n; }
       else if (act === 'loseSelf') loseLife11(state, player, n);
       else if (act === 'dmgOpp' || act === 'dmgOtherOpp') for (const q of opponents(state, player)) { if (act === 'dmgOtherOpp' && q.id === item?.subjectPlayer) continue; dealDamage(state, source, { kind: 'player', id: q.id }, n); }
-      else if (act === 'mill') { const milled = p.library.splice(0, n); p.graveyard.push(...milled); }
+      else if (act === 'mill') millCards(state, p, n);
       return true;
     }
     case 'tapSelf17':
@@ -14287,8 +14299,7 @@ function payCost17(state: GameState, player: PlayerId, perm: Permanent, ab: Acti
       saveRng(state, r);
     } else if (c.k === 'discardHand') for (const o of [...p.hand]) discardObj(state, player, o);
     else if (c.k === 'mill') {
-      const milled = p.library.splice(0, c.n);
-      p.graveyard.push(...milled);
+      const milled = millCards(state, p, c.n);
       log(state, `${p.name} macina ${milled.length} ${milled.length === 1 ? 'carta' : 'carte'}.`, player);
     } else if (c.k === 'ctrSelf') addCtr17(perm, c.ctr!, -c.n);
     else if (c.k === 'rmAny') {
@@ -19207,8 +19218,7 @@ function rad22(state: GameState, pid: PlayerId) {
   const b = q.x11 as Record<string, unknown> | undefined;
   const n = Number(b?.rad22 ?? 0);
   if (!b || n <= 0 || q.lost) return;
-  const milled = q.library.splice(0, n);
-  q.graveyard.push(...milled);
+  const milled = millCards(state, q, n);
   const k = milled.filter((o) => !isLand(o)).length;
   b.rad22 = n - k;
   log(state, `Radiazioni: ${q.name} macina ${milled.length} carte, perde ${k} punti vita e ${k} segnalini.`, pid);

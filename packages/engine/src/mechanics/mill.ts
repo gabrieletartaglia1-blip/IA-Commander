@@ -5,21 +5,15 @@
  * erano sparsi tra le ondate 9, 10, 11, 16, 21 e 22. Gli id degli effetti restano quelli di
  * prima, così le carte vengono lette esattamente come prima (stessa impronta).
  *
+ * La macina vera e propria è `millCards` in game.ts (usata da tutti, anche fuori da qui).
  * Restano per ora in abilities.ts/game.ts gli effetti tipizzati `mill` e `playerMill`, e le
  * righe intere di singole carte (Whenever ~ attacks, mill three…; {1}{B}: Each player mills a card).
  */
-import type { CardObject, GameState, PlayerId, PlayerState } from '../types.ts';
+import type { GameState, PlayerId, PlayerState } from '../types.ts';
 import { spec16Ok } from '../abilities.ts';
 import { NUM, NUM_RE, num } from '../text.ts';
-import { addPlusCounters, alivePlayers, askChoice, bag, bestFirst, castSpec16, dauthi11, findPerm, isLand, lastSacPower, log, pickCards11 } from '../game.ts';
+import { addPlusCounters, alivePlayers, askChoice, bag, bestFirst, castSpec16, findPerm, isLand, lastSacPower, log, millCards, pickCards11 } from '../game.ts';
 import { c9, data, defineEffect, defineSentence } from './registry.ts';
-
-/** Sposta le prime `n` carte del grimorio di `q` nel cimitero e le restituisce. */
-function millCards(q: PlayerState, n: number): CardObject[] {
-  const milled = q.library.splice(0, n);
-  q.graveyard.push(...milled);
-  return milled;
-}
 
 function logMilled(state: GameState, q: PlayerState, n: number, player: PlayerId) {
   log(state, `${q.name} macina ${n} carte.`, player);
@@ -55,24 +49,17 @@ defineSentence((s) => {
 defineEffect<{ n: number }>({
   id: 'eachMill16',
   resolve: ({ state, player, e }) => {
-    for (const q of alivePlayers(state)) millCards(q, e.n ?? 1);
+    for (const q of alivePlayers(state)) millCards(state, q, e.n ?? 1);
     log(state, `Ogni giocatore macina ${e.n} carte.`, player);
     return true;
   },
 });
 
-/** "{1}{B}: Each player mills a card" (con Dauthi Voidwalker le carte avversarie vanno in esilio). */
+/** "{1}{B}: Each player mills a card". */
 defineEffect<{ n?: number }>({
   id: 'millEach11',
   resolve: ({ state, player, e }) => {
-    for (const q of state.players.filter((x) => !x.lost)) {
-      for (const o of q.library.splice(0, e.n ?? 1)) {
-        if (dauthi11(state, o)) {
-          q.exile.push(o);
-          bag(o).void = true;
-        } else q.graveyard.push(o);
-      }
-    }
+    for (const q of state.players.filter((x) => !x.lost)) millCards(state, q, e.n ?? 1);
     log(state, `Ogni giocatore macina ${e.n ?? 1} carta.`, player);
     return true;
   },
@@ -85,7 +72,7 @@ defineEffect<{ m?: number }>({
     if (target?.kind !== 'player') return true;
     const q = state.players[target.id];
     const n = e.m === 1 ? Math.ceil(q.library.length / 2) : Math.floor(q.library.length / 2);
-    millCards(q, n);
+    millCards(state, q, n);
     logMilled(state, q, n, player);
     return true;
   },
@@ -97,7 +84,7 @@ defineEffect({
   resolve: ({ state, player, target }) => {
     const who = target?.kind === 'player' ? state.players[target.id] : undefined;
     if (!who) return true;
-    logMilled(state, who, millCards(who, lastSacPower()).length, player);
+    logMilled(state, who, millCards(state, who, lastSacPower()).length, player);
     return true;
   },
 });
@@ -110,7 +97,7 @@ defineEffect({
     const amount = item?.amount ?? 0;
     if (who === undefined || !amount) return true;
     const v = state.players[who];
-    logMilled(state, v, millCards(v, amount).length, player);
+    logMilled(state, v, millCards(state, v, amount).length, player);
     return true;
   },
 });
@@ -120,7 +107,7 @@ defineEffect<{ n?: number }>({
   id: 'millTakeLand',
   resolve: ({ state, player, source, e }) => {
     const p = state.players[player];
-    const milled = millCards(p, e.n ?? 3);
+    const milled = millCards(state, p, e.n ?? 3);
     logMilled(state, p, milled.length, player);
     const lands = milled.filter(isLand);
     if (!lands.length) return true;
@@ -142,7 +129,7 @@ defineEffect<{ n?: number; m?: number; s: string }>({
   id: 'millPick22',
   resolve: ({ state, player, source, e }) => {
     const q = state.players[player];
-    const milled = millCards(q, e.n ?? 3);
+    const milled = millCards(state, q, e.n ?? 3);
     logMilled(state, q, milled.length, player);
     const d = data<MillPickData>(e);
     const cs = bestFirst(milled.filter((o) => castSpec16(o, d.sp)));

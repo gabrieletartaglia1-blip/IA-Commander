@@ -77,4 +77,18 @@ describe('Macinare: esecuzione', () => {
     expect(g.players[0].hand.map((o) => o.id)).toEqual([bear.id]);
     expect(g.players[0].graveyard.filter((o) => o.card.name === 'Forest')).toHaveLength(2);
   });
+
+  it('con Dauthi Voidwalker di un avversario le carte macinate vanno in esilio', () => {
+    const g = game(false);
+    const dauthi = obj(g, card({ name: 'Dauthi', typeLine: 'Creature — Shade', oracleText: "If a card would be put into an opponent's graveyard from anywhere, instead exile it with a void counter on it.", power: '3', toughness: '2' }), 1);
+    g.battlefield.push({ obj: dauthi, controller: 1, tapped: false, enteredTurn: 0, damage: 0, deathtouched: false });
+    const c = sorcery(g, 'Each player mills two cards.');
+    perform(g, 0, { type: 'cast', card: c.id });
+    resolveAll(g);
+    expect(g.players[1].graveyard.filter((o) => o.card.name === 'Forest')).toHaveLength(2);
+    for (const i of [0, 2, 3]) {
+      expect(g.players[i].graveyard.filter((o) => o.card.name === 'Forest')).toHaveLength(0);
+      expect(g.players[i].exile.filter((o) => o.card.name === 'Forest')).toHaveLength(2);
+    }
+  });
 });
