@@ -49,6 +49,8 @@ Moduli presenti:
   permanenti di un giocatore che rispettano una condizione.
 - `pump.ts` — Potenziare fino a fine turno (+X/+Y, abilità guadagnate o perse, "can't be
   blocked"): ogni bonus passa da `addTemp` in game.ts.
+- `library.ts` — Grimorio: guardare le prime carte e prenderne alcune, cercare copie con lo
+  stesso nome, rimettere un permanente in cima (`putOnTop`).
 
 `registry.ts` non importa nulla del motore; `text.ts` (fuori da qui) tiene numeri e parole
 comuni a tutte le frasi.

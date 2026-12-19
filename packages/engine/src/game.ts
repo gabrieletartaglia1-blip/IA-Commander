@@ -6709,19 +6709,6 @@ function resolveC10(state: GameState, player: PlayerId, source: CardObject, e: E
       drawCards(state, player, cs.length);
       return true;
     }
-    case 'selfToTop': {
-      const perm = findPerm(state, source.id);
-      if (!perm) return true;
-      removePermanent(state, perm, 'hand');
-      const owner = state.players[perm.obj.owner];
-      const i = owner.hand.indexOf(perm.obj);
-      if (i >= 0) {
-        owner.hand.splice(i, 1);
-        owner.library.unshift(perm.obj);
-      }
-      log(state, `${perm.obj.card.name} torna in cima al grimorio.`, player);
-      return true;
-    }
     case 'freeFromHand': {
       const n = e.n ?? 0;
       const cands = p.hand.filter((o) => !isLand(o) && cmcOf(o) <= n && isPlayable(o.card) && (!e.s || castSpec16(o, String(e.s))));
@@ -6783,23 +6770,6 @@ function resolveC10(state: GameState, player: PlayerId, source: CardObject, e: E
     case 'fieldOfDead': {
       const names = new Set(state.battlefield.filter((x) => x.controller === player && isLand(x.obj)).map((x) => x.obj.card.name));
       if (names.size >= 7) makeToken(state, player, 'Zombie', 2, 2, ['B'], []);
-      return true;
-    }
-    case 'digN': {
-      const top = p.library.slice(0, e.n ?? 7);
-      const k = Math.min(e.m ?? 2, top.length);
-      if (!top.length) return true;
-      if (p.isHuman) {
-        askChoice(state, player, source, { kind: 'card', ids: top.map((o) => o.id), zone: 'library', dest: 'hand', exact: k, max: k, rest: { ids: top.map((o) => o.id), to: 'bottom' } }, `${source.card.name}: scegli ${k} carte da mettere in mano; le altre vanno in fondo al grimorio.`);
-        return true;
-      }
-      const lands = state.battlefield.filter((x) => x.controller === player && isLand(x.obj)).length;
-      const val = (o: CardObject) => (isLand(o) ? (lands < 5 ? 5 : 0) : 6 - Math.abs(cmcOf(o) - lands));
-      const pick = [...top].sort((a, b) => val(b) - val(a)).slice(0, k);
-      p.library.splice(0, top.length);
-      p.hand.push(...pick);
-      p.library.push(...top.filter((o) => !pick.includes(o)));
-      log(state, `${p.name} guarda le prime ${top.length} carte e ne prende ${k}.`, player);
       return true;
     }
     case 'goreclaw':
@@ -11647,19 +11617,6 @@ function resolveC15(state: GameState, player: PlayerId, source: CardObject, e: E
       }
       return true;
     }
-    case 'topLib15': {
-      const x = tp();
-      if (!x) return true;
-      const owner = state.players[x.obj.owner];
-      removePermanent(state, x, 'hand');
-      const i = owner.hand.indexOf(x.obj);
-      if (i >= 0) {
-        owner.hand.splice(i, 1);
-        owner.library.unshift(x.obj);
-        log(state, `${x.obj.card.name} va in cima al grimorio di ${owner.name}.`, player);
-      }
-      return true;
-    }
     case 'shield15': {
       const x = tp();
       if (x) {
@@ -12934,9 +12891,6 @@ function resolveC17(state: GameState, player: PlayerId, source: CardObject, e: E
       else if (act === 'mill') millCards(state, p, n);
       return true;
     }
-    case 'selfTop17': {
-      return resolveMore(state, player, source, C9X17('selfToTop'), undefined, item, undefined);
-    }
     case 'anim17': {
       const x = e.target ? tp() : findPerm(state, source.id);
       if (x) anim17(state, player, x, e);
@@ -14091,16 +14045,6 @@ function resolveC18(state: GameState, player: PlayerId, source: CardObject, e: E
       }
       return true;
     }
-    case 'tutorName18': {
-      const cs = p.library.filter((o) => o.card.name === source.card.name);
-      bag(source).tn18 = d.dest;
-      if (!cs.length) {
-        shuffle16(state, p.library);
-        return true;
-      }
-      pickCards11(state, player, source, 'tutorName18', cs, `quante copie di ${source.card.name} prendi dal grimorio?`, d.may ? 0 : Math.min(1, cs.length), d.n);
-      return true;
-    }
   }
   return false;
 }
@@ -14277,24 +14221,6 @@ function resolveOpt18(state: GameState, player: PlayerId, c: Choice & { kind: 'o
   if (c.why === 'sac18') {
     const x = findPerm(state, chosen[0] ?? -1);
     if (x) sacrifice(state, x);
-    return;
-  }
-  if (c.why === 'tutorName18' && src) {
-    const dest = src.x11?.tn18 as string | undefined;
-    for (const id of chosen) {
-      const o = p.library.find((x) => x.id === id);
-      if (!o) continue;
-      p.library.splice(p.library.indexOf(o), 1);
-      if (dest === 'hand') {
-        p.hand.push(o);
-        log(state, `${p.name} mostra ${o.card.name} e la mette in mano.`, player);
-      } else {
-        const x = enterBattlefield(state, o, player);
-        if (dest === 'bfT') x.tapped = true;
-        log(state, `${p.name} mette ${o.card.name} sul campo dal grimorio.`, player);
-      }
-    }
-    shuffle16(state, p.library);
     return;
   }
 
@@ -16808,12 +16734,6 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       state.attacks = state.attacks.filter((a) => a.attacker !== me.obj.id);
       state.blocks = state.blocks.filter((b) => b.attacker !== me.obj.id && b.blocker !== me.obj.id);
       log(state, `${me.obj.card.name} ${e.m ? '' : 'si STAPpa e '}viene rimosso dal combattimento.`, player);
-      return true;
-    }
-    case 'lookTop22': {
-      const q = state.players[player];
-      const o = q.library[0];
-      log(state, q.isHuman && o ? `${q.name} guarda la prima carta del grimorio: ${o.card.name}.` : `${q.name} guarda la prima carta del grimorio.`, player);
       return true;
     }
     case 'exch22': {

@@ -12,3 +12,4 @@ import './removal.ts';
 import './damage.ts';
 import './tapping.ts';
 import './pump.ts';
+import './library.ts';
