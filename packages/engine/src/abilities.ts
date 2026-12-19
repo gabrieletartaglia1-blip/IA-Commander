@@ -7673,6 +7673,16 @@ function parse19b(s: string): Effect[] | undefined {
   // Ondata 21: "copy that spell" negli inneschi di lancio (la magia dell'evento).
   // Ondata 20: copie di magie descritte.
   if (s === 'End the turn') return [C9('endTurn21')];
+  if ((m = /^(~|Enchanted creature|Equipped creature|(?:Another target|Target) (.+?)) gains protection from (white|blue|black|red|green|artifacts|colorless|each color|the color of your choice|colorless or from the color of your choice|artifacts or from the color of your choice|the color of its controller's choice) until end of turn$/.exec(s))) {
+    const CL22: Record<string, string> = { white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G', artifacts: 'A', colorless: 'C', 'each color': 'WUBRG' };
+    const what = m[3];
+    const subj = m[1] === '~' ? 0 : m[2] ? 1 : 2;
+    const tf = m[2] ? filterFrom((m[1].startsWith('Another') ? 'another ' : '') + m[2]) : undefined;
+    if (!m[2] || tf) {
+      const ch = /choice/.test(what) ? (what.startsWith('colorless') ? 'C' : what.startsWith('artifacts') ? 'A' : '-') : undefined;
+      return [C9('protC22', { m: subj, s: ch ? 'ch' + ch : CL22[what], ...(what.includes('its controller') && { n: 1 }), ...(tf && { target: tf }) })];
+    }
+  }
   if (/^(?:Until end of turn, )?[Yy]ou may (?:play|cast) (?:that card|it) this turn$|^Until end of turn, you may (?:play|cast) that card$/.test(s)) return [C9('playThat22')];
   if ((m = /^(?:Then )?[Dd]iscard (two|three|four) cards unless you discard (?:a|an) (.+?) card$/.exec(s)) && spec16Ok(m[2])) return [C9('discUnl22', { n: num(m[1]), s: m[2] })];
   if ((m = /^(You|Target player|Target opponent) skips? (?:your|their) next draw step$/.exec(s))) return [C9('skipDr23', m[1] === 'You' ? {} : { target: m[1] === 'Target player' ? 'player' : 'opponent' })];

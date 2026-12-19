@@ -8,7 +8,7 @@
  */
 import { COLORS, type Color } from '@iac/cards';
 import type { PermanentFilter } from '../abilities.ts';
-import { filterFrom, filterSpec, single16 } from '../abilities.ts';
+import { filterSpec, single16 } from '../abilities.ts';
 import { addTemp, askOpt10, bag, colorsOf, creaturesOf, findPerm, host16, log, nm, specMatches, st11 } from '../game.ts';
 import type { GameState, Permanent, PlayerId } from '../types.ts';
 import { c9, defineEffect, defineSentence } from './registry.ts';
@@ -34,16 +34,8 @@ defineSentence((s) => {
   if ((m = /^(~|Target creature(?: you control)?|Enchanted creature|Equipped creature) gains protection from the color of your choice until end of turn$/.exec(s))) {
     return [c9('protChoice17', { s: m[1] === '~' ? 'self' : /^Target/.test(m[1]) ? 'target' : 'att', ...(/^Target/.test(m[1]) && { target: (m[1].includes('you control') ? 'creature you control' : 'creature') as PermanentFilter }) })];
   }
-  if ((m = /^(~|Enchanted creature|Equipped creature|(?:Another target|Target) (.+?)) gains protection from (white|blue|black|red|green|artifacts|colorless|each color|the color of your choice|colorless or from the color of your choice|artifacts or from the color of your choice|the color of its controller's choice) until end of turn$/.exec(s))) {
-    const CL: Record<string, string> = { white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G', artifacts: 'A', colorless: 'C', 'each color': 'WUBRG' };
-    const what = m[3];
-    const subj = m[1] === '~' ? 0 : m[2] ? 1 : 2;
-    const tf = m[2] ? filterFrom((m[1].startsWith('Another') ? 'another ' : '') + m[2]) : undefined;
-    if (!m[2] || tf) {
-      const ch = /choice/.test(what) ? (what.startsWith('colorless') ? 'C' : what.startsWith('artifacts') ? 'A' : '-') : undefined;
-      return [c9('protC22', { m: subj, s: ch ? 'ch' + ch : CL[what], ...(what.includes('its controller') && { n: 1 }), ...(tf && { target: tf }) })];
-    }
-  }
+  // La forma con un colore scritto o "of your choice" su altri bersagli (protC22) resta in abilities.ts:
+  // per "Target Merfolk you control …" una regola generica arriva prima a protChoice17.
   if ((m = /^Choose a color\. (.+?) gains? protection from the chosen color until end of turn$/.exec(s))) {
     const sp = single16(m[1].replace(/^All /, '').replace(/^./, (c) => c.toLowerCase()));
     if (sp) return [c9('protAll21', { s: sp })];
