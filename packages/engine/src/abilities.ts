@@ -3887,7 +3887,6 @@ function parseEffect10(s: string): Effect[] | undefined {
   }
   if (/^Draw cards equal to the greatest toughness among creatures you control, then put any number of creature cards from your hand onto the battlefield$/.test(s)) return [C9('lastMarch')];
   if (/^Return target spell to its owner's hand$/.test(s)) return [C9('bounceSpell', { target: 'spell' })];
-  if ((m = new RegExp(`^Look at the top ${NUMW} cards of your library\\. Put ${NUMW} of them into your hand and the rest on the bottom of your library in (?:any|a random) order$`).exec(s))) return [C9('digN', { n: num(m[1]), m: num(m[2]) })];
   if (/^Each creature you control with power 4 or greater gets \+1\/\+1 and gains trample until end of turn$/.test(s)) return [C9('goreclaw')];
   if ((m = /^You gain (\d+) life for each spell you've cast this turn$/.exec(s))) return [C9('gainPerSpell', { n: Number(m[1]) })];
   if ((m = /^(?:Ferocious — )?You gain (\d+) life for each creature you control with power 4 or greater$/.exec(s))) return [C9('gainPerBig', { n: Number(m[1]) })];
@@ -3895,7 +3894,6 @@ function parseEffect10(s: string): Effect[] | undefined {
   if (/^Each player exiles all creature cards from their graveyard, then sacrifices all creatures they control, then puts all cards they exiled this way onto the battlefield$/.test(s)) return [C9('livingDeath')];
   if (/^Target creature you control gains protection from the color of your choice until end of turn$/.test(s)) return [C9('protColor', { target: 'creature you control' })];
   if (/^Draw a card for each creature you control with a \+1\/\+1 counter on (?:it|~)\. Those creatures gain indestructible until end of turn$/.test(s)) return [C9('inspiringCall')];
-  if (/^Draw a card, then put ~ on top of its owner's library$/.test(s)) return [{ kind: 'draw', n: 1 }, C9('selfToTop')];
   if ((m = /^You may cast a spell with mana value (\d+) or less from your hand without paying its mana cost$/.exec(s))) return [C9('freeFromHand', { n: Number(m[1]) })];
   // Ondata 23: "You may cast an instant or sorcery spell [with mana value X or less] from your hand without paying its mana cost".
   if ((m = /^You may cast (?:a|an) (?:(.+?) )?spell(?: with mana value (\d+|X) or less)? from your hand without paying its mana cost(, where X is .+)?$/.exec(s)) && (!m[1] || spec16Ok(m[1])) && (m[2] === 'X') === !!m[3]) {
@@ -6260,7 +6258,6 @@ export function parseEffect17(s: string): Effect[] | undefined {
   }
   if (/^(Tap|Untap) ~$/.test(s)) return [C9(s.startsWith('Tap') ? 'tapSelf17' : 'untapSelf17')];
   if ((m = new RegExp(`^Discard ${NUM_RE} cards?$`).exec(s))) return [{ kind: 'discard', n: num(m[1]) }];
-  if (/^Put ~ on top of its owner's library$/.test(s)) return [C9('selfTop17')];
   if ((m = /^Discover (\d+|X)$/.exec(s))) return [C9('discover11', { n: m[1] === 'X' ? X_N : Number(m[1]) })];
   if ((m = /^Creatures your opponents control get ([+-]\d+)\/([+-]\d+) until end of turn$/.exec(s))) return [C9('oppPump17', { n: Number(m[1]), m: Number(m[2]) })];
   if (/^(?:It's|It is|They're) still an? lands?$/.test(s)) return [];
@@ -8016,7 +8013,6 @@ function parse19b(s: string): Effect[] | undefined {
   if ((m = /^Exchange control of ~ and target (nonland permanent|creature|artifact|permanent)$/.exec(s))) return [C9('exch22', { target: m[1] as PermanentFilter })];
   if (/^(?:[Uu]ntap it|untap ~) and remove it from combat$/.test(s)) return [C9('unCombat22')];
   if (/^[Rr]emove (?:it|~) from combat$/.test(s)) return [C9('unCombat22', { m: 1 })];
-  if (s === 'Look at the top card of your library') return [C9('lookTop22')];
   if ((m = /^(?:[Rr]emove a \+1\/\+1 counter from (?:it|~)|[Pp]ut a (-1\/-1|\+1\/\+1) counter on (?:it|~)) at end of combat$/.exec(s))) return [C9('eocCtr22', { s: !m[1] ? 'rmCtr22' : m[1] === '-1/-1' ? 'mCtr22' : 'pCtr22' })];
   if ((m = /^(Destroy|Exile) all (creatures|permanents) of the creature type of your choice$/.exec(s))) { const e = parseEffectSentence(`${m[1]} all Chosentype ${m[2]}`); if (e) return [C9('chType22'), ...e]; }
   if ((m = /^Creatures of the creature type of your choice get (.+)$/.exec(s))) { const e = parseEffectSentence(`Each Chosentype creature gets ${m[1]}`); if (e) return [C9('chType22'), ...e]; }
