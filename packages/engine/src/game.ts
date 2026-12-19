@@ -7,6 +7,8 @@ import { Rng } from './rng.ts';
 import { effectDef } from './mechanics/registry.ts';
 import { exileUntilEnd, phaseOut } from './mechanics/blink.ts';
 import { exileToPlay } from './mechanics/impulse.ts';
+import { goad } from './mechanics/goad.ts';
+import { addRegenShield } from './mechanics/regenerate.ts';
 import { addCounters, addPlusCounters, proliferate } from './mechanics/counters.ts';
 import { gainLife, loseLife } from './mechanics/life.ts';
 import { untapWhere } from './mechanics/tapping.ts';
@@ -2309,7 +2311,7 @@ export function perform(state: GameState, player: PlayerId, action: Action): voi
         for (const q of opponents(state, player)) {
           for (const t of tokenCopy(state, player, obj)) {
             addTemp(t, 0, 0, ['haste']);
-            bag(t).goad = { by: -1, turn: state.turn };
+            goad(state, t, -1);
             bag(t).encoreTo = q.id;
             (st11(state).sacAtEnd ??= []).push(t.obj.id);
           }
@@ -4001,10 +4003,7 @@ export function resolveEffects(state: GameState, player: PlayerId, source: CardO
       }
       case 'regenerate': {
         const x = findPerm(state, source.id);
-        if (x) {
-          x.regen = (x.regen ?? 0) + 1;
-          log(state, `${nm(state, source)} ottiene uno scudo di rigenerazione.`, player);
-        }
+        if (x) addRegenShield(state, x, player);
         break;
       }
       case 'counter': {
@@ -6543,14 +6542,6 @@ function resolveC10(state: GameState, player: PlayerId, source: CardObject, e: E
       resolveEffects(state, player, source, eff.map((x) => (x.kind === 'search' ? { ...x, tapped: lands + 1 < 4 } : x)), [], item);
       return true;
     }
-    case 'akromaProt': {
-      for (const c of creaturesOf(state, player)) {
-        addTemp(c, 0, 0, ['lifelink', 'indestructible']);
-        c.tempBonus = { ...c.tempBonus!, prot10: [...COLORS] };
-      }
-      log(state, `Le creature di ${p.name} ottengono legame vitale, indistruttibile e protezione da tutti i colori.`, player);
-      return true;
-    }
     case 'heraldsHorn': {
       const top = p.library[0];
       const perm = findPerm(state, source.id);
@@ -6607,15 +6598,6 @@ function resolveC10(state: GameState, player: PlayerId, source: CardObject, e: E
         }
       });
       log(state, 'Living Death: le creature dei cimiteri tornano, quelle sul campo vengono sacrificate.', player);
-      return true;
-    }
-    case 'protColor': {
-      const c = target?.kind === 'perm' ? findPerm(state, target.id) : undefined;
-      if (!c) return true;
-      const cols = ['W', 'U', 'B', 'R', 'G'] as Color[];
-      const threat = opponents(state, player).flatMap((o) => state.battlefield.filter((x) => x.controller === o.id).flatMap((x) => colorsOf(x.obj)));
-      const best = cols.map((col, i) => ({ i, n: threat.filter((t) => t === col).length })).sort((a, b) => b.n - a.n)[0].i;
-      askOpt10(state, player, source, { why: 'protColor', options: ['Bianco', 'Blu', 'Nero', 'Rosso', 'Verde'], min: 1, max: 1, ai: [best], ids: [c.obj.id] }, `protezione da quale colore per ${c.obj.card.name}?`);
       return true;
     }
     case 'thresholdBB':
@@ -6953,14 +6935,6 @@ function resolveOpt10b(state: GameState, player: PlayerId, item: StackItem, c: C
       resolveEffects(state, player, src, inner, [], item);
       return;
     }
-    case 'protColor': {
-      const perm = findPerm(state, c.ids?.[0] ?? -1);
-      const col = (['W', 'U', 'B', 'R', 'G'] as Color[])[picks[0] ?? 0];
-      if (!perm) return;
-      perm.tempBonus = { ...(perm.tempBonus ?? { power: 0, toughness: 0, keywords: [] }), prot10: [...(perm.tempBonus?.prot10 ?? []), col] };
-      log(state, `${perm.obj.card.name} ottiene protezione dal ${c.options[picks[0] ?? 0].toLowerCase()}.`, player);
-      return;
-    }
     case 'freeFromHand': {
       const o = p.hand.find((x) => x.id === c.ids?.[picks[0] ?? -1]);
       if (o) castFreeAsAbility(state, player, o, src.card.name);
@@ -7248,11 +7222,6 @@ function resolveC11(state: GameState, player: PlayerId, source: CardObject, e: E
         return true;
       }
       askOpt10(state, caster, source, { why: 'esperPay', options: [`Paga {${xv}}`, `Non pagare: ${p.name} pesca`], min: 1, max: 1, ai: [availableMana(state, caster) >= xv + 3 ? 0 : 1], n: xv, ids: [player] }, `paghi {${xv}} o ${p.name} pesca una carta?`);
-      return true;
-    }
-    case 'protAll11': {
-      (st11(state).protAll ??= {})[player] = state.turn;
-      log(state, `${p.name} ha protezione da tutto fino al suo prossimo turno.`, player);
       return true;
     }
     case 'loseNamed11': {
@@ -7868,11 +7837,6 @@ function resolveC11(state: GameState, player: PlayerId, source: CardObject, e: E
       log(state, 'Ogni giocatore macina dieci carte.', player);
       st11(state).breachQ = alivePlayers(state).map((q) => q.id);
       breachNext11(state, player, source);
-      return true;
-    }
-    case 'goadAll11': {
-      for (const x of state.battlefield.filter((c) => c.controller !== player && isCreature(c.obj))) { bag(x).goad = { by: player, turn: state.turn }; if (e.m === 1) bag(x).noBlk23 = { by: player, turn: state.turn }; }
-      log(state, `${p.name} provoca tutte le creature che non controlla.`, player);
       return true;
     }
     case 'boromir11': {
@@ -9937,7 +9901,7 @@ function resolveOpt12(state: GameState, player: PlayerId, item: StackItem, c: Ch
     case 'arena12': {
       const x = findPerm(state, pickedIds[0] ?? -1);
       if (x) {
-        bag(x).goad = { by: player, turn: state.turn };
+        goad(state, x, player);
         log(state, `${nm(state, x.obj)} viene provocata.`, player);
       }
       return;
@@ -12228,16 +12192,6 @@ function resolveC16(state: GameState, player: PlayerId, source: CardObject, e: E
   const p = state.players[player];
   const tp = () => (target?.kind === 'perm' ? findPerm(state, target.id) : undefined);
   switch (e.id) {
-    case 'regen16':
-    case 'regenAtt16':
-    case 'regenSame16': {
-      const x = e.id === 'regen16' ? tp() : e.id === 'regenAtt16' ? host16(state, source) : itPerm16(state, source, item);
-      if (x) {
-        x.regen = (x.regen ?? 0) + 1;
-        log(state, `${nm(state, x.obj)} ottiene uno scudo di rigenerazione.`, player);
-      }
-      return true;
-    }
     case 'tuck16': {
       const x = tp();
       if (!x) return true;
@@ -12523,14 +12477,6 @@ function resolveC17(state: GameState, player: PlayerId, source: CardObject, e: E
     case 'mayPay17':
       mayPay17(state, player, source, JSON.parse(String(e.s)) as MayCost17);
       return true;
-    case 'goad17': {
-      const x = tp();
-      if (x) {
-        bag(x).goad = { by: player, turn: state.turn };
-        log(state, `${nm(state, x.obj)} è provocata.`, player);
-      }
-      return true;
-    }
     case 'retEnd17': {
       const l = LAST16;
       if (l?.kind !== 'perm') return true;
@@ -12651,15 +12597,6 @@ function resolveC17(state: GameState, player: PlayerId, source: CardObject, e: E
     case 'noDefender17': {
       const x = findPerm(state, source.id);
       if (x) restrict16(state, x, 'lose:defender');
-      return true;
-    }
-    case 'protChoice17': {
-      const x = e.s === 'self' ? findPerm(state, source.id) : e.s === 'att' ? host16(state, source) : tp();
-      if (!x) return true;
-      const cols = ['W', 'U', 'B', 'R', 'G'] as Color[];
-      const freq = cols.map((c) => state.battlefield.filter((y) => y.controller !== x.controller && colorsOf(y.obj).includes(c)).length);
-      const best = freq.indexOf(Math.max(...freq));
-      askOpt10(state, player, source, { why: 'prot17', options: ['Bianco', 'Blu', 'Nero', 'Rosso', 'Verde'], min: 1, max: 1, ai: [best], ids: [x.obj.id] }, `protezione da quale colore per ${nm(state, x.obj)}?`);
       return true;
     }
     case 'selfHit17': {
@@ -12792,14 +12729,7 @@ function resolveOpt17(state: GameState, player: PlayerId, c: Choice & { kind: 'o
     }
     return;
   }
-  if (c.why === 'prot17') {
-    const x = findPerm(state, ids[0]);
-    const col = (['W', 'U', 'B', 'R', 'G'] as Color[])[picks[0] ?? 0];
-    if (x && col) {
-      bag(x.obj).prot17 = col;
-      log(state, `${nm(state, x.obj)} ha protezione dal ${['bianco', 'blu', 'nero', 'rosso', 'verde'][picks[0] ?? 0]} fino a fine turno.`, player);
-    }
-  } else if (c.why === 'populate17') {
+  if (c.why === 'populate17') {
     const x = findPerm(state, ids[picks[0] ?? 0]);
     if (x) populate17(state, player, x);
   }
@@ -13766,7 +13696,7 @@ function resolveOpt18(state: GameState, player: PlayerId, c: Choice & { kind: 'o
         continue;
       }
       if (v === 'goad') {
-        if (x.controller !== player) { bag(x).goad = { by: player, turn: state.turn }; log(state, `${nm(state, x.obj)} è provocata.`, player); }
+        if (x.controller !== player) { goad(state, x, player); log(state, `${nm(state, x.obj)} è provocata.`, player); }
         continue;
       }
       if (v === 'detain') {
@@ -14888,15 +14818,6 @@ function resolveOpt19(state: GameState, player: PlayerId, c: Choice & { kind: 'o
     log(state, `${p.name} aggiunge ${a} {${cols[0]}} e ${(c.n ?? 0) - a} {${cols[1]}}.`, player);
     return true;
   }
-  if (c.why === 'protC22') {
-    const x = findPerm(state, ids[0]);
-    const col = ['W', 'U', 'B', 'R', 'G', c.options[5] === 'Incolore' ? 'C' : 'A'][picks[0] ?? 0];
-    if (x && col) {
-      bag(x.obj).prot17 = col;
-      log(state, `${nm(state, x.obj)} ha protezione (${c.options[picks[0] ?? 0]}) fino a fine turno.`, player);
-    }
-    return true;
-  }
   if (c.why === 'discUnl22' && src) {
     const p = state.players[player];
     const sp = String((c as any).s ?? '');
@@ -15044,12 +14965,6 @@ function resolveOpt19(state: GameState, player: PlayerId, c: Choice & { kind: 'o
     const pr = pairs[picks[0] ?? 0];
     state.players[player].manaPool.push(pr[0], pr[1]);
     log(state, `${state.players[player].name} aggiunge {${pr[0]}}{${pr[1]}}.`, player);
-    return true;
-  }
-  if (c.why === 'protAll21') {
-    const col = (['W', 'U', 'B', 'R', 'G'] as Color[])[picks[0] ?? 0];
-    for (const id of ids) { const x = findPerm(state, id); if (x) bag(x.obj).prot17 = col; }
-    log(state, `${ids.length} permanenti hanno protezione dal ${['bianco', 'blu', 'nero', 'rosso', 'verde'][picks[0] ?? 0]} fino a fine turno.`, player);
     return true;
   }
   if (c.why === 'clash21' && src) {
@@ -15813,15 +15728,6 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       log(state, `${state.players[player].name} lancia una moneta e ${COIN21 ? 'vince' : 'perde'} il lancio.`, player);
       return true;
     }
-    case 'protAll21': {
-      const sp = filterSpec(String(e.s));
-      const xs = state.battlefield.filter((x) => specMatches(x, sp, player, source));
-      if (!xs.length) return true;
-      const cols = ['W', 'U', 'B', 'R', 'G'] as Color[];
-      const freq = cols.map((c) => state.battlefield.filter((y) => y.controller !== player && colorsOf(y.obj).includes(c)).length);
-      askOpt10(state, player, source, { why: 'protAll21', options: ['Bianco', 'Blu', 'Nero', 'Rosso', 'Verde'], min: 1, max: 1, ai: [freq.indexOf(Math.max(...freq))], ids: xs.map((x) => x.obj.id) }, 'protezione da quale colore?');
-      return true;
-    }
     case 'mayPayX21': {
       let mx = 0;
       while (mx < 30 && planPayment(state, player, { generic: mx + 1, pips: [] })) mx++;
@@ -15923,23 +15829,6 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
     }
     case 'named22': {
       for (const x of state.battlefield) if (x.controller === player && isCreature(x.obj) && x.obj.card.name === source.card.name) addTemp(x, e.n ?? 0, e.m ?? 0, []);
-      return true;
-    }
-    case 'protC22': {
-      const x = e.m === 0 ? findPerm(state, source.id) : e.m === 2 ? host16(state, source) : target?.kind === 'perm' ? findPerm(state, target.id) : undefined;
-      if (!x) return true;
-      const sp = String(e.s ?? '');
-      if (!sp.startsWith('ch')) {
-        bag(x.obj).prot17 = sp;
-        log(state, `${nm(state, x.obj)} ha protezione fino a fine turno.`, player);
-        return true;
-      }
-      const extra = sp.slice(2);
-      const cols = ['W', 'U', 'B', 'R', 'G'] as Color[];
-      const freq = cols.map((c) => state.battlefield.filter((y) => y.controller !== x.controller && colorsOf(y.obj).includes(c)).length);
-      const opts = ['Bianco', 'Blu', 'Nero', 'Rosso', 'Verde', ...(extra === 'C' ? ['Incolore'] : extra === 'A' ? ['Artefatti'] : [])];
-      const who = e.n === 1 ? x.controller : player;
-      askOpt10(state, who, source, { why: 'protC22', options: opts, min: 1, max: 1, ai: [freq.indexOf(Math.max(...freq))], ids: [x.obj.id] }, `protezione da cosa per ${nm(state, x.obj)}?`);
       return true;
     }
     case 'discUnl22': {
@@ -16054,11 +15943,6 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       t.tapped = true;
       if (state.attacks.length) state.attacks.push({ attacker: t.obj.id, defender: def });
       log(state, `${state.players[who].name} crea ${o.nm}, che attacca ${state.players[def].name}.`, player);
-      return true;
-    }
-    case 'goadS22': {
-      const x = subj17(state, source, item, e.m === 1);
-      if (x && x.controller !== player) { bag(x).goad = e.n === 1 ? { by: player, turn: 1e9, src23: source.id } : { by: player, turn: state.turn }; log(state, `${nm(state, x.obj)} è provocata.`, player); }
       return true;
     }
     case 'kwCh22': {
@@ -16776,14 +16660,6 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       for (const w of who) st11(state)[`noGain19:${w}`] = state.turn;
       return true;
     }
-    case 'noRegen19': {
-      if (e.s === 'all') st11(state).noRegen19 = state.turn;
-      else if (target?.kind === 'perm') {
-        const x = findPerm(state, target.id);
-        if (x) bag(x).noRegen19 = state.turn;
-      }
-      return true;
-    }
     case 'shufSelf19': {
       const owner = state.players[source.owner];
       const x = findPerm(state, source.id);
@@ -17230,7 +17106,7 @@ function eachOpp23(state: GameState, player: PlayerId, src: CardObject, xs: Perm
     else if (v === 'exile') removePermanent(state, x, 'exile');
     else if (v === 'tap') x.tapped = true;
     else if (v === 'return') removePermanent(state, x, 'hand');
-    else if (v === 'goad') bag(x.obj).goad = { by: player, turn: state.turn };
+    else if (v === 'goad') goad(state, x, player);
     else if (v === 'ctl') {
       x.controller = player;
       state.attacks = state.attacks.filter((a) => a.attacker !== x.obj.id);

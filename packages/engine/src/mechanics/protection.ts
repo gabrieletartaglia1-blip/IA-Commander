@@ -1,0 +1,145 @@
+/**
+ * Protezione data da un effetto fino a fine turno: da un colore (scelto o scritto), da
+ * incolore, dagli artefatti, da tutto (fino al tuo prossimo turno).
+ *
+ * Due forme, come prima: `tempBonus.prot10` (lista di colori, sparisce con i bonus di fine
+ * turno) e `bag(obj).prot17` (un colore, "A" artefatti, "C" incolore, "WUBRG" ogni colore).
+ * Le regole che la leggono (bersagli, danni, blocchi) restano in game.ts.
+ */
+import { COLORS, type Color } from '@iac/cards';
+import type { PermanentFilter } from '../abilities.ts';
+import { filterFrom, filterSpec, single16 } from '../abilities.ts';
+import { addTemp, askOpt10, bag, colorsOf, creaturesOf, findPerm, host16, log, nm, specMatches, st11 } from '../game.ts';
+import type { GameState, Permanent, PlayerId } from '../types.ts';
+import { c9, defineEffect, defineSentence } from './registry.ts';
+
+const WUBRG: Color[] = ['W', 'U', 'B', 'R', 'G'];
+const NAMES = ['Bianco', 'Blu', 'Nero', 'Rosso', 'Verde'];
+const NAMES_LC = ['bianco', 'blu', 'nero', 'rosso', 'verde'];
+
+/** Il colore (indice in WUBRG) più presente fra i permanenti di chi non è `who`: la scelta dell'IA. */
+function threatColor(state: GameState, who: PlayerId): number {
+  const freq = WUBRG.map((c) => state.battlefield.filter((y) => y.controller !== who && colorsOf(y.obj).includes(c)).length);
+  return freq.indexOf(Math.max(...freq));
+}
+
+/** Protezione da `what` (colore, "A", "C" o "WUBRG") fino a fine turno. */
+export function protectUntilEot(x: Permanent, what: string) {
+  bag(x.obj).prot17 = what;
+}
+
+defineSentence((s) => {
+  let m: RegExpExecArray | null;
+  if (/^Creatures you control gain lifelink, indestructible, and protection from each color until end of turn$/.test(s)) return [c9('akromaProt')];
+  if ((m = /^(~|Target creature(?: you control)?|Enchanted creature|Equipped creature) gains protection from the color of your choice until end of turn$/.exec(s))) {
+    return [c9('protChoice17', { s: m[1] === '~' ? 'self' : /^Target/.test(m[1]) ? 'target' : 'att', ...(/^Target/.test(m[1]) && { target: (m[1].includes('you control') ? 'creature you control' : 'creature') as PermanentFilter }) })];
+  }
+  if ((m = /^(~|Enchanted creature|Equipped creature|(?:Another target|Target) (.+?)) gains protection from (white|blue|black|red|green|artifacts|colorless|each color|the color of your choice|colorless or from the color of your choice|artifacts or from the color of your choice|the color of its controller's choice) until end of turn$/.exec(s))) {
+    const CL: Record<string, string> = { white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G', artifacts: 'A', colorless: 'C', 'each color': 'WUBRG' };
+    const what = m[3];
+    const subj = m[1] === '~' ? 0 : m[2] ? 1 : 2;
+    const tf = m[2] ? filterFrom((m[1].startsWith('Another') ? 'another ' : '') + m[2]) : undefined;
+    if (!m[2] || tf) {
+      const ch = /choice/.test(what) ? (what.startsWith('colorless') ? 'C' : what.startsWith('artifacts') ? 'A' : '-') : undefined;
+      return [c9('protC22', { m: subj, s: ch ? 'ch' + ch : CL[what], ...(what.includes('its controller') && { n: 1 }), ...(tf && { target: tf }) })];
+    }
+  }
+  if ((m = /^Choose a color\. (.+?) gains? protection from the chosen color until end of turn$/.exec(s))) {
+    const sp = single16(m[1].replace(/^All /, '').replace(/^./, (c) => c.toLowerCase()));
+    if (sp) return [c9('protAll21', { s: sp })];
+  }
+  return undefined;
+});
+
+/** Akroma's Will (modo): legame vitale, indistruttibile e protezione da ogni colore alle tue creature. */
+defineEffect({
+  id: 'akromaProt',
+  resolve: ({ state, player }) => {
+    for (const c of creaturesOf(state, player)) {
+      addTemp(c, 0, 0, ['lifelink', 'indestructible']);
+      c.tempBonus = { ...c.tempBonus!, prot10: [...COLORS] };
+    }
+    log(state, `Le creature di ${state.players[player].name} ottengono legame vitale, indistruttibile e protezione da tutti i colori.`, player);
+    return true;
+  },
+});
+
+/** "~ / Target creature / Enchanted creature gains protection from the color of your choice". */
+defineEffect<{ s: string }>({
+  id: 'protChoice17',
+  resolve: ({ state, player, source, e, target }) => {
+    const x = e.s === 'self' ? findPerm(state, source.id) : e.s === 'att' ? host16(state, source) : target?.kind === 'perm' ? findPerm(state, target.id) : undefined;
+    if (!x) return true;
+    askOpt10(state, player, source, { why: 'protChoice17', options: NAMES, min: 1, max: 1, ai: [threatColor(state, x.controller)], ids: [x.obj.id] }, `protezione da quale colore per ${nm(state, x.obj)}?`);
+    return true;
+  },
+  pick: ({ state, player, picks, ids }) => {
+    const x = findPerm(state, ids[0]);
+    const col = WUBRG[picks[0] ?? 0];
+    if (x && col) {
+      protectUntilEot(x, col);
+      log(state, `${nm(state, x.obj)} ha protezione dal ${NAMES_LC[picks[0] ?? 0]} fino a fine turno.`, player);
+    }
+    return true;
+  },
+});
+
+/** "Choose a color. <gruppo> gain protection from the chosen color until end of turn". */
+defineEffect<{ s: string }>({
+  id: 'protAll21',
+  resolve: ({ state, player, source, e }) => {
+    const sp = filterSpec(String(e.s));
+    const xs = state.battlefield.filter((x) => specMatches(x, sp, player, source));
+    if (!xs.length) return true;
+    askOpt10(state, player, source, { why: 'protAll21', options: NAMES, min: 1, max: 1, ai: [threatColor(state, player)], ids: xs.map((x) => x.obj.id) }, 'protezione da quale colore?');
+    return true;
+  },
+  pick: ({ state, player, picks, ids }) => {
+    const col = WUBRG[picks[0] ?? 0];
+    for (const id of ids) {
+      const x = findPerm(state, id);
+      if (x) protectUntilEot(x, col);
+    }
+    log(state, `${ids.length} permanenti hanno protezione dal ${NAMES_LC[picks[0] ?? 0]} fino a fine turno.`, player);
+    return true;
+  },
+});
+
+/** Protezione scritta (s: colore/A/C/WUBRG) o a scelta (s: "ch-", "chC", "chA"); m: 0 ~, 1 bersaglio, 2 ospite; n: 1 sceglie il controllore. */
+defineEffect<{ s?: string; m?: number; n?: number }>({
+  id: 'protC22',
+  resolve: ({ state, player, source, e, target }) => {
+    const x = e.m === 0 ? findPerm(state, source.id) : e.m === 2 ? host16(state, source) : target?.kind === 'perm' ? findPerm(state, target.id) : undefined;
+    if (!x) return true;
+    const sp = String(e.s ?? '');
+    if (!sp.startsWith('ch')) {
+      protectUntilEot(x, sp);
+      log(state, `${nm(state, x.obj)} ha protezione fino a fine turno.`, player);
+      return true;
+    }
+    const extra = sp.slice(2);
+    const opts = [...NAMES, ...(extra === 'C' ? ['Incolore'] : extra === 'A' ? ['Artefatti'] : [])];
+    const who = e.n === 1 ? x.controller : player;
+    askOpt10(state, who, source, { why: 'protC22', options: opts, min: 1, max: 1, ai: [threatColor(state, x.controller)], ids: [x.obj.id] }, `protezione da cosa per ${nm(state, x.obj)}?`);
+    return true;
+  },
+  pick: ({ state, player, choice, picks, ids }) => {
+    const x = findPerm(state, ids[0]);
+    const col = [...WUBRG, choice.options[5] === 'Incolore' ? 'C' : 'A'][picks[0] ?? 0];
+    if (x && col) {
+      protectUntilEot(x, col);
+      log(state, `${nm(state, x.obj)} ha protezione (${choice.options[picks[0] ?? 0]}) fino a fine turno.`, player);
+    }
+    return true;
+  },
+});
+
+/** Protezione da tutto fino al tuo prossimo turno (Teferi's Protection e simili). */
+defineEffect({
+  id: 'protAll11',
+  resolve: ({ state, player }) => {
+    (st11(state).protAll ??= {})[player] = state.turn;
+    log(state, `${state.players[player].name} ha protezione da tutto fino al suo prossimo turno.`, player);
+    return true;
+  },
+});
