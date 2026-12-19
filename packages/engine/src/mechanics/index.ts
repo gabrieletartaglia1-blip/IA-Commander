@@ -13,3 +13,4 @@ import './damage.ts';
 import './tapping.ts';
 import './pump.ts';
 import './library.ts';
+import './control.ts';

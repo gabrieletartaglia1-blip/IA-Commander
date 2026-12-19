@@ -51,6 +51,8 @@ Moduli presenti:
   blocked"): ogni bonus passa da `addTemp` in game.ts.
 - `library.ts` — Grimorio: guardare le prime carte e prenderne alcune, cercare copie con lo
   stesso nome, rimettere un permanente in cima (`putOnTop`).
+- `control.ts` — Controllo: `takeControl` (per sempre), "fino a fine turno" tramite
+  `threaten21` in game.ts, dare e restituire il controllo.
 
 `registry.ts` non importa nulla del motore; `text.ts` (fuori da qui) tiene numeri e parole
 comuni a tutte le frasi.
