@@ -3,3 +3,4 @@
  * index.ts del motore importa questo file dopo abilities.ts e game.ts.
  */
 import './mill.ts';
+import './tokens.ts';

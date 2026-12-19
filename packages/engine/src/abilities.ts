@@ -5,7 +5,7 @@
  */
 import type { Card, Color } from '@iac/cards';
 import { COLORS, frontTypeLine } from '@iac/cards';
-import { X_N, NUM, NUM_RE, num } from './text.ts';
+import { X_N, NUM, NUM_RE, NUMW, num } from './text.ts';
 import { parseMechanicSentence } from './mechanics/registry.ts';
 
 export { X_N };
@@ -3304,7 +3304,6 @@ export function isPlayable(card: Card): boolean {
 // ───────────────────────── Ondata 9: le carte più giocate ─────────────────────────
 
 const C9 = (id: string, extra: Omit<Effect & { kind: 'c9' }, 'kind' | 'id'> = {}): Effect => ({ kind: 'c9', id, ...extra });
-const NUMW = '(a|an|one|two|three|four|five|six|seven|X|\\d+)';
 const TOK_COLORS = '(white|blue|black|red|green|colorless|white and black|black and green|red and green|blue and red|green and white)';
 
 /** "a 3/3 green Beast creature token" → pedina. */
@@ -3916,7 +3915,6 @@ function parseEffect10(s: string): Effect[] | undefined {
   if ((m = new RegExp(`^Sacrifice ${NUMW} lands$`).exec(s))) return [C9('sacLands', { n: num(m[1]) })];
   if (/^Each player sacrifices all permanents they control that are one or more colors$/.test(s)) return [C9('allIsDust')];
   if (/^Target opponent sacrifices a creature or planeswalker of their choice, discards a card, and loses 3 life\. You draw a card and gain 3 life$/.test(s)) return [C9('archon', { target: 'opponent' })];
-  if (/^Create that many Treasure tokens$/i.test(s)) return [C9('treasureThatMuch')];
   if ((m = /^You may draw (two|three) cards\. If you do, discard (a card|two cards)$/.exec(s))) return [C9('may', { inner: [{ kind: 'draw', n: num(m[1]) }, ...(parseEffects(`Discard ${m[2]}.`) ?? [])] })];
   if ((m = /^You may sacrifice an? (land|creature|artifact)\. (?:If|When) you do, (.+)$/.exec(s))) {
     const inner = parseEffects(cap(m[2]));
@@ -5046,7 +5044,6 @@ function parseEffect15(s: string): Effect[] | undefined {
   if ((m = /^Target creature gets \+(\d+)\/\+(\d+) until end of turn\. Another target creature gets -(\d+)\/-(\d+) until end of turn$/.exec(s)))
     return [{ kind: 'pump', power: Number(m[1]), toughness: Number(m[2]), keywords: [], target: 'creature' }, { kind: 'pump', power: -Number(m[3]), toughness: -Number(m[4]), keywords: [], target: 'creature' }];
   if ((m = /^Amass ([A-Z][a-z]+) (\d+|X)$/i.exec(s))) return [C9('amass15', { n: m[2] === 'X' ? X_N : Number(m[2]), s: m[1] })];
-  if ((m = /^Create (a|two|three) Blood tokens?$/.exec(s))) return [C9('blood15', { n: N15(m[1]) })];
   if (/^(?:~|It) connives$/.test(s)) return [C9('connive11')];
   if (/^(?:He|She|They) connives?$/.test(s)) return [C9('connive11')];
   if ((m = /^(?:Up to one )?[Tt]arget (creature you control|creature) connives$/.exec(s))) return [C9('connT21', { target: m[1] as PermanentFilter })];
@@ -6329,7 +6326,6 @@ export function parseEffect17(s: string): Effect[] | undefined {
   if ((m = new RegExp(`^(Defending player|That player) gets ${NUM_RE} poison counters?$`).exec(s))) return [C9('poison18', { n: num(m[2]), s: JSON.stringify({ w: m[1] === 'Defending player' ? 'def' : 'that' }) })];
   if (/^Reveal the top card of your library and put that card into your hand$/.test(s)) return [C9('bob18', { s: '{}' })];
   if ((m = /^Reveal the top card of your library and put that card into your hand\. You (lose|gain) life equal to its mana value$/.exec(s))) return [C9('bob18', { s: JSON.stringify({ life: m[1] }) })];
-  if ((m = new RegExp(`^Create ${NUM_RE} tapped Treasure tokens?$`).exec(s))) return [C9('tapTreasure18', { n: num(m[1]) })];
   if ((m = /^Put target (?:(.+?) )?card from your graveyard on top of your library$/.exec(s)) && (!m[1] || spec16Ok(m[1]))) return [C9('graveTop18', { s: JSON.stringify({ spec: m[1] ?? '' }) })];
   if ((m = /^(?:~|It) deals (\d+) damage to defending player$/.exec(s))) return [C9('dmgDef18', { n: Number(m[1]) })];
   if (/^Return enchanted creature to its owner's hand$/.test(s)) return [C9('bounceHost18')];
@@ -7526,7 +7522,6 @@ function parse19b(s: string): Effect[] | undefined {
     const sp = (m[1] ?? '').replace(/ and\/or /g, ' or ').replace(/ and /g, ' or ').replace(/, /g, ' or ');
     if (!m[1] || spec16Ok(sp)) return [C9('exGyAll23', { s: sp || 'card', m: /^target/.test(m[2]) ? 0 : /opponent/.test(m[2]) ? 1 : m[2] === 'your' ? 3 : 2, ...(/^target/.test(m[2]) && { target: /opponent/.test(m[2]) ? 'opponent' : 'player' }) })];
   }
-  if ((m = new RegExp(`^Incubate ${NUMW}$`).exec(s))) return [C9('incubate14', { n: m[1] === 'X' ? X_N : num(m[1]) })];
   if (/^Tap enchanted (?:permanent|creature|artifact|land)$/.test(s)) return [C9('tapEnch21')];
   if ((m = /^(Return .+? to the battlefield(?: tapped)?(?: under your control)?) with a finality counter on it$/.exec(s))) {
     const base = parseEffectSentence(m[1]);
