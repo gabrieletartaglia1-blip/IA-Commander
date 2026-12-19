@@ -15,6 +15,10 @@ Per spostare qui una meccanica che oggi sta in abilities.ts/game.ts senza cambia
 tieni gli stessi id e gli stessi campi, togli le righe vecchie e controlla nel workflow
 "Copertura carte" che `CARTE LETTE IN MODO DIVERSO` sia 0.
 
+Le frasi delle meccaniche si provano prima di tutte le altre: non devono accettare forme che
+una regola generale già gestisce meglio (per esempio "You may …", che diventa un effetto
+facoltativo `may`). Il confronto in CI lo segnala con le carte lette in modo diverso.
+
 Moduli presenti:
 
 - `mill.ts` — Macinare (la macina vera e propria è `millCards` in game.ts);

@@ -38,7 +38,8 @@ function pickedCards(state: GameState, picks: number[], ids: number[]): CardObje
 defineSentence((s) => {
   let m: RegExpExecArray | null;
   if (/^Exile target player's graveyard$/.test(s)) return [c9('exileGraveyard', { target: 'player' })];
-  if ((m = /^(?:You may )?[Pp]ut target (artifact|enchantment|creature|instant or sorcery) card from your graveyard on top of your library$/.exec(s))) return [c9('graveToTop', { s: m[1] })];
+  // "You may put …" no: lo avvolge già la regola generale di "you may".
+  if ((m = /^[Pp]ut target (artifact|enchantment|creature|instant or sorcery) card from your graveyard on top of your library$/.exec(s))) return [c9('graveToTop', { s: m[1] })];
   if (/^Put target card from a graveyard on top of its owner's library$/.test(s)) return [c9('graveToTop', { s: 'card', n: 1 })];
   if (/^Put target creature card from a graveyard onto the battlefield under your control$/.test(s)) return [c9('reanimateAny')];
   if ((m = /^Return up to (two|three) target (land|creature) cards from your graveyard to your hand$/.exec(s))) return [c9('graveToHandN', { n: m[1] === 'two' ? 2 : 3, s: m[2] })];
