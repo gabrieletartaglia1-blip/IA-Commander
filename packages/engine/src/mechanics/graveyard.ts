@@ -6,7 +6,8 @@
  * carta nei cimiteri e non fa nulla se nel frattempo non c'è più.
  */
 import { frontTypeLine } from '@iac/cards';
-import { alivePlayers, askChoice, bag, bestFirst, cardMatches, castSpec16, cmcOf, enterBattlefield, isCreature, isLand, isType, log, opponents, pickCards11, shuffle16 } from '../game.ts';
+import { createTreasure, makeToken } from './tokens.ts';
+import { alivePlayers, askChoice, bag, setLastZ22, bestFirst, cardMatches, castSpec16, cmcOf, enterBattlefield, isCreature, isLand, isType, log, opponents, pickCards11, shuffle16 } from '../game.ts';
 import type { CardObject, GameState, PlayerId, PlayerState } from '../types.ts';
 import { c9, data, defineCountEffect, defineEffect, defineSentence, defineTypedEffect } from './registry.ts';
 
@@ -368,6 +369,65 @@ export const exileFromGraveyards = defineTypedEffect<{ n: number; upTo: boolean;
       if (!q) continue;
       q.exile.push(o);
       log(state, `${o.card.name} viene esiliata dal cimitero di ${q.name}.`, player);
+    }
+    return true;
+  },
+});
+
+// ---------------------------------------------------------------------------------------------
+// Ondata 24: "Whenever you discard a card, you may exile that card from your graveyard" (Containment Construct, Currency Converter, Moonstone)
+// ---------------------------------------------------------------------------------------------
+
+defineSentence((s) => {
+  if (/^Exile that card from your graveyard$/.test(s)) return [c9('exDisc24')];
+  if (/^Put a card exiled with ~ into its owner's graveyard\. If it's a land card, create a Treasure token\. If it's a nonland card, create a 2\/2 black Rogue creature token$/.test(s)) return [c9('exwGy24')];
+  return undefined;
+});
+
+/** Esilia dal cimitero la carta che ha innescato l'abilità (quella scartata) e la ricorda come "esiliata con ~". */
+defineEffect({
+  id: 'exDisc24',
+  resolve: ({ state, source, item }) => {
+    const id = item?.subject;
+    if (id === undefined) return true;
+    for (const q of state.players) {
+      const o = q.graveyard.find((x) => x.id === id);
+      if (!o) continue;
+      q.graveyard.splice(q.graveyard.indexOf(o), 1);
+      state.players[o.owner].exile.push(o);
+      const b = bag(source);
+      b.exw24 = [String(b.exw24 ?? ''), String(o.id)].filter(Boolean).join(',');
+      setLastZ22(o.id);
+      log(state, `${o.card.name} viene esiliata dal cimitero.`);
+      return true;
+    }
+    setLastZ22(undefined);
+    return true;
+  },
+});
+
+/** Una carta esiliata con ~ va nel cimitero del proprietario: terra = Tesoro, altrimenti Furfante 2/2 nero. */
+defineEffect({
+  id: 'exwGy24',
+  resolve: ({ state, player, source }) => {
+    const ids = new Set(String(source.x11?.exw24 ?? '').split(',').filter(Boolean).map(Number));
+    const cs = state.players.flatMap((q) => q.exile.filter((o) => ids.has(o.id)));
+    if (!cs.length) return true;
+    pickCards11(state, player, source, 'exwGy24', bestFirst(cs.filter((o) => !isLand(o))).concat(cs.filter((o) => isLand(o))), 'quale carta esiliata metti nel cimitero?', 1, 1);
+    return true;
+  },
+  pick: ({ state, player, picks, ids, src }) => {
+    if (!src || !picks.length) return true;
+    const id = ids[picks[0]];
+    for (const q of state.players) {
+      const o = q.exile.find((x) => x.id === id);
+      if (!o) continue;
+      q.exile.splice(q.exile.indexOf(o), 1);
+      state.players[o.owner].graveyard.push(o);
+      bag(src).exw24 = String(src.x11?.exw24 ?? '').split(',').filter((x) => x && Number(x) !== id).join(',');
+      log(state, `${o.card.name} va nel cimitero.`, player);
+      if (isLand(o)) createTreasure(state, player);
+      else makeToken(state, player, 'Rogue', 2, 2, ['B']);
     }
     return true;
   },

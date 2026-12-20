@@ -25,6 +25,7 @@ import {
   drew11,
   drew14,
   findPerm,
+  fireTriggers,
   fireWatchers,
   hasSubtype,
   isCreature,
@@ -136,8 +137,11 @@ export function discardCards(state: GameState, pid: PlayerId, n: number) {
 }
 
 /** Tramare: pesca, poi scarta una carta; se non è una terra, `who` prende un segnalino +1/+1 (vedi la scelta di connive11). */
-function connive(state: GameState, pid: PlayerId, who: CardObject) {
+export function connive(state: GameState, pid: PlayerId, who: CardObject) {
   const q = state.players[pid];
+  // Leader, Super-Genius: "If a creature you control would connive, instead you draw a card, then that creature connives."
+  const extra = state.battlefield.filter((x) => x.controller === pid && !x.obj.faceDown && scriptFor(x.obj.card).x11?.connDraw24).length;
+  if (extra) drawCards(state, pid, extra);
   drawCards(state, pid, 1);
   if (!q.hand.length) return;
   const lands = state.battlefield.filter((x) => x.controller === pid && isLand(x.obj)).length;
@@ -168,6 +172,9 @@ defineSentence((s) => {
   if (/^You and target opponent each draw a card$/.test(s)) return [{ kind: 'draw', n: 1 }, targetDraws.make({ whose: 'opponent' })];
   if ((m = new RegExp(`^You and target (opponent|player) each draw ${NUMW} cards$`).exec(s))) return [{ kind: 'draw', n: num(m[2]) }, targetDraws.make({ whose: m[1] === 'player' ? 'player' : 'opponent', count: num(m[2]) })];
   if (/^Draw cards equal to the greatest power among non-Human creatures you control$/.test(s)) return [c9('drawPowerNonHuman')];
+  if ((m = new RegExp(`^Draw cards until you have ${NUM_RE} cards in (?:your )?hand$`).exec(s))) return [drawUpTo24.make({ count: num(m[1]) })];
+  if (/^Each creature that convoked ~ connives$/.test(s)) return [c9('convConn24')];
+  if (/^(?:[Hh]ave (?:it|that creature) connive|That creature connives)$/.test(s)) return [c9('connSubj24')];
   if (/^(?:~|It) connives$/.test(s) || /^(?:He|She|They) connives?$/.test(s)) return [c9('connive11')];
   if ((m = new RegExp(`^Discard up to ${NUM_RE} cards?, then draw that many cards$`).exec(s))) return [rummage.make({ count: num(m[1]) })];
   if ((m = new RegExp(`^That player draws (an|${NUM_RE}) additional cards?$`).exec(s))) return [thatPlayerDraws.make({ count: m[1] === 'an' ? 1 : num(m[2]) })];
@@ -317,6 +324,17 @@ defineEffect({
 });
 
 /** "That player draws N additional cards" (chi ha fatto scattare, o chi è di turno). */
+/** Ondata 24: "Draw cards until you have N cards in hand". */
+export const drawUpTo24 = defineCountEffect({
+  id: 'drawUpTo24',
+  fallback: 7,
+  resolve: ({ state, player, p }) => {
+    const d = p.count - state.players[player].hand.length;
+    if (d > 0) drawCards(state, player, d);
+    return true;
+  },
+});
+
 export const thatPlayerDraws = defineCountEffect({
   id: 'thatDraw18',
   fallback: 1,
@@ -570,6 +588,35 @@ defineEffect({
     discardObj(state, player, o);
     const sp = src && findPerm(state, src.id);
     if (!isLand(o) && sp) addPlusCounters(state, sp, 1);
+    if (sp) connived24(state, sp);
+    return true;
+  },
+});
+
+/** Ondata 24: "Whenever ~ connives" / "Whenever a creature you control connives". */
+function connived24(state: GameState, sp: { obj: CardObject; controller: PlayerId }) {
+  fireTriggers(state, 'connives24', [sp]);
+  fireWatchers(state, 'connives24', sp);
+}
+
+/** Ondata 24: "Each creature that convoked ~ connives". */
+defineEffect({
+  id: 'convConn24',
+  resolve: ({ state, source }) => {
+    for (const id of String(source.x11?.conv24 ?? '').split(',').filter(Boolean).map(Number)) {
+      const x = findPerm(state, id);
+      if (x) connive(state, x.controller, x.obj);
+    }
+    return true;
+  },
+});
+
+/** Ondata 24: "You may have it connive" (la creatura che ha innescato l'abilità). */
+defineEffect({
+  id: 'connSubj24',
+  resolve: ({ state, source, item }) => {
+    const x = item?.subject !== undefined ? findPerm(state, item.subject) : findPerm(state, source.id);
+    if (x) connive(state, x.controller, x.obj);
     return true;
   },
 });

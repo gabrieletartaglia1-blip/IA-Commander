@@ -45,6 +45,14 @@ defineSentence((s) => {
   }
   if ((m = /^Exile the top (two|three|four|five) cards of your library(?:\. Choose one(?: of them)?|, then choose one of them)\. (?:You may play that card this turn|Until end of turn, you may play that card)$/.exec(s))) return [impulseChooseOne.make({ count: NUM[m[1]], until: 'turn' })];
   if ((m = /^Exile the top (two|three|four|five) cards of your library(?:\. Choose one(?: of them)?|, then choose one of them)\. (?:You may play that card until the end of your next turn|Until the end of your next turn, you may play that card)$/.exec(s))) return [impulseChooseOne.make({ count: NUM[m[1]], until: 'next' })];
+  if (/^(?:Until the end of your next turn, you may play that card|You may play that card until the end of your next turn)$/.test(s)) return [playThatNext.make({})];
+  // Ondata 24: "Exile the top N cards of your library. You may cast any number of / up to M spells from among them without paying their mana costs. [Put the rest into your hand]".
+  if ((m = new RegExp(`^(Exile|Target opponent exiles) the top ${NUM_RE} cards of (?:your|their) library\\. You may cast (any number of spells|up to ${NUM_RE} spells|a spell) from among (?:them|the exiled cards|those cards) without paying (?:their|its) mana costs?(?:\\. (Put the rest into your hand|Put the rest into your graveyard|Put the rest on the bottom of your library in a random order|Put the exiled cards not cast this way into your hand))?$`).exec(s))) {
+    const max = m[3] === 'a spell' ? 1 : m[3].startsWith('any') ? 99 : num(m[4]);
+    const rest = !m[5] ? 'exile' : /hand/.test(m[5]) ? 'hand' : /graveyard/.test(m[5]) ? 'gy' : 'bottom';
+    const e = castManyFromTop.make({ count: num(m[2]), max, rest, opp: m[1] !== 'Exile' });
+    return [m[1] === 'Exile' ? e : ({ ...e, target: 'opponent' } as typeof e)];
+  }
   if ((m = /^Look at the top (three|four|five|six|seven|eight) cards of your library\. You may cast a spell from among them without paying its mana cost\. Put the rest on the bottom of your library in a random order$/.exec(s))) return [castOneFromTop.make({ count: NUM[m[1]] })];
   return undefined;
 });
@@ -122,6 +130,19 @@ export const playThatCard = defineTypedEffect<object>({
   },
 });
 
+/** Ondata 24: "Until the end of your next turn, you may play that card". */
+export const playThatNext = defineTypedEffect<object>({
+  id: 'playThatN24',
+  encode: () => ({}),
+  decode: () => ({}),
+  resolve: ({ state, player }) => {
+    const id = LASTZ22;
+    const o = id === undefined ? undefined : state.players.flatMap((q) => [...q.exile, ...q.graveyard]).find((y) => y.id === id);
+    if (o) exileToPlay(state, player, [o], { until: 'next' });
+    return true;
+  },
+});
+
 /** Esilia le prime N carte e se ne sceglie una da poter giocare. */
 export const impulseChooseOne = defineTypedEffect<{ count: number; until: 'turn' | 'next' }>({
   id: 'impCh22',
@@ -182,6 +203,51 @@ export const castOneFromTop = defineTypedEffect<Count>({
     }
     rng(state).shuffle(rest);
     q.library.push(...rest);
+    return true;
+  },
+});
+
+/** Ondata 24: esilia le prime N carte (tue o dell'avversario bersaglio) e lancia gratis fino a `max` magie fra quelle. */
+export const castManyFromTop = defineTypedEffect<{ count: number; max: number; rest: 'exile' | 'hand' | 'gy' | 'bottom'; opp: boolean }>({
+  id: 'exCastN24',
+  encode: (p) => ({ n: p.count, m: p.max, s: `${p.rest}|${p.opp ? 1 : 0}` }),
+  decode: (e) => { const [rest, opp] = String(e.s ?? 'exile|0').split('|'); return { count: e.n ?? 1, max: e.m ?? 1, rest: rest as 'exile', opp: opp === '1' }; },
+  resolve: ({ state, player, source, target, p }) => {
+    const who = p.opp ? (target?.kind === 'player' ? target.id : undefined) : player;
+    if (who === undefined) return true;
+    const q = state.players[who];
+    const cs = q.library.slice(0, p.count);
+    if (!cs.length) return true;
+    for (const o of cs) q.library.splice(q.library.indexOf(o), 1);
+    q.exile.push(...cs);
+    bag(source).ecn24 = `${who}|${p.rest}|${cs.map((o) => o.id).join(',')}`;
+    log(state, `${q.name} esilia ${cs.map((o) => o.card.name).join(', ')}.`, player);
+    const spells = bestFirst(cs.filter((o) => !isLand(o)));
+    pickCards11(state, player, source, 'exCastN24', spells, `quali magie lanci senza pagarne il costo? (fino a ${Math.min(p.max, spells.length)})`, 0, Math.min(p.max, spells.length));
+    return true;
+  },
+  pick: ({ state, player, picks, ids, src }) => {
+    if (!src) return false;
+    const [w, rest, list] = String(bag(src).ecn24 ?? '').split('|');
+    const q = state.players[Number(w)];
+    const all = (list ?? '').split(',').filter(Boolean).map(Number);
+    const chosen = new Set(picks.map((i) => ids[i]));
+    const left: CardObject[] = [];
+    for (const id of all) {
+      const o = q.exile.find((x) => x.id === id);
+      if (!o) continue;
+      if (chosen.has(id)) {
+        q.exile.splice(q.exile.indexOf(o), 1);
+        if (castFreeAsAbility(state, player, o, src.card.name)) continue;
+        q.exile.push(o);
+      }
+      left.push(o);
+    }
+    if (rest === 'exile') return true;
+    for (const o of left) q.exile.splice(q.exile.indexOf(o), 1);
+    if (rest === 'hand') q.hand.push(...left);
+    else if (rest === 'gy') q.graveyard.push(...left);
+    else { rng(state).shuffle(left); q.library.push(...left); }
     return true;
   },
 });
