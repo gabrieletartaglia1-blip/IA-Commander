@@ -135,11 +135,29 @@ function manaSources0(state: GameState, player: PlayerId, exclude: Permanent | u
     const options = manaAbilitiesOf(state, perm)
       .filter((a) => gateOpenFor(perm.obj, a.gate) && (!a.spendOnly || spendOk10(state, FOR_OBJ, a.spendOnly, perm)))
       .map((ability) => ({ ability, produces: abilityProduces(state, player, ability, perm) }))
-      .filter((x) => x.produces.length > 0)
-      .sort((a, b) => flex(b.produces, b.ability) - flex(a.produces, a.ability));
-    const best = options[0];
+      .filter((x) => x.produces.length > 0);
+    // Abilità uguali che danno un solo mana di colori diversi (i tipi di terra base di un Triome: {T}: Add {G} / {U} / {R})
+    // contano come una sola fonte che dà uno qualsiasi di quei colori.
+    const merged = mergeSingle(options);
+    merged.sort((a, b) => flex(b.produces, b.ability) - flex(a.produces, a.ability));
+    const best = merged[0];
     if (best) out.push({ perm, ability: best.ability, produces: best.produces });
   }
+}
+
+function mergeSingle(options: { ability: ManaAbility; produces: ManaSymbol[][] }[]): { ability: ManaAbility; produces: ManaSymbol[][] }[] {
+  if (options.length < 2) return options;
+  const out: { ability: ManaAbility; produces: ManaSymbol[][] }[] = [];
+  const byKey = new Map<string, { ability: ManaAbility; produces: ManaSymbol[][] }>();
+  for (const o of options) {
+    if (o.produces.length !== 1) { out.push(o); continue; }
+    const { produces: _p, ...rest } = o.ability;
+    const k = JSON.stringify(rest);
+    const m = byKey.get(k);
+    if (m) m.produces = [[...new Set([...m.produces[0], ...o.produces[0]])]];
+    else { const c = { ability: o.ability, produces: [[...o.produces[0]]] }; byKey.set(k, c); out.push(c); }
+  }
+  return out;
 }
 
 function flex(produces: ManaSymbol[][], a: ManaAbility): number {
