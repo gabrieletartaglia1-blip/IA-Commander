@@ -24,7 +24,7 @@ import {
   tPerm10,
 } from '../game.ts';
 import type { GameState, Permanent, PlayerId } from '../types.ts';
-import { c9, defineEffect, defineSentence } from './registry.ts';
+import { c9, defineCountEffect, defineEffect, defineSentence, defineTypedEffect } from './registry.ts';
 
 /** STAPpa i permanenti di `player` che rispettano `pred`. */
 export function untapWhere(state: GameState, player: PlayerId, pred: (x: Permanent) => boolean) {
@@ -37,12 +37,12 @@ export function untapWhere(state: GameState, player: PlayerId, pred: (x: Permane
 
 defineSentence((s) => {
   let m: RegExpExecArray | null;
-  if (/^Untap all nonland permanents you control$/.test(s)) return [c9('untapAll', { s: 'nonland' })];
-  if (/^Untap all creatures you control$/.test(s)) return [c9('untapAll', { s: 'creature' })];
-  if (/^Untap all lands you control$/.test(s)) return [c9('untapAll', { s: 'land' })];
+  if (/^Untap all nonland permanents you control$/.test(s)) return [untapAllYours.make({ what: 'nonland' })];
+  if (/^Untap all creatures you control$/.test(s)) return [untapAllYours.make({ what: 'creature' })];
+  if (/^Untap all lands you control$/.test(s)) return [untapAllYours.make({ what: 'land' })];
   if (/^Untap enchanted creature$/.test(s)) return [c9('untapAtt16')];
   if (/^Tap that creature and it doesn't untap during its controller's next untap step$/.test(s)) return [c9('tapIt18'), c9('freezeSame16')];
-  if ((m = /^Tap all (lands|creatures|permanents|artifacts|nonland permanents) target (player|opponent) controls$/.exec(s))) return [c9('tapAllT22', { s: m[1].replace(/s$/, ''), target: m[2] as 'player' })];
+  if ((m = /^Tap all (lands|creatures|permanents|artifacts|nonland permanents) target (player|opponent) controls$/.exec(s))) return [tapAllOfTarget.make({ what: m[1].replace(/s$/, ''), whose: m[2] as 'player' })];
   return undefined;
 });
 
@@ -64,11 +64,13 @@ for (const [id, tapped] of [['untapSelf', false], ['untapSelf17', false], ['tapS
 }
 
 /** "Untap all creatures / lands / nonland permanents you control". */
-defineEffect<{ s?: string }>({
+export const untapAllYours = defineTypedEffect<{ what: 'nonland' | 'land' | 'creature' }>({
   id: 'untapAll',
-  resolve: ({ state, player, e }) => {
-    untapWhere(state, player, (x) => (e.s === 'nonland' ? !isLand(x.obj) : e.s === 'land' ? isLand(x.obj) : isCreature(x.obj)));
-    log(state, `${state.players[player].name} STAPpa ${e.s === 'nonland' ? 'i suoi permanenti non terra' : e.s === 'land' ? 'le sue terre' : 'le sue creature'}.`, player);
+  encode: (p) => ({ s: p.what }),
+  decode: (e) => ({ what: e.s === 'nonland' || e.s === 'land' ? e.s : 'creature' }),
+  resolve: ({ state, player, p: { what } }) => {
+    untapWhere(state, player, (x) => (what === 'nonland' ? !isLand(x.obj) : what === 'land' ? isLand(x.obj) : isCreature(x.obj)));
+    log(state, `${state.players[player].name} STAPpa ${what === 'nonland' ? 'i suoi permanenti non terra' : what === 'land' ? 'le sue terre' : 'le sue creature'}.`, player);
     return true;
   },
 });
@@ -154,22 +156,25 @@ defineEffect({
 });
 
 /** "Tap all <tipo> target player controls". */
-defineEffect<{ s?: string }>({
+export const tapAllOfTarget = defineTypedEffect<{ what: string; whose: 'player' | 'opponent' }>({
   id: 'tapAllT22',
-  resolve: ({ state, player, e, target }) => {
+  encode: (p) => ({ s: p.what, target: p.whose }),
+  decode: (e) => ({ what: String(e.s), whose: e.target === 'opponent' ? 'opponent' : 'player' }),
+  resolve: ({ state, player, p, target }) => {
     if (target?.kind !== 'player') return true;
-    for (const x of state.battlefield) if (x.controller === target.id && castSpec16(x.obj, String(e.s))) x.tapped = true;
+    for (const x of state.battlefield) if (x.controller === target.id && castSpec16(x.obj, p.what)) x.tapped = true;
     log(state, `${state.players[player].name} TAPpa i permanenti di ${state.players[target.id].name}.`, player);
     return true;
   },
 });
 
 /** "Tap up to N target creatures" (prima quelle degli avversari). */
-defineEffect<{ n?: number }>({
+export const tapUpTo = defineCountEffect({
   id: 'tapUpTo12',
-  resolve: ({ state, player, source, e }) => {
+  fallback: 1,
+  resolve: ({ state, player, source, p: { count } }) => {
     const cs = state.battlefield.filter((x) => isCreature(x.obj) && !x.tapped && !hasKw(x.obj, 'shroud') && !(hasKw(x.obj, 'hexproof') && x.controller !== player));
-    if (cs.length) pickPerms11(state, player, source, 'tapUpTo12', [...cs].sort((a, b) => Number(a.controller === player) - Number(b.controller === player) || permValue0(b) - permValue0(a)), `quali creature (fino a ${e.n}) TAPpi?`, 0, Math.min(e.n ?? 1, cs.length), [...Array(Math.min(e.n ?? 1, cs.filter((c) => c.controller !== player).length)).keys()]);
+    if (cs.length) pickPerms11(state, player, source, 'tapUpTo12', [...cs].sort((a, b) => Number(a.controller === player) - Number(b.controller === player) || permValue0(b) - permValue0(a)), `quali creature (fino a ${count}) TAPpi?`, 0, Math.min(count, cs.length), [...Array(Math.min(count, cs.filter((c) => c.controller !== player).length)).keys()]);
     return true;
   },
   pick: ({ state, player, picks, ids }) => {

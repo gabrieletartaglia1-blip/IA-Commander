@@ -38,7 +38,7 @@ import {
 } from '../game.ts';
 import { NUM_RE, num, X_N } from '../text.ts';
 import type { CardObject, GameState, Permanent, PlayerId } from '../types.ts';
-import { c9, data, defineEffect, defineSentence, defineTypedEffect } from './registry.ts';
+import { type Count, c9, data, defineEffect, defineSentence, defineTypedEffect } from './registry.ts';
 
 /** Mette `n` segnalini +1/+1 su `perm` (con le sostituzioni). `n` negativo = segnalini -1/-1. */
 export function addPlusCounters(state: GameState, perm: Permanent, n: number) {
@@ -66,9 +66,6 @@ function doublePlus(state: GameState, x: Permanent | undefined) {
 }
 
 /** Il parametro più comune: quanti segnalini (X_N = X). */
-interface Count {
-  count: number;
-}
 const countOf = (e: { n?: number }): Count => ({ count: e.n ?? 1 });
 
 // ---------------------------------------------------------------------------------------------

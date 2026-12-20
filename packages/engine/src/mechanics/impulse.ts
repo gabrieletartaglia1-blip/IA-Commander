@@ -7,7 +7,7 @@
 import { NUM, NUM_RE, NUMW, num } from '../text.ts';
 import { LASTZ22, bag, bestFirst, castFreeAsAbility, isLand, log, pickCards11, rng } from '../game.ts';
 import type { CardObject, GameState, PlayerId } from '../types.ts';
-import { defineSentence, defineTypedEffect } from './registry.ts';
+import { type Count, defineSentence, defineTypedEffect } from './registry.ts';
 
 export interface PlayOpts {
   /** Si gioca senza pagarne il costo di mana. */
@@ -52,9 +52,6 @@ defineSentence((s) => {
 const top = (state: GameState, player: PlayerId, n: number | undefined) => state.players[player].library.slice(0, n ?? 1);
 
 /** Quante carte dalla cima (X_N = X). */
-interface Count {
-  count: number;
-}
 
 /** Le prime N carte del tuo grimorio, giocabili in questo turno. */
 export const impulseThisTurn = defineTypedEffect<Count>({

@@ -8,7 +8,7 @@
 import { frontTypeLine } from '@iac/cards';
 import { alivePlayers, askChoice, bag, bestFirst, cardMatches, castSpec16, cmcOf, enterBattlefield, isCreature, isLand, isType, log, opponents, pickCards11, shuffle16 } from '../game.ts';
 import type { CardObject, GameState, PlayerId, PlayerState } from '../types.ts';
-import { c9, data, defineEffect, defineSentence } from './registry.ts';
+import { c9, data, defineCountEffect, defineEffect, defineSentence, defineTypedEffect } from './registry.ts';
 
 /** Toglie `o` dal cimitero in cui si trova (di solito quello del proprietario) e dice di chi era; undefined se non c'è. */
 export function takeFromGraveyard(state: GameState, o: CardObject): PlayerState | undefined {
@@ -39,15 +39,15 @@ defineSentence((s) => {
   let m: RegExpExecArray | null;
   if (/^Exile target player's graveyard$/.test(s)) return [c9('exileGraveyard', { target: 'player' })];
   // "You may put …" no: lo avvolge già la regola generale di "you may".
-  if ((m = /^[Pp]ut target (artifact|enchantment|creature|instant or sorcery) card from your graveyard on top of your library$/.exec(s))) return [c9('graveToTop', { s: m[1] })];
-  if (/^Put target card from a graveyard on top of its owner's library$/.test(s)) return [c9('graveToTop', { s: 'card', n: 1 })];
+  if ((m = /^[Pp]ut target (artifact|enchantment|creature|instant or sorcery) card from your graveyard on top of your library$/.exec(s))) return [graveyardToTop.make({ what: m[1], anyGraveyard: false })];
+  if (/^Put target card from a graveyard on top of its owner's library$/.test(s)) return [graveyardToTop.make({ what: 'card', anyGraveyard: true })];
   if (/^Put target creature card from a graveyard onto the battlefield under your control$/.test(s)) return [c9('reanimateAny')];
-  if ((m = /^Return up to (two|three) target (land|creature) cards from your graveyard to your hand$/.exec(s))) return [c9('graveToHandN', { n: m[1] === 'two' ? 2 : 3, s: m[2] })];
+  if ((m = /^Return up to (two|three) target (land|creature) cards from your graveyard to your hand$/.exec(s))) return [graveyardToHandUpTo.make({ count: m[1] === 'two' ? 2 : 3, what: m[2] })];
   if (/^Return all land cards from your graveyard to the battlefield tapped$/.test(s)) return [c9('landsGraveToBattlefield')];
   if (/^Exile target card from a graveyard$/.test(s)) return [c9('exileGraveCard')];
   if (/^Mill three cards, then return a creature or planeswalker card from your graveyard to your hand$/.test(s)) return [{ kind: 'mill', n: 3 }, c9('graveToHandCP')];
   if (/^Exile all graveyards$/.test(s)) return [c9('exileAllGraves')];
-  if ((m = /^Return all creature cards with power (\d+) or less from your graveyard to your hand$/.exec(s))) return [c9('smallPowGraveHand15', { n: Number(m[1]) })];
+  if ((m = /^Return all creature cards with power (\d+) or less from your graveyard to your hand$/.exec(s))) return [smallCreaturesToHand.make({ count: Number(m[1]) })];
   if (/^Target player shuffles their graveyard into their library$/.test(s)) return [c9('graveShuffle16', { target: 'player' })];
   if (/^Each player shuffles their graveyard into their library$/.test(s)) return [c9('graveShuffleAll16')];
   if (/^Exile target opponent's graveyard$/.test(s)) return [c9('exileGraveyard', { target: 'opponent' })];
@@ -105,18 +105,20 @@ for (const id of ['graveShuffle16', 'graveShuffleAll16']) {
  * qualsiasi, in cima al grimorio del proprietario). È anche la scelta `graveToTop` di
  * graveToTop11 e graveTop18.
  */
-defineEffect<{ s?: string; n?: number }>({
+export const graveyardToTop = defineTypedEffect<{ what: string; anyGraveyard: boolean }>({
   id: 'graveToTop',
-  resolve: ({ state, player, source, e }) => {
+  encode: (p) => ({ s: p.what, ...(p.anyGraveyard && { n: 1 }) }),
+  decode: (e) => ({ what: e.s ?? 'card', anyGraveyard: !!e.n }),
+  resolve: ({ state, player, source, p: { what, anyGraveyard } }) => {
     const p = state.players[player];
-    const pool = e.n ? alivePlayers(state).flatMap((pl) => pl.graveyard) : p.graveyard;
-    const cands = pool.filter((o) => cardMatches(o, e.s ?? 'card'));
+    const pool = anyGraveyard ? alivePlayers(state).flatMap((pl) => pl.graveyard) : p.graveyard;
+    const cands = pool.filter((o) => cardMatches(o, what));
     if (!cands.length) return true;
     if (p.isHuman) {
-      askChoice(state, player, source, e.n
+      askChoice(state, player, source, anyGraveyard
         ? { kind: 'card', ids: cands.map((o) => o.id), zone: 'graveyard', dest: 'top', anyGrave: true }
         : { kind: 'card', ids: cands.map((o) => o.id), zone: 'graveyard', dest: 'top', optional: true },
-      `${source.card.name}: scegli la carta da mettere in cima al grimorio${e.n ? ' del suo proprietario' : ''}.`);
+      `${source.card.name}: scegli la carta da mettere in cima al grimorio${anyGraveyard ? ' del suo proprietario' : ''}.`);
       return true;
     }
     const best = [...cands].sort((a, b) => b.card.cmc - a.card.cmc)[0];
@@ -135,20 +137,23 @@ defineEffect<{ s?: string; n?: number }>({
 });
 
 /** Wave 11: "… put target creature / instant or sorcery card from your graveyard on top of your library" (scelta). */
-defineEffect<{ s?: string }>({
+export const graveyardToTopChoice = defineTypedEffect<{ what: 'creature' | 'instant or sorcery' }>({
   id: 'graveToTop11',
-  resolve: ({ state, player, source, e }) => {
-    const cs = state.players[player].graveyard.filter((o) => (e.s === 'creature' ? isCreature(o) : isType(o, 'Instant') || isType(o, 'Sorcery')));
+  encode: (p) => ({ s: p.what }),
+  decode: (e) => ({ what: e.s === 'creature' ? 'creature' : 'instant or sorcery' }),
+  resolve: ({ state, player, source, p }) => {
+    const cs = state.players[player].graveyard.filter((o) => (p.what === 'creature' ? isCreature(o) : isType(o, 'Instant') || isType(o, 'Sorcery')));
     if (cs.length) pickCards11(state, player, source, 'graveToTop', bestFirst(cs), 'quale carta metti in cima al grimorio?', 0, 1);
     return true;
   },
 });
 
 /** "Put target [X] card from your graveyard on top of your library" (obbligatorio). */
-defineEffect<{ s: string }>({
+export const graveyardToTopForced = defineTypedEffect<{ spec?: string }>({
   id: 'graveTop18',
-  resolve: ({ state, player, source, e }) => {
-    const d = data<{ spec?: string }>(e);
+  encode: (p) => ({ s: JSON.stringify({ spec: p.spec ?? '' }) }),
+  decode: (e) => data<{ spec?: string }>(e),
+  resolve: ({ state, player, source, p: d }) => {
     const cs = state.players[player].graveyard.filter((o) => !d.spec || castSpec16(o, d.spec));
     if (cs.length) pickCards11(state, player, source, 'graveToTop', bestFirst(cs), 'quale carta metti in cima al grimorio?', 1, 1);
     return true;
@@ -156,12 +161,14 @@ defineEffect<{ s: string }>({
 });
 
 /** "Return up to two/three target land/creature cards from your graveyard to your hand". */
-defineEffect<{ n?: number; s?: string }>({
+export const graveyardToHandUpTo = defineTypedEffect<{ count: number; what: string }>({
   id: 'graveToHandN',
-  resolve: ({ state, player, source, e }) => {
+  encode: (p) => ({ n: p.count, s: p.what }),
+  decode: (e) => ({ count: e.n ?? 1, what: e.s ?? 'card' }),
+  resolve: ({ state, player, source, p: { count, what } }) => {
     const p = state.players[player];
-    const cands = p.graveyard.filter((o) => cardMatches(o, e.s ?? 'card'));
-    const n = Math.min(e.n ?? 1, cands.length);
+    const cands = p.graveyard.filter((o) => cardMatches(o, what));
+    const n = Math.min(count, cands.length);
     if (!n) return true;
     if (p.isHuman) {
       askChoice(state, player, source, { kind: 'card', ids: cands.map((o) => o.id), zone: 'graveyard', dest: 'hand', optional: true, max: n }, `${source.card.name}: scegli fino a ${n} carte da riprendere in mano.`);
@@ -197,11 +204,12 @@ defineEffect({
 });
 
 /** "Return all creature cards with power N or less from your graveyard to your hand". */
-defineEffect<{ n?: number }>({
+export const smallCreaturesToHand = defineCountEffect({
   id: 'smallPowGraveHand15',
-  resolve: ({ state, player, e }) => {
+  fallback: 2,
+  resolve: ({ state, player, p: { count } }) => {
     const p = state.players[player];
-    const all = p.graveyard.filter((o) => isType(o, 'Creature') && Number(o.card.power ?? 0) <= (e.n ?? 2));
+    const all = p.graveyard.filter((o) => isType(o, 'Creature') && Number(o.card.power ?? 0) <= count);
     for (const o of all) takeFromGraveyard(state, o);
     p.hand.push(...all);
     log(state, `${p.name} riprende in mano ${all.length} creature.`, player);
@@ -265,14 +273,19 @@ defineEffect({
 });
 
 /** "Return [up to N] target X card(s) from your graveyard to your hand / the battlefield [tapped] / top of library" (m: 0 mano, 1 campo, 2 campo TAPpata, 3 cima del grimorio). */
-defineEffect<{ n?: number; m?: number; s: string }>({
+/** Dove `grave16` riporta le carte: è il numero salvato in `m` (e dopo i due punti nella scelta). */
+const GRAVE16_DEST = ['hand', 'battlefield', 'battlefieldTapped', 'top'] as const;
+
+export const returnFromGraveyard = defineTypedEffect<{ count: number; what: string; to: (typeof GRAVE16_DEST)[number] }>({
   id: 'grave16',
-  resolve: ({ state, player, source, e }) => {
+  encode: (p) => ({ n: p.count, s: p.what, m: GRAVE16_DEST.indexOf(p.to) }),
+  decode: (e) => ({ count: e.n ?? 1, what: String(e.s), to: GRAVE16_DEST[e.m ?? 0] }),
+  resolve: ({ state, player, source, p: { count, what, to } }) => {
     const p = state.players[player];
-    const cands = p.graveyard.filter((o) => o !== source && castSpec16(o, String(e.s)) && (e.m === 0 || e.m === 3 || !isType(o, 'Instant') && !isType(o, 'Sorcery')));
+    const cands = p.graveyard.filter((o) => o !== source && castSpec16(o, what) && (to === 'hand' || to === 'top' || !isType(o, 'Instant') && !isType(o, 'Sorcery')));
     if (!cands.length) return true;
-    const dest = ['in mano', 'sul campo', 'sul campo TAPpata', 'in cima al grimorio'][e.m ?? 0];
-    pickCards11(state, player, source, `grave16:${e.m ?? 0}`, [...cands].sort((a, b) => cmcOf(b) - cmcOf(a)), `quale carta riporti ${dest}?`, 1, e.n ?? 1);
+    const dest = { hand: 'in mano', battlefield: 'sul campo', battlefieldTapped: 'sul campo TAPpata', top: 'in cima al grimorio' }[to];
+    pickCards11(state, player, source, `grave16:${GRAVE16_DEST.indexOf(to)}`, [...cands].sort((a, b) => cmcOf(b) - cmcOf(a)), `quale carta riporti ${dest}?`, 1, count);
     return true;
   },
   pick: ({ state, player, choice, picks, ids }) => {
@@ -296,15 +309,19 @@ defineEffect<{ n?: number; m?: number; s: string }>({
 });
 
 /** "Exile / Put on the bottom … target card(s) from a / an opponent's / a single graveyard" (s = come:dove). */
-defineEffect<{ n?: number; s: string }>({
+export const graveyardHate = defineTypedEffect<{ count: number; how: 'exile' | 'bottom'; where: string }>({
   id: 'graveHate16',
-  resolve: ({ state, player, source, e }) => {
+  encode: (p) => ({ n: p.count, s: `${p.how}:${p.where}` }),
+  decode: (e) => {
     const [how, where] = String(e.s).split(':');
+    return { count: e.n ?? 1, how: how === 'exile' ? 'exile' : 'bottom', where };
+  },
+  resolve: ({ state, player, source, p: { count, how, where } }) => {
     const owners = where === 'your' ? [state.players[player]] : where === "an opponent's" ? opponents(state, player) : alivePlayers(state);
     const cands = owners.flatMap((q) => q.graveyard);
     if (!cands.length) return true;
-    const ai = [...cands.keys()].filter((i) => cands[i].owner !== player).slice(0, e.n ?? 1);
-    pickCards11(state, player, source, `graveHate16:${how}:${where}`, cands, `quali carte ${how === 'exile' ? 'esili' : 'metti in fondo al grimorio'}?`, 1, e.n ?? 1, ai.length ? ai : [0]);
+    const ai = [...cands.keys()].filter((i) => cands[i].owner !== player).slice(0, count);
+    pickCards11(state, player, source, `graveHate16:${how}:${where}`, cands, `quali carte ${how === 'exile' ? 'esili' : 'metti in fondo al grimorio'}?`, 1, count, ai.length ? ai : [0]);
     return true;
   },
   pick: ({ state, player, choice, picks, ids }) => {
@@ -325,10 +342,11 @@ defineEffect<{ n?: number; s: string }>({
 });
 
 /** "Exile [up to] N target [X] cards from graveyards / an opponent's graveyard / a single graveyard". */
-defineEffect<{ s: string }>({
+export const exileFromGraveyards = defineTypedEffect<{ n: number; upTo: boolean; spec: string; w: 'opp' | 'target' | 'any'; single: boolean }>({
   id: 'exGrave18',
-  resolve: ({ state, player, source, e }) => {
-    const d = data<{ n: number; upTo: boolean; spec: string; w: string; single: boolean }>(e);
+  encode: (p) => ({ s: JSON.stringify(p) }),
+  decode: (e) => data(e),
+  resolve: ({ state, player, source, p: d }) => {
     const graves = d.w === 'opp' ? opponents(state, player) : alivePlayers(state);
     const cs = graves.flatMap((q) => q.graveyard).filter((o) => !d.spec || castSpec16(o, d.spec));
     if (!cs.length) return true;

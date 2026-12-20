@@ -14,7 +14,7 @@ import { spec16Ok } from '../abilities.ts';
 import { NUM, NUM_RE, num } from '../text.ts';
 import { alivePlayers, askChoice, bag, bestFirst, castSpec16, findPerm, isLand, lastSacPower, log, millCards, pickCards11 } from '../game.ts';
 import { addPlusCounters } from './counters.ts';
-import { c9, data, defineEffect, defineSentence, defineTypedEffect } from './registry.ts';
+import { type Count, c9, data, defineEffect, defineSentence, defineTypedEffect } from './registry.ts';
 
 function logMilled(state: GameState, q: PlayerState, n: number, player: PlayerId) {
   log(state, `${q.name} macina ${n} carte.`, player);
@@ -46,9 +46,6 @@ defineSentence((s) => {
 // ---------------------------------------------------------------------------------------------
 
 /** Quante carte (X_N = X). */
-interface Count {
-  count: number;
-}
 
 /** "Each player mills N cards". */
 export const eachPlayerMills = defineTypedEffect<Count>({
