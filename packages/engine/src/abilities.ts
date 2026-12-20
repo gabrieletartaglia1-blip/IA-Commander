@@ -2243,9 +2243,6 @@ function parseEffects0(text: string): Effect[] | undefined {
   // Prima prova la riga intera (alcune forme contengono più frasi), poi frase per frase.
   // "It deals/gets …" all'inizio è la carta stessa; "… counter on it" solo se non c'è un bersaglio a cui riferirsi.
   text = text.replace(/^[Ii]t (deals|gets|gains|explores|fights)\b/, '~ $1');
-  // Ondata 24: "Sacrifice it. When you do, X" (segnalini piano) = "Sacrifice ~. If you do, X".
-  text = text.replace(/^[Ss]acrifice it\. (?:If|When) you do, (\w)/, (_x, c: string) => `Sacrifice ~. If you do, ${c.toLowerCase()}`);
-  { const sd = /^[Ss]acrifice (?:it|~)\. (?:If|When) you do, (\w)(.+?)\.?$/s.exec(text.trim()); if (sd && /\. /.test(sd[2])) { const y = parseEffects(`${sd[1].toUpperCase()}${sd[2]}.`); if (y?.length) return y.some(effectNeedsTarget) ? [{ kind: 'sacrificeSelf' } as Effect, ...y] : [C9('selfDo22', { s: 'sac', inner: y })]; } }
   text = text.replace(/(\.) X can't be 0\.?$/, '$1');
   // Ondata 24: "You may sacrifice another creature [you control]. If you do, … that creature's power".
   if (/^You may sacrifice (?:a|an|another) [a-z]+(?: you control)?\. If you do, /.test(text) && /\bthat (?:creature|artifact|permanent)'s (?:power|toughness|mana value)\b/.test(text)) text = text.replace(/^(You may sacrifice (?:a|an|another) [a-z]+) you control\./, '$1.').replace(/\bthat (creature|artifact|permanent)'s\b/g, "the sacrificed $1's");
@@ -3631,7 +3628,7 @@ function handleLine9(script: CardScript, l0: string, isSpell: boolean): boolean 
       return true;
     }
   } }
-  { const nt = /^When the (second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth) ([a-z]+) counter is put on ~, (.+)$/.exec(l0); if (nt && nt[2] !== 'hour') { const sub = sub16(`When ~ dies, ${nt[3]}${/\.$/.test(nt[3]) ? '' : '.'}`, false); if (sub && sub.triggers.length === 1 && !sub.activated.length && sub.triggers[0].supported) { const ord = ['second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth'].indexOf(nt[1]) + 2; script.triggers.push({ ...sub.triggers[0], event: 'ctrNth24', text: l0, nth24: `${nt[2]}|${ord}` }); return true; } } }
+  { const nt = /^When the (second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth) ([a-z]+) counter is put on ~, (.+)$/.exec(l0); if (nt && nt[2] !== 'hour') { const sd = /^sacrifice it\. (?:If|When) you do, (\w)(.+?)\.?$/.exec(nt[3]); const y = sd ? parseEffects(`${sd[1].toUpperCase()}${sd[2]}.`) : undefined; const sub = sub16(`When ~ dies, ${sd ? 'draw a card.' : `${nt[3]}${/\.$/.test(nt[3]) ? '' : '.'}`}`, false); if (sd && sub?.triggers.length === 1) { if (!y?.length) return false; sub.triggers[0].effects = y.some(effectNeedsTarget) ? [{ kind: 'sacrificeSelf' } as Effect, ...y] : [C9('selfDo22', { s: 'sac', inner: y })]; } if (sub && sub.triggers.length === 1 && !sub.activated.length && sub.triggers[0].supported) { const ord = ['second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth'].indexOf(nt[1]) + 2; script.triggers.push({ ...sub.triggers[0], event: 'ctrNth24', text: l0, nth24: `${nt[2]}|${ord}` }); return true; } } }
   { const de = /^When ~ dies or is put into exile from the battlefield, (.+)$/.exec(l0); if (de) { const sub = sub16(`When ~ dies, ${de[1]}.`, false); if (sub && sub.triggers.length === 1 && !sub.activated.length) { script.triggers.push({ ...sub.triggers[0], text: l0, ex24: true }); return true; } } }
   { const gz = /^(?:All (.+?)|Creatures your opponents control( with power less than ~'s power)?) are goaded$/.exec(l0);
     if (gz) { const sp = gz[1] ? (/^[A-Z][a-z]+s$/.test(gz[1]) ? gz[1].slice(0, -1) : gz[1].replace(/s$/, '')) : 'creature'; if (spec16Ok(sp)) { w9().goadS23 = `${sp}|${gz[1] ? 0 : 1}|${gz[2] ? 1 : 0}`; return true; } } }
