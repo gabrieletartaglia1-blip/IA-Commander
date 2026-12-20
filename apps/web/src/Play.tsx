@@ -1531,12 +1531,19 @@ type Seat = 'tl' | 'tr' | 'bl' | 'br';
 const SEATS: Seat[] = ['tl', 'tr', 'br'];
 
 /** L'illustrazione del comandante, ritagliata, da usare come tappetino del giocatore. */
+/** L'ultima illustrazione nota di ogni comandante: resta sul tappetino anche mentre è in pila o altrove. */
+const ART_SEEN = new WeakMap<GameState, Map<PlayerId, string>>();
+
 function commanderArt(s: GameState, id: PlayerId): string | undefined {
   const p = s.players[id];
-  const o = [...p.commandZone, ...s.battlefield.filter((x) => x.obj.owner === id).map((x) => x.obj), ...p.graveyard, ...p.exile, ...p.hand].find((x) => x.isCommander && x.owner === id);
+  const seen = ART_SEEN.get(s) ?? new Map<PlayerId, string>();
+  ART_SEEN.set(s, seen);
+  const o = [...p.commandZone, ...s.stack.map((x) => x.source), ...s.battlefield.map((x) => x.obj), ...p.graveyard, ...p.exile, ...p.hand, ...p.library].find((x) => x.isCommander && x.owner === id && !x.faceDown);
   const img = o?.image ?? o?.card.image;
-  if (!img) return undefined;
-  return /scryfall/.test(img) ? img.replace(/\/(normal|large|small|png|border_crop)\//, '/art_crop/').replace(/\.png(\?|$)/, '.jpg$1') : img;
+  if (!img) return seen.get(id);
+  const art = /scryfall/.test(img) ? img.replace(/\/(normal|large|small|png|border_crop)\//, '/art_crop/').replace(/\.png(\?|$)/, '.jpg$1') : img;
+  if (!seen.has(id)) seen.set(id, art);
+  return seen.get(id);
 }
 
 function PlayerArea({
