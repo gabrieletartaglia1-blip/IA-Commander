@@ -7,7 +7,7 @@ import type { PermanentFilter } from '../abilities.ts';
 import { filterFrom } from '../abilities.ts';
 import { bag, findPerm, host16, itPerm16, log, nm, st11 } from '../game.ts';
 import type { GameState, Permanent, PlayerId } from '../types.ts';
-import { c9, defineEffect, defineSentence } from './registry.ts';
+import { c9, defineEffect, defineSentence, defineTypedEffect } from './registry.ts';
 
 /** Uno scudo di rigenerazione in più su `x`. */
 export function addRegenShield(state: GameState, x: Permanent, player: PlayerId) {
@@ -23,7 +23,7 @@ defineSentence((s) => {
   }
   if (/^Regenerate (?:enchanted|equipped) creature$/.test(s)) return [c9('regenAtt16')];
   if (/^Regenerate (?:it|that creature)$/.test(s)) return [c9('regenSame16')];
-  if ((m = /^(Target creature|Creatures) can't be regenerated this turn$/.exec(s))) return m[1] === 'Creatures' ? [c9('noRegen19', { s: 'all' })] : [c9('noRegen19', { target: 'creature' })];
+  if ((m = /^(Target creature|Creatures) can't be regenerated this turn$/.exec(s))) return [noRegeneration.make({ all: m[1] === 'Creatures' })];
   return undefined;
 });
 
@@ -58,10 +58,12 @@ defineEffect({
 });
 
 /** "Target creature / Creatures can't be regenerated this turn". */
-defineEffect<{ s?: string }>({
+export const noRegeneration = defineTypedEffect<{ all: boolean }>({
   id: 'noRegen19',
-  resolve: ({ state, e, target }) => {
-    if (e.s === 'all') st11(state).noRegen19 = state.turn;
+  encode: (p) => (p.all ? { s: 'all' } : { target: 'creature' }),
+  decode: (e) => ({ all: e.s === 'all' }),
+  resolve: ({ state, p, target }) => {
+    if (p.all) st11(state).noRegen19 = state.turn;
     else if (target?.kind === 'perm') {
       const x = findPerm(state, target.id);
       if (x) bag(x).noRegen19 = state.turn;

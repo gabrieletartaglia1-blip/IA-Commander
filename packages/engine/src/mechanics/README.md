@@ -8,6 +8,13 @@ che le serve nello stesso posto:
 - **gli effetti** che esegue (`defineEffect`), con i campi che usa scritti nel tipo;
 - **le scelte** del giocatore che tornano all'effetto (`pick`, per le scelte `opt` con `why` = id).
 
+Gli effetti con parametri si scrivono con `defineTypedEffect<P>`: `P` dà un nome e un tipo a
+ogni parametro (`{ count: number; until: 'turn' | 'next' }` invece di `n`/`m`/`s`). Le frasi
+costruiscono l'effetto con `effetto.make({ … })` e `resolve` riceve i parametri già letti in `p`.
+`encode`/`decode` traducono da e verso i campi grezzi del copione: `encode` deve scrivere gli
+stessi campi nello stesso ordine di prima, così l'impronta delle carte non cambia. Gli effetti
+senza parametri (solo `target`, o niente) restano con `defineEffect`.
+
 Per aggiungere una meccanica: crea `nome.ts`, importalo in `index.ts`, aggiungi i test in
 `packages/engine/test/nome.test.ts`.
 
