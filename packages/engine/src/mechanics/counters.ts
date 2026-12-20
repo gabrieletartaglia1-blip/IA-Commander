@@ -38,7 +38,7 @@ import {
 } from '../game.ts';
 import { NUM_RE, num, X_N } from '../text.ts';
 import type { CardObject, GameState, Permanent, PlayerId } from '../types.ts';
-import { c9, data, defineEffect, defineSentence } from './registry.ts';
+import { c9, data, defineEffect, defineSentence, defineTypedEffect } from './registry.ts';
 
 /** Mette `n` segnalini +1/+1 su `perm` (con le sostituzioni). `n` negativo = segnalini -1/-1. */
 export function addPlusCounters(state: GameState, perm: Permanent, n: number) {
@@ -65,6 +65,12 @@ function doublePlus(state: GameState, x: Permanent | undefined) {
   if (x && (x.counters ?? 0) > 0) addPlusCounters(state, x, x.counters ?? 0);
 }
 
+/** Il parametro più comune: quanti segnalini (X_N = X). */
+interface Count {
+  count: number;
+}
+const countOf = (e: { n?: number }): Count => ({ count: e.n ?? 1 });
+
 // ---------------------------------------------------------------------------------------------
 // Frasi
 // ---------------------------------------------------------------------------------------------
@@ -75,7 +81,7 @@ defineSentence((s) => {
   if (/^Put a -1\/-1 counter on up to one target creature and draw a card$/.test(s)) return [c9('minusCounter', { target: 'creature' }), { kind: 'draw', n: 1 }];
   if (/^Double the number of \+1\/\+1 counters on ~$/.test(s)) return [c9('doubleCountersSelf')];
   if (/^Double the number of \+1\/\+1 counters on each creature you control$/.test(s)) return [c9('doubleCountersAll')];
-  if ((m = /^Put a \+1\/\+1 counter on each ([A-Z][a-z]+) creature you control$/.exec(s))) return [c9('counterEachType', { s: m[1] })];
+  if ((m = /^Put a \+1\/\+1 counter on each ([A-Z][a-z]+) creature you control$/.exec(s))) return [counterEachType.make({ subtype: m[1] })];
   return undefined;
 });
 
@@ -93,10 +99,12 @@ defineEffect({
 });
 
 /** "Put a +1/+1 counter on each <Tipo> creature you control". */
-defineEffect<{ s: string }>({
+export const counterEachType = defineTypedEffect<{ subtype: string }>({
   id: 'counterEachType',
-  resolve: ({ state, player, e }) => {
-    const cs = creaturesOf(state, player).filter((c) => hasSubtype(c.obj, e.s));
+  encode: (p) => ({ s: p.subtype }),
+  decode: (e) => ({ subtype: String(e.s) }),
+  resolve: ({ state, player, p }) => {
+    const cs = creaturesOf(state, player).filter((c) => hasSubtype(c.obj, p.subtype));
     for (const c of cs) addPlusCounters(state, c, 1);
     log(state, `${state.players[player].name} mette un segnalino +1/+1 su ${cs.length} creature.`, player);
     return true;
@@ -128,58 +136,68 @@ defineEffect({
 
 /** "Put N -1/-1 counters on target X" (minus16) / "on that creature" (minusSame16). */
 for (const id of ['minus16', 'minusSame16']) {
-  defineEffect<{ n?: number }>({
+  defineTypedEffect<Count>({
     id,
-    resolve: ({ state, player, source, e, target, item }) => {
+    encode: (p) => ({ n: p.count }),
+    decode: countOf,
+    resolve: ({ state, player, source, p, target, item }) => {
       const x = id === 'minus16' ? (target?.kind === 'perm' ? findPerm(state, target.id) : undefined) : itPerm16(state, source, item);
       if (!x) return true;
-      x.counters = (x.counters ?? 0) - (e.n ?? 1);
-      log(state, `${nm(state, x.obj)} riceve ${e.n} segnalini -1/-1.`, player);
+      x.counters = (x.counters ?? 0) - p.count;
+      log(state, `${nm(state, x.obj)} riceve ${p.count} segnalini -1/-1.`, player);
       return true;
     },
   });
 }
 
 /** "Put N +1/+1 counters on target X". */
-defineEffect<{ n?: number }>({
+defineTypedEffect<Count>({
   id: 'plus16',
-  resolve: ({ state, player, e, target }) => {
+  encode: (p) => ({ n: p.count }),
+  decode: countOf,
+  resolve: ({ state, player, p, target }) => {
     const x = target?.kind === 'perm' ? findPerm(state, target.id) : undefined;
     if (x) {
-      addPlusCounters(state, x, e.n ?? 1);
-      log(state, `${nm(state, x.obj)} riceve ${e.n} segnalini +1/+1.`, player);
+      addPlusCounters(state, x, p.count);
+      log(state, `${nm(state, x.obj)} riceve ${p.count} segnalini +1/+1.`, player);
     }
     return true;
   },
 });
 
 /** "Put N +1/+1 (o -1/-1, n negativo) counters on each <descrizione>". */
-defineEffect<{ n?: number; s: string }>({
+defineTypedEffect<Count & { what: string }>({
   id: 'plusEach16',
-  resolve: ({ state, player, source, e }) => {
-    const spec = filterSpec(String(e.s));
-    for (const x of state.battlefield.filter((y) => specMatches(y, spec, player, source))) addPlusCounters(state, x, e.n ?? 1);
-    log(state, `${state.players[player].name} mette ${e.n} segnalini +1/+1 su ogni ${e.s}.`, player);
+  encode: (p) => ({ n: p.count, s: p.what }),
+  decode: (e) => ({ ...countOf(e), what: String(e.s) }),
+  resolve: ({ state, player, source, p }) => {
+    const spec = filterSpec(p.what);
+    for (const x of state.battlefield.filter((y) => specMatches(y, spec, player, source))) addPlusCounters(state, x, p.count);
+    log(state, `${state.players[player].name} mette ${p.count} segnalini +1/+1 su ogni ${p.what}.`, player);
     return true;
   },
 });
 
 /** "Put N +1/+1 counters on that creature / it". */
-defineEffect<{ n?: number }>({
+defineTypedEffect<Count>({
   id: 'plusSame16',
-  resolve: ({ state, source, e, item }) => {
+  encode: (p) => ({ n: p.count }),
+  decode: countOf,
+  resolve: ({ state, source, p, item }) => {
     const x = itPerm16(state, source, item);
-    if (x) addPlusCounters(state, x, e.n ?? 1);
+    if (x) addPlusCounters(state, x, p.count);
     return true;
   },
 });
 
 /** "Put N +1/+1 counters on enchanted/equipped creature". */
-defineEffect<{ n?: number }>({
+defineTypedEffect<Count>({
   id: 'plusAtt16',
-  resolve: ({ state, source, e }) => {
+  encode: (p) => ({ n: p.count }),
+  decode: countOf,
+  resolve: ({ state, source, p }) => {
     const x = host16(state, source);
-    if (x) addPlusCounters(state, x, e.n ?? 1);
+    if (x) addPlusCounters(state, x, p.count);
     return true;
   },
 });
@@ -202,12 +220,14 @@ defineEffect({
   },
 });
 
-/** "Double the number of +1/+1 counters on target X / ~ / that creature" (m: 1 = ~, 2 = il primo bersaglio). */
-defineEffect<{ m?: number }>({
+/** "Double the number of +1/+1 counters on target X / ~ / that creature (il primo bersaglio)". */
+defineTypedEffect<{ on: 'target' | 'self' | 'firstTarget' }>({
   id: 'dblCtr22',
-  resolve: ({ state, source, e, target, item }) => {
+  encode: (p) => (p.on === 'self' ? { m: 1 } : p.on === 'firstTarget' ? { m: 2 } : {}),
+  decode: (e) => ({ on: e.m === 1 ? 'self' : e.m === 2 ? 'firstTarget' : 'target' }),
+  resolve: ({ state, source, p, target, item }) => {
     const t0 = item?.targets?.[0];
-    const x = target?.kind === 'perm' ? findPerm(state, target.id) : e.m === 1 ? findPerm(state, source.id) : e.m === 2 && t0?.kind === 'perm' ? findPerm(state, t0.id) : undefined;
+    const x = target?.kind === 'perm' ? findPerm(state, target.id) : p.on === 'self' ? findPerm(state, source.id) : p.on === 'firstTarget' && t0?.kind === 'perm' ? findPerm(state, t0.id) : undefined;
     doublePlus(state, x);
     return true;
   },
@@ -226,14 +246,14 @@ defineSentence((s) => {
     const f = filterFrom(m[1]);
     if (f) return [c9('moveCtr18', { target: f })];
   }
-  if (/^Put a (?:\+1\/\+1|-1\/-1) counter on each creature target (?:player|opponent) controls$/.test(s)) return [c9('ctrEachT21', { target: /opponent controls$/.test(s) ? 'opponent' : 'player', ...(/^Put a -/.test(s) && { m: 1 }) })];
-  if (/^Remove all -1\/-1 counters from (?:it|~|that creature)$/.test(s)) return [c9('rmMinus21', { m: /~/.test(s) ? 1 : 2 })];
+  if (/^Put a (?:\+1\/\+1|-1\/-1) counter on each creature target (?:player|opponent) controls$/.test(s)) return [countersOnEachOfPlayer.make({ whose: /opponent controls$/.test(s) ? 'opponent' : 'player', minus: /^Put a -/.test(s) })];
+  if (/^Remove all -1\/-1 counters from (?:it|~|that creature)$/.test(s)) return [removeMinusCounters.make({ from: /~/.test(s) ? 'self' : 'subject' })];
   if (/^Move a \+1\/\+1 counter from ~ onto (?:another )?target creature$/.test(s)) return [c9('moveCtr21', { target: /another/.test(s) ? ('another creature' as PermanentFilter) : 'creature' })];
   if ((m = /^Distribute (two|three|four|five|six|X) (\+1\/\+1|-1\/-1) counters among (one or two|up to two|one, two, or three|up to three|one, two, three, or four|any number of) target (creatures?(?: you control| your opponents control)?)$/.exec(s))) {
-    return [c9('distCtr21', { n: m[1] === 'X' ? X_N : num(m[1]), m: /two$/.test(m[3]) ? 2 : /three$/.test(m[3]) ? 3 : m[3] === 'any number of' ? 99 : 4, s: JSON.stringify({ k: m[2], you: /you control/.test(m[4]), opp: /opponents/.test(m[4]) }) })];
+    return [distributeCounters.make({ count: m[1] === 'X' ? X_N : num(m[1]), maxCreatures: /two$/.test(m[3]) ? 2 : /three$/.test(m[3]) ? 3 : m[3] === 'any number of' ? 99 : 4, kind: m[2], onlyYours: /you control/.test(m[4]), onlyOpponents: /opponents/.test(m[4]) })];
   }
   if ((m = new RegExp(`^Put ${NUM_RE} (\\+1/\\+1|-1/-1|[a-z]+) counters? on (a|an|another|one|up to one other) (.+?) you control$`).exec(s)) && spec16Ok(m[4])) {
-    return [c9('ctrChoose23', { n: num(m[1]), m: /another|other/.test(m[3]) ? 1 : 0, s: JSON.stringify({ k: m[2], spec: m[4] }) })];
+    return [countersOnChosen.make({ count: num(m[1]), notSelf: /another|other/.test(m[3]), kind: m[2], what: m[4] })];
   }
   if ((m = /^Remove a counter from (~|target (?:creature|permanent|artifact|planeswalker))$/.exec(s))) return [c9('rmAny22', m[1] === '~' ? {} : { target: m[1].slice(7) as PermanentFilter })];
   return undefined;
@@ -353,11 +373,13 @@ defineEffect({
   },
 });
 
-/** Un segnalino +1/+1 (o -1/-1 con m: 1) su ogni creatura del giocatore bersaglio. */
-defineEffect<{ m?: number }>({
+/** Un segnalino +1/+1 (o -1/-1) su ogni creatura del giocatore bersaglio. */
+export const countersOnEachOfPlayer = defineTypedEffect<{ whose: 'player' | 'opponent'; minus: boolean }>({
   id: 'ctrEachT21',
-  resolve: ({ state, e, target }) => {
-    if (target?.kind === 'player') for (const x of state.battlefield) if (x.controller === target.id && isCreature(x.obj)) addPlusCounters(state, x, e.m === 1 ? -1 : 1);
+  encode: (p) => ({ target: p.whose, ...(p.minus && { m: 1 }) }),
+  decode: (e) => ({ whose: e.target === 'opponent' ? 'opponent' : 'player', minus: e.m === 1 }),
+  resolve: ({ state, p, target }) => {
+    if (target?.kind === 'player') for (const x of state.battlefield) if (x.controller === target.id && isCreature(x.obj)) addPlusCounters(state, x, p.minus ? -1 : 1);
     return true;
   },
 });
@@ -371,11 +393,13 @@ defineEffect({
   },
 });
 
-/** Toglie tutti i segnalini -1/-1 da ~ (m: 1) o dal soggetto. */
-defineEffect<{ m?: number }>({
+/** Toglie tutti i segnalini -1/-1 da ~ o dal soggetto ("it", "that creature"). */
+export const removeMinusCounters = defineTypedEffect<{ from: 'self' | 'subject' }>({
   id: 'rmMinus21',
-  resolve: ({ state, player, source, e, item }) => {
-    const x = e.m === 1 ? findPerm(state, source.id) : subj17(state, source, item, true);
+  encode: (p) => ({ m: p.from === 'self' ? 1 : 2 }),
+  decode: (e) => ({ from: e.m === 1 ? 'self' : 'subject' }),
+  resolve: ({ state, player, source, p, item }) => {
+    const x = p.from === 'self' ? findPerm(state, source.id) : subj17(state, source, item, true);
     if (x && (x.counters ?? 0) < 0) {
       x.counters = 0;
       log(state, `${nm(state, x.obj)} perde tutti i segnalini -1/-1.`, player);
@@ -412,11 +436,16 @@ function distributeAsk(state: GameState, player: PlayerId, src: CardObject) {
 }
 
 /** "Distribute N +1/+1 (-1/-1) counters among …": un segnalino alla volta. */
-defineEffect<{ n?: number; m?: number; s: string }>({
+export const distributeCounters = defineTypedEffect<{ count: number; maxCreatures: number; kind: string; onlyYours: boolean; onlyOpponents: boolean }>({
   id: 'distCtr21',
-  resolve: ({ state, player, source, e }) => {
+  encode: (p) => ({ n: p.count, m: p.maxCreatures, s: JSON.stringify({ k: p.kind, you: p.onlyYours, opp: p.onlyOpponents }) }),
+  decode: (e) => {
     const d = data<{ k: string; you: boolean; opp: boolean }>(e);
-    bag(source).dc21 = { left: e.n === X_N ? source.xPaid ?? 0 : e.n ?? 1, max: e.m ?? 3, hit: [] as number[], ...d };
+    return { count: e.n ?? 1, maxCreatures: e.m ?? 3, kind: d.k, onlyYours: d.you, onlyOpponents: d.opp };
+  },
+  resolve: ({ state, player, source, p }) => {
+    const dc: Distribute = { left: p.count === X_N ? source.xPaid ?? 0 : p.count, max: p.maxCreatures, hit: [], k: p.kind, you: p.onlyYours, opp: p.onlyOpponents };
+    bag(source).dc21 = dc;
     distributeAsk(state, player, source);
     return true;
   },
@@ -449,15 +478,19 @@ function putChosen(state: GameState, player: PlayerId, source: CardObject, x: Pe
 }
 
 /** "Put N <tipo> counters on a <cosa> you control" (scelta alla risoluzione, senza bersaglio). */
-defineEffect<{ n?: number; m?: number; s: string }>({
+export const countersOnChosen = defineTypedEffect<{ count: number; notSelf: boolean; kind: string; what: string }>({
   id: 'ctrChoose23',
-  resolve: ({ state, player, source, e }) => {
+  encode: (p) => ({ n: p.count, m: p.notSelf ? 1 : 0, s: JSON.stringify({ k: p.kind, spec: p.what }) }),
+  decode: (e) => {
     const d = data<{ k: string; spec: string }>(e);
-    const cands = state.battlefield.filter((x) => x.controller === player && permSpec18(x, d.spec) && !(e.m === 1 && x.obj.id === source.id));
+    return { count: e.n ?? 1, notSelf: e.m === 1, kind: d.k, what: d.spec };
+  },
+  resolve: ({ state, player, source, p }) => {
+    const cands = state.battlefield.filter((x) => x.controller === player && permSpec18(x, p.what) && !(p.notSelf && x.obj.id === source.id));
     if (!cands.length) return true;
-    (bag(source) as Record<string, unknown>).ctr23 = { k: d.k, n: e.n ?? 1 };
+    (bag(source) as Record<string, unknown>).ctr23 = { k: p.kind, n: p.count };
     if (cands.length === 1) putChosen(state, player, source, cands[0]);
-    else pickPerms11(state, player, source, 'ctrChoose23', d.k === '-1/-1' ? worstFirst(cands).reverse() : [...cands].sort((a, b) => permValue0(b) - permValue0(a)), `su quale permanente metti ${e.n ?? 1} segnalino/i ${d.k}?`, 1, 1);
+    else pickPerms11(state, player, source, 'ctrChoose23', p.kind === '-1/-1' ? worstFirst(cands).reverse() : [...cands].sort((a, b) => permValue0(b) - permValue0(a)), `su quale permanente metti ${p.count} segnalino/i ${p.kind}?`, 1, 1);
     return true;
   },
   pick: ({ state, player, picks, ids, src }) => {

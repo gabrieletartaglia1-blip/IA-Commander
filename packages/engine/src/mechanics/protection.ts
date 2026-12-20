@@ -11,7 +11,7 @@ import type { PermanentFilter } from '../abilities.ts';
 import { filterSpec, single16 } from '../abilities.ts';
 import { addTemp, askOpt10, bag, colorsOf, creaturesOf, findPerm, host16, log, nm, specMatches, st11 } from '../game.ts';
 import type { GameState, Permanent, PlayerId } from '../types.ts';
-import { c9, defineEffect, defineSentence } from './registry.ts';
+import { c9, defineEffect, defineSentence, defineTypedEffect } from './registry.ts';
 
 const WUBRG: Color[] = ['W', 'U', 'B', 'R', 'G'];
 const NAMES = ['Bianco', 'Blu', 'Nero', 'Rosso', 'Verde'];
@@ -32,13 +32,13 @@ defineSentence((s) => {
   let m: RegExpExecArray | null;
   if (/^Creatures you control gain lifelink, indestructible, and protection from each color until end of turn$/.test(s)) return [c9('akromaProt')];
   if ((m = /^(~|Target creature(?: you control)?|Enchanted creature|Equipped creature) gains protection from the color of your choice until end of turn$/.exec(s))) {
-    return [c9('protChoice17', { s: m[1] === '~' ? 'self' : /^Target/.test(m[1]) ? 'target' : 'att', ...(/^Target/.test(m[1]) && { target: (m[1].includes('you control') ? 'creature you control' : 'creature') as PermanentFilter }) })];
+    return [protectionOfChoice.make({ on: m[1] === '~' ? 'self' : /^Target/.test(m[1]) ? 'target' : 'host', ...(/^Target/.test(m[1]) && { what: (m[1].includes('you control') ? 'creature you control' : 'creature') as PermanentFilter }) })];
   }
   // La forma con un colore scritto o "of your choice" su altri bersagli (protC22) resta in abilities.ts:
   // per "Target Merfolk you control …" una regola generica arriva prima a protChoice17.
   if ((m = /^Choose a color\. (.+?) gains? protection from the chosen color until end of turn$/.exec(s))) {
     const sp = single16(m[1].replace(/^All /, '').replace(/^./, (c) => c.toLowerCase()));
-    if (sp) return [c9('protAll21', { s: sp })];
+    if (sp) return [protectGroup.make({ what: sp })];
   }
   return undefined;
 });
@@ -57,10 +57,12 @@ defineEffect({
 });
 
 /** "~ / Target creature / Enchanted creature gains protection from the color of your choice". */
-defineEffect<{ s: string }>({
+export const protectionOfChoice = defineTypedEffect<{ on: 'self' | 'target' | 'host'; what?: PermanentFilter }>({
   id: 'protChoice17',
-  resolve: ({ state, player, source, e, target }) => {
-    const x = e.s === 'self' ? findPerm(state, source.id) : e.s === 'att' ? host16(state, source) : target?.kind === 'perm' ? findPerm(state, target.id) : undefined;
+  encode: (p) => ({ s: p.on === 'host' ? 'att' : p.on, ...(p.what && { target: p.what }) }),
+  decode: (e) => ({ on: e.s === 'self' ? 'self' : e.s === 'att' ? 'host' : 'target', what: e.target as PermanentFilter | undefined }),
+  resolve: ({ state, player, source, p, target }) => {
+    const x = p.on === 'self' ? findPerm(state, source.id) : p.on === 'host' ? host16(state, source) : target?.kind === 'perm' ? findPerm(state, target.id) : undefined;
     if (!x) return true;
     askOpt10(state, player, source, { why: 'protChoice17', options: NAMES, min: 1, max: 1, ai: [threatColor(state, x.controller)], ids: [x.obj.id] }, `protezione da quale colore per ${nm(state, x.obj)}?`);
     return true;
@@ -77,10 +79,12 @@ defineEffect<{ s: string }>({
 });
 
 /** "Choose a color. <gruppo> gain protection from the chosen color until end of turn". */
-defineEffect<{ s: string }>({
+export const protectGroup = defineTypedEffect<{ what: string }>({
   id: 'protAll21',
-  resolve: ({ state, player, source, e }) => {
-    const sp = filterSpec(String(e.s));
+  encode: (p) => ({ s: p.what }),
+  decode: (e) => ({ what: String(e.s) }),
+  resolve: ({ state, player, source, p }) => {
+    const sp = filterSpec(p.what);
     const xs = state.battlefield.filter((x) => specMatches(x, sp, player, source));
     if (!xs.length) return true;
     askOpt10(state, player, source, { why: 'protAll21', options: NAMES, min: 1, max: 1, ai: [threatColor(state, player)], ids: xs.map((x) => x.obj.id) }, 'protezione da quale colore?');
@@ -98,12 +102,15 @@ defineEffect<{ s: string }>({
 });
 
 /** Protezione scritta (s: colore/A/C/WUBRG) o a scelta (s: "ch-", "chC", "chA"); m: 0 ~, 1 bersaglio, 2 ospite; n: 1 sceglie il controllore. */
-defineEffect<{ s?: string; m?: number; n?: number }>({
+defineTypedEffect<{ on: 'self' | 'target' | 'host'; from: string; controllerChooses: boolean }>({
   id: 'protC22',
-  resolve: ({ state, player, source, e, target }) => {
-    const x = e.m === 0 ? findPerm(state, source.id) : e.m === 2 ? host16(state, source) : target?.kind === 'perm' ? findPerm(state, target.id) : undefined;
+  // La frase resta in abilities.ts: qui solo la lettura dei campi (s: colore, "A", "C", "WUBRG" o "ch…" = a scelta).
+  encode: (p) => ({ m: p.on === 'self' ? 0 : p.on === 'target' ? 1 : 2, s: p.from, ...(p.controllerChooses && { n: 1 }) }),
+  decode: (e) => ({ on: e.m === 0 ? 'self' : e.m === 2 ? 'host' : 'target', from: String(e.s ?? ''), controllerChooses: e.n === 1 }),
+  resolve: ({ state, player, source, p, target }) => {
+    const x = p.on === 'self' ? findPerm(state, source.id) : p.on === 'host' ? host16(state, source) : target?.kind === 'perm' ? findPerm(state, target.id) : undefined;
     if (!x) return true;
-    const sp = String(e.s ?? '');
+    const sp = p.from;
     if (!sp.startsWith('ch')) {
       protectUntilEot(x, sp);
       log(state, `${nm(state, x.obj)} ha protezione fino a fine turno.`, player);
@@ -111,7 +118,7 @@ defineEffect<{ s?: string; m?: number; n?: number }>({
     }
     const extra = sp.slice(2);
     const opts = [...NAMES, ...(extra === 'C' ? ['Incolore'] : extra === 'A' ? ['Artefatti'] : [])];
-    const who = e.n === 1 ? x.controller : player;
+    const who = p.controllerChooses ? x.controller : player;
     askOpt10(state, who, source, { why: 'protC22', options: opts, min: 1, max: 1, ai: [threatColor(state, x.controller)], ids: [x.obj.id] }, `protezione da cosa per ${nm(state, x.obj)}?`);
     return true;
   },

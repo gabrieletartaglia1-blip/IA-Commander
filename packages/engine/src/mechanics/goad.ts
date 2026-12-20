@@ -8,7 +8,7 @@ import { bag, findPerm, isCreature, log, nm, subj17 } from '../game.ts';
 import type { PermanentFilter } from '../abilities.ts';
 import { filterFrom } from '../abilities.ts';
 import type { GameState, Permanent, PlayerId } from '../types.ts';
-import { c9, defineEffect, defineSentence } from './registry.ts';
+import { c9, defineEffect, defineSentence, defineTypedEffect } from './registry.ts';
 
 /**
  * Provoca `x` da parte di `by` (-1 = nessun giocatore). `whileSrc`: resta provocata finché quel
@@ -25,15 +25,17 @@ defineSentence((s) => {
     const f = filterFrom(m[1]);
     if (f) return [c9('goad17', { target: f as PermanentFilter })];
   }
-  if (/^As long as ~ remains on the battlefield, (?:that creature|it) is (?:also )?goaded$/.test(s)) return [c9('goadS22', { m: 0, n: 1 })];
+  if (/^As long as ~ remains on the battlefield, (?:that creature|it) is (?:also )?goaded$/.test(s)) return [goadSubject.make({ it: false, whileSourceStays: true })];
   return undefined;
 });
 
 /** Provoca tutte le creature che non controlli (m: 1 = e non possono bloccare). */
-defineEffect<{ m?: number }>({
+defineTypedEffect<{ andCantBlock: boolean }>({
   id: 'goadAll11',
-  resolve: ({ state, player, e }) => {
-    for (const x of state.battlefield.filter((c) => c.controller !== player && isCreature(c.obj))) goad(state, x, player, { noBlock: e.m === 1 });
+  encode: (p) => (p.andCantBlock ? { m: 1 } : {}),
+  decode: (e) => ({ andCantBlock: e.m === 1 }),
+  resolve: ({ state, player, p }) => {
+    for (const x of state.battlefield.filter((c) => c.controller !== player && isCreature(c.obj))) goad(state, x, player, { noBlock: p.andCantBlock });
     log(state, `${state.players[player].name} provoca tutte le creature che non controlla.`, player);
     return true;
   },
@@ -52,13 +54,15 @@ defineEffect({
   },
 });
 
-/** "Goad that creature / it" (n: 1 = finché ~ resta sul campo). */
-defineEffect<{ m?: number; n?: number }>({
+/** "Goad that creature / it" (it: "it" invece di "that creature"; whileSourceStays: finché ~ resta sul campo). */
+export const goadSubject = defineTypedEffect<{ it: boolean; whileSourceStays?: boolean }>({
   id: 'goadS22',
-  resolve: ({ state, player, source, e, item }) => {
-    const x = subj17(state, source, item, e.m === 1);
+  encode: (p) => ({ m: p.it ? 1 : 0, ...(p.whileSourceStays && { n: 1 }) }),
+  decode: (e) => ({ it: e.m === 1, whileSourceStays: e.n === 1 }),
+  resolve: ({ state, player, source, p, item }) => {
+    const x = subj17(state, source, item, p.it);
     if (x && x.controller !== player) {
-      goad(state, x, player, e.n === 1 ? { whileSrc: source.id } : {});
+      goad(state, x, player, p.whileSourceStays ? { whileSrc: source.id } : {});
       log(state, `${nm(state, x.obj)} è provocata.`, player);
     }
     return true;

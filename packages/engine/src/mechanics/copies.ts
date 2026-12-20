@@ -26,7 +26,7 @@ import {
 } from '../game.ts';
 import type { CardObject, GameState, PlayerId, StackItem } from '../types.ts';
 import { loseLife } from './life.ts';
-import { c9, data, defineEffect, defineSentence } from './registry.ts';
+import { c9, data, defineEffect, defineSentence, defineTypedEffect } from './registry.ts';
 
 const isInstantOrSorcery = (o: CardObject) => isType(o, 'Instant') || isType(o, 'Sorcery');
 const stackTarget = (state: GameState, target: TargetRef | undefined) => (target?.kind === 'stack' ? state.stack.find((x) => x.id === target.id) : undefined);
@@ -59,53 +59,69 @@ function copyAbility(state: GameState, player: PlayerId, source: CardObject, id:
   newTargets13(state, player, source, cp);
 }
 
-/** "Copy target [tipo] spell [you control] [with mana value N or less]": la magia va bene? */
+/** I parametri di "Copy target [tipo] spell [you control] [with mana value N or less] [twice]". */
+interface CopyTarget {
+  /** "instant or sorcery", "red instant"…; vuoto = qualsiasi istantaneo o stregoneria. */
+  spells: string;
+  yoursOnly: boolean;
+  times: number;
+  maxManaValue?: number;
+}
+const readCopyTarget = (s: string): CopyTarget => {
+  const f = JSON.parse(s) as { sp: string; you: boolean; n?: number; mv?: number };
+  return { spells: f.sp, yoursOnly: f.you, times: Number(f.n ?? 1), maxManaValue: f.mv };
+};
+
+/** La magia `it` si può bersagliare con "Copy target … spell" (parametri come nel copione, campo s)? */
 export function copyTargetOk(it: StackItem, player: PlayerId, s: string): boolean {
-  const f = JSON.parse(s) as { sp: string; you: boolean; mv?: number };
-  if (f.you && it.controller !== player) return false;
-  if (f.mv !== undefined && cmcOf(it.source) > f.mv) return false;
+  return copyTargetMatches(it, player, readCopyTarget(s));
+}
+function copyTargetMatches(it: StackItem, player: PlayerId, p: CopyTarget): boolean {
+  if (p.yoursOnly && it.controller !== player) return false;
+  if (p.maxManaValue !== undefined && cmcOf(it.source) > p.maxManaValue) return false;
   if (!isInstantOrSorcery(it.source)) return false;
-  return !f.sp || f.sp.split(' or ').some((a) => castSpec16(it.source, a));
+  return !p.spells || p.spells.split(' or ').some((a) => castSpec16(it.source, a));
 }
 
 /** Le abilità in pila che `player` può copiare (k: activated/triggered; src: tipo della fonte). */
-function copyableAbilities(state: GameState, player: PlayerId, source: CardObject, s: string): StackItem[] {
-  const f = JSON.parse(s) as { k: string; src: string };
+function copyableAbilities(state: GameState, player: PlayerId, source: CardObject, f: { kinds: string; sourceType: string }): StackItem[] {
   return state.stack.filter((it) => it.controller === player && !it.choice && it.source !== source
-    && (it.kind === 'trigger' ? f.k !== 'activated' : it.kind === 'ability' ? f.k !== 'triggered' : false)
-    && (!f.src || (f.src === 'colorless' ? colorsOf(it.source).length === 0 : isType(it.source, f.src === 'creature' ? 'Creature' : 'Artifact'))));
+    && (it.kind === 'trigger' ? f.kinds !== 'activated' : it.kind === 'ability' ? f.kinds !== 'triggered' : false)
+    && (!f.sourceType || (f.sourceType === 'colorless' ? colorsOf(it.source).length === 0 : isType(it.source, f.sourceType === 'creature' ? 'Creature' : 'Artifact'))));
 }
 
 defineSentence((s) => {
   let m: RegExpExecArray | null;
-  if (/^Copy target instant or sorcery spell\. You may choose new targets for the copy$/.test(s)) return [c9('copySpell', { target: 'spell' })];
-  if (/^Copy target instant or sorcery spell, then return it to its owner's hand\. You may choose new targets for the copy$/.test(s)) return [c9('copySpell', { target: 'spell', n: 1 })];
-  if (/^Copy target instant spell, sorcery spell, activated ability, or triggered ability\. You may choose new targets for the copy$/.test(s)) return [c9('copySpell', { target: 'spell' })];
-  if (/^(?:You may choose new targets for target spell or ability|Change the target of target spell or ability with a single target)$/.test(s)) return [c9('retarget', { target: 'spell' })];
-  if (/^Change the target of target spell with a single target$/.test(s)) return [c9('retarget', { target: 'spell', n: 2 })];
-  if (/^Change the target of target spell with a single target\. You lose life equal to that spell's mana value$/.test(s)) return [c9('retarget', { target: 'spell', n: 1 })];
+  if (/^Copy target instant or sorcery spell\. You may choose new targets for the copy$/.test(s)) return [copyTargetSpell.make({ returnToHand: false })];
+  if (/^Copy target instant or sorcery spell, then return it to its owner's hand\. You may choose new targets for the copy$/.test(s)) return [copyTargetSpell.make({ returnToHand: true })];
+  if (/^Copy target instant spell, sorcery spell, activated ability, or triggered ability\. You may choose new targets for the copy$/.test(s)) return [copyTargetSpell.make({ returnToHand: false })];
+  if (/^(?:You may choose new targets for target spell or ability|Change the target of target spell or ability with a single target)$/.test(s)) return [changeTarget.make({ spellsOnly: false, loseLife: false })];
+  if (/^Change the target of target spell with a single target$/.test(s)) return [changeTarget.make({ spellsOnly: true, loseLife: false })];
+  if (/^Change the target of target spell with a single target\. You lose life equal to that spell's mana value$/.test(s)) return [changeTarget.make({ spellsOnly: true, loseLife: true })];
   if ((m = /^[Cc]opy (?:that spell|it|the spell|that spell or ability)( twice| an additional time| three times)?(?:\. You may choose new targets for the cop(?:y|ies))?$/.exec(s))) {
     const k = m[1] === ' twice' ? 2 : m[1] === ' three times' ? 3 : 1;
     return Array.from({ length: k }, () => c9('copySpellCast11'));
   }
   if ((m = /^Copy target ([a-z ,]*?)spell(?: you control)?(?: with mana value (\d+) or less)?( twice)?(?:\. You may choose new targets for the cop(?:y|ies))?$/.exec(s))) {
     const sp = m[1].trim().replace(/,? or /g, ' or ').replace(/, /g, ' or ');
-    if (!sp || spec16Ok(sp)) return [c9('copy20', { target: 'spell', s: JSON.stringify({ sp, you: / you control/.test(s), n: m[3] ? 2 : 1, ...(m[2] && { mv: Number(m[2]) }) }) })];
+    if (!sp || spec16Ok(sp)) return [copyTargetSpells.make({ spells: sp, yoursOnly: / you control/.test(s), times: m[3] ? 2 : 1, ...(m[2] && { maxManaValue: Number(m[2]) }) })];
   }
   if ((m = /^Copy target (activated or triggered|triggered|activated) ability you control(?: from an? (colorless|creature|artifact) source)?(?:\. You may choose new targets for the copy)?$/.exec(s))) {
-    return [c9('copyAb21', { s: JSON.stringify({ k: m[1], src: m[2] ?? '' }) })];
+    return [copyTargetAbility.make({ kinds: m[1], sourceType: m[2] ?? '' })];
   }
   return undefined;
 });
 
-/** "Copy target instant or sorcery spell" (n: 1 = poi la magia torna in mano al proprietario). */
-defineEffect<{ n?: number }>({
+/** "Copy target instant or sorcery spell" (returnToHand: poi la magia torna in mano al proprietario). */
+export const copyTargetSpell = defineTypedEffect<{ returnToHand: boolean }>({
   id: 'copySpell',
-  resolve: ({ state, player, source, e, target }) => {
+  encode: (p) => ({ target: 'spell', ...(p.returnToHand && { n: 1 }) }),
+  decode: (e) => ({ returnToHand: e.n === 1 }),
+  resolve: ({ state, player, source, p, target }) => {
     const it = stackTarget(state, target);
     if (!it || it.kind !== 'spell' || !isInstantOrSorcery(it.source)) return true;
     copySpell(state, player, source, it);
-    if (e.n === 1) {
+    if (p.returnToHand) {
       state.stack.splice(state.stack.indexOf(it), 1);
       if (!it.copy) state.players[it.source.owner].hand.push(it.source);
       log(state, `${it.source.card.name} torna in mano al suo proprietario.`, player);
@@ -115,13 +131,14 @@ defineEffect<{ n?: number }>({
 });
 
 /** "Copy target [tipo] spell …" (anche due volte). */
-defineEffect<{ s: string }>({
+export const copyTargetSpells = defineTypedEffect<CopyTarget>({
   id: 'copy20',
-  resolve: ({ state, player, source, e, target }) => {
+  encode: (p) => ({ target: 'spell', s: JSON.stringify({ sp: p.spells, you: p.yoursOnly, n: p.times, ...(p.maxManaValue !== undefined && { mv: p.maxManaValue }) }) }),
+  decode: (e) => readCopyTarget(String(e.s)),
+  resolve: ({ state, player, source, p, target }) => {
     const it = stackTarget(state, target);
-    if (!it || it.kind !== 'spell' || !copyTargetOk(it, player, String(e.s))) return true;
-    const n = Number(data<{ n?: number }>(e).n ?? 1);
-    for (let i = 0; i < n; i++) copySpell(state, player, source, it);
+    if (!it || it.kind !== 'spell' || !copyTargetMatches(it, player, p)) return true;
+    for (let i = 0; i < p.times; i++) copySpell(state, player, source, it);
     return true;
   },
 });
@@ -137,20 +154,28 @@ defineEffect({
 });
 
 /** "When you next cast a … spell this turn, copy that spell" (il lancio lo legge game.ts da st11.nc21). */
-defineEffect<{ s: string; n?: number }>({
+defineTypedEffect<{ spells: string; times: number }>({
   id: 'nextCopy21',
-  resolve: ({ state, player, source, e }) => {
+  // La frase resta in abilities.ts.
+  encode: (p) => ({ s: p.spells, n: p.times }),
+  decode: (e) => ({ spells: String(e.s), times: e.n ?? 1 }),
+  resolve: ({ state, player, source, p }) => {
     const s11 = (state.x11 ??= {}) as Record<string, unknown>;
-    ((s11.nc21 ??= []) as unknown[]).push({ p: player, turn: state.turn, spec: String(e.s), src: source, n: e.n ?? 1 });
+    ((s11.nc21 ??= []) as unknown[]).push({ p: player, turn: state.turn, spec: p.spells, src: source, n: p.times });
     return true;
   },
 });
 
 /** "Copy target activated/triggered ability you control". */
-defineEffect<{ s: string }>({
+export const copyTargetAbility = defineTypedEffect<{ kinds: string; sourceType: string }>({
   id: 'copyAb21',
-  resolve: ({ state, player, source, e }) => {
-    const its = copyableAbilities(state, player, source, String(e.s));
+  encode: (p) => ({ s: JSON.stringify({ k: p.kinds, src: p.sourceType }) }),
+  decode: (e) => {
+    const f = data<{ k: string; src: string }>(e);
+    return { kinds: f.k, sourceType: f.src };
+  },
+  resolve: ({ state, player, source, p }) => {
+    const its = copyableAbilities(state, player, source, p);
     if (!its.length) return true;
     if (state.players[player].isHuman) {
       askOpt10(state, player, source, { why: 'copyAb21', options: its.map((it) => `${it.source.card.name}: ${it.text.slice(0, 60)}`), min: 1, max: 1, ai: [its.length - 1], ids: its.map((it) => it.id) }, 'quale abilità copi?');
@@ -186,14 +211,19 @@ defineEffect({
 });
 
 /** Esilia una carta dal cimitero; poi si può lanciarne una copia gratis. */
-defineEffect<{ s: string }>({
+defineTypedEffect<{ what: string; upToOne: boolean; whose: 'you' | 'opp' | 'any' }>({
   id: 'exCopy23',
-  resolve: ({ state, player, source, e }) => {
-    const d = data<{ spec: string; upTo: boolean; w: string }>(e);
-    const graves = d.w === 'you' ? [state.players[player]] : d.w === 'opp' ? opponents(state, player) : alivePlayers(state);
-    const cs = graves.flatMap((q) => q.graveyard).filter((o) => o !== source && castSpec16(o, d.spec));
+  // La frase resta in abilities.ts.
+  encode: (p) => ({ s: JSON.stringify({ spec: p.what, upTo: p.upToOne, w: p.whose }) }),
+  decode: (e) => {
+    const d = data<{ spec: string; upTo: boolean; w: 'you' | 'opp' | 'any' }>(e);
+    return { what: d.spec, upToOne: d.upTo, whose: d.w };
+  },
+  resolve: ({ state, player, source, p }) => {
+    const graves = p.whose === 'you' ? [state.players[player]] : p.whose === 'opp' ? opponents(state, player) : alivePlayers(state);
+    const cs = graves.flatMap((q) => q.graveyard).filter((o) => o !== source && castSpec16(o, p.what));
     if (!cs.length) return true;
-    pickCards11(state, player, source, 'exCopy23', bestFirst(cs), 'quale carta esili dal cimitero (potrai lanciarne una copia gratis)?', d.upTo ? 0 : 1, 1);
+    pickCards11(state, player, source, 'exCopy23', bestFirst(cs), 'quale carta esili dal cimitero (potrai lanciarne una copia gratis)?', p.upToOne ? 0 : 1, 1);
     return true;
   },
   pick: ({ state, player, choice, picks, ids, src }) => {
@@ -217,13 +247,15 @@ defineEffect<{ s: string }>({
 /** Le scelte in sospeso di "retarget": la magia e i nuovi bersagli possibili. */
 const RETARGET = new Map<number, { item: number; opts: TargetRef[] }>();
 
-/** "Change the target of target spell with a single target" (n: 1 = e perdi punti vita pari al suo valore di mana). */
-defineEffect<{ n?: number }>({
+/** "Change the target of target spell (or ability) with a single target" (loseLife: e perdi punti vita pari al suo valore di mana). */
+export const changeTarget = defineTypedEffect<{ spellsOnly: boolean; loseLife: boolean }>({
   id: 'retarget',
-  resolve: ({ state, player, source, e, target }) => {
+  encode: (p) => ({ target: 'spell', ...(p.loseLife ? { n: 1 } : p.spellsOnly ? { n: 2 } : {}) }),
+  decode: (e) => ({ spellsOnly: e.n === 1 || e.n === 2, loseLife: e.n === 1 }),
+  resolve: ({ state, player, source, p, target }) => {
     const it = stackTarget(state, target);
     if (!it) return true;
-    if (e.n === 1) {
+    if (p.loseLife) {
       loseLife(state, player, cmcOf(it.source));
       log(state, `${state.players[player].name} perde ${cmcOf(it.source)} punti vita.`, player);
     }

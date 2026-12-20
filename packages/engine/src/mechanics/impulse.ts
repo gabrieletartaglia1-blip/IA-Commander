@@ -7,7 +7,7 @@
 import { NUM, NUM_RE, NUMW, num } from '../text.ts';
 import { LASTZ22, bag, bestFirst, castFreeAsAbility, isLand, log, pickCards11, rng } from '../game.ts';
 import type { CardObject, GameState, PlayerId } from '../types.ts';
-import { c9, defineEffect, defineSentence } from './registry.ts';
+import { defineSentence, defineTypedEffect } from './registry.ts';
 
 export interface PlayOpts {
   /** Si gioca senza pagarne il costo di mana. */
@@ -33,54 +33,67 @@ export function exileToPlay(state: GameState, player: PlayerId, cards: CardObjec
 
 defineSentence((s) => {
   let m: RegExpExecArray | null;
-  if ((m = new RegExp(`^Exile the top (?:${NUMW} )?cards? of your library\\. (?:You may play (?:them|that card|those cards|it) this turn|Until end of turn, you may play (?:them|that card|those cards|it))$`).exec(s))) return [c9('impulse', { n: m[1] ? num(m[1]) : 1 })];
-  if ((m = new RegExp(`^Exile the top (?:${NUM_RE} )?cards? of your library\\. You may play (?:those cards|them|that card|it) until end of turn$`).exec(s))) return [c9('impulse', { n: m[1] ? num(m[1]) : 1 })];
-  if ((m = new RegExp(`^Exile the top (?:${NUM_RE} )?cards? of your library\\. (?:Until the end of your next turn, you may play (?:that card|those cards|them|it|the exiled cards|cards exiled this way)|You may play (?:that card|those cards|them|it) until the end of your next turn)$`).exec(s))) return [c9('impulseNext17', { n: m[1] ? num(m[1]) : 1 })];
-  if (/^Exile the top card of your library\. You may play (?:that card|it) for as long as it remains exiled$/.test(s)) return [c9('impEver23', { n: 1 })];
-  if (/^(?:Create a Treasure token and )?exile the top card of that player's library\. Until end of turn, you may cast that card$/i.test(s)) return [...(/^Create/.test(s) ? [{ kind: 'treasure', n: 1 } as const] : []), c9('impulseThat')];
+  if ((m = new RegExp(`^Exile the top (?:${NUMW} )?cards? of your library\\. (?:You may play (?:them|that card|those cards|it) this turn|Until end of turn, you may play (?:them|that card|those cards|it))$`).exec(s))) return [impulseThisTurn.make({ count: m[1] ? num(m[1]) : 1 })];
+  if ((m = new RegExp(`^Exile the top (?:${NUM_RE} )?cards? of your library\\. You may play (?:those cards|them|that card|it) until end of turn$`).exec(s))) return [impulseThisTurn.make({ count: m[1] ? num(m[1]) : 1 })];
+  if ((m = new RegExp(`^Exile the top (?:${NUM_RE} )?cards? of your library\\. (?:Until the end of your next turn, you may play (?:that card|those cards|them|it|the exiled cards|cards exiled this way)|You may play (?:that card|those cards|them|it) until the end of your next turn)$`).exec(s))) return [impulseNextTurn.make({ count: m[1] ? num(m[1]) : 1 })];
+  if (/^Exile the top card of your library\. You may play (?:that card|it) for as long as it remains exiled$/.test(s)) return [impulseWhileExiled.make({ count: 1 })];
+  if (/^(?:Create a Treasure token and )?exile the top card of that player's library\. Until end of turn, you may cast that card$/i.test(s)) return [...(/^Create/.test(s) ? [{ kind: 'treasure', n: 1 } as const] : []), impulseThatPlayer.make({})];
   // Anche "Target player exiles the top …": chi può giocare le carte è chi controlla l'effetto ("You may play").
   if ((m = new RegExp(`^(?:Exile the top (?:${NUM_RE} )?cards? of target (opponent|player)'s library|Target (opponent|player) exiles the top (?:${NUM_RE} )?cards? of their library)\\. You may play (?:those cards|that card|them|it|the exiled cards?) (this turn|until the end of your next turn)$`).exec(s))) {
     const n0 = m[1] ?? m[4];
-    return [c9('impOpp21', { target: (m[2] ?? m[3]) as 'opponent' | 'player', n: n0 ? num(n0) : 1, m: m[5] === 'this turn' ? 0 : 1 })];
+    return [impulseTargetPlayer.make({ whose: (m[2] ?? m[3]) as 'opponent' | 'player', count: n0 ? num(n0) : 1, until: m[5] === 'this turn' ? 'turn' : 'next' })];
   }
-  if ((m = /^Exile the top (two|three|four|five) cards of your library(?:\. Choose one(?: of them)?|, then choose one of them)\. (?:You may play that card this turn|Until end of turn, you may play that card)$/.exec(s))) return [c9('impCh22', { n: NUM[m[1]] })];
-  if ((m = /^Exile the top (two|three|four|five) cards of your library(?:\. Choose one(?: of them)?|, then choose one of them)\. (?:You may play that card until the end of your next turn|Until the end of your next turn, you may play that card)$/.exec(s))) return [c9('impCh22', { n: NUM[m[1]], m: 1 })];
-  if ((m = /^Look at the top (three|four|five|six|seven|eight) cards of your library\. You may cast a spell from among them without paying its mana cost\. Put the rest on the bottom of your library in a random order$/.exec(s))) return [c9('digCast22', { n: NUM[m[1]] })];
+  if ((m = /^Exile the top (two|three|four|five) cards of your library(?:\. Choose one(?: of them)?|, then choose one of them)\. (?:You may play that card this turn|Until end of turn, you may play that card)$/.exec(s))) return [impulseChooseOne.make({ count: NUM[m[1]], until: 'turn' })];
+  if ((m = /^Exile the top (two|three|four|five) cards of your library(?:\. Choose one(?: of them)?|, then choose one of them)\. (?:You may play that card until the end of your next turn|Until the end of your next turn, you may play that card)$/.exec(s))) return [impulseChooseOne.make({ count: NUM[m[1]], until: 'next' })];
+  if ((m = /^Look at the top (three|four|five|six|seven|eight) cards of your library\. You may cast a spell from among them without paying its mana cost\. Put the rest on the bottom of your library in a random order$/.exec(s))) return [castOneFromTop.make({ count: NUM[m[1]] })];
   return undefined;
 });
 
 const top = (state: GameState, player: PlayerId, n: number | undefined) => state.players[player].library.slice(0, n ?? 1);
 
+/** Quante carte dalla cima (X_N = X). */
+interface Count {
+  count: number;
+}
+
 /** Le prime N carte del tuo grimorio, giocabili in questo turno. */
-defineEffect<{ n?: number }>({
+export const impulseThisTurn = defineTypedEffect<Count>({
   id: 'impulse',
-  resolve: ({ state, player, e }) => {
-    exileToPlay(state, player, top(state, player, e.n));
+  encode: (p) => ({ n: p.count }),
+  decode: (e) => ({ count: e.n ?? 1 }),
+  resolve: ({ state, player, p }) => {
+    exileToPlay(state, player, top(state, player, p.count));
     return true;
   },
 });
 
 /** … fino alla fine del tuo prossimo turno. */
-defineEffect<{ n?: number }>({
+export const impulseNextTurn = defineTypedEffect<Count>({
   id: 'impulseNext17',
-  resolve: ({ state, player, e }) => {
-    exileToPlay(state, player, top(state, player, e.n), { until: 'next' });
+  encode: (p) => ({ n: p.count }),
+  decode: (e) => ({ count: e.n ?? 1 }),
+  resolve: ({ state, player, p }) => {
+    exileToPlay(state, player, top(state, player, p.count), { until: 'next' });
     return true;
   },
 });
 
 /** … finché resta in esilio. */
-defineEffect<{ n?: number }>({
+export const impulseWhileExiled = defineTypedEffect<Count>({
   id: 'impEver23',
-  resolve: ({ state, player, source, e }) => {
-    exileToPlay(state, player, top(state, player, e.n), { until: 'exiled', src: source.id });
+  encode: (p) => ({ n: p.count }),
+  decode: (e) => ({ count: e.n ?? 1 }),
+  resolve: ({ state, player, source, p }) => {
+    exileToPlay(state, player, top(state, player, p.count), { until: 'exiled', src: source.id });
     return true;
   },
 });
 
 /** La prima carta del grimorio del giocatore dell'innesco ("that player's library"). */
-defineEffect({
+export const impulseThatPlayer = defineTypedEffect<object>({
   id: 'impulseThat',
+  encode: () => ({}),
+  decode: () => ({}),
   resolve: ({ state, player, item }) => {
     const who = item?.subjectPlayer;
     if (who !== undefined) exileToPlay(state, player, top(state, who, 1));
@@ -88,18 +101,22 @@ defineEffect({
   },
 });
 
-/** Le prime N carte del grimorio del giocatore bersaglio (m: 1 = fino alla fine del tuo prossimo turno). */
-defineEffect<{ n?: number; m?: number }>({
+/** Le prime N carte del grimorio del giocatore bersaglio. */
+export const impulseTargetPlayer = defineTypedEffect<{ whose: 'opponent' | 'player'; count: number; until: 'turn' | 'next' }>({
   id: 'impOpp21',
-  resolve: ({ state, player, e, target }) => {
-    if (target?.kind === 'player') exileToPlay(state, player, top(state, target.id, e.n), { until: e.m === 1 ? 'next' : 'turn' });
+  encode: (p) => ({ target: p.whose, n: p.count, m: p.until === 'next' ? 1 : 0 }),
+  decode: (e) => ({ whose: e.target === 'opponent' ? 'opponent' : 'player', count: e.n ?? 1, until: e.m === 1 ? 'next' : 'turn' }),
+  resolve: ({ state, player, target, p }) => {
+    if (target?.kind === 'player') exileToPlay(state, player, top(state, target.id, p.count), { until: p.until });
     return true;
   },
 });
 
 /** "You may play that card this turn": l'ultima carta macinata o esiliata dalla cima. */
-defineEffect({
+export const playThatCard = defineTypedEffect<object>({
   id: 'playThat22',
+  encode: () => ({}),
+  decode: () => ({}),
   resolve: ({ state, player }) => {
     const id = LASTZ22;
     const o = id === undefined ? undefined : state.players.flatMap((q) => [...q.exile, ...q.graveyard]).find((y) => y.id === id);
@@ -108,19 +125,21 @@ defineEffect({
   },
 });
 
-/** Esilia le prime N carte e se ne sceglie una da poter giocare (m: 1 = fino alla fine del prossimo turno). */
-defineEffect<{ n?: number; m?: number }>({
+/** Esilia le prime N carte e se ne sceglie una da poter giocare. */
+export const impulseChooseOne = defineTypedEffect<{ count: number; until: 'turn' | 'next' }>({
   id: 'impCh22',
-  resolve: ({ state, player, source, e }) => {
-    const p = state.players[player];
-    const cs = p.library.slice(0, e.n ?? 2);
+  encode: (p) => ({ n: p.count, ...(p.until === 'next' && { m: 1 }) }),
+  decode: (e) => ({ count: e.n ?? 2, until: e.m === 1 ? 'next' : 'turn' }),
+  resolve: ({ state, player, source, p }) => {
+    const q = state.players[player];
+    const cs = q.library.slice(0, p.count);
     if (!cs.length) return true;
     for (const o of cs) {
-      p.library.splice(p.library.indexOf(o), 1);
-      p.exile.push(o);
+      q.library.splice(q.library.indexOf(o), 1);
+      q.exile.push(o);
     }
-    log(state, `${p.name} esilia ${cs.map((o) => o.card.name).join(', ')} dalla cima del grimorio.`, player);
-    const next = e.m === 1;
+    log(state, `${q.name} esilia ${cs.map((o) => o.card.name).join(', ')} dalla cima del grimorio.`, player);
+    const next = p.until === 'next';
     pickCards11(state, player, source, next ? 'impCh22:next' : 'impCh22', bestFirst(cs), next ? 'quale carta potrai giocare fino alla fine del tuo prossimo turno?' : 'quale carta potrai giocare in questo turno?', 1, 1);
     return true;
   },
@@ -132,11 +151,13 @@ defineEffect<{ n?: number; m?: number }>({
 });
 
 /** Guarda le prime N carte, lancia gratis una magia fra quelle; le altre in fondo in ordine casuale. */
-defineEffect<{ n?: number }>({
+export const castOneFromTop = defineTypedEffect<Count>({
   id: 'digCast22',
-  resolve: ({ state, player, source, e }) => {
+  encode: (p) => ({ n: p.count }),
+  decode: (e) => ({ count: e.n ?? 4 }),
+  resolve: ({ state, player, source, p }) => {
     const q = state.players[player];
-    const cs = q.library.slice(0, e.n ?? 4);
+    const cs = q.library.slice(0, p.count);
     if (!cs.length) return true;
     for (const o of cs) q.library.splice(q.library.indexOf(o), 1);
     q.exile.push(...cs);

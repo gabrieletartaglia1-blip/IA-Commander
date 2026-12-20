@@ -9,7 +9,7 @@ import type { PermanentFilter } from '../abilities.ts';
 import { askChoice, bag, creaturesOf, enterBattlefield, findPerm, hasSubtype, isLand, log, nm, pickPerms11, removePermanent, w9st } from '../game.ts';
 import type { GameState, Permanent, PlayerId } from '../types.ts';
 import { addPlusCounters } from './counters.ts';
-import { c9, defineEffect, defineSentence } from './registry.ts';
+import { c9, defineEffect, defineSentence, defineTypedEffect } from './registry.ts';
 
 /** Manda `x` fuori fase, con quello che gli è attaccato. `mark`: segna il turno (fasatura). */
 export function phaseOut(state: GameState, x: Permanent, mark = false) {
@@ -52,10 +52,10 @@ export function exileUntilEnd(state: GameState, x: Permanent) {
 defineSentence((s) => {
   let m: RegExpExecArray | null;
   if ((m = /^(?:Exile|Exile up to one) target (creature|artifact or creature|nonland permanent|creature or artifact) you control, then return (?:it|that card) to the battlefield under (?:its owner's|your) control(?:\. If it's a Spirit, put a \+1\/\+1 counter on it)?$/.exec(s))) {
-    return [c9('flicker', { target: `${m[1]} you control` as PermanentFilter, n: /Spirit/.test(s) ? 1 : 0 })];
+    return [flicker.make({ what: `${m[1]} you control` as PermanentFilter, spiritCounter: /Spirit/.test(s) })];
   }
   if (/^Exile two target artifacts, creatures, and\/or lands you control, then return those cards to the battlefield under your control$/.test(s)) {
-    return [c9('flicker', { target: 'artifact, creature, or land you control' }), c9('flicker', { target: 'artifact, creature, or land you control' })];
+    return [flicker.make({ what: 'artifact, creature, or land you control' }), flicker.make({ what: 'artifact, creature, or land you control' })];
   }
   if (/^Exile any number of target creatures you control\. Return those cards to the battlefield under their owner's control at the beginning of the next end step$/.test(s)) return [c9('flickerAllEnd')];
   if (/^Any number of target nonland permanents you control phase out$/.test(s)) return [c9('phaseOutMine')];
@@ -66,22 +66,26 @@ defineSentence((s) => {
 
 const targetPerm = (state: GameState, target: { kind: string; id: number } | undefined) => (target?.kind === 'perm' ? findPerm(state, target.id) : undefined);
 
-/** Esilia il bersaglio e lo rimette sul campo (n: segnalino +1/+1 se è uno Spirito). */
-defineEffect<{ n?: number }>({
+/** Esilia il bersaglio e lo rimette sul campo (spiritCounter: segnalino +1/+1 se è uno Spirito). */
+export const flicker = defineTypedEffect<{ what: PermanentFilter; spiritCounter?: boolean }>({
   id: 'flicker',
-  resolve: ({ state, player, e, target }) => {
+  encode: (p) => ({ target: p.what, ...(p.spiritCounter !== undefined && { n: p.spiritCounter ? 1 : 0 }) }),
+  decode: (e) => ({ what: e.target as PermanentFilter, spiritCounter: e.n === 1 }),
+  resolve: ({ state, player, p, target }) => {
     const x = targetPerm(state, target);
-    if (x) flickerPerm(state, player, x, { spiritCounter: e.n ?? 0 });
+    if (x) flickerPerm(state, player, x, { spiritCounter: p.spiritCounter ? 1 : 0 });
     return true;
   },
 });
 
 /** "Exile ~, then return it to the battlefield (tapped)". */
-defineEffect<{ s?: string }>({
+defineTypedEffect<{ tapped: boolean }>({
   id: 'flkSelf20',
-  resolve: ({ state, player, source, e }) => {
+  encode: (p) => ({ s: p.tapped ? 't' : '' }),
+  decode: (e) => ({ tapped: e.s === 't' }),
+  resolve: ({ state, player, source, p }) => {
     const x = findPerm(state, source.id);
-    if (x) flickerPerm(state, player, x, { tapped: e.s === 't' });
+    if (x) flickerPerm(state, player, x, { tapped: p.tapped });
     return true;
   },
 });

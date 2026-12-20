@@ -82,3 +82,47 @@ export function c9<F extends object>(id: string, extra: Omit<Effect & { kind: 'c
 export function data<T>(e: { s?: string }): T {
   return JSON.parse(String(e.s)) as T;
 }
+
+// ---------------------------------------------------------------------------------------------
+// Effetti con parametri dal nome chiaro
+// ---------------------------------------------------------------------------------------------
+
+/** I campi grezzi di un effetto c9 (quelli che finiscono nel copione della carta). */
+export type RawFields = Omit<Effect & { kind: 'c9' }, 'kind' | 'id'>;
+
+/** Tutto quello che serve a un effetto con parametri mentre si risolve: `p` sono i parametri letti. */
+export type TypedResolveCtx<P> = ResolveCtx & { p: P };
+
+export interface TypedEffectDef<P> {
+  id: string;
+  /**
+   * Scrive i parametri nei campi grezzi del copione (n, m, s, target…). Va scritto in modo da
+   * produrre esattamente gli stessi campi, nello stesso ordine, che le carte hanno già: è quello
+   * che l'impronta delle carte confronta.
+   */
+  encode(p: P): RawFields;
+  /** Legge i parametri dai campi grezzi (anche da quelli scritti altrove, per esempio con X). */
+  decode(e: C9Effect): P;
+  resolve(ctx: TypedResolveCtx<P>): boolean;
+  pick?(ctx: PickCtx): boolean;
+}
+
+/** Un effetto con parametri: `make` costruisce l'effetto da mettere nel copione. */
+export interface TypedEffect<P> {
+  id: string;
+  make(p: P): Effect;
+  read(e: C9Effect): P;
+}
+
+/**
+ * Registra un effetto i cui parametri hanno un nome e un tipo. Le frasi lo costruiscono con
+ * `make({ … })` e `resolve` lo riceve già letto in `p`, invece di frugare in n/m/s.
+ */
+export function defineTypedEffect<P>(def: TypedEffectDef<P>): TypedEffect<P> {
+  defineEffect({
+    id: def.id,
+    resolve: (ctx) => def.resolve({ ...ctx, p: def.decode(ctx.e as C9Effect) }),
+    ...(def.pick && { pick: def.pick }),
+  });
+  return { id: def.id, make: (p) => c9(def.id, def.encode(p)), read: (e) => def.decode(e) };
+}
