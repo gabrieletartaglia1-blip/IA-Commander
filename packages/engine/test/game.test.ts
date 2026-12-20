@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Card } from '@iac/cards';
 import {
-  dealDamage, abilityProduces, manaAbilitiesOf, costOf, costSteps17, transmutableCards, preparedSpells, initiative12, destroy, hasKw, isLand, isType, refreshAttachments, faceOptions15,
+  dealDamage, effectNeedsTarget, cyclingOf, abilityProduces, manaAbilitiesOf, costOf, costSteps17, transmutableCards, preparedSpells, initiative12, destroy, hasKw, isLand, isType, refreshAttachments, faceOptions15,
   activatableAbilities, maxHand20, mustAttack, canTurnFaceUp, possibleAttackers, canBlock, landsAllowed, checkStateBased, keywords, legalTargets, castableCards, createGame, creaturesOf, decide, findPerm, isCreature, manaChoices, maxX, modeCount, perform, planPayment, parseCost, power, randomDeck, runAI, scriptFor,
   type CardObject, type GameState, type PlayerSetup,
 } from '../src/index.ts';
@@ -4578,5 +4578,50 @@ describe('ondata 19', () => {
     resolveAll(g);
     expect(findPerm(g, art.id)).toBeUndefined();
     expect(g.battlefield.filter((x) => x.controller === 1 && x.obj.card.name.startsWith('Elephant')).length).toBe(1);
+  });
+  it('ondata 24b: tramare, segnalini piano, Doctor Octopus, Krosan Drover, Tectonic Reformation', () => {
+    const g = emptyGame();
+    const vil = onField(g, card({ name: 'Cattivo', typeLine: 'Creature — Human Villain', oracleText: '', power: '2', toughness: '2' }), 0);
+    onField(g, card({ name: 'Monger', typeLine: 'Creature — Construct Villain', oracleText: 'Whenever a creature you control connives, put a +1/+1 counter on each Villain you control.', power: '3', toughness: '3' }), 0);
+    const leader = onField(g, card({ name: 'Leader', typeLine: 'Creature — Human', oracleText: 'If a creature you control would connive, instead you draw a card, then that creature connives.', power: '1', toughness: '1' }), 0);
+    expect(scriptFor(findPerm(g, leader.id)!.obj.card).unsupported).toEqual([]);
+    const sp = obj(g, card({ name: 'Trama', manaCost: '{0}', cmc: 0, typeLine: 'Instant', oracleText: 'Target creature you control connives.' }));
+    g.players[0].hand.push(sp);
+    perform(g, 0, { type: 'cast', card: sp.id, targets: [{ kind: 'perm', id: vil.id }] });
+    resolveAll(g);
+    // Leader: pesca 2, scarta 1 (una Foresta: niente segnalino), poi Iron Monger mette un segnalino su ogni Cattivo.
+    expect(g.players[0].hand.length).toBe(1);
+    expect(findPerm(g, vil.id)!.counters ?? 0).toBe(1);
+    // Doom Reigns Supreme: al quinto segnalino piano si sacrifica e l'avversario esilia 5 carte.
+    const doom = onField(g, card({ name: 'Doom', typeLine: 'Enchantment', oracleText: 'When the fifth plan counter is put on ~, sacrifice it. When you do, target opponent exiles the top five cards of their library. You may cast up to two spells from among the exiled cards without paying their mana costs.' }), 0);
+    expect(scriptFor(findPerm(g, doom.id)!.obj.card).unsupported).toEqual([]);
+    const lib1 = g.players[1].library.length;
+    const tick = () => { const d = obj(g, card({ name: 'Tic', manaCost: '{0}', cmc: 0, typeLine: 'Instant', oracleText: 'You gain 1 life.' })); g.players[0].hand.push(d); perform(g, 0, { type: 'cast', card: d.id, targets: [] }); while (g.stack.length) { const top = g.stack.at(-1)!; perform(g, g.waitingFor, top.controller !== g.waitingFor ? { type: 'pass' } : top.source.card.name === 'Doom' ? { type: 'resolve', targets: [{ kind: 'player', id: 1 }] } : { type: 'resolve' }); } };
+    findPerm(g, doom.id)!.named = { plan: 4 };
+    tick();
+    expect(findPerm(g, doom.id)).toBeDefined();
+    findPerm(g, doom.id)!.named = { plan: 5 };
+    tick();
+    expect(findPerm(g, doom.id)).toBeUndefined();
+    expect(g.players[1].library.length).toBe(lib1 - 5);
+    // Doctor Octopus: mano massima otto, a fine turno pesca fino a otto.
+    const oc = card({ name: 'Octopus', typeLine: 'Legendary Creature — Human Villain', oracleText: 'Your maximum hand size is eight.\nAt the beginning of your end step, if you have fewer than eight cards in hand, draw cards equal to the difference.', power: '4', toughness: '8' });
+    expect(scriptFor(oc).unsupported).toEqual([]);
+    onField(g, oc, 0);
+    expect(maxHand20(g, 0)).toBe(8);
+    // Krosan Drover: le creature con valore di mana 6 o più costano {2} in meno.
+    onField(g, card({ name: 'Drover', typeLine: 'Creature — Human', oracleText: 'Creature spells you cast with mana value 6 or greater cost {2} less to cast.', power: '2', toughness: '2' }), 0);
+    const big = obj(g, card({ name: 'Grosso', manaCost: '{5}{G}', cmc: 6, typeLine: 'Creature — Beast', oracleText: '', power: '6', toughness: '6' }));
+    const small = obj(g, card({ name: 'Piccolo', manaCost: '{4}{G}', cmc: 5, typeLine: 'Creature — Beast', oracleText: '', power: '5', toughness: '5' }));
+    expect(costOf(g, big).generic).toBe(3);
+    expect(costOf(g, small).generic).toBe(4);
+    // Tectonic Reformation: le terre in mano hanno ciclo {R}.
+    const land = obj(g, c('Forest'));
+    g.players[0].hand.push(land);
+    expect(cyclingOf(g, 0, land)).toBeUndefined();
+    onField(g, card({ name: 'Tettonica', typeLine: 'Enchantment', oracleText: 'Each land card in your hand has cycling {R}.' }), 0);
+    expect(cyclingOf(g, 0, land)?.mana).toBe('{R}');
+    // Typhoid Mary: modo a caso.
+    expect(scriptFor(card({ name: 'Mary', typeLine: 'Legendary Creature — Human Villain', oracleText: 'Whenever ~ attacks, choose one at random. If you discarded a card this turn, you choose one instead.\n• Mary — Create a Treasure token.\n• ~ — Draw a card.\n• Bloody Mary — Each opponent loses 2 life and you gain 2 life.', power: '3', toughness: '3' })).unsupported).toEqual([]);
   });
 });

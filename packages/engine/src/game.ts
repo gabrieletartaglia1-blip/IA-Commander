@@ -1,6 +1,6 @@
 import type { Card, Color } from '@iac/cards';
 import { COLORS, frontTypeLine, printingImage } from '@iac/cards';
-import type { ActivatedAbility, Cost17, MayCost17, Prev19, Effect, EquipBonus, Face15, FilterSpec, Gate, Keyword, ManaSymbol, Modal, PermanentFilter, SpellFilter, Trigger, TriggerEvent } from './abilities.ts';
+import type { ActivatedAbility, CardScript, Cost17, MayCost17, Prev19, Effect, EquipBonus, Face15, FilterSpec, Gate, Keyword, ManaSymbol, Modal, PermanentFilter, SpellFilter, Trigger, TriggerEvent } from './abilities.ts';
 import { KWLINE20, X_N, SUF20, CUSTOM_TARGETS, NAMED_TOKENS16, parseEffects, effectNeedsTarget, faceSpell, faceCards15, filterSpec, gateOpenFor, isPlayable, scriptFor, tierValueOf, withX } from './abilities.ts';
 import { setLandType21, setManaGate20, setNoAct21, abilityProduces, costValue, availableMana, canTapForMana, manaAbilitiesOf, parseCost, planPayment, spendOk10, type ManaCost, type PaymentPlan } from './mana.ts';
 import { Rng } from './rng.ts';
@@ -514,6 +514,7 @@ export function fireTriggers(state: GameState, event: TriggerEvent, perms: { obj
     for (const t of scriptFor(perm.obj.card).triggers) {
       if (t.event !== event || t.filter) continue;
       if (EX24 && !t.ex24) continue;
+      if (t.nth24) { const [nm24, n24] = t.nth24.split('|'); if (((perm as Permanent).named?.[nm24] ?? 0) < Number(n24) || perm.obj.x11?.[`n24:${t.nth24}`]) continue; bag(perm.obj)[`n24:${t.nth24}`] = 1; }
       if (event === 'chapter' && t.chapter !== chapter) continue;
       if (t.ifKicked && !perm.obj.kicked) continue;
       if (t.ifSaddled && !perm.obj.saddled) continue;
@@ -2399,7 +2400,7 @@ export function perform(state: GameState, player: PlayerId, action: Action): voi
     case 'cycle': {
       const obj = cyclableCards(state, player).find((o) => o.id === action.card);
       if (!obj) throw new IllegalAction('Non puoi ciclare questa carta adesso.');
-      const cyc = scriptFor(obj.card).cycling!;
+      const cyc = cyclingOf(state, player, obj)!;
       const plan = planPayment(state, player, parseCost(cyc.mana));
       if (!plan) throw new IllegalAction('Mana insufficiente.');
       pay(state, player, plan);
@@ -2780,11 +2781,25 @@ export function enterBattlefield(state: GameState, obj: CardObject, controller: 
   return perm;
 }
 
+/** Ondata 24: il ciclo di una carta in mano, anche quello dato da un permanente ("Each land card in your hand has cycling {R}"). */
+export function cyclingOf(state: GameState, player: PlayerId, o: CardObject): CardScript['cycling'] {
+  const own = scriptFor(o.card).cycling;
+  if (own) return own;
+  for (const x of state.battlefield) {
+    if (x.controller !== player || x.obj.faceDown) continue;
+    const g = scriptFor(x.obj.card).x11?.grantCyc24 as string | undefined;
+    if (!g) continue;
+    const [sp, mana] = g.split('|');
+    if (castSpec16(o, sp)) return { mana, landcycling: false };
+  }
+  return undefined;
+}
+
 /** Carte in mano che si possono ciclare adesso. */
 export function cyclableCards(state: GameState, player: PlayerId): CardObject[] {
   if (state.waitingFor !== player || state.step === 'mulligan' || state.step === 'gameOver') return [];
   return state.players[player].hand.filter((o) => {
-    const c = scriptFor(o.card).cycling;
+    const c = cyclingOf(state, player, o);
     return !!c && !!planPayment(state, player, parseCost(c.mana));
   });
 }
@@ -2920,6 +2935,8 @@ function castSpell(state: GameState, player: PlayerId, obj: CardObject, targets:
     log(state, `${p.name} sacrifica ${nm(state, v.obj)} (${v === casualtyVictim ? 'vittima' : 'patteggiare'}).`, player);
     sacrifice(state, v);
   }
+  // Ondata 24: le creature che hanno "convocato" la magia (Lethal Scheme).
+  if (scriptFor(obj.card).convoke) bag(obj).conv24 = plan.tap.filter((x) => isCreature(x.obj) && !scriptFor(x.obj.card).manaAbilities.length).map((x) => x.obj.id).join(',');
   pay(state, player, plan);
   const fromCommand = p.commandZone.includes(obj);
   if (fromCommand) {
@@ -6836,6 +6853,8 @@ function freeCast10(state: GameState, obj: CardObject): boolean {
 /** Esilia `cards` e li rende giocabili da `player` fino a fine turno. */
 /** Ondata 22: l'ultima carta macinata o esiliata dalla cima ("You may play that card this turn"). */
 export let LASTZ22: number | undefined;
+/** Ondata 24: per i moduli di mechanics/ (l'ultima carta spostata a cui "that card" si riferisce). */
+export function setLastZ22(id: number | undefined) { LASTZ22 = id; }
 /** Ondata 22: carte esiliate dal campo durante la risoluzione corrente ("those cards"). */
 let EXW22: number[] = [];
 
@@ -12037,6 +12056,8 @@ function counters16(state: GameState) {
     bag(x.obj).c21 = now;
     if (b !== undefined && now > b && isCreature(x.obj)) fireWatchers(state, 'ctrOn21', x, undefined, undefined, now - b);
   }
+  // Ondata 24: "When the fifth plan counter is put on ~".
+  for (const x of state.battlefield) if (!x.obj.token && scriptFor(x.obj.card).triggers.some((t) => t.event === 'ctrNth24')) fireTriggers(state, 'ctrNth24', [x]);
   // Ondata 23: segnalini di qualsiasi tipo ("Whenever a counter is put on a creature you control", "… on ~").
   const any23 = state.battlefield.some((w) => !w.obj.token && scriptFor(w.obj.card).triggers.some((t) => t.event === 'ctrAny23' || t.event === 'ctrSelf23'));
   if (any23) {
