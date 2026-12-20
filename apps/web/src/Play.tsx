@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import type { CardIndex } from '@iac/cards';
 import type { Deck } from '@iac/deck';
 import { validateDeck } from '@iac/deck';
@@ -766,6 +766,7 @@ export function Table({ game, index, onExit, onQuit }: { game: GameState; index?
   const lastLog = [...s.log].reverse().find((l) => !l.text.startsWith('—'))?.text;
 
   return (
+    <HoverCtx.Provider value={setHover}>
     <section className={['table', 'pg', mulligan ? 'mulligan' : '', logOpen ? 'log-open' : ''].join(' ')} onMouseMove={(e) => setPreviewSide(e.clientX > window.innerWidth / 2 ? 'left' : 'right')}>
       <div className="pg-top">
         <button className="pg-exit" onClick={() => (s.step === 'gameOver' || confirm('Abbandonare la partita?')) && onExit()}>← Esci</button>
@@ -913,6 +914,7 @@ export function Table({ game, index, onExit, onQuit }: { game: GameState; index?
         </div>
       )}
     </section>
+    </HoverCtx.Provider>
   );
 }
 
@@ -955,10 +957,16 @@ function graveBadge(s: GameState, o: CardObject): string {
   }
 }
 
+/** Chi mostra l'anteprima della carta sotto il mouse (il tavolo); le liste di scelta la usano. */
+const HoverCtx = createContext<(o: CardObject | undefined) => void>(() => {});
+
 /** Elenco di carte da scegliere (cimitero, grimorio, mano). */
 function CardList({ cards, chosen, onToggle }: { cards: CardObject[]; chosen: number[]; onToggle: (id: number) => void }) {
   const [q, setQ] = useState('');
   const shown = cards.filter((o) => !q || o.card.name.toLowerCase().includes(q.toLowerCase()));
+  const onHover = useContext(HoverCtx);
+  // La lista sparisce dopo la scelta: l'anteprima non deve restare aperta.
+  useEffect(() => () => onHover(undefined), [onHover]);
   return (
     <div className="choice-list">
       {cards.length > 12 && <input className="choice-search" placeholder="Cerca per nome…" value={q} onChange={(e) => setQ(e.target.value)} />}
@@ -966,7 +974,7 @@ function CardList({ cards, chosen, onToggle }: { cards: CardObject[]; chosen: nu
         {shown.map((o) => {
           const img = imageOf(o);
           return (
-            <button key={o.id} className={[img ? 'choice-card' : '', chosen.includes(o.id) ? 'selected' : ''].join(' ')} onClick={() => onToggle(o.id)} title={`${o.card.name} · ${o.card.typeLine}`}>
+            <button key={o.id} className={[img ? 'choice-card' : '', chosen.includes(o.id) ? 'selected' : ''].join(' ')} onClick={() => onToggle(o.id)} onMouseEnter={() => onHover(o)} onMouseLeave={() => onHover(undefined)} title={`${o.card.name} · ${o.card.typeLine}`}>
               {img ? <img src={img} alt={o.card.name} loading="lazy" draggable={false} /> : <>{o.card.name} <span className="muted small">{o.card.manaCost}</span></>}
             </button>
           );

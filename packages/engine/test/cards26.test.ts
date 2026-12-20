@@ -172,3 +172,20 @@ describe('ondata 26: le 16 carte lette solo in parte', () => {
   });
 });
 
+
+describe('mana dalle terre con più tipi base', () => {
+  const tri = card({ name: 'Ketria Triome', typeLine: 'Land — Forest Island Mountain', oracleText: '({T}: Add {G}, {U}, or {R}.)\nThis land enters tapped.' });
+  cardTest('Ketria Triome', 'tre Triomi pagano {G}{U}{R} e ognuno dà il colore che serve', (t) => {
+    t.fieldN(tri, 3);
+    const c = t.cast(creature('Tricolore', 3, 3, '', { manaCost: '{G}{U}{R}', cmc: 3 }));
+    expect(t.onField(c)).toBe(true);
+    expect(t.g.battlefield.filter((x) => x.obj.card.name === 'Ketria Triome').every((x) => x.tapped)).toBe(true);
+  });
+
+  cardTest('Steam Vents', 'una terra a due tipi paga entrambi i colori', (t) => {
+    const vents = card({ name: 'Steam Vents', typeLine: 'Land — Island Mountain', oracleText: '({T}: Add {U} or {R}.)' });
+    t.fieldN(vents, 2);
+    const c = t.cast(creature('Bicolore', 2, 2, '', { manaCost: '{U}{R}', cmc: 2 }));
+    expect(t.onField(c)).toBe(true);
+  });
+});
