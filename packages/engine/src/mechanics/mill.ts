@@ -14,7 +14,7 @@ import { spec16Ok } from '../abilities.ts';
 import { NUM, NUM_RE, num } from '../text.ts';
 import { alivePlayers, askChoice, bag, bestFirst, castSpec16, findPerm, isLand, lastSacPower, log, millCards, pickCards11 } from '../game.ts';
 import { addPlusCounters } from './counters.ts';
-import { c9, data, defineEffect, defineSentence } from './registry.ts';
+import { c9, data, defineEffect, defineSentence, defineTypedEffect } from './registry.ts';
 
 function logMilled(state: GameState, q: PlayerState, n: number, player: PlayerId) {
   log(state, `${q.name} macina ${n} carte.`, player);
@@ -27,16 +27,15 @@ function logMilled(state: GameState, q: PlayerState, n: number, player: PlayerId
 defineSentence((s) => {
   let m: RegExpExecArray | null;
   if (/^That player mills that many cards$/.test(s)) return [c9('thatPlayerMillsThatMuch')];
-  if (/^Mill three cards\. You may put a land card from among them into your hand$/.test(s)) return [c9('millTakeLand', { n: 3 })];
+  if (/^Mill three cards\. You may put a land card from among them into your hand$/.test(s)) return [millTakeLand.make({ count: 3 })];
   if (/^Target player mills cards equal to the sacrificed creature's power$/.test(s)) return [c9('millSacPower', { target: 'player' })];
-  if ((m = new RegExp(`^Each player mills ${NUM_RE} cards?$`).exec(s))) return [c9('eachMill16', { n: num(m[1]) })];
-  if ((m = /^Target (player|opponent) mills half their library, rounded (down|up)$/.exec(s))) return [c9('millHalf21', { target: m[1] as 'player' | 'opponent', m: m[2] === 'up' ? 1 : 0 })];
+  if ((m = new RegExp(`^Each player mills ${NUM_RE} cards?$`).exec(s))) return [eachPlayerMills.make({ count: num(m[1]) })];
+  if ((m = /^Target (player|opponent) mills half their library, rounded (down|up)$/.exec(s))) return [millHalf.make({ whose: m[1] as 'player' | 'opponent', roundUp: m[2] === 'up' })];
   if ((m = /^Mill (two|three|four|five|six) cards\. (You may put|Put) (up to two|up to one|an?|all) (.+?) cards? (?:milled this way |from among (?:them|the cards milled this way|the milled cards) )?into your hand(\. If you don't, put a \+1\/\+1 counter on ~)?$/.exec(s))) {
     const sp0 = m[3] === 'all' ? m[4].replace(/^(\w+) and (\w+)$/, '$1 or $2') : m[4];
     const sp = / or /.test(sp0) ? sp0.replace(/,? or /g, ' or ').replace(/, /g, ' or ') : sp0.replace(/, /g, ' ');
     if (spec16Ok(sp)) {
-      const d: MillPickData = { sp, ctr: !!m[5], must: m[2] === 'Put' && !/up to/.test(m[3]), ...(m[3] === 'all' && { all: 1 }) };
-      return [c9('millPick22', { n: NUM[m[1]], m: m[3] === 'up to two' ? 2 : 1, s: JSON.stringify(d) })];
+      return [millAndTake.make({ count: NUM[m[1]], take: m[3] === 'up to two' ? 2 : 1, what: sp, counterIfNone: !!m[5], must: m[2] === 'Put' && !/up to/.test(m[3]), all: m[3] === 'all' })];
     }
   }
   return undefined;
@@ -46,33 +45,44 @@ defineSentence((s) => {
 // Effetti
 // ---------------------------------------------------------------------------------------------
 
+/** Quante carte (X_N = X). */
+interface Count {
+  count: number;
+}
+
 /** "Each player mills N cards". */
-defineEffect<{ n: number }>({
+export const eachPlayerMills = defineTypedEffect<Count>({
   id: 'eachMill16',
-  resolve: ({ state, player, e }) => {
-    for (const q of alivePlayers(state)) millCards(state, q, e.n ?? 1);
-    log(state, `Ogni giocatore macina ${e.n} carte.`, player);
+  encode: (p) => ({ n: p.count }),
+  decode: (e) => ({ count: e.n ?? 1 }),
+  resolve: ({ state, player, p }) => {
+    for (const q of alivePlayers(state)) millCards(state, q, p.count);
+    log(state, `Ogni giocatore macina ${p.count} carte.`, player);
     return true;
   },
 });
 
 /** "{1}{B}: Each player mills a card". */
-defineEffect<{ n?: number }>({
+defineTypedEffect<Count>({
   id: 'millEach11',
-  resolve: ({ state, player, e }) => {
-    for (const q of state.players.filter((x) => !x.lost)) millCards(state, q, e.n ?? 1);
-    log(state, `Ogni giocatore macina ${e.n ?? 1} carta.`, player);
+  encode: (p) => ({ n: p.count }),
+  decode: (e) => ({ count: e.n ?? 1 }),
+  resolve: ({ state, player, p }) => {
+    for (const q of state.players.filter((x) => !x.lost)) millCards(state, q, p.count);
+    log(state, `Ogni giocatore macina ${p.count} carta.`, player);
     return true;
   },
 });
 
-/** "Target player mills half their library, rounded down/up" (m: 1 = per eccesso). */
-defineEffect<{ m?: number }>({
+/** "Target player mills half their library, rounded down/up". */
+export const millHalf = defineTypedEffect<{ whose: 'player' | 'opponent'; roundUp: boolean }>({
   id: 'millHalf21',
-  resolve: ({ state, player, e, target }) => {
+  encode: (p) => ({ target: p.whose, m: p.roundUp ? 1 : 0 }),
+  decode: (e) => ({ whose: e.target === 'opponent' ? 'opponent' : 'player', roundUp: e.m === 1 }),
+  resolve: ({ state, player, p, target }) => {
     if (target?.kind !== 'player') return true;
     const q = state.players[target.id];
-    const n = e.m === 1 ? Math.ceil(q.library.length / 2) : Math.floor(q.library.length / 2);
+    const n = p.roundUp ? Math.ceil(q.library.length / 2) : Math.floor(q.library.length / 2);
     millCards(state, q, n);
     logMilled(state, q, n, player);
     return true;
@@ -104,11 +114,13 @@ defineEffect({
 });
 
 /** "Mill three cards. You may put a land card from among them into your hand". */
-defineEffect<{ n?: number }>({
+export const millTakeLand = defineTypedEffect<Count>({
   id: 'millTakeLand',
-  resolve: ({ state, player, source, e }) => {
+  encode: (p) => ({ n: p.count }),
+  decode: (e) => ({ count: e.n ?? 3 }),
+  resolve: ({ state, player, source, p: { count } }) => {
     const p = state.players[player];
-    const milled = millCards(state, p, e.n ?? 3);
+    const milled = millCards(state, p, count);
     logMilled(state, p, milled.length, player);
     const lands = milled.filter(isLand);
     if (!lands.length) return true;
@@ -122,27 +134,49 @@ defineEffect<{ n?: number }>({
   },
 });
 
-/** Dati di millPick22: descrizione delle carte, segnalino se non prendi nulla, obbligo, "all". */
+/** I campi di millPick22 nel copione (JSON in s). */
 interface MillPickData { sp: string; ctr: boolean; must: boolean; all?: number }
 
+interface MillAndTake {
+  /** Quante carte macinare. */
+  count: number;
+  /** Quante se ne possono prendere (1 o 2). */
+  take: number;
+  /** Quali carte ("creature", "land or instant"…). */
+  what: string;
+  /** "If you don't, put a +1/+1 counter on ~". */
+  counterIfNone: boolean;
+  /** "Put" invece di "You may put". */
+  must: boolean;
+  /** "Put all … into your hand". */
+  all: boolean;
+}
+
 /** "Mill N cards. You may put a X card from among them into your hand[. If you don't, put a +1/+1 counter on ~]". */
-defineEffect<{ n?: number; m?: number; s: string }>({
+export const millAndTake = defineTypedEffect<MillAndTake>({
   id: 'millPick22',
-  resolve: ({ state, player, source, e }) => {
-    const q = state.players[player];
-    const milled = millCards(state, q, e.n ?? 3);
-    logMilled(state, q, milled.length, player);
+  encode: (p) => {
+    const d: MillPickData = { sp: p.what, ctr: p.counterIfNone, must: p.must, ...(p.all && { all: 1 }) };
+    return { n: p.count, m: p.take, s: JSON.stringify(d) };
+  },
+  decode: (e) => {
     const d = data<MillPickData>(e);
-    const cs = bestFirst(milled.filter((o) => castSpec16(o, d.sp)));
+    return { count: e.n ?? 3, take: e.m ?? 1, what: d.sp, counterIfNone: d.ctr, must: d.must, all: !!d.all };
+  },
+  resolve: ({ state, player, source, p }) => {
+    const q = state.players[player];
+    const milled = millCards(state, q, p.count);
+    logMilled(state, q, milled.length, player);
+    const cs = bestFirst(milled.filter((o) => castSpec16(o, p.what)));
     // Ondata 23: "put all X cards from among them into your hand".
-    if (d.all) {
+    if (p.all) {
       for (const o of cs) { const i = q.graveyard.indexOf(o); if (i >= 0) { q.graveyard.splice(i, 1); q.hand.push(o); } }
       if (cs.length) log(state, `${q.name} prende in mano ${cs.map((o) => o.card.name).join(', ')}.`, player);
       return true;
     }
-    bag(source).mp22 = d.ctr ? 1 : 0;
-    if (!cs.length) { if (d.ctr) { const me = findPerm(state, source.id); if (me) addPlusCounters(state, me, 1); } return true; }
-    pickCards11(state, player, source, 'millPick22', cs, `quale carta macinata prendi in mano?${d.ctr ? ' (nessuna = segnalino +1/+1)' : ''}`, d.must ? 1 : 0, e.m ?? 1);
+    bag(source).mp22 = p.counterIfNone ? 1 : 0;
+    if (!cs.length) { if (p.counterIfNone) { const me = findPerm(state, source.id); if (me) addPlusCounters(state, me, 1); } return true; }
+    pickCards11(state, player, source, 'millPick22', cs, `quale carta macinata prendi in mano?${p.counterIfNone ? ' (nessuna = segnalino +1/+1)' : ''}`, p.must ? 1 : 0, p.take);
     return true;
   },
   pick: ({ state, player, picks, ids, src }) => {

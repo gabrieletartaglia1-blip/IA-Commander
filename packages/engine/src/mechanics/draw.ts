@@ -49,7 +49,7 @@ import {
 import type { CardObject, GameState, PlayerId } from '../types.ts';
 import { NUM, NUMW, NUM_RE, num } from '../text.ts';
 import { addPlusCounters } from './counters.ts';
-import { c9, defineEffect, defineSentence } from './registry.ts';
+import { c9, defineCountEffect, defineEffect, defineSentence, defineTypedEffect } from './registry.ts';
 
 // ---------------------------------------------------------------------------------------------
 // Primitive
@@ -157,22 +157,22 @@ function pickedInHand(state: GameState, pid: PlayerId, picks: number[], ids: num
 defineSentence((s) => {
   let m: RegExpExecArray | null;
   if (/^Each player discards their hand, then draws cards equal to the greatest number of cards a player discarded this way$/.test(s)) return [c9('windfall')];
-  if ((m = /^Each player discards their hand, then draws (seven|three) cards$/.exec(s))) return [c9('wheel', { n: num(m[1]) })];
+  if ((m = /^Each player discards their hand, then draws (seven|three) cards$/.exec(s))) return [wheelOfFortune.make({ count: num(m[1]) })];
   if (/^Each player shuffles their hand and graveyard into their library, then draws seven cards$/.test(s)) return [c9('timetwister')];
   if (/^Each player draws a card, then discards a card$/.test(s)) return [c9('eachLoot')];
   if (/^Each opponent draws a card, then you draw a card for each opponent who drew a card this way$/.test(s)) return [c9('cutADeal')];
   if (/^Draw cards equal to the number of cards in your hand plus one$/.test(s)) return [c9('drawHandPlusOne')];
-  if ((m = /^Discard (?:all the cards in your hand|your hand), then draw that many cards plus (one|two|three|\d+)$/.exec(s))) return [c9('wheelSelf17', { n: /^\d/.test(m[1]) ? Number(m[1]) : ['', 'one', 'two', 'three'].indexOf(m[1]) })];
-  if (/^Discard all the cards in your hand, then draw that many cards$/.test(s) || /^Discard your hand, then draw that many cards$/.test(s)) return [c9('wheelSelf17')];
+  if ((m = /^Discard (?:all the cards in your hand|your hand), then draw that many cards plus (one|two|three|\d+)$/.exec(s))) return [discardHandDraw.make({ plus: /^\d/.test(m[1]) ? Number(m[1]) : ['', 'one', 'two', 'three'].indexOf(m[1]) })];
+  if (/^Discard all the cards in your hand, then draw that many cards$/.test(s) || /^Discard your hand, then draw that many cards$/.test(s)) return [discardHandDraw.make({})];
   if (/^You draw a card and target opponent may draw a card$/.test(s)) return [{ kind: 'draw', n: 1 }, c9('oppMayDraw', { target: 'opponent' })];
-  if (/^You and target opponent each draw a card$/.test(s)) return [{ kind: 'draw', n: 1 }, c9('targetDraws', { target: 'opponent' })];
-  if ((m = new RegExp(`^You and target (opponent|player) each draw ${NUMW} cards$`).exec(s))) return [{ kind: 'draw', n: num(m[2]) }, c9('targetDraws', { target: m[1] === 'player' ? 'player' : 'opponent', n: num(m[2]) })];
+  if (/^You and target opponent each draw a card$/.test(s)) return [{ kind: 'draw', n: 1 }, targetDraws.make({ whose: 'opponent' })];
+  if ((m = new RegExp(`^You and target (opponent|player) each draw ${NUMW} cards$`).exec(s))) return [{ kind: 'draw', n: num(m[2]) }, targetDraws.make({ whose: m[1] === 'player' ? 'player' : 'opponent', count: num(m[2]) })];
   if (/^Draw cards equal to the greatest power among non-Human creatures you control$/.test(s)) return [c9('drawPowerNonHuman')];
   if (/^(?:~|It) connives$/.test(s) || /^(?:He|She|They) connives?$/.test(s)) return [c9('connive11')];
-  if ((m = new RegExp(`^Discard up to ${NUM_RE} cards?, then draw that many cards$`).exec(s))) return [c9('rummage18', { n: num(m[1]) })];
-  if ((m = new RegExp(`^That player draws (an|${NUM_RE}) additional cards?$`).exec(s))) return [c9('thatDraw18', { n: m[1] === 'an' ? 1 : num(m[2]) })];
+  if ((m = new RegExp(`^Discard up to ${NUM_RE} cards?, then draw that many cards$`).exec(s))) return [rummage.make({ count: num(m[1]) })];
+  if ((m = new RegExp(`^That player draws (an|${NUM_RE}) additional cards?$`).exec(s))) return [thatPlayerDraws.make({ count: m[1] === 'an' ? 1 : num(m[2]) })];
   if (/^Put the cards in your hand on the bottom of your library in any order, then draw that many cards$/.test(s)) return [c9('handBottomDraw21')];
-  if ((m = /^Draw (two|three|four|five) cards, then discard (a card|one|two|three) of them$/.exec(s))) return [c9('drawDiscOf21', { n: NUM[m[1]], m: m[2] === 'a card' ? 1 : NUM[m[2]] })];
+  if ((m = /^Draw (two|three|four|five) cards, then discard (a card|one|two|three) of them$/.exec(s))) return [drawThenDiscardOfThem.make({ draw: NUM[m[1]], discard: m[2] === 'a card' ? 1 : NUM[m[2]] })];
   return undefined;
 });
 
@@ -180,28 +180,33 @@ defineSentence((s) => {
 // Effetti: ogni giocatore
 // ---------------------------------------------------------------------------------------------
 
-/** Windfall / Wheel of Fortune / Timetwister: ogni giocatore si libera della mano e ripesca. */
-for (const id of ['windfall', 'wheel', 'timetwister']) {
-  defineEffect<{ n?: number }>({
-    id,
-    resolve: ({ state, player, e }) => {
-      let most = 0;
-      for (const pl of alivePlayers(state)) {
-        most = Math.max(most, pl.hand.length);
-        if (e.id === 'timetwister') {
-          pl.library.push(...pl.hand, ...pl.graveyard);
-          pl.hand = [];
-          pl.graveyard = [];
-          rng(state).shuffle(pl.library);
-        } else for (const o of [...pl.hand]) discardObj(state, pl.id, o);
-      }
-      const n = e.id === 'windfall' ? most : e.id === 'timetwister' ? 7 : e.n ?? 7;
-      for (const pl of alivePlayers(state)) drawCards(state, pl.id, n);
-      log(state, `Ogni giocatore ${e.id === 'timetwister' ? 'rimescola mano e cimitero nel grimorio' : 'scarta la mano'} e pesca ${n} carte.`, player);
-      return true;
-    },
-  });
+/** Windfall / Wheel of Fortune / Timetwister: ogni giocatore si libera della mano e ripesca `n` carte (Windfall: quante la mano più grande). */
+function everyoneRedraws(state: GameState, player: PlayerId, how: 'windfall' | 'wheel' | 'timetwister', n?: number) {
+  let most = 0;
+  for (const pl of alivePlayers(state)) {
+    most = Math.max(most, pl.hand.length);
+    if (how === 'timetwister') {
+      pl.library.push(...pl.hand, ...pl.graveyard);
+      pl.hand = [];
+      pl.graveyard = [];
+      rng(state).shuffle(pl.library);
+    } else for (const o of [...pl.hand]) discardObj(state, pl.id, o);
+  }
+  const k = n ?? most;
+  for (const pl of alivePlayers(state)) drawCards(state, pl.id, k);
+  log(state, `Ogni giocatore ${how === 'timetwister' ? 'rimescola mano e cimitero nel grimorio' : 'scarta la mano'} e pesca ${k} carte.`, player);
+  return true;
 }
+
+defineEffect({ id: 'windfall', resolve: ({ state, player }) => everyoneRedraws(state, player, 'windfall') });
+defineEffect({ id: 'timetwister', resolve: ({ state, player }) => everyoneRedraws(state, player, 'timetwister', 7) });
+
+/** "Each player discards their hand, then draws N cards". */
+export const wheelOfFortune = defineCountEffect({
+  id: 'wheel',
+  fallback: 7,
+  resolve: ({ state, player, p }) => everyoneRedraws(state, player, 'wheel', p.count),
+});
 
 /** "Each player draws a card, then discards a card". */
 defineEffect({
@@ -279,19 +284,23 @@ defineEffect({
 });
 
 /** "You and target player each draw N cards" (la parte del bersaglio). */
-defineEffect<{ n?: number }>({
+export const targetDraws = defineTypedEffect<{ whose: 'opponent' | 'player'; count?: number }>({
   id: 'targetDraws',
-  resolve: ({ state, e, target }) => {
-    if (target?.kind === 'player') drawCards(state, target.id, e.n ?? 1);
+  encode: (p) => ({ target: p.whose, ...(p.count !== undefined && { n: p.count }) }),
+  decode: (e) => ({ whose: e.target === 'player' ? 'player' : 'opponent', count: e.n }),
+  resolve: ({ state, p, target }) => {
+    if (target?.kind === 'player') drawCards(state, target.id, p.count ?? 1);
     return true;
   },
 });
 
 /** Pesca tante carte quanti segnalini del tipo `s` ha la fonte (The One Ring). */
-defineEffect<{ s?: string }>({
+export const drawPerNamedCounter = defineTypedEffect<{ counter: string }>({
   id: 'drawNamed11',
-  resolve: ({ state, player, source, e }) => {
-    drawCards(state, player, findPerm(state, source.id)?.named?.[e.s!] ?? 0);
+  encode: (p) => ({ s: p.counter }),
+  decode: (e) => ({ counter: String(e.s) }),
+  resolve: ({ state, player, source, p }) => {
+    drawCards(state, player, findPerm(state, source.id)?.named?.[p.counter] ?? 0);
     return true;
   },
 });
@@ -308,10 +317,11 @@ defineEffect({
 });
 
 /** "That player draws N additional cards" (chi ha fatto scattare, o chi è di turno). */
-defineEffect<{ n?: number }>({
+export const thatPlayerDraws = defineCountEffect({
   id: 'thatDraw18',
-  resolve: ({ state, e, item }) => {
-    drawCards(state, item?.subjectPlayer ?? state.active, e.n ?? 1);
+  fallback: 1,
+  resolve: ({ state, p, item }) => {
+    drawCards(state, item?.subjectPlayer ?? state.active, p.count);
     return true;
   },
 });
@@ -326,11 +336,12 @@ defineEffect({
 });
 
 /** Più giocatori bersaglio pescano N carte ciascuno. */
-defineEffect<{ n?: number }>({
+export const targetPlayersDraw = defineCountEffect({
   id: 'twoDraw22',
-  resolve: ({ state, e, target, item }) => {
+  fallback: 1,
+  resolve: ({ state, p, target, item }) => {
     const ts = (item?.targets ?? []).filter((t) => t.kind === 'player');
-    for (const t of ts.length ? ts : target ? [target] : []) if (t.kind === 'player') drawCards(state, t.id, e.n ?? 1);
+    for (const t of ts.length ? ts : target ? [target] : []) if (t.kind === 'player') drawCards(state, t.id, p.count);
     return true;
   },
 });
@@ -351,12 +362,14 @@ defineEffect({
 });
 
 /** "Its controller / That player / Target player may draw N cards" (la frase resta in abilities.ts: prima la leggono regole più generali). */
-defineEffect<{ n?: number; m?: number }>({
+export const mayDraw = defineTypedEffect<{ count: number; who: 'target' | 'that' }>({
   id: 'mayDraw22',
-  resolve: ({ state, source, e, target, item }) => {
-    const q = e.m === 0 ? (target?.kind === 'player' ? target.id : undefined) : item?.subjectPlayer ?? (LAST16?.kind === 'player' ? LAST16.id : target?.kind === 'perm' ? findPerm(state, target.id)?.controller : undefined);
+  encode: (p) => ({ n: p.count, m: p.who === 'target' ? 0 : 1, ...(p.who === 'target' && { target: 'player' }) }),
+  decode: (e) => ({ count: e.n ?? 1, who: e.m === 0 ? 'target' : 'that' }),
+  resolve: ({ state, source, p, target, item }) => {
+    const q = p.who === 'target' ? (target?.kind === 'player' ? target.id : undefined) : item?.subjectPlayer ?? (LAST16?.kind === 'player' ? LAST16.id : target?.kind === 'perm' ? findPerm(state, target.id)?.controller : undefined);
     if (q === undefined || state.players[q].lost) return true;
-    askOpt10(state, q, source, { why: 'mayDraw22', options: ['No', 'Pesca'], min: 1, max: 1, ai: [1], ids: [q], n: e.n ?? 1 }, `vuoi pescare ${(e.n ?? 1) === 1 ? 'una carta' : `${e.n} carte`}?`);
+    askOpt10(state, q, source, { why: 'mayDraw22', options: ['No', 'Pesca'], min: 1, max: 1, ai: [1], ids: [q], n: p.count }, `vuoi pescare ${p.count === 1 ? 'una carta' : `${p.count} carte`}?`);
     return true;
   },
   pick: ({ state, player, choice, picks }) => {
@@ -407,13 +420,15 @@ defineEffect({
 // ---------------------------------------------------------------------------------------------
 
 /** "Discard your hand, then draw that many cards (plus N)". */
-defineEffect<{ n?: number }>({
+export const discardHandDraw = defineTypedEffect<{ plus?: number }>({
   id: 'wheelSelf17',
-  resolve: ({ state, player, e }) => {
+  encode: (p) => (p.plus === undefined ? {} : { n: p.plus }),
+  decode: (e) => ({ plus: e.n }),
+  resolve: ({ state, player, p: { plus } }) => {
     const p = state.players[player];
     const k = p.hand.length;
     for (const o of [...p.hand]) discardObj(state, player, o);
-    drawCards(state, player, k + (e.n ?? 0));
+    drawCards(state, player, k + (plus ?? 0));
     return true;
   },
 });
@@ -432,12 +447,13 @@ defineEffect({
 });
 
 /** "Discard up to N cards, then draw that many cards". */
-defineEffect<{ n?: number }>({
+export const rummage = defineCountEffect({
   id: 'rummage18',
-  resolve: ({ state, player, source, e }) => {
+  fallback: 1,
+  resolve: ({ state, player, source, p: { count } }) => {
     const p = state.players[player];
     if (!p.hand.length) return true;
-    pickCards11(state, player, source, 'rummage18', p.hand, `quali carte scarti (fino a ${e.n})? Poi peschi lo stesso numero.`, 0, Math.min(e.n ?? 1, p.hand.length), []);
+    pickCards11(state, player, source, 'rummage18', p.hand, `quali carte scarti (fino a ${count})? Poi peschi lo stesso numero.`, 0, Math.min(count, p.hand.length), []);
     return true;
   },
   pick: ({ state, player, picks, ids }) => {
@@ -449,14 +465,16 @@ defineEffect<{ n?: number }>({
 });
 
 /** "Draw N cards, then discard M of them" (solo tra le carte appena pescate). */
-defineEffect<{ n?: number; m?: number }>({
+export const drawThenDiscardOfThem = defineTypedEffect<{ draw: number; discard: number }>({
   id: 'drawDiscOf21',
-  resolve: ({ state, player, source, e }) => {
+  encode: (p) => ({ n: p.draw, m: p.discard }),
+  decode: (e) => ({ draw: e.n ?? 1, discard: Number(e.m ?? 1) }),
+  resolve: ({ state, player, source, p }) => {
     const q = state.players[player];
-    const top = q.library.slice(0, e.n ?? 1);
-    drawCards(state, player, e.n ?? 1);
+    const top = q.library.slice(0, p.draw);
+    drawCards(state, player, p.draw);
     const drawn = top.filter((o) => q.hand.includes(o));
-    const k = Math.min(Number(e.m ?? 1), drawn.length);
+    const k = Math.min(p.discard, drawn.length);
     if (!k) return true;
     if (q.isHuman) {
       pickCards11(state, player, source, 'drawDiscOf21', drawn, `quali scarti tra le carte pescate? (${k})`, k, k);
@@ -477,11 +495,13 @@ defineEffect<{ n?: number; m?: number }>({
  * "Discard / Sacrifice / Shuffle any number of …, then draw that many cards" (s = disc, sac:<tipo>,
  * shufAny, shufAll). La frase resta in abilities.ts perché usa i filtri dell'ondata 16.
  */
-defineEffect<{ s?: string }>({
+export const anyNumberThenDraw = defineTypedEffect<{ mode: string }>({
   id: 'anyDraw23',
-  resolve: ({ state, player, source, e }) => {
+  encode: (p) => ({ s: p.mode }),
+  decode: (e) => ({ mode: String(e.s) }),
+  resolve: ({ state, player, source, p }) => {
     const q = state.players[player];
-    const k = String(e.s);
+    const k = p.mode;
     if (k === 'shufAll') {
       const n = q.hand.length;
       q.library.push(...q.hand.splice(0));

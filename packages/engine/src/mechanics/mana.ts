@@ -6,7 +6,7 @@
 import type { ManaSymbol } from '../abilities.ts';
 import { ANY11, LAST_MV, askChoice, bestColor11, isLand, log, st11 } from '../game.ts';
 import type { GameState, PlayerId } from '../types.ts';
-import { c9, defineEffect, defineSentence } from './registry.ts';
+import { c9, defineCountEffect, defineEffect, defineSentence } from './registry.ts';
 
 /** Aggiunge `n` mana di un colore alla riserva di `player`. */
 export function addMana(state: GameState, player: PlayerId, c: ManaSymbol, n: number) {
@@ -54,12 +54,13 @@ defineEffect({
 });
 
 /** Tre mana (n) di un solo colore a scelta: l'umano lo sceglie, l'IA prende il colore che le serve di più. */
-defineEffect<{ n?: number }>({
+defineCountEffect({
   id: 'lotus11',
-  resolve: ({ state, player, source, e }) => {
+  fallback: 3,
+  resolve: ({ state, player, source, p }) => {
     askChoice(state, player, source, { kind: 'color', perm: source.id, mana: true, options: [...ANY11] as ('W' | 'U' | 'B' | 'R' | 'G')[] }, `${source.card.name}: di quale colore sono i tre mana?`);
-    if (!state.players[player].isHuman) addMana(state, player, bestColor11(state, player), e.n ?? 3);
-    else st11(state).lotusN = e.n ?? 3;
+    if (!state.players[player].isHuman) addMana(state, player, bestColor11(state, player), p.count);
+    else st11(state).lotusN = p.count;
     return true;
   },
 });

@@ -11,7 +11,7 @@
 import type { CardObject, GameState, PlayerId } from '../types.ts';
 import { alivePlayers, fireWatchers, lifeLost, lifePlus15, log, noGain14, oppNoGain21, st11, w9Perms, w9st } from '../game.ts';
 import { NUMW, num } from '../text.ts';
-import { c9, defineEffect, defineSentence } from './registry.ts';
+import { type Count, c9, defineCountEffect, defineEffect, defineSentence, defineTypedEffect } from './registry.ts';
 
 /** `player` guadagna `n` punti vita (con tutte le regole che cambiano il guadagno). */
 export function gainLife(state: GameState, player: PlayerId, n: number) {
@@ -52,12 +52,12 @@ export function loseLife(state: GameState, pid: PlayerId, n: number) {
 
 defineSentence((s) => {
   let m: RegExpExecArray | null;
-  if ((m = new RegExp(`^Target (player|opponent) loses ${NUMW} life$`).exec(s))) return [c9('targetLoses', { target: m[1] === 'player' ? 'player' : 'opponent', n: num(m[2]) })];
-  if ((m = new RegExp(`^Target player loses ${NUMW} life and you gain ${NUMW} life$`).exec(s))) return [c9('targetLoses', { target: 'player', n: num(m[1]) }), { kind: 'gainLife', n: num(m[2]) }];
+  if ((m = new RegExp(`^Target (player|opponent) loses ${NUMW} life$`).exec(s))) return [targetLosesLife.make({ whose: m[1] === 'player' ? 'player' : 'opponent', count: num(m[2]) })];
+  if ((m = new RegExp(`^Target player loses ${NUMW} life and you gain ${NUMW} life$`).exec(s))) return [targetLosesLife.make({ whose: 'player', count: num(m[1]) }), { kind: 'gainLife', n: num(m[2]) }];
   if (/^Target opponent loses that much life$/.test(s)) return [c9('oppLosesThatMuch', { target: 'opponent' })];
   if (/^You gain that much life$/.test(s)) return [c9('gainThatMuch')];
   if (/^Draw a card, then you lose life equal to the number of cards in your hand$/.test(s)) return [{ kind: 'draw', n: 1 }, c9('loseHandSize')];
-  if ((m = /^Each player loses (\d+) life$/.exec(s))) return [c9('eachLose15', { n: Number(m[1]) })];
+  if ((m = /^Each player loses (\d+) life$/.exec(s))) return [eachPlayerLosesLife.make({ count: Number(m[1]) })];
   return undefined;
 });
 
@@ -66,12 +66,14 @@ defineSentence((s) => {
 // ---------------------------------------------------------------------------------------------
 
 /** "Target player/opponent loses N life". */
-defineEffect<{ n?: number }>({
+export const targetLosesLife = defineTypedEffect<Count & { whose: 'player' | 'opponent' }>({
   id: 'targetLoses',
-  resolve: ({ state, player, e, target }) => {
+  encode: (p) => ({ target: p.whose, n: p.count }),
+  decode: (e) => ({ whose: e.target === 'opponent' ? 'opponent' : 'player', count: e.n ?? 1 }),
+  resolve: ({ state, player, p, target }) => {
     if (target?.kind !== 'player') return true;
-    loseLife(state, target.id, e.n ?? 1);
-    log(state, `${state.players[target.id].name} perde ${e.n ?? 1} punti vita.`, player);
+    loseLife(state, target.id, p.count);
+    log(state, `${state.players[target.id].name} perde ${p.count} punti vita.`, player);
     return true;
   },
 });
@@ -98,10 +100,11 @@ defineEffect({
 });
 
 /** "Target player gains N life". */
-defineEffect<{ n?: number }>({
+defineCountEffect({
   id: 'gainTarget17',
-  resolve: ({ state, e, target }) => {
-    if (target?.kind === 'player') gainLife(state, target.id, e.n ?? 0);
+  fallback: 0,
+  resolve: ({ state, p, target }) => {
+    if (target?.kind === 'player') gainLife(state, target.id, p.count);
     return true;
   },
 });
@@ -130,11 +133,12 @@ defineEffect({
 });
 
 /** "Each player loses N life". */
-defineEffect<{ n?: number }>({
+export const eachPlayerLosesLife = defineCountEffect({
   id: 'eachLose15',
-  resolve: ({ state, player, e }) => {
-    for (const q of alivePlayers(state)) loseLife(state, q.id, e.n ?? 0);
-    log(state, `Ogni giocatore perde ${e.n} punti vita.`, player);
+  fallback: 0,
+  resolve: ({ state, player, p }) => {
+    for (const q of alivePlayers(state)) loseLife(state, q.id, p.count);
+    log(state, `Ogni giocatore perde ${p.count} punti vita.`, player);
     return true;
   },
 });
