@@ -6,9 +6,12 @@
  */
 import type { TargetRef } from '../types.ts';
 import { effectNeedsTarget, isPlayable, spec16Ok } from '../abilities.ts';
+import { parseCost, planPayment } from '../mana.ts';
 import {
   alivePlayers,
   askOpt10,
+  bag,
+  pay,
   bestFirst,
   castCopy12,
   castSpec16,
@@ -98,6 +101,7 @@ defineSentence((s) => {
   if (/^(?:You may choose new targets for target spell or ability|Change the target of target spell or ability with a single target)$/.test(s)) return [changeTarget.make({ spellsOnly: false, loseLife: false })];
   if (/^Change the target of target spell with a single target$/.test(s)) return [changeTarget.make({ spellsOnly: true, loseLife: false })];
   if (/^Change the target of target spell with a single target\. You lose life equal to that spell's mana value$/.test(s)) return [changeTarget.make({ spellsOnly: true, loseLife: true })];
+  if (/^[Cc]opy (?:that spell|it), except the copy isn't legendary$/.test(s)) return [c9('copyNL25')];
   if ((m = /^[Cc]opy (?:that spell|it|the spell|that spell or ability)( twice| an additional time| three times)?(?:\. You may choose new targets for the cop(?:y|ies))?$/.exec(s))) {
     const k = m[1] === ' twice' ? 2 : m[1] === ' three times' ? 3 : 1;
     return Array.from({ length: k }, () => c9('copySpellCast11'));
@@ -149,6 +153,46 @@ defineEffect({
   resolve: ({ state, player, item }) => {
     const it = state.stack.find((s) => s.kind === 'spell' && s.source.id === item?.subject);
     if (it) copyStackItem(state, player, it);
+    return true;
+  },
+});
+
+/** Ondata 25: "copy it, except the copy isn't legendary" (Iron Man, Bleeding Edge). */
+defineEffect({
+  id: 'copyNL25',
+  resolve: ({ state, player, item }) => {
+    const it = state.stack.find((s) => s.kind === 'spell' && s.source.id === item?.subject);
+    if (!it) return true;
+    copyStackItem(state, player, it);
+    const cp = state.stack[state.stack.length - 1];
+    if (cp && cp !== it && cp.source.id !== it.source.id) cp.source = { ...cp.source, card: { ...cp.source.card, typeLine: cp.source.card.typeLine.replace(/\bLegendary /, '') } };
+    return true;
+  },
+});
+
+/** Ondata 25: "<magie> you cast have replicate {C}" (Hugh): paga {C} quante volte vuoi, una copia per volta. */
+defineEffect<{ s?: string }>({
+  id: 'repl25',
+  resolve: ({ state, player, source, e, item }) => {
+    const it = state.stack.find((s) => s.kind === 'spell' && s.source.id === item?.subject);
+    const cost = e.s ?? '{1}';
+    if (!it) return true;
+    let k = 0;
+    while (k < 5 && planPayment(state, player, parseCost(cost.repeat(k + 1)))) k++;
+    if (!k) return true;
+    bag(source).repl25 = `${it.id}|${cost}`;
+    askOpt10(state, player, source, { why: 'repl25', options: [...Array(k + 1).keys()].map((n) => `${n} volte`), min: 1, max: 1, ai: [k] }, `replicare ${cost}: quante volte paghi?`);
+    return true;
+  },
+  pick: ({ state, player, picks, src }) => {
+    if (!src) return true;
+    const [id, cost] = String(src.x11?.repl25 ?? '').split('|');
+    const n = picks[0] ?? 0;
+    const it = state.stack.find((s) => s.id === Number(id));
+    const plan = n > 0 ? planPayment(state, player, parseCost(cost.repeat(n))) : undefined;
+    if (!it || !plan) return true;
+    pay(state, player, plan);
+    for (let i = 0; i < n; i++) copyStackItem(state, player, it);
     return true;
   },
 });

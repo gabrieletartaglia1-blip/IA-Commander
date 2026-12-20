@@ -174,6 +174,7 @@ defineSentence((s) => {
   if (/^Draw cards equal to the greatest power among non-Human creatures you control$/.test(s)) return [c9('drawPowerNonHuman')];
   if ((m = new RegExp(`^Draw cards until you have ${NUM_RE} cards in (?:your )?hand$`).exec(s))) return [drawUpTo24.make({ count: num(m[1]) })];
   if (/^Each creature that convoked ~ connives$/.test(s)) return [c9('convConn24')];
+  { const lr = /^Draw a card, then discard a card\. When you discard a nonland card this way, put (a|two|three) (\w+) counters? on (?:up to one )?target (artifact|creature|permanent)$/.exec(s); if (lr) return [c9('lootRef25', { n: num(lr[1]), s: `${lr[2]}|${lr[3]}` })]; }
   if (/^(?:[Hh]ave (?:it|that creature) connive|That creature connives)$/.test(s)) return [c9('connSubj24')];
   if (/^(?:~|It) connives$/.test(s) || /^(?:He|She|They) connives?$/.test(s)) return [c9('connive11')];
   if ((m = new RegExp(`^Discard up to ${NUM_RE} cards?, then draw that many cards$`).exec(s))) return [rummage.make({ count: num(m[1]) })];
@@ -599,6 +600,29 @@ function connived24(state: GameState, sp: { obj: CardObject; controller: PlayerI
   fireWatchers(state, 'connives24', sp);
 }
 
+/** Ondata 25: "Draw a card, then discard a card. When you discard a nonland card this way, put N X counters on up to one target Y" (Seven of Nine). */
+defineEffect<{ n?: number; s?: string }>({
+  id: 'lootRef25',
+  resolve: ({ state, player, source, e }) => {
+    drawCards(state, player, 1);
+    const q = state.players[player];
+    if (!q.hand.length) return true;
+    bag(source).lr25 = `${e.n ?? 2}|${e.s ?? 'charge|artifact'}`;
+    const lands = state.battlefield.filter((x) => x.controller === player && isLand(x.obj)).length;
+    pickCards11(state, player, source, 'lootRef25', [...q.hand].sort((a, b) => discardValue(a, lands) - discardValue(b, lands)), 'quale carta scarti? (Se non è una terra, metti i segnalini)', 1, 1);
+    return true;
+  },
+  pick: ({ state, player, picks, ids, src }) => {
+    const o = pickedInHand(state, player, picks, ids)[0];
+    if (!o || !src) return true;
+    discardObj(state, player, o);
+    if (isLand(o)) return true;
+    const [n, k, t] = String(src.x11?.lr25 ?? '2|charge|artifact').split('|');
+    pushStack(state, { id: state.nextId++, kind: 'trigger', source: src, controller: player, effects: [{ kind: 'c9', id: 'ctr20', n: Number(n), s: k, target: t } as never], text: `${src.card.name}: metti ${n} segnalini ${k} su un ${t} bersaglio.` });
+    return true;
+  },
+});
+
 /** Ondata 24: "Each creature that convoked ~ connives". */
 defineEffect({
   id: 'convConn24',
@@ -631,3 +655,42 @@ defineEffect({
   },
 });
 
+
+/**
+ * Ondata 26: "Look at target player's hand. You may choose a nonland card from it. If you do, that player reveals the chosen card,
+ * puts it on the bottom of their library, then draws a card" (Vendilion Clique). La frase intera è riconosciuta in abilities.ts.
+ */
+defineEffect({
+  id: 'clique26',
+  resolve: ({ state, player, source, target }) => {
+    const q = target?.kind === 'player' ? state.players[target.id] : undefined;
+    if (!q || q.lost) return true;
+    const cs = q.hand.filter((o) => !isLand(o));
+    log(state, `${state.players[player].name} guarda la mano di ${q.name}.`, player);
+    if (!cs.length) return true;
+    if (state.players[player].isHuman) {
+      bag(source).clique26 = q.id;
+      pickCards11(state, player, source, 'clique26', cs, `${source.card.name}: scegli una carta non terra di ${q.name} da mettere in fondo al grimorio (o nessuna).`, 0, 1, []);
+      return true;
+    }
+    // L'IA toglie la carta migliore a un avversario; dalla propria mano toglie la peggiore solo se è costosa da lanciare.
+    const pick = q.id === player ? [...cs].sort((a, b) => cmcOf(b) - cmcOf(a)).find((o) => cmcOf(o) > state.battlefield.filter((x) => x.controller === player && isLand(x.obj)).length + 2) : [...cs].sort((a, b) => cmcOf(b) - cmcOf(a))[0];
+    if (pick) clique26(state, player, q.id, pick);
+    return true;
+  },
+  pick: ({ state, player, src, picks, ids }) => {
+    const qid = src ? (bag(src).clique26 as PlayerId | undefined) : undefined;
+    if (qid === undefined) return true;
+    const o = picks.length ? state.players[qid].hand.find((x) => x.id === ids[picks[0]]) : undefined;
+    if (o) clique26(state, player, qid, o);
+    return true;
+  },
+});
+
+function clique26(state: GameState, player: PlayerId, q: PlayerId, o: CardObject) {
+  const p = state.players[q];
+  p.hand.splice(p.hand.indexOf(o), 1);
+  p.library.push(o);
+  log(state, `${p.name} rivela ${o.card.name}, la mette in fondo al grimorio e pesca una carta.`, player);
+  drawCards(state, q, 1);
+}

@@ -7,9 +7,10 @@
  * Valgono anche per i segnalini con cui un permanente entra, per proliferare e per i
  * segnalini spostati da un permanente all'altro.
  */
-import type { PermanentFilter } from '../abilities.ts';
+import type { Keyword, PermanentFilter } from '../abilities.ts';
 import { filterFrom, filterSpec, spec16Ok } from '../abilities.ts';
 import {
+  addTemp,
   askChoice,
   askOpt10,
   bag,
@@ -50,7 +51,14 @@ export function addPlusCounters(state: GameState, perm: Permanent, n: number) {
   for (const w of w9Perms(state, perm.controller, (f) => f.counterPlus)) if (w && (isCreature(perm.obj) || isType(perm.obj, 'Artifact'))) k += 1;
   for (const w of w9Perms(state, perm.controller, (f) => f.counterDouble)) if (w) k *= 2;
   for (const w of x11Perms(state, 'innkeeper', perm.controller)) if (w) k *= 2;
+  k = halveOpp25(state, perm.controller, k);
   perm.counters = (perm.counters ?? 0) + k;
+}
+
+/** Ondata 25 (Vorinclex, Monstrous Raider): i segnalini messi da un avversario sono la metà, per difetto. */
+export function halveOpp25(state: GameState, placer: number, k: number): number {
+  for (const p of state.players) if (p.id !== placer) for (const w of x11Perms(state, 'halfOpp25', p.id)) if (w) k = Math.floor(k / 2);
+  return k;
 }
 
 /** Aggiunge (d > 0) o toglie (d < 0) segnalini di un tipo qualsiasi, senza sostituzioni. */
@@ -246,8 +254,10 @@ defineSentence((s) => {
   if (/^Put a (?:\+1\/\+1|-1\/-1) counter on each creature target (?:player|opponent) controls$/.test(s)) return [countersOnEachOfPlayer.make({ whose: /opponent controls$/.test(s) ? 'opponent' : 'player', minus: /^Put a -/.test(s) })];
   if (/^Remove all -1\/-1 counters from (?:it|~|that creature)$/.test(s)) return [removeMinusCounters.make({ from: /~/.test(s) ? 'self' : 'subject' })];
   if (/^Move a \+1\/\+1 counter from ~ onto (?:another )?target creature$/.test(s)) return [c9('moveCtr21', { target: /another/.test(s) ? ('another creature' as PermanentFilter) : 'creature' })];
-  if ((m = /^Distribute (two|three|four|five|six|X) (\+1\/\+1|-1\/-1) counters among (one or two|up to two|one, two, or three|up to three|one, two, three, or four|any number of) target (creatures?(?: you control| your opponents control)?)$/.exec(s))) {
-    return [distributeCounters.make({ count: m[1] === 'X' ? X_N : num(m[1]), maxCreatures: /two$/.test(m[3]) ? 2 : /three$/.test(m[3]) ? 3 : m[3] === 'any number of' ? 99 : 4, kind: m[2], onlyYours: /you control/.test(m[4]), onlyOpponents: /opponents/.test(m[4]) })];
+  if ((m = /^Distribute (two|three|four|five|six|X) (\+1\/\+1|-1\/-1) counters among (one or two|up to two|one, two, or three|up to three|one, two, three, or four|any number of) target (creatures?(?: you control| your opponents control)?)(?:\. They gain ([a-z ,]+?) until end of turn)?$/.exec(s))) {
+    const kw = m[5] ? m[5].split(/,? and |, /).map((k) => k.trim()) : undefined;
+    if (kw && !kw.every((k) => /^(flying|vigilance|trample|haste|lifelink|deathtouch|menace|reach|first strike|double strike|indestructible|hexproof)$/.test(k))) return undefined;
+    return [distributeCounters.make({ count: m[1] === 'X' ? X_N : num(m[1]), maxCreatures: /two$/.test(m[3]) ? 2 : /three$/.test(m[3]) ? 3 : m[3] === 'any number of' ? 99 : 4, kind: m[2], onlyYours: /you control/.test(m[4]), onlyOpponents: /opponents/.test(m[4]), ...(kw && { kw }) })];
   }
   if ((m = new RegExp(`^Put ${NUM_RE} (\\+1/\\+1|-1/-1|[a-z]+) counters? on (a|an|another|one|up to one other) (.+?) you control$`).exec(s)) && spec16Ok(m[4])) {
     return [countersOnChosen.make({ count: num(m[1]), notSelf: /another|other/.test(m[3]), kind: m[2], what: m[4] })];
@@ -419,7 +429,7 @@ defineEffect({
   },
 });
 
-type Distribute = { left: number; max: number; hit: number[]; k: string; you: boolean; opp: boolean };
+type Distribute = { left: number; max: number; hit: number[]; k: string; you: boolean; opp: boolean; kw?: string[] };
 
 /** Chiede dove va il prossimo segnalino distribuito (al massimo `max` creature diverse). */
 function distributeAsk(state: GameState, player: PlayerId, src: CardObject) {
@@ -433,15 +443,15 @@ function distributeAsk(state: GameState, player: PlayerId, src: CardObject) {
 }
 
 /** "Distribute N +1/+1 (-1/-1) counters among …": un segnalino alla volta. */
-export const distributeCounters = defineTypedEffect<{ count: number; maxCreatures: number; kind: string; onlyYours: boolean; onlyOpponents: boolean }>({
+export const distributeCounters = defineTypedEffect<{ count: number; maxCreatures: number; kind: string; onlyYours: boolean; onlyOpponents: boolean; kw?: string[] }>({
   id: 'distCtr21',
-  encode: (p) => ({ n: p.count, m: p.maxCreatures, s: JSON.stringify({ k: p.kind, you: p.onlyYours, opp: p.onlyOpponents }) }),
+  encode: (p) => ({ n: p.count, m: p.maxCreatures, s: JSON.stringify({ k: p.kind, you: p.onlyYours, opp: p.onlyOpponents, ...(p.kw && { kw: p.kw }) }) }),
   decode: (e) => {
-    const d = data<{ k: string; you: boolean; opp: boolean }>(e);
-    return { count: e.n ?? 1, maxCreatures: e.m ?? 3, kind: d.k, onlyYours: d.you, onlyOpponents: d.opp };
+    const d = data<{ k: string; you: boolean; opp: boolean; kw?: string[] }>(e);
+    return { count: e.n ?? 1, maxCreatures: e.m ?? 3, kind: d.k, onlyYours: d.you, onlyOpponents: d.opp, ...(d.kw && { kw: d.kw }) };
   },
   resolve: ({ state, player, source, p }) => {
-    const dc: Distribute = { left: p.count === X_N ? source.xPaid ?? 0 : p.count, max: p.maxCreatures, hit: [], k: p.kind, you: p.onlyYours, opp: p.onlyOpponents };
+    const dc: Distribute = { left: p.count === X_N ? source.xPaid ?? 0 : p.count, max: p.maxCreatures, hit: [], k: p.kind, you: p.onlyYours, opp: p.onlyOpponents, ...(p.kw && { kw: p.kw }) };
     bag(source).dc21 = dc;
     distributeAsk(state, player, source);
     return true;
@@ -452,6 +462,8 @@ export const distributeCounters = defineTypedEffect<{ count: number; maxCreature
     if (!dc) return true;
     const x = findPerm(state, ids[picks[0] ?? -1]);
     if (x) {
+      // Ondata 25: "They gain vigilance until end of turn" (Ajani): la prima volta che una creatura riceve un segnalino.
+      if (dc.kw && !dc.hit.includes(x.obj.id)) addTemp(x, 0, 0, dc.kw as Keyword[]);
       dc.hit.push(x.obj.id);
       dc.left -= 1;
       if (dc.k === '+1/+1') addPlusCounters(state, x, 1);

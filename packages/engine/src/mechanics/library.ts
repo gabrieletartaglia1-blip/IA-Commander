@@ -4,10 +4,15 @@
  *
  * `putOnTop` è l'unica strada per rimettere un permanente in cima al grimorio del proprietario.
  */
+import { COLORS } from '@iac/cards';
+import { spec16Ok } from '../abilities.ts';
 import {
   askChoice,
+  askOpt10,
   bag,
+  castSpec16,
   cmcOf,
+  colorsOf,
   enterBattlefield,
   findPerm,
   isLand,
@@ -17,8 +22,9 @@ import {
   shuffle16,
   tPerm10,
 } from '../game.ts';
-import type { CardObject, GameState, Permanent } from '../types.ts';
-import { NUMW, num } from '../text.ts';
+import type { CardObject, GameState, Permanent, PlayerId } from '../types.ts';
+import { NUMW, NUM_RE, num } from '../text.ts';
+import { makeToken } from './tokens.ts';
 import { type Count, c9, defineCountEffect, defineEffect, defineSentence, defineTypedEffect } from './registry.ts';
 
 /** Mette `x` in cima al grimorio del proprietario (passando dalla mano, per le sostituzioni). True se ci è arrivato. */
@@ -38,6 +44,8 @@ export function putOnTop(state: GameState, x: Permanent): boolean {
 
 defineSentence((s) => {
   let m: RegExpExecArray | null;
+  // Ondata 25: "Exile the top N cards of your library. Put all X cards [exiled this way|from among them] onto the battlefield" (Deep Space 9, Tezzeret).
+  if ((m = new RegExp(`^Exile the top ${NUM_RE} cards of your library\\. Put all (.+?) cards (?:exiled this way|from among them) onto the battlefield$`).exec(s)) && spec16Ok(m[2])) return [exPutAll25.make({ count: num(m[1]), spec: m[2] })];
   if ((m = new RegExp(`^Look at the top ${NUMW} cards of your library\\. Put ${NUMW} of them into your hand and the rest on the bottom of your library in (?:any|a random) order$`).exec(s))) return [lookAndTake.make({ look: num(m[1]), take: num(m[2]) })];
   if (/^Draw a card, then put ~ on top of its owner's library$/.test(s)) return [{ kind: 'draw', n: 1 }, c9('selfToTop')];
   if (/^Put ~ on top of its owner's library$/.test(s)) return [c9('selfTop17')];
@@ -156,6 +164,88 @@ defineTypedEffect<{ upTo: number; may: boolean; dest: string }>({
       }
     }
     shuffle16(state, p.library);
+    return true;
+  },
+});
+
+/** Ondata 25: esilia le prime N carte e mette sul campo tutte quelle che corrispondono. */
+export const exPutAll25 = defineTypedEffect<{ count: number; spec: string }>({
+  id: 'exPutAll25',
+  encode: (p) => ({ n: p.count, s: p.spec }),
+  decode: (e) => ({ count: e.n ?? 1, spec: String(e.s ?? 'permanent') }),
+  resolve: ({ state, player, p }) => {
+    const q = state.players[player];
+    const cs = q.library.slice(0, p.count);
+    for (const o of cs) q.library.splice(q.library.indexOf(o), 1);
+    q.exile.push(...cs);
+    log(state, `${q.name} esilia ${cs.map((o) => o.card.name).join(', ') || 'niente'}.`, player);
+    for (const o of cs.filter((x) => castSpec16(x, p.spec) && !/\b(Instant|Sorcery)\b/.test(x.card.typeLine))) {
+      q.exile.splice(q.exile.indexOf(o), 1);
+      enterBattlefield(state, o, player);
+    }
+    return true;
+  },
+});
+
+const COLOR_IT: Record<string, string> = { W: 'bianco', U: 'blu', B: 'nero', R: 'rosso', G: 'verde' };
+
+/**
+ * Ondata 26: "Choose a color. Target opponent exiles the top X cards of their library. For each card of the chosen color exiled this way,
+ * create a 1/1 blue and black Faerie Rogue creature token with flying" (Oona). La frase intera è riconosciuta in abilities.ts.
+ */
+defineEffect<{ n?: number }>({
+  id: 'oona26',
+  resolve: ({ state, player, source, e, target }) => {
+    if (target?.kind !== 'player') return true;
+    const q = state.players[target.id];
+    // L'IA sceglie il colore più presente fra le carte che l'avversario ha già mostrato.
+    const seen: Record<string, number> = {};
+    for (const o of [...q.graveyard, ...state.battlefield.filter((x) => x.controller === q.id).map((x) => x.obj)]) for (const c of colorsOf(o)) seen[c] = (seen[c] ?? 0) + 1;
+    const best = [...COLORS].sort((a, b) => (seen[b] ?? 0) - (seen[a] ?? 0))[0];
+    bag(source).oona26 = { q: q.id, n: Math.max(0, e.n ?? 0) };
+    askOpt10(state, player, source, { why: 'oona26', options: COLORS.map((c) => COLOR_IT[c] ?? c), min: 1, max: 1, ai: [COLORS.indexOf(best)] }, 'scegli un colore.');
+    return true;
+  },
+  pick: ({ state, player, src, picks }) => {
+    const d = src ? (bag(src).oona26 as { q: PlayerId; n: number } | undefined) : undefined;
+    const c = COLORS[picks[0] ?? 0];
+    if (!d || !c || !src) return true;
+    delete bag(src).oona26;
+    const q = state.players[d.q];
+    const cards = q.library.splice(0, d.n);
+    q.exile.push(...cards);
+    const k = cards.filter((o) => colorsOf(o).includes(c)).length;
+    log(state, `${q.name} esilia ${cards.map((o) => o.card.name).join(', ') || 'nessuna carta'}: ${k} ${k === 1 ? 'carta' : 'carte'} ${COLOR_IT[c]}.`, player);
+    if (k) makeToken(state, player, 'Faerie Rogue', 1, 1, ['U', 'B'], ['flying'], undefined, { n: k });
+    return true;
+  },
+});
+
+/**
+ * Ondata 26: "Exile any number of cards from your hand face down. Put that many cards from the top of your library into your hand.
+ * Then look at the exiled cards and put them on top of your library in any order" (Scroll Rack). Le carte tornano in cima nell'ordine scelto.
+ */
+defineEffect({
+  id: 'scrollRack26',
+  resolve: ({ state, player, source }) => {
+    const p = state.players[player];
+    if (!p.hand.length) return true;
+    // L'IA rimette le terre in più (ne tiene una) e le carte troppo costose per il mana che ha.
+    const lands = state.battlefield.filter((x) => x.controller === player && isLand(x.obj)).length;
+    const handLands = p.hand.filter((o) => isLand(o));
+    const ai = p.hand.map((o, i) => ((isLand(o) ? handLands.indexOf(o) > 0 : cmcOf(o) > lands + 2) ? i : -1)).filter((i) => i >= 0);
+    pickCards11(state, player, source, 'scrollRack26', p.hand, `${source.card.name}: quali carte esili dalla mano (le rimetterai in cima)?`, 0, p.hand.length, ai);
+    return true;
+  },
+  pick: ({ state, player, picks, ids }) => {
+    const p = state.players[player];
+    const cs = picks.map((i) => p.hand.find((o) => o.id === ids[i])).filter((o): o is CardObject => !!o);
+    if (!cs.length) return true;
+    for (const o of cs) p.hand.splice(p.hand.indexOf(o), 1);
+    const got = p.library.splice(0, cs.length);
+    p.hand.push(...got);
+    p.library.unshift(...cs);
+    log(state, `${p.name} scambia ${cs.length} ${cs.length === 1 ? 'carta' : 'carte'} della mano con le prime del grimorio.`, player);
     return true;
   },
 });

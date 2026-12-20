@@ -1,0 +1,121 @@
+import { describe, expect } from 'vitest';
+import { activatableAbilities, hasSubtype, scriptFor, typeLine } from '../src/index.ts';
+import { card, cardTest, creature } from './harness.ts';
+
+// Ondata 26: Borg (Assimilare), Faerie e le altre famiglie chieste da Gabriele il 2026-12-20.
+
+const elf = creature('Elfo', 1, 1, '', { typeLine: 'Creature — Elf Druid' });
+
+describe('ondata 26: assimilare', () => {
+  cardTest('Borg Queen, Perfection Manifest', "assimila una creatura dal cimitero di un avversario", (t) => {
+    const e = t.grave(elf, 1);
+    t.castText("Assimilate target creature card from an opponent's graveyard.");
+    const x = t.perm(e);
+    expect(x.controller).toBe(0);
+    expect(x.counters).toBe(1);
+    expect(typeLine(x.obj)).toBe('Artifact Creature — Borg');
+    expect(hasSubtype(x.obj, 'Borg')).toBe(true);
+    expect(hasSubtype(x.obj, 'Elf')).toBe(false);
+    expect(t.graveNames(1)).toEqual([]);
+  });
+
+  cardTest('The Best of Both Worlds', 'assimila una creatura sul campo di un avversario', (t) => {
+    const e = t.field(elf, 1);
+    t.castText('Assimilate target nonartifact creature an opponent controls.', [{ kind: 'perm', id: e.id }]);
+    const x = t.perm(e);
+    expect(x.controller).toBe(0);
+    expect(x.counters).toBe(1);
+    expect(hasSubtype(x.obj, 'Borg')).toBe(true);
+  });
+
+  cardTest('Assimilation Assessor', 'assimila una carta esiliata da lei stessa', (t) => {
+    const cube = t.field(card({ name: 'Cubo', typeLine: 'Artifact', oracleText: "{T}: Exile target opponent's graveyard.\n{1}: Assimilate a creature card exiled with it." }));
+    const e = t.grave(elf, 1);
+    t.grave('Forest', 1);
+    t.activate(cube, 0, { targets: [{ kind: 'player', id: 1 }] });
+    expect(t.exileNames(1).sort()).toEqual(['Elfo', 'Forest']);
+    t.field('Forest');
+    t.activate(cube, 1);
+    expect(t.perm(e).controller).toBe(0);
+    expect(t.exileNames(1)).toEqual(['Forest']);
+    // Lasciando il campo torna la carta di prima.
+    expect(t.perm(e).obj.front?.typeLine).toBe('Creature — Elf Druid');
+  });
+
+  cardTest('The Borg Queen', "l'avversario esilia fino a una creatura, che viene assimilata", (t) => {
+    t.top(elf, 1);
+    t.top('Forest', 1);
+    const n = t.g.players[1].library.length;
+    t.castText('Target opponent exiles cards from the top of their library until they exile a creature card. Assimilate that card. They put the rest on the bottom in a random order.', [{ kind: 'player', id: 1 }]);
+    expect(t.fieldNames(0)).toEqual(['Elfo']);
+    expect(t.g.players[1].library.length).toBe(n - 1);
+    expect(t.g.players[1].library.at(-1)?.card.name).toBe('Forest');
+  });
+});
+
+describe('ondata 26: Faerie e altro', () => {
+  cardTest('Vendilion Clique', "l'avversario mette in fondo la carta scelta e pesca", (t) => {
+    const big = t.hand(creature('Grosso', 7, 7, '', { cmc: 7 }), 1);
+    t.hand('Forest', 1);
+    t.castText("Look at target player's hand. You may choose a nonland card from it. If you do, that player reveals the chosen card, puts it on the bottom of their library, then draws a card.", [{ kind: 'player', id: 1 }]);
+    expect(t.g.players[1].library.at(-1)).toBe(big);
+    expect(t.g.players[1].hand.length).toBe(2);
+  });
+
+  cardTest('Scroll Rack', 'scambia le carte inutili della mano con le prime del grimorio', (t) => {
+    const rack = t.field(card({ name: 'Rastrelliera', typeLine: 'Artifact', oracleText: '{T}: Exile any number of cards from your hand face down. Put that many cards from the top of your library into your hand. Then look at the exiled cards and put them on top of your library in any order.' }));
+    t.hand('Forest');
+    const f2 = t.hand('Forest');
+    const big = t.hand(creature('Grosso', 7, 7, '', { cmc: 7 }));
+    t.activate(rack, 0);
+    expect(t.g.players[0].hand.length).toBe(3);
+    expect(t.g.players[0].library.slice(0, 2).sort((a, b) => a.id - b.id)).toEqual([f2, big]);
+  });
+
+  cardTest('Ancient Gold Dragon', 'tira un d20 e crea tante Faerie Dragon quanto il risultato', (t) => {
+    t.castText('Roll a d20. You create a number of 1/1 blue Faerie Dragon creature tokens with flying equal to the result.');
+    const roll = Number(/tira un d20: (\d+)/.exec(t.g.log.map((l) => (typeof l === 'string' ? l : (l as { text: string }).text)).join('\n'))?.[1]);
+    expect(roll).toBeGreaterThan(0);
+    expect(t.tokens(0).length).toBe(roll);
+  });
+
+  cardTest('Xenograft', 'le tue creature sono anche del tipo scelto', (t) => {
+    const xg = t.field(card({ name: 'Innesto', typeLine: 'Enchantment', oracleText: 'As this enchantment enters, choose a creature type.\nEach creature you control is the chosen type in addition to its other types.' }));
+    t.perm(xg).chosenType = 'Faerie';
+    const mine = t.field(elf);
+    const theirs = t.field(elf, 1);
+    // hasSubtype legge la partita in corso: un'azione qualsiasi la imposta.
+    t.castText('You gain 1 life.');
+    expect(hasSubtype(mine, 'Faerie')).toBe(true);
+    expect(hasSubtype(theirs, 'Faerie')).toBe(false);
+  });
+
+  cardTest('Jean-Luc, Mon Capitaine', 'le Faerie entrano con un segnalino per ogni tipo fra le creature non Borg', (t) => {
+    t.field(card({ name: 'Capitano', typeLine: 'Legendary Creature — Human', oracleText: 'Faeries you control enter with an additional +1/+1 counter on them for each creature type among non-Borg creatures you already control.', power: '2', toughness: '2' }));
+    t.field(elf);
+    t.fieldN('Island', 2);
+    const f = t.cast(creature('Fata', 1, 1, '', { typeLine: 'Creature — Faerie' }));
+    // Human, Elf, Druid.
+    expect(t.perm(f).counters).toBe(3);
+  });
+
+  cardTest('The Immortal Sun', 'nessuno può attivare abilità di fedeltà', (t) => {
+    const pw = t.field(card({ name: 'Viandante', typeLine: 'Legendary Planeswalker — Test', oracleText: '+1: You gain 1 life.', loyalty: '3' }));
+    t.perm(pw).loyalty = 3;
+    expect(activatableAbilities(t.g, 0, t.perm(pw)).length).toBe(1);
+    t.field(card({ name: 'Sole', typeLine: 'Legendary Artifact', oracleText: "Players can't activate planeswalkers' loyalty abilities." }));
+    expect(activatableAbilities(t.g, 0, t.perm(pw)).length).toBe(0);
+  });
+
+  cardTest('Tezzeret, Master of the Bridge', 'conta il valore di mana più alto fra i tuoi artefatti', (t) => {
+    t.field(card({ name: 'Statua', typeLine: 'Artifact', oracleText: '', cmc: 4 }));
+    t.field(card({ name: 'Anello', typeLine: 'Artifact', oracleText: '', cmc: 1 }));
+    const l0 = t.life();
+    t.castText('You gain X life, where X is the greatest mana value among artifacts you control.');
+    expect(t.life()).toBe(l0 + 4);
+  });
+
+  cardTest("Mirri's Guile", 'si legge tutta', () => {
+    expect(scriptFor(card({ name: 'Astuzia', typeLine: 'Enchantment', oracleText: 'At the beginning of your upkeep, you may look at the top three cards of your library, then put them back in any order.' })).unsupported).toEqual([]);
+  });
+});
