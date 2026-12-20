@@ -1,4 +1,4 @@
-import type { Card, CardDbFile, CardFace, Color, Printing, ScryfallCard } from './types.ts';
+import type { Card, CardDbFile, CardFace, Color, Printing, ScryfallCard, ScryfallFace } from './types.ts';
 import { CARD_DB_BUILDER_VERSION, COLORS } from './types.ts';
 
 /** Layout che non sono carte da mazzo. */
@@ -53,6 +53,18 @@ function compactImage(url: string | undefined, id: string, side: 'front' | 'back
   return url.split('?')[0] === standardImageUrl(id, side) ? true : url;
 }
 
+/** Chiave delle immagini delle pedine: nome, forza/costituzione e colori (in ordine WUBRG). */
+export function tokenKey(name: string, power: string | number | undefined, toughness: string | number | undefined, colors: readonly Color[]): string {
+  return `${name}|${power ?? ''}/${toughness ?? ''}|${sortColors(colors).join('')}`;
+}
+
+/** L'URL di un'immagine di pedina salvata nel database (id della stampa o URL completo). */
+export function tokenImageUrl(v: string): string {
+  if (/^https?:/.test(v)) return v;
+  const [id, back] = v.split('#');
+  return standardImageUrl(id, back ? 'back' : 'front');
+}
+
 /** Immagine di una stampa: fronte (0) o retro (1). */
 export function printingImage(p: Printing, face: 0 | 1 = 0): string | undefined {
   const v = face === 0 ? p.img : p.back;
@@ -95,6 +107,8 @@ export class CardDbBuilder {
   /** Prima data di uscita futura vista: quando arriva, conviene risincronizzare. */
   private nextRelease: string | undefined;
   private sets = new Map<string, string>();
+  /** Pedine: chiave → immagine e data della stampa (si tiene la più recente in inglese). */
+  private tokens = new Map<string, { img: string; date: string }>();
   readonly asOf: string;
   constructor(asOf: string) {
     this.asOf = asOf;
@@ -103,6 +117,10 @@ export class CardDbBuilder {
   add(c: ScryfallCard): void {
     if (c.released_at > this.asOf && isReleasedPaperPrinting(c, '9999-12-31')) {
       if (!this.nextRelease || c.released_at < this.nextRelease) this.nextRelease = c.released_at;
+    }
+    if (c.layout === 'token' || c.layout === 'double_faced_token') {
+      this.addToken(c);
+      return;
     }
     if (!isReleasedPaperPrinting(c, this.asOf)) return;
     const id = oracleIdOf(c);
@@ -116,6 +134,19 @@ export class CardDbBuilder {
       if (c.released_at < g.first) g.first = c.released_at;
       g.best = betterRepresentative(g.best, c);
       g.printings.push(printing);
+    }
+  }
+
+  private addToken(c: ScryfallCard): void {
+    if (!c.games.includes('paper') || c.digital || c.released_at > this.asOf || (c.lang && c.lang !== 'en')) return;
+    const faces = c.card_faces?.length ? c.card_faces.map((f, i) => ({ f, side: (i === 0 ? 'front' : 'back') as 'front' | 'back' })) : [{ f: c as ScryfallFace, side: 'front' as const }];
+    for (const { f, side } of faces) {
+      const url = f.image_uris?.normal ?? (side === 'front' ? c.image_uris?.normal : undefined);
+      if (!url || !f.name) continue;
+      const key = tokenKey(f.name, f.power, f.toughness, f.colors ?? (side === 'front' ? c.colors : undefined) ?? []);
+      const img = url.split('?')[0] === standardImageUrl(c.id, side) ? (side === 'front' ? c.id : `${c.id}#back`) : url;
+      const old = this.tokens.get(key);
+      if (!old || c.released_at > old.date) this.tokens.set(key, { img, date: c.released_at });
     }
   }
 
@@ -137,6 +168,7 @@ export class CardDbBuilder {
       sourceUpdatedAt: meta.sourceUpdatedAt,
       ...(this.nextRelease && { nextRelease: this.nextRelease }),
       sets: Object.fromEntries([...this.sets].sort(([a], [b]) => a.localeCompare(b))),
+      ...(this.tokens.size && { tokens: Object.fromEntries([...this.tokens].sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => [k, v.img])) }),
       cards,
     };
   }

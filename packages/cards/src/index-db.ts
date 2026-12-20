@@ -1,4 +1,4 @@
-import { printingImage } from './build.ts';
+import { printingImage, tokenImageUrl, tokenKey } from './build.ts';
 import type { Card, CardDbFile, Color, Printing } from './types.ts';
 
 /** Normalizza un nome per la ricerca: minuscole, senza accenti né punteggiatura. */
@@ -41,6 +41,33 @@ export class CardIndex {
       }
       this.searchKeys.push({ key: normalizeName(c.name), card: c });
     }
+  }
+
+  private tokenByName?: Map<string, string[]>;
+
+  /**
+   * Immagine di una pedina: prima con nome, forza/costituzione e colori uguali, poi con nome e
+   * colori, poi solo con il nome. Undefined se il database non ha le pedine.
+   */
+  tokenImage(name: string, power?: string | number, toughness?: string | number, colors: readonly Color[] = []): string | undefined {
+    const t = this.db.tokens;
+    if (!t) return undefined;
+    const exact = t[tokenKey(name, power, toughness, colors)];
+    if (exact) return tokenImageUrl(exact);
+    if (!this.tokenByName) {
+      this.tokenByName = new Map();
+      for (const k of Object.keys(t)) {
+        const n = normalizeName(k.split('|')[0]);
+        const l = this.tokenByName.get(n) ?? [];
+        l.push(k);
+        this.tokenByName.set(n, l);
+      }
+    }
+    const keys = this.tokenByName.get(normalizeName(name));
+    if (!keys?.length) return undefined;
+    const col = [...colors].sort().join('');
+    const sameColor = keys.find((k) => k.split('|')[2].split('').sort().join('') === col);
+    return tokenImageUrl(t[sameColor ?? keys[0]]);
   }
 
   get size(): number {
