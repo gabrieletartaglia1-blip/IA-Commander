@@ -16,7 +16,7 @@ import { untapWhere } from './mechanics/tapping.ts';
 import { discardCards, discardObj, discardValue, drawCards } from './mechanics/draw.ts';
 import { cardTokens, createArtifactToken, createTreasure, makeToken, tokenCard, tokenCopy } from './mechanics/tokens.ts';
 export { drawCards } from './mechanics/draw.ts';
-import type { Action, Attack, Bag11, Block, CardObject, Choice, GameState, Permanent, PlayerId, PlayerState, StackItem, TargetRef } from './types.ts';
+import type { Action, Attack, Bag11, Block, CardObject, Choice, GameState, Permanent, PlayerId, PlayerState, StackItem, StopStep, TargetRef } from './types.ts';
 
 export const STARTING_LIFE = 40;
 export const COMMANDER_DAMAGE_TO_LOSE = 21;
@@ -1487,7 +1487,8 @@ function settle(state: GameState) {
       case 'mulligan':
         return;
       case 'upkeep':
-        { const ap = state.players[state.active]; const sd = Number(ap.x11?.skipDr23 ?? 0); if (sd > 0) { bag(ap).skipDr23 = sd - 1; log(state, `${ap.name} salta la pescata.`, state.active); } else if (!state.battlefield.some((x) => x.controller === state.active && !x.obj.token && scriptFor(x.obj.card).statics.skipDraw)) drawCards(state, state.active, 1); }
+        if (state.stepWin?.key !== `${state.turn}:upkeep`) { const ap = state.players[state.active]; const sd = Number(ap.x11?.skipDr23 ?? 0); if (sd > 0) { bag(ap).skipDr23 = sd - 1; log(state, `${ap.name} salta la pescata.`, state.active); } else if (!state.battlefield.some((x) => x.controller === state.active && !x.obj.token && scriptFor(x.obj.card).statics.skipDraw)) drawCards(state, state.active, 1); }
+        if (stepWindow(state, ['upkeep'], 'upkeep')) return;
         fireTriggers(state, 'eachDrawStep', [...state.battlefield], undefined, state.active);
         fireTriggers(state, 'yourDraw20', state.battlefield.filter((x) => x.controller === state.active));
         fireTriggers(state, 'oppDraw21', state.battlefield.filter((x) => x.controller !== state.active), undefined, state.active);
@@ -1527,6 +1528,7 @@ function settle(state: GameState) {
         checkStateBased(state);
         continue;
       case 'end':
+        if (stepWindow(state, ['main2', 'end'], 'end')) return;
         if (state.players[state.active].hand.length > maxHand20(state, state.active) && !hasNoMaxHand(state, state.active)) {
           state.step = 'discard';
           state.waitingFor = state.active;
@@ -1534,11 +1536,40 @@ function settle(state: GameState) {
         }
         nextTurn(state);
         continue;
+      case 'attack':
+        if (!state.attacks.length && stepWindow(state, ['main1', 'combat'], 'combat')) return;
+        state.waitingFor = state.active;
+        return;
       default:
         state.waitingFor = state.active;
         return;
     }
   }
+}
+
+/**
+ * Checkpoint: nel turno di un avversario, chi ha messo uno stop su una di queste fasi (e ha qualcosa
+ * da giocare adesso) riceve la priorità a pila vuota. Ogni finestra si apre una volta per turno.
+ */
+function stepWindow(state: GameState, steps: StopStep[], step: StopStep): boolean {
+  const key = `${state.turn}:${step}`;
+  if (state.stepWin?.key !== key) state.stepWin = { key, step, passed: [], open: false };
+  const w = state.stepWin;
+  const n = state.players.length;
+  for (let i = 1; i < n; i++) {
+    const pid = (state.active + i) % n;
+    const q = state.players[pid];
+    if (q.lost || !q.isHuman || w.passed.includes(pid)) continue;
+    if (!(state.stops?.[pid] ?? []).some((x) => steps.includes(x))) continue;
+    w.open = true;
+    if (hasInstantAction(state, pid)) {
+      state.waitingFor = pid;
+      return true;
+    }
+    w.passed.push(pid);
+  }
+  w.open = false;
+  return false;
 }
 
 /** Finestra di combattimento: il prossimo giocatore (dal giocatore attivo) che ha qualcosa da giocare. */
@@ -1781,7 +1812,7 @@ export function isInstantSpeed(o: CardObject): boolean {
 
 /** Il giocatore può rispondere adesso (c'è qualcosa in pila e tocca a lui)? */
 function canRespond(state: GameState, player: PlayerId): boolean {
-  return (state.stack.length > 0 || !!state.combatWindow) && state.waitingFor === player && state.step !== 'mulligan' && state.step !== 'gameOver' && !splitSecond(state);
+  return (state.stack.length > 0 || !!state.combatWindow || !!state.stepWin?.open) && state.waitingFor === player && state.step !== 'mulligan' && state.step !== 'gameOver' && !splitSecond(state);
 }
 
 /** Secondo fendente: con una magia così in pila nessuno può lanciare magie. */
@@ -2226,8 +2257,8 @@ export function perform(state: GameState, player: PlayerId, action: Action): voi
       const n = state.players.length;
       const next = Array.from({ length: n }, (_, i) => (state.active + i) % n).find((i) => !state.players[i].kept);
       if (next !== undefined) state.waitingFor = next;
-      // Il primo giocatore non pesca nel primo turno.
-      else startTurn(state, state.active, false);
+      // In Commander (multigiocatore) anche chi inizia pesca nel primo turno.
+      else startTurn(state, state.active);
       break;
     }
     case 'cast': {
@@ -2418,6 +2449,11 @@ export function perform(state: GameState, player: PlayerId, action: Action): voi
       const top = state.stack[state.stack.length - 1];
       if (!top && state.combatWindow) {
         state.combatWindow.passed.push(player);
+        break;
+      }
+      if (!top && state.stepWin?.open && state.waitingFor === player) {
+        state.stepWin.passed.push(player);
+        state.stepWin.open = false;
         break;
       }
       if (top && !state.priority && top.controller !== player) {
@@ -6766,8 +6802,17 @@ export function topRule10(state: GameState, player: PlayerId, obj: CardObject): 
     if (land) return f.landsFromTop || f.castFromTop === 'citadel' || f.castFromTop === 'all21';
     if (f.castFromTop === 'all21' || (f.castFromTop?.startsWith('spec21:') && castSpec16(obj, f.castFromTop.slice(7)))) return true;
     return f.castFromTop === 'citadel' || (f.castFromTop === 'artifactColorless' && (/\bArtifact\b/.test(tl) || !obj.card.colors.length));
-  })[0] ?? (!land ? w9Perms(state, player, (f) => f.castFromTop === 'chosenTypeCreature').find((x) => /\bCreature\b/.test(tl) && !!x.chosenType && new RegExp(`\\b${x.chosenType}\\b`).test(tl)) : undefined);
+  })[0] ?? (!land ? w9Perms(state, player, (f) => f.castFromTop === 'chosenTypeCreature').find((x) => /\bCreature\b/.test(tl) && !!x.chosenType && (new RegExp(`\\b${x.chosenType}\\b`).test(tl) || obj.card.keywords.includes('Changeling'))) : undefined);
   return perm?.obj;
+}
+
+/**
+ * Il giocatore può guardare la carta in cima al proprio grimorio quando vuole (Realmwalker,
+ * Vizier of the Menagerie, Future Sight, Courser of Kruphix, Oracle of Mul Daya…).
+ */
+export function canSeeTop(state: GameState, player: PlayerId): boolean {
+  if (w9Perms(state, player, (f) => !!f.castFromTop || !!f.landsFromTop).length) return true;
+  return state.battlefield.some((x) => x.controller === player && !x.obj.faceDown && /look at the top card of your library (?:at )?any time|play with the top card of your library revealed/i.test(x.obj.card.oracleText));
 }
 
 /** La carta in cima al grimorio, se una regola permette di lanciarla. */

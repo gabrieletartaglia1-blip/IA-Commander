@@ -1,0 +1,131 @@
+import { describe, expect, it } from 'vitest';
+import type { Card } from '@iac/cards';
+import { canSeeTop, castableCards, createGame, perform, type GameState, type Permanent, type PlayerSetup } from '../src/index.ts';
+import { testIndex as idx } from './abilities.test.ts';
+
+// Il tavolo: pescata del primo giocatore, checkpoint sulle fasi, cima del grimorio (Realmwalker).
+
+const c = (n: string): Card => idx.get(n)!;
+const card = (p: Partial<Card> & { name: string; typeLine: string; oracleText: string }): Card => ({
+  id: p.name, manaCost: '', cmc: 0, colors: [], colorIdentity: [], keywords: [], layout: 'normal', legality: 'legal', firstReleased: '2020-01-01', ...p,
+});
+const many = (n: string, k: number) => Array.from({ length: k }, () => c(n));
+const setup = (name: string, isHuman: boolean, cards: Card[]): PlayerSetup => ({ name, isHuman, commanders: [c('Tatyova, Benthic Druid')], cards });
+
+function put(g: GameState, player: number, cd: Card): Permanent {
+  const obj = { id: g.nextId++, card: cd, owner: player, isCommander: false };
+  const perm: Permanent = { obj, controller: player, tapped: false, enteredTurn: 0, damage: 0, deathtouched: false };
+  g.battlefield.push(perm);
+  return perm;
+}
+
+function emptyGame(): GameState {
+  const decks = [0, 1, 2, 3].map((i) => setup(`G${i}`, i === 0, many('Forest', 40)));
+  const g = createGame(decks, 42);
+  g.active = 1;
+  g.waitingFor = 1;
+  g.step = 'main1';
+  g.battlefield = [];
+  for (const p of g.players) p.hand = [];
+  return g;
+}
+
+const growth = card({ name: 'Crescita', typeLine: 'Instant', manaCost: '{G}', cmc: 1, colors: ['G'], oracleText: 'You gain 3 life.' });
+
+describe('inizio partita', () => {
+  it('anche chi inizia pesca una carta nel primo turno', () => {
+    const decks = [0, 1, 2, 3].map((i) => setup(`G${i}`, false, many('Forest', 99)));
+    const g = createGame(decks, 7);
+    const first = g.waitingFor;
+    for (let i = 0; i < 4; i++) perform(g, g.waitingFor, { type: 'keep', bottom: [] });
+    expect(g.step).toBe('main1');
+    expect(g.active).toBe(first);
+    expect(g.players[first].hand.length).toBe(8);
+  });
+});
+
+describe('checkpoint sulle fasi', () => {
+  it('senza checkpoint il turno dell\'avversario va avanti da solo', () => {
+    const g = emptyGame();
+    put(g, 0, c('Forest'));
+    g.players[0].hand.push({ id: g.nextId++, card: growth, owner: 0, isCommander: false });
+    perform(g, 1, { type: 'endTurn' });
+    expect(g.active).toBe(2);
+  });
+
+  it('con un checkpoint sulla fase finale ricevo la priorità e posso lanciare un istantaneo', () => {
+    const g = emptyGame();
+    g.stops = { 0: ['end'] };
+    put(g, 0, c('Forest'));
+    const o = { id: g.nextId++, card: growth, owner: 0, isCommander: false };
+    g.players[0].hand.push(o);
+    perform(g, 1, { type: 'endTurn' });
+    expect(g.step).toBe('end');
+    expect(g.active).toBe(1);
+    expect(g.waitingFor).toBe(0);
+    expect(castableCards(g, 0).map((x) => x.id)).toContain(o.id);
+    perform(g, 0, { type: 'cast', card: o.id });
+    for (let i = 0; i < 10 && g.stack.length; i++) perform(g, g.waitingFor, g.stack.at(-1)!.controller === g.waitingFor ? { type: 'resolve' } : { type: 'pass' });
+    expect(g.players[0].life).toBe(43);
+    // Dopo la risoluzione la finestra si riapre per me (non ho ancora passato): niente da giocare → si va avanti.
+    expect(g.active).toBe(2);
+  });
+
+  it('il checkpoint non scatta se non ho niente da giocare, e Passa fa proseguire', () => {
+    const g = emptyGame();
+    g.stops = { 0: ['upkeep', 'end'] };
+    perform(g, 1, { type: 'endTurn' });
+    expect(g.active).toBe(2);
+    const h = emptyGame();
+    h.stops = { 0: ['end'] };
+    put(h, 0, c('Forest'));
+    h.players[0].hand.push({ id: h.nextId++, card: growth, owner: 0, isCommander: false });
+    perform(h, 1, { type: 'endTurn' });
+    expect(h.waitingFor).toBe(0);
+    perform(h, 0, { type: 'pass' });
+    expect(h.active).toBe(2);
+  });
+
+  it('checkpoint sul combattimento: prima che l\'avversario dichiari gli attaccanti', () => {
+    const g = emptyGame();
+    g.stops = { 0: ['combat'] };
+    put(g, 0, c('Forest'));
+    put(g, 1, c('Grizzly Bears'));
+    g.players[0].hand.push({ id: g.nextId++, card: growth, owner: 0, isCommander: false });
+    perform(g, 1, { type: 'goToCombat' });
+    expect(g.step).toBe('attack');
+    expect(g.waitingFor).toBe(0);
+    perform(g, 0, { type: 'pass' });
+    expect(g.waitingFor).toBe(1);
+    expect(g.step).toBe('attack');
+  });
+});
+
+describe('cima del grimorio', () => {
+  const realmwalker = card({
+    name: 'Realmwalker', typeLine: 'Creature — Shapeshifter', manaCost: '{2}{G}', cmc: 3, colors: ['G'], power: '2', toughness: '3', keywords: ['Changeling'],
+    oracleText: 'Changeling (This card is every creature type.)\nAs Realmwalker enters, choose a creature type.\nYou may look at the top card of your library any time.\nYou may cast creature spells of the chosen type from the top of your library.',
+  });
+  const elf = card({ name: 'Elfo', typeLine: 'Creature — Elf Druid', manaCost: '{G}', cmc: 1, colors: ['G'], power: '1', toughness: '1', oracleText: '' });
+  const goblin = card({ name: 'Goblin', typeLine: 'Creature — Goblin', manaCost: '{G}', cmc: 1, colors: ['G'], power: '1', toughness: '1', oracleText: '' });
+  const shifter = card({ name: 'Mutaforma', typeLine: 'Creature — Shapeshifter', manaCost: '{G}', cmc: 1, colors: ['G'], power: '1', toughness: '1', keywords: ['Changeling'], oracleText: 'Changeling (This card is every creature type.)' });
+
+  it('Realmwalker: vedo la cima e lancio le creature del tipo scelto (anche i mutaforma)', () => {
+    const g = emptyGame();
+    g.active = 0;
+    g.waitingFor = 0;
+    expect(canSeeTop(g, 0)).toBe(false);
+    const rw = put(g, 0, realmwalker);
+    rw.chosenType = 'Elf';
+    put(g, 0, c('Forest'));
+    expect(canSeeTop(g, 0)).toBe(true);
+    expect(canSeeTop(g, 1)).toBe(false);
+    const lib = g.players[0].library;
+    for (const [cd, ok] of [[elf, true], [goblin, false], [shifter, true]] as const) {
+      const top = { id: g.nextId++, card: cd, owner: 0, isCommander: false };
+      lib.unshift(top);
+      expect(castableCards(g, 0).some((x) => x.id === top.id)).toBe(ok);
+      lib.shift();
+    }
+  });
+});

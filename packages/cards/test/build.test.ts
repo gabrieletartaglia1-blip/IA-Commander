@@ -35,6 +35,26 @@ describe('buildCardDb', () => {
     expect(needsRefresh({ asOf: AS_OF, builderVersion: 1 }, '2026-12-07')).toBe(true);
   });
 
+  it('raccoglie le immagini delle pedine (la stampa più recente) senza farle diventare carte', () => {
+    const tok = (name: string, date: string, extra: Partial<Parameters<typeof sc>[0]> = {}) =>
+      sc({ name, layout: 'token', set_type: 'token', released_at: date, type_line: `Token Creature — ${name}`, image_uris: { normal: `https://img.test/${name}-${date}.jpg` }, ...extra });
+    const db = buildCardDb([
+      tok('Soldier', '2019-01-01', { power: '1', toughness: '1', colors: ['W'] }),
+      tok('Soldier', '2023-01-01', { power: '1', toughness: '1', colors: ['W'] }),
+      tok('Soldier', '2027-03-01', { power: '1', toughness: '1', colors: ['W'] }),
+      tok('Soldier', '2022-01-01', { power: '2', toughness: '2', colors: ['R', 'W'] }),
+      tok('Treasure', '2021-01-01', { type_line: 'Token Artifact — Treasure' }),
+      sc({ name: 'Real Card' }),
+    ], AS_OF);
+    expect(db.cards.map((c) => c.name)).toEqual(['Real Card']);
+    expect(db.tokens?.['Soldier|1/1|W']).toBe('https://img.test/Soldier-2023-01-01.jpg');
+    const idx = new CardIndex(db);
+    expect(idx.tokenImage('Soldier', 1, 1, ['W'])).toBe('https://img.test/Soldier-2023-01-01.jpg');
+    expect(idx.tokenImage('Soldier', 3, 3, ['W', 'R'])).toBe('https://img.test/Soldier-2022-01-01.jpg');
+    expect(idx.tokenImage('Treasure')).toBe('https://img.test/Treasure-2021-01-01.jpg');
+    expect(idx.tokenImage('Dragon', 5, 5, ['R'])).toBeUndefined();
+  });
+
   it('una carta che esce oggi è valida', () => {
     const db = buildCardDb([sc({ name: 'Today', released_at: AS_OF })], AS_OF);
     expect(db.cards).toHaveLength(1);

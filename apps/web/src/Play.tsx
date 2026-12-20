@@ -80,8 +80,9 @@ import {
   extraCombats11,
   initiative12,
   crewPow21,
+  canSeeTop,
 } from '@iac/engine';
-import type { ActivatedAbility, Attack, Block, CardObject, Choice, Effect, GameState, ManaSymbol, Permanent, PlayerId, PlayerSetup, StackItem, TargetRef } from '@iac/engine';
+import type { ActivatedAbility, Attack, Block, CardObject, Choice, Effect, GameState, ManaSymbol, Permanent, PlayerId, PlayerSetup, StackItem, StopStep, TargetRef } from '@iac/engine';
 import { CardPreview, ManaCost } from './Mana.tsx';
 import { playSound, useMuted } from './sound.ts';
 
@@ -97,7 +98,7 @@ interface Props {
 
 export function Play({ decks, index, onExit }: Props) {
   const [game, setGame] = useState<GameState>();
-  if (game) return <Table game={game} onExit={() => setGame(undefined)} onQuit={onExit} />;
+  if (game) return <Table game={game} index={index} onExit={() => setGame(undefined)} onQuit={onExit} />;
   return <Setup decks={decks} index={index} onStart={setGame} onBack={onExit} />;
 }
 
@@ -285,7 +286,46 @@ const AI_DELAY = 280;
 /** Quanto resta visibile in pila ciò che risolve l'IA. */
 const STACK_DELAY = 1100;
 
-export function Table({ game, onExit, onQuit }: { game: GameState; onExit: () => void; onQuit: () => void }) {
+/** Indice delle carte della partita in corso: serve per le immagini delle pedine. */
+let CARD_INDEX: CardIndex | undefined;
+/** Nomi italiani delle pedine create dal motore → nome inglese delle pedine Scryfall. */
+const TOKEN_EN: Record<string, string> = { Tesoro: 'Treasure', Cibo: 'Food', Indizio: 'Clue', Oro: 'Gold', Scheletro: 'Skeleton', Spirito: 'Spirit', Ribelle: 'Rebel', Insetto: 'Insect', Germe: 'Phyrexian Germ', Eroe: 'Hero' };
+
+/**
+ * L'immagine di un oggetto: la stampa scelta; per le pedine copia l'immagine della carta copiata;
+ * per le altre pedine l'immagine Scryfall della pedina con lo stesso nome, forza/costituzione e colori.
+ */
+function imageOf(o: CardObject): string | undefined {
+  if (o.image) return o.image;
+  const token = !!o.token || !!o.isToken || o.card.layout === 'token';
+  if (!token) return o.card.image;
+  if (o.card.image) return o.card.image;
+  if (!CARD_INDEX) return undefined;
+  const it = o.card.name.replace(/ \(pedina\)$/, '');
+  const pw = o.token?.power ?? o.card.power;
+  const tg = o.token?.toughness ?? o.card.toughness;
+  const colors = o.token?.colors ?? o.card.colors;
+  const sub = (o.card.typeLine.split(' — ')[1] ?? '').trim();
+  for (const n of [TOKEN_EN[it] ?? it, sub, TOKEN_EN[sub] ?? '']) {
+    if (!n) continue;
+    const img = CARD_INDEX.tokenImage(n, pw, tg, colors);
+    if (img) return img;
+  }
+  return undefined;
+}
+
+const STOPS_KEY = 'iac.stops';
+function loadStops(): StopStep[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(STOPS_KEY) ?? '[]');
+    return Array.isArray(v) ? v : [];
+  } catch {
+    return [];
+  }
+}
+
+export function Table({ game, index, onExit, onQuit }: { game: GameState; index?: CardIndex; onExit: () => void; onQuit: () => void }) {
+  CARD_INDEX = index;
   const [, tick] = useReducer((x: number) => x + 1, 0);
   const [mode, setMode] = useState<Mode>({ kind: 'idle' });
   const [error, setError] = useState<string>();
@@ -299,6 +339,16 @@ export function Table({ game, onExit, onQuit }: { game: GameState; onExit: () =>
   };
   const [fast, setFast] = useState(false);
   const [muted, setMuted] = useMuted();
+  const [stops, setStopsState] = useState<StopStep[]>(loadStops);
+  const setStops = (v: StopStep[]) => {
+    localStorage.setItem(STOPS_KEY, JSON.stringify(v));
+    setStopsState(v);
+  };
+  game.stops = { ...game.stops, [ME]: stops };
+  /** Le carte scelte per la scelta in cima alla pila (anche cliccandole sul campo). */
+  const [choiceSel, setChoiceSel] = useState<{ item: number; ids: number[] }>();
+  /** Carta della mano che si sta trascinando per riordinarla. */
+  const dragId = useRef<number | undefined>(undefined);
   const seenStack = useRef(new Set<number>());
   const logRef = useRef<HTMLOListElement>(null);
   const s = game;
@@ -330,7 +380,7 @@ export function Table({ game, onExit, onQuit }: { game: GameState; onExit: () =>
   // Quando tocca a me, preparo la modalità giusta.
   useEffect(() => {
     if (!myTurnToAct) return;
-    if (s.stack.length || s.combatWindow) {
+    if (s.stack.length || s.combatWindow || s.stepWin?.open) {
       if (fast) setFast(false);
       if (s.combatWindow && (mode.kind === 'attack' || mode.kind === 'block')) setMode({ kind: 'idle' });
       return;
@@ -524,7 +574,20 @@ export function Table({ game, onExit, onQuit }: { game: GameState; onExit: () =>
   const attackers = new Set(mode.kind === 'attack' && myTurnToAct ? possibleAttackers(s, ME).map((p) => p.obj.id) : []);
   const incoming = s.attacks.filter((a) => a.defender === ME);
 
+  // Scelta in cima alla pila (sacrificare, scegliere permanenti): si sceglie anche cliccando sul campo.
+  const myChoice = top && top.choice && top.controller === ME && myTurnToAct ? top.choice : undefined;
+  const choiceIds = choiceSel && top && choiceSel.item === top.id ? choiceSel.ids : [];
+  const setChoiceIds = (f: (ids: number[]) => number[]) => top && setChoiceSel({ item: top.id, ids: f(choiceIds) });
+  const boardChoice = myChoice?.kind === 'sacrifice' ? myChoice : undefined;
+  const boardChoiceMax = boardChoice ? (boardChoice.why === 'edict' ? Math.min(boardChoice.n ?? 1, boardChoice.ids.length) : boardChoice.why === 'flickerEnd' || boardChoice.why === 'phaseOut' || boardChoice.why === 'proliferate' || boardChoice.why === 'devour' ? boardChoice.ids.length : 1) : 0;
+
   const clickPerm = (p: Permanent) => {
+    if (boardChoice) {
+      if (!boardChoice.ids.includes(p.obj.id)) return;
+      const id = p.obj.id;
+      setChoiceIds((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : boardChoiceMax === 1 ? [id] : ids.length < boardChoiceMax ? [...ids, id] : ids));
+      return;
+    }
     if (mode.kind === 'pick') {
       if (!mode.cands.includes(p.obj.id)) return;
       if (mode.power === undefined && (mode.count ?? 1) <= 1) return mode.done([p.obj.id]);
@@ -584,6 +647,7 @@ export function Table({ game, onExit, onQuit }: { game: GameState; onExit: () =>
 
   const permState = (p: Permanent): string[] => {
     const c: string[] = [];
+    if (boardChoice?.ids.includes(p.obj.id)) c.push(choiceIds.includes(p.obj.id) ? 'selected' : 'targetable');
     if (mode.kind === 'target' && isTarget({ kind: 'perm', id: p.obj.id })) c.push('targetable');
     if (mode.kind === 'pick' && mode.cands.includes(p.obj.id)) c.push(mode.chosen.includes(p.obj.id) ? 'selected' : 'targetable');
     if (attackers.has(p.obj.id)) c.push('can-act');
@@ -625,7 +689,7 @@ export function Table({ game, onExit, onQuit }: { game: GameState; onExit: () =>
   };
   const onMe = () => isTarget({ kind: 'player', id: ME }) && pickTarget({ kind: 'player', id: ME });
   const mulligan = s.step === 'mulligan' && myTurnToAct;
-  const handCards = mulligan ? me.hand : [...me.commandZone, ...me.hand, ...me.graveyard.filter((o) => castable.has(o.id) || unearthIds.has(o.id) || graveIds.has(o.id) || lands.has(o.id)), ...me.exile.filter((o) => castable.has(o.id) || lands.has(o.id)), ...impulseCards10(s, ME).filter((o) => !me.exile.includes(o)), ...(me.library[0] && (castable.has(me.library[0].id) || lands.has(me.library[0].id)) ? [me.library[0]] : [])];
+  const handCards = mulligan ? me.hand : [...me.commandZone, ...me.hand, ...me.graveyard.filter((o) => castable.has(o.id) || unearthIds.has(o.id) || graveIds.has(o.id) || lands.has(o.id)), ...me.exile.filter((o) => castable.has(o.id) || lands.has(o.id)), ...impulseCards10(s, ME).filter((o) => !me.exile.includes(o)), ...(me.library[0] && (castable.has(me.library[0].id) || lands.has(me.library[0].id) || canSeeTop(s, ME)) ? [me.library[0]] : [])];
   const lastLog = [...s.log].reverse().find((l) => !l.text.startsWith('—'))?.text;
 
   return (
@@ -639,7 +703,7 @@ export function Table({ game, onExit, onQuit }: { game: GameState; onExit: () =>
             {s.dayNight && ` · ${s.dayNight === 'day' ? '☀ giorno' : '☾ notte'}`}
           </span>
         </div>
-        <PhaseBar s={s} />
+        <PhaseBar s={s} stops={stops} setStops={setStops} />
         <div className="pg-tools">
           {!myTurnToAct && s.step !== 'gameOver' && <button className="small" onClick={() => setFast(true)} title="Fai giocare l'IA senza pause fino al tuo prossimo turno">Avanti veloce ⏩</button>}
           <button className="small icon" onClick={() => setMuted(!muted)} title={muted ? 'Attiva i suoni' : 'Disattiva i suoni'}>{muted ? '🔇' : '🔊'}</button>
@@ -729,10 +793,38 @@ export function Table({ game, onExit, onQuit }: { game: GameState; onExit: () =>
                 mode.kind === 'target' && mode.obj.id === o.id ? 'selected' : '',
                 inCZ ? 'commander' : '',
               ].join(' ');
+              const img = imageOf(o);
+              const inHand = me.hand.includes(o);
+              // Le carte in mano si riordinano trascinandole.
+              const drag = inHand
+                ? {
+                    draggable: true,
+                    onDragStart: (e: React.DragEvent) => {
+                      dragId.current = o.id;
+                      e.dataTransfer.effectAllowed = 'move';
+                      setHover(undefined);
+                    },
+                    onDragOver: (e: React.DragEvent) => {
+                      if (dragId.current !== undefined && dragId.current !== o.id) e.preventDefault();
+                    },
+                    onDrop: (e: React.DragEvent) => {
+                      e.preventDefault();
+                      const from = me.hand.findIndex((x) => x.id === dragId.current);
+                      dragId.current = undefined;
+                      if (from < 0) return;
+                      const [moved] = me.hand.splice(from, 1);
+                      const r = e.currentTarget.getBoundingClientRect();
+                      const to = me.hand.indexOf(o) + (e.clientX > r.left + r.width / 2 ? 1 : 0);
+                      me.hand.splice(to, 0, moved);
+                      tick();
+                    },
+                    onDragEnd: () => (dragId.current = undefined),
+                  }
+                : {};
               return (
-                <button key={o.id} className={cls + (o.image ? ' with-image' : '')} onClick={() => clickHand(o)} onMouseEnter={() => setHover(o)} onMouseLeave={() => setHover(undefined)} title={o.card.name}>
-                  {o.image ? (
-                    <img src={o.image} alt={o.card.name} loading="lazy" draggable={false} />
+                <button key={o.id} className={cls + (img ? ' with-image' : '')} onClick={() => clickHand(o)} onMouseEnter={() => setHover(o)} onMouseLeave={() => setHover(undefined)} title={o.card.name + (inHand ? ' · trascinala per riordinare la mano' : '')} {...drag}>
+                  {img ? (
+                    <img src={img} alt={o.card.name} loading="lazy" draggable={false} />
                   ) : (
                     <>
                       <span className="tile-top">
@@ -756,12 +848,12 @@ export function Table({ game, onExit, onQuit }: { game: GameState; onExit: () =>
           </div>
         </div>
         <div className={`controls pg-controls${myTurnToAct ? ' mine' : ''}`}>
-          <Controls s={s} mode={mode} myTurn={myTurnToAct} act={act} setMode={setMode} skipTarget={skipTarget} resolveTop={resolveTop} resolveWithMode={resolveWithMode} activate={activate} castWith={castWith} />
+          <Controls s={s} mode={mode} myTurn={myTurnToAct} act={act} setMode={setMode} skipTarget={skipTarget} resolveTop={resolveTop} resolveWithMode={resolveWithMode} activate={activate} castWith={castWith} chosen={choiceIds} setChosen={setChoiceIds} />
         </div>
       </div>
       {hover && (
         <div className={`pg-preview ${previewSide}`}>
-          <CardPreview card={hover.card} image={hover.image ?? hover.card.image} />
+          <CardPreview card={hover.card} image={imageOf(hover)} withText />
         </div>
       )}
     </section>
@@ -815,11 +907,14 @@ function CardList({ cards, chosen, onToggle }: { cards: CardObject[]; chosen: nu
     <div className="choice-list">
       {cards.length > 12 && <input className="choice-search" placeholder="Cerca per nome…" value={q} onChange={(e) => setQ(e.target.value)} />}
       <div className="choice-items">
-        {shown.map((o) => (
-          <button key={o.id} className={chosen.includes(o.id) ? 'selected' : ''} onClick={() => onToggle(o.id)} title={o.card.typeLine}>
-            {o.card.name} <span className="muted small">{o.card.manaCost}</span>
-          </button>
-        ))}
+        {shown.map((o) => {
+          const img = imageOf(o);
+          return (
+            <button key={o.id} className={[img ? 'choice-card' : '', chosen.includes(o.id) ? 'selected' : ''].join(' ')} onClick={() => onToggle(o.id)} title={`${o.card.name} · ${o.card.typeLine}`}>
+              {img ? <img src={img} alt={o.card.name} loading="lazy" draggable={false} /> : <>{o.card.name} <span className="muted small">{o.card.manaCost}</span></>}
+            </button>
+          );
+        })}
         {!shown.length && <span className="muted small">Nessuna carta.</span>}
       </div>
     </div>
@@ -829,12 +924,12 @@ function CardList({ cards, chosen, onToggle }: { cards: CardObject[]; chosen: nu
 const COLOR_NAMES: Record<string, string> = { W: 'Bianco', U: 'Blu', B: 'Nero', R: 'Rosso', G: 'Verde' };
 
 /** Le scelte che il motore chiede a te: tipo, colore, protettore, carta, scarto, sacrificio, sì/no. */
-function ChoicePanel({ s, text, c, act }: { s: GameState; text: string; c: Choice; act: (a: Parameters<typeof perform>[2]) => void }) {
-  const [chosen, setChosen] = useState<number[]>([]);
+function ChoicePanel({ s, text, c, act, chosen, setChosen }: { s: GameState; text: string; c: Choice; act: (a: Parameters<typeof perform>[2]) => void; chosen: number[]; setChosen: (f: (ids: number[]) => number[]) => void }) {
   const [type, setType] = useState('');
   const me = s.players[ME];
   const pick = (p: (number | string)[]) => act({ type: 'resolve', pick: p });
   const toggle = (id: number, max: number) => setChosen((ch) => (ch.includes(id) ? ch.filter((x) => x !== id) : ch.length < max ? [...ch, id] : ch));
+  const onBoard = c.kind === 'sacrifice' ? ' Puoi anche cliccarle sul campo.' : '';
   switch (c.kind) {
     case 'type': {
       const types = creatureTypesFor(s, ME);
@@ -874,7 +969,7 @@ function ChoicePanel({ s, text, c, act }: { s: GameState; text: string; c: Choic
       return (
         <>
           <span><b>{text}</b>{max > 1 && ` (${chosen.length}${exact !== undefined ? `/${exact}` : ''} scelte)`}{c.ordered && chosen.length > 0 && ` · ordine: ${chosen.map((id) => cards.find((o) => o.id === id)?.card.name).join(' → ')}`}</span>
-          <CardList cards={cards} chosen={chosen} onToggle={(id) => (max === 1 ? setChosen([id]) : toggle(id, max))} />
+          <CardList cards={cards} chosen={chosen} onToggle={(id) => (max === 1 ? setChosen(() => [id]) : toggle(id, max))} />
           <button className="primary" disabled={!chosen.length || (exact !== undefined && chosen.length !== exact)} onClick={() => pick(chosen)}>{c.dest === 'battlefield' ? 'Metti sul campo' : c.dest === 'discard' ? (c.anyGrave ? 'Esilia' : 'Scarta') : c.dest === 'top' ? 'Metti in cima' : c.dest === 'graveyard' ? 'Metti nel cimitero' : 'Prendi'}</button>
           {(c.optional || !cards.length) && <button onClick={() => pick([])}>Nessuna</button>}
         </>
@@ -895,7 +990,7 @@ function ChoicePanel({ s, text, c, act }: { s: GameState; text: string; c: Choic
       if (c.why === 'flickerEnd' || c.why === 'phaseOut' || c.why === 'proliferate') {
         return (
           <>
-            <span><b>{text}</b> ({chosen.length} scelti)</span>
+            <span><b>{text}</b> ({chosen.length} scelti).{onBoard}</span>
             <CardList cards={cards} chosen={chosen} onToggle={(id) => toggle(id, cards.length)} />
             <button className="primary" onClick={() => pick(chosen)}>{chosen.length ? 'Conferma' : 'Nessuno'}</button>
           </>
@@ -904,7 +999,7 @@ function ChoicePanel({ s, text, c, act }: { s: GameState; text: string; c: Choic
       if (c.why === 'devour') {
         return (
           <>
-            <span><b>{text}</b> ({chosen.length} scelte)</span>
+            <span><b>{text}</b> ({chosen.length} scelte).{onBoard}</span>
             <CardList cards={cards} chosen={chosen} onToggle={(id) => toggle(id, cards.length)} />
             <button className="primary" onClick={() => pick(chosen)}>{chosen.length ? 'Divora' : 'Nessuna'}</button>
           </>
@@ -913,8 +1008,8 @@ function ChoicePanel({ s, text, c, act }: { s: GameState; text: string; c: Choic
       const need = c.why === 'edict' ? Math.min(c.n ?? 1, cards.length) : 1;
       return (
         <>
-          <span><b>{text}</b>{need > 1 && ` (${chosen.length}/${need})`}</span>
-          <CardList cards={cards} chosen={chosen} onToggle={(id) => (need === 1 ? setChosen([id]) : toggle(id, need))} />
+          <span><b>{text}</b>{need > 1 && ` (${chosen.length}/${need})`}.{onBoard}</span>
+          <CardList cards={cards} chosen={chosen} onToggle={(id) => (need === 1 ? setChosen(() => [id]) : toggle(id, need))} />
           <button className="primary" disabled={chosen.length !== need} onClick={() => pick(chosen)}>Sacrifica</button>
           {c.why !== 'edict' && <button onClick={() => pick([])}>Nessuna</button>}
         </>
@@ -966,6 +1061,8 @@ function Controls({
   resolveWithMode,
   activate,
   castWith,
+  chosen,
+  setChosen,
 }: {
   s: GameState;
   mode: Mode;
@@ -977,6 +1074,8 @@ function Controls({
   resolveWithMode: (m: number) => void;
   activate: (perm: Permanent, index: number, ability: ActivatedAbility, choose?: number[], x?: number) => void;
   castWith: (o: CardObject, mode?: number, opts?: CastOpts) => void;
+  chosen: number[];
+  setChosen: (f: (ids: number[]) => number[]) => void;
 }) {
   if (s.step === 'gameOver') return null;
   if (s.step === 'mulligan' && myTurn) {
@@ -1215,7 +1314,7 @@ function Controls({
       </>
     );
   }
-  if (top && top.choice && top.controller === ME) return <ChoicePanel key={top.id} s={s} text={top.text} c={top.choice} act={act} />;
+  if (top && top.choice && top.controller === ME) return <ChoicePanel key={top.id} s={s} text={top.text} c={top.choice} act={act} chosen={chosen} setChosen={setChosen} />;
   if (top && top.controller !== ME) {
     return (
       <>
@@ -1291,6 +1390,16 @@ function Controls({
         </span>
         {mode.resolving && <button onClick={skipTarget}>Nessun bersaglio</button>}
         {!mode.resolving && <button onClick={() => setMode({ kind: 'idle' })}>Annulla</button>}
+      </>
+    );
+  }
+  if (s.stepWin?.open && !top) {
+    return (
+      <>
+        <span>
+          Checkpoint · <b>{STOP_LABEL[s.stepWin.step]}</b> di {s.players[s.active].name}: puoi giocare un istantaneo, una carta con lampo o un'abilità, oppure passare.
+        </span>
+        <button className="primary" onClick={() => act({ type: 'pass' })}>Passa</button>
       </>
     );
   }
@@ -1463,6 +1572,7 @@ function PlayerArea({
         <span className="hud-name">{p.name}</span>
         {s.active === id && <span className="hud-turn">di turno</span>}
         {id !== ME && <span className="hud-stat" title="Carte in mano">✋ {p.hand.length}</span>}
+        <span className="hud-stat" title="Carte nel grimorio">📚 {p.library.length}</span>
         {initiative12(s) === id && <span className="hud-badge" title="Ha l'iniziativa: nel suo mantenimento avanza nella Sottocittà">👑 Iniziativa</span>}
         {p.x11?.undercity !== undefined && <span className="hud-badge" title="Stanza della Sottocittà">🗝 {UNDERCITY[p.x11.undercity as number]}</span>}
         {cmdDmg.length > 0 && (
@@ -1490,29 +1600,36 @@ function PlayerArea({
       </div>
       <div className="mat-body">
         <div className="mat-field">
-          <div className="perms creatures">{creatures.map((x) => perm(x))}</div>
-          <div className="perms others">{noncreatures.map((x) => perm(x))}</div>
-          <div className="perms lands">{landPerms.map((x, i) => perm(x, sameAsPrev(landPerms, i) ? 'stacked' : ''))}</div>
+          <div className="perms creatures" data-band="Creature">{creatures.map((x) => perm(x))}</div>
+          <div className="perms others" data-band="Artefatti e incantesimi">{noncreatures.map((x) => perm(x))}</div>
+          <div className="perms lands" data-band="Terre">{landPerms.map((x, i) => perm(x, sameAsPrev(landPerms, i) ? 'stacked' : ''))}</div>
         </div>
         <div className="mat-zones">
           {p.commandZone.map((o) => (
             <div key={o.id} className="pile cz-pile" onMouseEnter={() => onHover(o)} onMouseLeave={() => onHover(undefined)} title={`${o.card.name} · zona di comando`}>
-              {o.image ? <img src={o.image} alt="" draggable={false} /> : <span className="pile-name">{o.card.name}</span>}
+              {imageOf(o) ? <img src={imageOf(o)} alt="" draggable={false} /> : <span className="pile-name">{o.card.name}</span>}
               <span className="pile-label">Comando</span>
             </div>
           ))}
-          <div className="pile library" title="Grimorio">
-            <span className="pile-back" />
-            <span className="pile-count">{p.library.length}</span>
-            <span className="pile-label">Grimorio</span>
-          </div>
+          {(() => {
+            // La cima del grimorio si vede se una regola lo permette (Realmwalker, Future Sight…).
+            const libTop = id === ME && p.library[0] && canSeeTop(s, ME) ? p.library[0] : undefined;
+            const topImg = libTop && imageOf(libTop);
+            return (
+              <div className={`pile library${libTop ? ' top-seen' : ''}`} title={libTop ? `Grimorio: ${p.library.length} carte · in cima: ${libTop.card.name}` : `Grimorio: ${p.library.length} carte`} onMouseEnter={() => libTop && onHover(libTop)} onMouseLeave={() => libTop && onHover(undefined)}>
+                {topImg ? <img src={topImg} alt="" draggable={false} /> : libTop ? <span className="pile-name">{libTop.card.name}</span> : <span className="pile-back" />}
+                <span className="pile-count">{p.library.length}</span>
+                <span className="pile-label">Grimorio</span>
+              </div>
+            );
+          })()}
           <button className={`pile${zone === 'graveyard' ? ' on' : ''}`} title="Mostra il cimitero" onClick={toggle('graveyard')} onMouseEnter={() => gyTop && onHover(gyTop)} onMouseLeave={() => onHover(undefined)}>
-            {gyTop?.image ? <img src={gyTop.image} alt="" draggable={false} /> : gyTop ? <span className="pile-name">{gyTop.card.name}</span> : null}
+            {gyTop && imageOf(gyTop) ? <img src={imageOf(gyTop)} alt="" draggable={false} /> : gyTop ? <span className="pile-name">{gyTop.card.name}</span> : null}
             <span className="pile-count">{p.graveyard.length}</span>
             <span className="pile-label">Cimitero</span>
           </button>
           <button className={`pile${zone === 'exile' ? ' on' : ''}`} title="Mostra l'esilio" onClick={toggle('exile')} onMouseEnter={() => exTop && !(exTop.faceDown && id !== ME) && onHover(exTop)} onMouseLeave={() => onHover(undefined)}>
-            {exTop && !(exTop.faceDown && id !== ME) ? exTop.image ? <img src={exTop.image} alt="" draggable={false} /> : <span className="pile-name">{exTop.card.name}</span> : exTop ? <span className="pile-back" /> : null}
+            {exTop && !(exTop.faceDown && id !== ME) ? imageOf(exTop) ? <img src={imageOf(exTop)} alt="" draggable={false} /> : <span className="pile-name">{exTop.card.name}</span> : exTop ? <span className="pile-back" /> : null}
             <span className="pile-count">{p.exile.length}</span>
             <span className="pile-label">Esilio</span>
           </button>
@@ -1565,8 +1682,18 @@ const PHASES: { label: string; steps: string[]; sub?: string[] }[] = [
   { label: 'Finale', steps: ['end', 'discard'], sub: ['Fine turno', 'Cancellazione'] },
 ];
 
-/** Le fasi del turno, con la fase e la sottofase attuali evidenziate. */
-function PhaseBar({ s }: { s: GameState }) {
+const STOP_OF: Record<string, StopStep> = { Inizio: 'upkeep', 'Principale 1': 'main1', Combattimento: 'combat', 'Principale 2': 'main2', Finale: 'end' };
+const STOP_LABEL: Record<StopStep, string> = { upkeep: 'pescata', main1: 'fine della prima fase principale', combat: 'inizio del combattimento', main2: 'fine della seconda fase principale', end: 'fase finale' };
+const STOP_HELP: Record<StopStep, string> = {
+  upkeep: 'nella fase di pescata',
+  main1: 'quando finiscono la prima fase principale (prima del combattimento)',
+  combat: "all'inizio del combattimento, prima che dichiarino gli attaccanti",
+  main2: 'quando finiscono la seconda fase principale',
+  end: 'nella fase finale, prima che passi il turno',
+};
+
+/** Le fasi del turno, con la fase e la sottofase attuali evidenziate, e i checkpoint (🚩). */
+function PhaseBar({ s, stops, setStops }: { s: GameState; stops: StopStep[]; setStops: (v: StopStep[]) => void }) {
   if (s.step === 'mulligan' || s.step === 'gameOver') return null;
   const subOf: Record<string, string> = { upkeep: 'Mantenimento', attack: 'Attaccanti', block: 'Bloccanti', end: 'Fine turno', discard: 'Cancellazione' };
   return (
@@ -1574,9 +1701,17 @@ function PhaseBar({ s }: { s: GameState }) {
       <span className="phase-player">{s.players[s.active].name}</span>
       {PHASES.map((ph) => {
         const on = ph.steps.includes(s.step);
+        const stop = STOP_OF[ph.label];
+        const flagged = stops.includes(stop);
         return (
-          <div key={ph.label} className={`phase ${on ? 'on' : ''}`}>
-            <span className="phase-name">{ph.label}</span>
+          <div
+            key={ph.label}
+            className={`phase ${on ? 'on' : ''} ${flagged ? 'stop' : ''}`}
+            role="button"
+            onClick={() => setStops(flagged ? stops.filter((x) => x !== stop) : [...stops, stop])}
+            title={flagged ? `Checkpoint attivo: nei turni degli avversari ti fermi ${STOP_HELP[stop]} se hai un istantaneo, una carta con lampo o un'abilità da giocare. Clicca per toglierlo.` : `Clicca per mettere un checkpoint: nei turni degli avversari ti fermi ${STOP_HELP[stop]} per giocare istantanei o carte con lampo.`}
+          >
+            <span className="phase-name">{flagged && <span className="phase-flag">🚩</span>}{ph.label}</span>
             {ph.sub && (
               <span className="subs">
                 {ph.sub.map((x) => <span key={x} className={on && subOf[s.step] === x ? 'sub on' : 'sub'}>{x}</span>)}
@@ -1595,7 +1730,7 @@ function Perm({ p, cls, info, onClick, onHover, protector }: { p: Permanent; cls
   // Una carta a faccia in giù dell'avversario non si può vedere.
   const hidden = !!p.obj.faceDown && p.controller !== ME;
   const name = hidden ? 'A faccia in giù' : p.obj.card.name;
-  const image = hidden ? undefined : p.obj.image;
+  const image = hidden ? undefined : imageOf(p.obj);
   return (
     <button
       className={['perm', p.tapped ? 'tapped' : '', p.obj.isCommander ? 'commander' : '', image ? 'with-image' : '', p.obj.faceDown ? 'face-down' : '', ...cls].join(' ')}
@@ -1608,7 +1743,7 @@ function Perm({ p, cls, info, onClick, onHover, protector }: { p: Permanent; cls
       {p.obj.faceDown && !hidden && <span className="perm-info">a faccia in giù</span>}
       {(p.obj.charge ?? 0) > 0 && <span className="charge" title="Segnalini carica">⚡{p.obj.charge}</span>}
       {p.obj.level !== undefined && <span className="charge" title="Livello">Liv. {p.obj.level}</span>}
-      {!p.obj.image && kws.length > 0 && <span className="kw muted">{kws.join(', ')}</span>}
+      {!image && kws.length > 0 && <span className="kw muted">{kws.join(', ')}</span>}
       {(p.counters ?? 0) !== 0 && <span className="counters">{(p.counters ?? 0) > 0 ? '+' : ''}{p.counters}</span>}
       {p.loyalty !== undefined && !creature && <span className="loyalty" title="Fedeltà">◆ {p.loyalty}</span>}
       {p.defense !== undefined && isType(p.obj, 'Battle') && <span className="loyalty" title="Difesa">🛡 {p.defense}</span>}
@@ -1647,7 +1782,7 @@ function StackRow({ it, s, top, onHover, targetable, onPick }: { it: StackItem; 
   );
   return (
     <div className={`stack-item ${top ? 'top' : ''} ${it.unsupported ? 'unsupported' : ''} ${targetable ? 'targetable' : ''}`} onMouseEnter={() => !hidden && onHover(it.source)} onMouseLeave={() => onHover(undefined)} onClick={() => targetable && onPick()}>
-      {it.source.image && !hidden && <img src={it.source.image} alt="" loading="lazy" />}
+      {imageOf(it.source) && !hidden && <img src={imageOf(it.source)} alt="" loading="lazy" />}
       <div className="stack-body">
         <div>
           <b>{hidden ? 'Creatura a faccia in giù' : it.source.card.name}</b> <span className="muted small">· {it.kind === 'spell' ? 'magia' : 'abilità innescata'} di {s.players[it.controller].name}</span>

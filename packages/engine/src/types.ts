@@ -474,6 +474,16 @@ export interface GameState {
   damagedThisTurn?: PlayerId[];
   /** Finestra di combattimento in cui si possono giocare istantanei (dopo attaccanti o dopo bloccanti). */
   combatWindow?: { stage: 'attackers' | 'blockers'; passed: PlayerId[] };
+  /**
+   * Checkpoint sulle fasi (stop): per ogni giocatore umano, le fasi dei turni degli avversari in cui
+   * vuole fermarsi per giocare istantanei o carte con lampo ('upkeep', 'main1', 'combat', 'main2', 'end').
+   */
+  stops?: Partial<Record<PlayerId, StopStep[]>>;
+  /** La finestra di un checkpoint: in che fase e turno, chi ha già passato, se aspetta qualcuno. */
+  stepWin?: { key: string; step: StopStep; passed: PlayerId[]; open: boolean };
   /** La finestra dopo i bloccanti è già stata aperta in questo combattimento. */
   blockersWindowDone?: boolean;
 }
+
+/** Le fasi su cui si può mettere un checkpoint. */
+export type StopStep = 'upkeep' | 'main1' | 'combat' | 'main2' | 'end';

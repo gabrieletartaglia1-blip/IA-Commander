@@ -80,6 +80,11 @@ export interface CardDbFile {
   sets?: Record<string, string>;
   /** Quando è stata controllata l'ultima volta la ban list di Commander (ISO). Se manca vale asOf. */
   banListCheckedAt?: string;
+  /**
+   * Immagini delle pedine: chiave "Nome|forza/costituzione|colori" (es. "Soldier|1/1|W", "Treasure||"),
+   * valore = id Scryfall della stampa (immagine standard) o l'URL completo.
+   */
+  tokens?: Record<string, string>;
   cards: Card[];
 }
 
@@ -130,8 +135,8 @@ export interface ScryfallCard {
   edhrec_rank?: number;
 }
 
-/** Sale quando cambiano le regole di generazione (2: carte legali degli Un-set; 3: difesa e colori delle facce). */
-export const CARD_DB_BUILDER_VERSION = 3;
+/** Sale quando cambiano le regole di generazione (2: carte legali degli Un-set; 3: difesa e colori delle facce; 4: immagini delle pedine). */
+export const CARD_DB_BUILDER_VERSION = 4;
 
 /** Il database va rigenerato? Sì se è uscito un set nuovo o se è più vecchio di `maxAgeDays`. */
 export function needsRefresh(db: Pick<CardDbFile, 'asOf' | 'nextRelease' | 'builderVersion'>, today: string, maxAgeDays = 14): boolean {
