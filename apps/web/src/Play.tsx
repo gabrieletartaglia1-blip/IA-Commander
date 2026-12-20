@@ -1059,6 +1059,15 @@ function ChoicePanel({ s, text, c, act, chosen, setChosen }: { s: GameState; tex
       );
     }
     case 'yesno':
+      if (c.why === 'cmdZone') {
+        return (
+          <>
+            <span><b>{text}</b></span>
+            <button className="primary" onClick={() => pick(['yes'])}>Zona di comando</button>
+            <button onClick={() => pick(['no'])}>{c.then === 'exile' ? 'Lascialo in esilio' : c.then === 'hand' ? 'Lascialo in mano' : 'Lascialo nel cimitero'}</button>
+          </>
+        );
+      }
       return (
         <>
           <span><b>{text}</b></span>

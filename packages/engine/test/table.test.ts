@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Card } from '@iac/cards';
-import { canSeeTop, castableCards, createGame, perform, type GameState, type Permanent, type PlayerSetup } from '../src/index.ts';
+import { canSeeTop, castableCards, createGame, destroy, perform, removePermanent, type GameState, type Permanent, type PlayerSetup } from '../src/index.ts';
 import { testIndex as idx } from './abilities.test.ts';
 
 // Il tavolo: pescata del primo giocatore, checkpoint sulle fasi, cima del grimorio (Realmwalker).
@@ -127,5 +127,37 @@ describe('cima del grimorio', () => {
       expect(castableCards(g, 0).some((x) => x.id === top.id)).toBe(ok);
       lib.shift();
     }
+  });
+});
+
+describe('comandante che lascia il campo', () => {
+  for (const [to, yes] of [['graveyard', true], ['graveyard', false], ['exile', false], ['hand', true]] as const) {
+    it(`va in ${to}: l'umano sceglie ${yes ? 'la zona di comando' : 'di lasciarlo lì'}`, () => {
+      const g = emptyGame();
+      g.active = 0;
+      g.waitingFor = 0;
+      const cmd = g.players[0].commandZone.shift()!;
+      const perm: Permanent = { obj: cmd, controller: 0, tapped: false, enteredTurn: 0, damage: 0, deathtouched: false };
+      g.battlefield.push(perm);
+      const zone = () => (to === 'graveyard' ? g.players[0].graveyard : to === 'exile' ? g.players[0].exile : g.players[0].hand);
+      if (to === 'graveyard') destroy(g, perm);
+      else removePermanent(g, perm, to);
+      const top = g.stack.at(-1)!;
+      expect(top.choice).toMatchObject({ kind: 'yesno', why: 'cmdZone', then: to });
+      expect(zone()).toContain(cmd);
+      perform(g, 0, { type: 'resolve', pick: [yes ? 'yes' : 'no'] });
+      for (let i = 0; i < 10 && g.stack.length; i++) perform(g, g.waitingFor, g.stack.at(-1)!.controller === g.waitingFor ? { type: 'resolve' } : { type: 'pass' });
+      expect(g.players[0].commandZone.includes(cmd)).toBe(yes);
+      expect(zone().includes(cmd)).toBe(!yes);
+    });
+  }
+
+  it("l'IA lo rimanda sempre nella zona di comando (tranne in mano)", () => {
+    const g = emptyGame();
+    const cmd = g.players[1].commandZone.shift()!;
+    const perm: Permanent = { obj: cmd, controller: 1, tapped: false, enteredTurn: 0, damage: 0, deathtouched: false };
+    g.battlefield.push(perm);
+    destroy(g, perm);
+    expect(g.players[1].commandZone).toContain(cmd);
   });
 });

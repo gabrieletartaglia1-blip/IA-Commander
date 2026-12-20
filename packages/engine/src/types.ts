@@ -211,7 +211,7 @@ export type Choice =
   /** Ondata 10: una o più opzioni a parole (`options`), tra `min` e `max`; `ai` = la scelta dell'IA. */
   | { kind: 'opt'; perm: number; why: string; options: string[]; min: number; max: number; ai?: number[]; n?: number; ids?: number[] }
   /** Sì o no. */
-  | { kind: 'yesno'; perm: number; why: 'unleash' | 'explore' | 'extort' | 'riot' | 'graft' | 'tax' | 'shuffle' | 'mayDraw' | 'search' | 'may'; other?: number; cost?: number; then?: string; owner?: PlayerId; effects?: Effect[] };
+  | { kind: 'yesno'; perm: number; why: 'unleash' | 'explore' | 'extort' | 'riot' | 'graft' | 'tax' | 'shuffle' | 'mayDraw' | 'search' | 'may' | 'cmdZone'; other?: number; cost?: number; then?: string; owner?: PlayerId; effects?: Effect[] };
 
 export interface PlayerState {
   x11?: Bag11;

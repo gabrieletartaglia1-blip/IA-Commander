@@ -1188,6 +1188,16 @@ function resolveChoice(state: GameState, player: PlayerId, item: StackItem, pick
     }
     case 'yesno': {
       const yes = pick[0] === 'yes';
+      if (c.why === 'cmdZone') {
+        const zone = c.then === 'exile' ? p.exile : c.then === 'hand' ? p.hand : p.graveyard;
+        const o = zone.find((x) => x.id === c.perm);
+        if (yes && o) {
+          zone.splice(zone.indexOf(o), 1);
+          p.commandZone.push(o);
+          log(state, `${nm(state, o)} torna nella zona di comando.`, player);
+        } else if (o) log(state, `${nm(state, o)} resta ${c.then === 'exile' ? 'in esilio' : c.then === 'hand' ? 'in mano' : 'nel cimitero'}.`, player);
+        return;
+      }
       const perm = findPerm(state, c.perm);
       if (yes && c.why === 'explore') {
         const top = p.library.shift();
@@ -4770,6 +4780,14 @@ export function removePermanent(state: GameState, perm: Permanent, to: 'graveyar
     return;
   }
   perm.obj.glimmer = undefined;
+  // Il proprietario umano sceglie: zona di comando o la zona dove stava andando (cimitero, esilio, mano).
+  if (perm.obj.isCommander && owner.isHuman) {
+    const dest = to === 'graveyard' ? owner.graveyard : to === 'exile' ? owner.exile : owner.hand;
+    dest.push(perm.obj);
+    log(state, `${nm(state, perm.obj)} lascia il campo di battaglia.`);
+    askChoice(state, owner.id, perm.obj, { kind: 'yesno', perm: perm.obj.id, why: 'cmdZone', then: to }, `${perm.obj.card.name} ha lasciato il campo: dove lo metti?`);
+    return;
+  }
   if (perm.obj.isCommander && to !== 'hand') {
     owner.commandZone.push(perm.obj);
     log(state, `${nm(state, perm.obj)} torna nella zona di comando.`);
