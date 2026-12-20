@@ -7,8 +7,8 @@
  */
 import { frontTypeLine } from '@iac/cards';
 import { createTreasure, makeToken } from './tokens.ts';
-import { alivePlayers, askChoice, bag, setLastZ22, bestFirst, cardMatches, castSpec16, cmcOf, enterBattlefield, isCreature, isLand, isType, log, opponents, pickCards11, shuffle16 } from '../game.ts';
-import type { CardObject, GameState, PlayerId, PlayerState } from '../types.ts';
+import { alivePlayers, askChoice, bag, setLastZ22, bestFirst, cardMatches, castSpec16, cmcOf, enterBattlefield, isCreature, isLand, isType, log, opponents, permValue0, pickCards11, pickPerms11, sacrifice, shuffle16 } from '../game.ts';
+import type { CardObject, GameState, Permanent, PlayerId, PlayerState } from '../types.ts';
 import { c9, data, defineCountEffect, defineEffect, defineSentence, defineTypedEffect } from './registry.ts';
 
 /** Toglie `o` dal cimitero in cui si trova (di solito quello del proprietario) e dice di chi era; undefined se non c'è. */
@@ -429,6 +429,114 @@ defineEffect({
       if (isLand(o)) createTreasure(state, player);
       else makeToken(state, player, 'Rogue', 2, 2, ['B']);
     }
+    return true;
+  },
+});
+
+/**
+ * Ondata 26: "Choose target artifact card in your graveyard. You may sacrifice an artifact. If you do, return the chosen card
+ * to the battlefield" (Daretti, Rocketeer Engineer). Prima la carta, poi (facoltativo) l'artefatto da sacrificare.
+ */
+defineEffect({
+  id: 'daretti26',
+  resolve: ({ state, player, source }) => {
+    const cs = bestFirst(state.players[player].graveyard.filter((o) => isType(o, 'Artifact')));
+    if (!cs.length) return true;
+    pickCards11(state, player, source, 'daretti26', cs, `${source.card.name}: scegli una carta artefatto nel tuo cimitero.`, 1, 1, [0]);
+    return true;
+  },
+  pick: ({ state, player, choice, picks, ids, src }) => {
+    if (!src) return true;
+    if (choice.why === 'daretti26') {
+      const o = state.players[player].graveyard.find((x) => x.id === ids[picks[0]]);
+      if (!o) return true;
+      bag(src).daretti26 = o.id;
+      const arts = state.battlefield.filter((x) => x.controller === player && isType(x.obj, 'Artifact'));
+      if (!arts.length) return true;
+      // L'IA sacrifica l'artefatto che vale meno, solo se vale meno della carta scelta.
+      const worst = [...arts].sort((a, b) => permValue0(a) - permValue0(b))[0];
+      const ai = cmcOf(worst.obj) < cmcOf(o) || worst.obj.token ? [arts.indexOf(worst)] : [];
+      pickPerms11(state, player, src, 'daretti26:sac', arts, `${src.card.name}: sacrifichi un artefatto per rimettere ${o.card.name} sul campo?`, 0, 1, ai);
+      return true;
+    }
+    const sac: Permanent | undefined = picks.length ? state.battlefield.find((x) => x.obj.id === ids[picks[0]] && x.controller === player) : undefined;
+    const id = bag(src).daretti26 as number | undefined;
+    delete bag(src).daretti26;
+    if (!sac) return true;
+    sacrifice(state, sac);
+    const o = state.players[player].graveyard.find((x) => x.id === id);
+    if (o && takeFromGraveyard(state, o)) {
+      enterBattlefield(state, o, player);
+      log(state, `${state.players[player].name} rimette sul campo ${o.card.name}.`, player);
+    }
+    return true;
+  },
+});
+
+defineSentence((s) => {
+  if (/^(?:Then )?[Rr]eturn a creature card with lesser mana value than the creature that died from your graveyard to your hand$/.test(s)) return [c9('oasis26')];
+  return undefined;
+});
+
+/** Ondata 26: "return a creature card with lesser mana value than the creature that died from your graveyard to your hand" (Death's Oasis). */
+defineEffect({
+  id: 'oasis26',
+  resolve: ({ state, player, source, item }) => {
+    const id = item?.subject;
+    const died = id === undefined ? undefined : state.players.flatMap((q) => [...q.graveyard, ...q.exile, ...q.hand, ...q.library]).find((o) => o.id === id);
+    if (!died) return true;
+    const cs = bestFirst(state.players[player].graveyard.filter((o) => isCreature(o) && cmcOf(o) < cmcOf(died)));
+    if (!cs.length) return true;
+    pickCards11(state, player, source, 'oasis26', cs, `${source.card.name}: quale creatura riprendi in mano?`, 1, 1, [0]);
+    return true;
+  },
+  pick: ({ state, player, picks, ids }) => {
+    const p = state.players[player];
+    const o = p.graveyard.find((x) => x.id === ids[picks[0]]);
+    if (o && takeFromGraveyard(state, o)) {
+      p.hand.push(o);
+      log(state, `${p.name} riprende in mano ${o.card.name}.`, player);
+    }
+    return true;
+  },
+});
+
+/** Ondata 26: "When this creature dies, exile it" dato da Rivaz: dal cimitero all'esilio. */
+defineEffect({
+  id: 'exSelfGy26',
+  resolve: ({ state, source }) => {
+    const q = state.players[source.owner];
+    if (!q.graveyard.includes(source) || !takeFromGraveyard(state, source)) return true;
+    q.exile.push(source);
+    log(state, `${source.card.name} viene esiliata.`, source.owner);
+    return true;
+  },
+});
+
+/**
+ * Ondata 26: "When ~ dies, exile it. When you do, return up to X target cards from your graveyard to your hand,
+ * where X is the number of opponents who have three or more poison counters" (Glissa's Retriever).
+ */
+defineEffect({
+  id: 'glissaRet26',
+  resolve: ({ state, player, source }) => {
+    const q = state.players[source.owner];
+    if (!q.graveyard.includes(source) || !takeFromGraveyard(state, source)) return true;
+    q.exile.push(source);
+    log(state, `${source.card.name} viene esiliata.`, player);
+    const k = opponents(state, player).filter((o) => !o.lost && o.poison >= 3).length;
+    const cs = bestFirst(state.players[player].graveyard);
+    if (!k || !cs.length) return true;
+    pickCards11(state, player, source, 'glissaRet26', cs, `${source.card.name}: riprendi in mano fino a ${k} ${k === 1 ? 'carta' : 'carte'} dal cimitero.`, 0, k, [...Array(Math.min(k, cs.length)).keys()]);
+    return true;
+  },
+  pick: ({ state, player, picks, ids }) => {
+    const p = state.players[player];
+    for (const id of picks.map((i) => ids[i])) {
+      const o = p.graveyard.find((x) => x.id === id);
+      if (o && takeFromGraveyard(state, o)) p.hand.push(o);
+    }
+    if (picks.length) log(state, `${p.name} riprende in mano ${picks.length} ${picks.length === 1 ? 'carta' : 'carte'}.`, player);
     return true;
   },
 });

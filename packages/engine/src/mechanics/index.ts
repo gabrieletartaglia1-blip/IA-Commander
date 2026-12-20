@@ -23,3 +23,7 @@ import './goad.ts';
 import './regenerate.ts';
 import './copies.ts';
 import './modes.ts';
+import './poison.ts';
+import './become.ts';
+import './assimilate.ts';
+import './dice.ts';
