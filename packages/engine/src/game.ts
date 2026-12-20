@@ -1751,6 +1751,8 @@ export function costOf(state: GameState, obj: CardObject, ch: CastChoices = {}, 
   if (s.bargDisc23 && ch.bargain !== undefined) cost.generic = Math.max(0, cost.generic - s.bargDisc23);
   // Ondata 23: "The next [X] spell you cast this turn costs {N} less to cast".
   for (const d of (st11(state).nd23 as { p: PlayerId; turn: number; spec: string; n: number }[] | undefined) ?? []) if (d.turn === state.turn && d.p === obj.owner && (!d.spec || castSpec16(obj, d.spec))) cost.generic = Math.max(0, cost.generic - d.n);
+  // Ondata 26: "you may spend mana as though it were mana of any color to cast those spells" (Ixhel): i simboli colorati diventano generici.
+  if ((state.impulse10 ?? []).some((x) => x.obj === obj.id && x.any26)) { const col = cost.pips.filter((p) => p.every((c) => 'WUBRG'.includes(c))); cost.generic += col.length; cost.pips = cost.pips.filter((p) => !col.includes(p)); }
   if (s.affin21) {
     const n = state.battlefield.filter((x) => x.controller === obj.owner && permSpec18(x, s.affin21!)).length;
     cost.generic = Math.max(0, cost.generic - n);
@@ -1772,9 +1774,22 @@ function delveAmount(state: GameState, obj: CardObject, generic: number): number
 }
 
 /** Può pagare il costo della carta con queste scelte (convocare compreso)? */
+/** Ondata 26: il mana {C} che "can't be spent to cast nonartifact spells" (Karn, Legacy Reforged) resta nascosto mentre si paga una magia non artefatto. */
+export function hideRestrictedC26<T>(state: GameState, player: PlayerId, obj: CardObject, fn: () => T): T {
+  const p = state.players[player];
+  const r = p.x11?.rC26 as { t: number; n: number } | undefined;
+  if (!r || r.t !== state.turn || r.n <= 0 || isType(obj, 'Artifact')) return fn();
+  const hidden: ManaSymbol[] = [];
+  for (let i = p.manaPool.length - 1; i >= 0 && hidden.length < r.n; i--) if (p.manaPool[i] === 'C') hidden.push(...p.manaPool.splice(i, 1));
+  try {
+    return fn();
+  } finally {
+    p.manaPool.push(...hidden);
+  }
+}
 export function planCast(state: GameState, player: PlayerId, obj: CardObject, ch: CastChoices = {}): PaymentPlan | undefined {
   const s = scriptFor(obj.card);
-  return planPayment(state, player, costOf(state, obj, ch), undefined, { convoke: s.convoke || s.wb23, improvise: s.improvise || s.wb23 || (!isType(obj, 'Artifact') && x11Perms(state, 'statuary', player).length > 0), forObj: obj });
+  return hideRestrictedC26(state, player, obj, () => planPayment(state, player, costOf(state, obj, ch), undefined, { convoke: s.convoke || s.wb23, improvise: s.improvise || s.wb23 || (!isType(obj, 'Artifact') && x11Perms(state, 'statuary', player).length > 0), forObj: obj }));
 }
 
 /** La X più alta che il giocatore può pagare adesso. */
@@ -2965,7 +2980,8 @@ function castSpell(state: GameState, player: PlayerId, obj: CardObject, targets:
   }
   // Ondata 24: le creature che hanno "convocato" la magia (Lethal Scheme).
   if (scriptFor(obj.card).convoke) bag(obj).conv24 = plan.tap.filter((x) => isCreature(x.obj) && !scriptFor(x.obj.card).manaAbilities.length).map((x) => x.obj.id).join(',');
-  pay(state, player, plan);
+  hideRestrictedC26(state, player, obj, () => pay(state, player, plan));
+  { const r = p.x11?.rC26 as { t: number; n: number } | undefined; if (r) r.n = Math.min(r.n, p.manaPool.filter((c) => c === 'C').length); }
   const fromCommand = p.commandZone.includes(obj);
   if (fromCommand) {
     p.commandZone.splice(p.commandZone.indexOf(obj), 1);
@@ -3003,7 +3019,7 @@ function castSpell(state: GameState, player: PlayerId, obj: CardObject, targets:
     p.hand.splice(p.hand.indexOf(obj), 1);
   }
   if (alt === 'grave11' && X11OF(obj)?.beam15) bag(obj).beamCast15 = true;
-  { const g25 = alt === 'grave11' ? gyOnce25(state, obj) : undefined; if (g25) { st11(state)[`go25:${g25.obj.id}`] = state.turn; if (statics(g25).w9?.gyOnce25?.endsWith('|fin')) bag(obj).fin25 = true; } }
+  { const g25 = alt === 'grave11' ? gyOnce25(state, obj) : undefined; if (g25) { st11(state)[`go25:${g25.obj.id}`] = state.turn; if (statics(g25).w9?.gyOnce25?.endsWith('|fin')) bag(obj).fin25 = true; if (statics(g25).w9?.gyOnce25?.endsWith('|tap')) bag(obj).tap26 = true; } }
   if ((alt === 'grave11' && X11OF(obj)?.mutateGrave15) || (alt10 && s0.alt10?.cond === 'mutate15')) bag(obj).mutateCast15 = true;
   if (alt === 'grave11' && X11OF(obj)?.jumpstart) {
     const worst = costDiscard13(state, player);
@@ -3037,6 +3053,7 @@ function castSpell(state: GameState, player: PlayerId, obj: CardObject, targets:
   cast11(state, player, obj, ch, plan, fromHand, flashback);
   bag(obj).fromGy20 = fromGy20 || undefined;
   bag(obj).from21 = fromHand ? 'hand' : fromEx21 ? 'exile' : fromGy20 ? 'gy' : 'other';
+  if (fromGy20 && w9Perms(state, player, (f) => !!f.gyDieEx26).some((w) => castSpec16(obj, W9OF(w)!.gyDieEx26!))) bag(obj).gyEx26 = true;
   const rebound = !!s0.rebound && !flashback && !fromCommand;
   const extras = [bestow && 'con conferire', warp && 'con curvatura', blitz && 'con lampo di guerra', offspring && 'pagando la prole', bargainVictim && 'patteggiata', prepCast && 'preparata', fromCommand && 'dalla zona di comando', flashback && 'con flashback', alt === 'escape' && 'con fuga', alt === 'disturb' && 'con disturbare', alt === 'foretold' && 'predetta', entwine && 'intrecciata', kicked && 'con kicker', evoke && 'con evocare', s0.xCount && `con X = ${x}`].filter(Boolean);
   log(state, `${p.name} lancia ${nm(state, obj)}${extras.length ? ` ${extras.join(', ')}` : ''}.`, player);
@@ -3059,7 +3076,7 @@ function castSpell(state: GameState, player: PlayerId, obj: CardObject, targets:
   cast14(state, player, obj, ch, plan);
   cast15(state, player, obj, ch);
   nextCopy21(state, player, obj);
-  { const s23 = st11(state); const l23 = (s23.nd23 as { p: PlayerId; turn: number; spec: string; n: number }[] | undefined) ?? []; if (l23.length) s23.nd23 = l23.filter((d) => d.turn === state.turn && !(d.p === player && (!d.spec || castSpec16(obj, d.spec)))); }
+  { const s23 = st11(state); const l23 = (s23.nd23 as { p: PlayerId; turn: number; spec: string; n: number }[] | undefined) ?? []; if (l23.length) s23.nd23 = l23.filter((d) => d.turn === state.turn && ((d as { all?: boolean }).all || !(d.p === player && (!d.spec || castSpec16(obj, d.spec))))); }
   addCost19(state, player, obj);
   // Tempesta: una copia per ogni magia lanciata prima in questo turno.
   if (s0.storm) {
@@ -4785,6 +4802,8 @@ export function removePermanent(state: GameState, perm: Permanent, to: 'graveyar
   if (to === 'graveyard' && isCreature(perm.obj)) fireWatchers(state, 'creatureDies', perm, undefined, perm);
   if (to === 'graveyard') fireWatchers(state, 'permDies', perm);
   if (to === 'graveyard' && isCreature(perm.obj)) fireTriggers(state, 'equippedDies', state.battlefield.filter((e) => e.attachedTo === perm.obj.id && hasSubtype(e.obj, 'Equipment')));
+  // Ondata 26: "it gains 'When this creature dies, exile it'" (Rivaz of the Claw).
+  if (to === 'graveyard' && perm.obj.x11?.gyEx26 && isCreature(perm.obj)) { delete perm.obj.x11.gyEx26; pushStack(state, { id: state.nextId++, kind: 'trigger', source: perm.obj, controller: perm.controller, effects: [{ kind: 'c9', id: 'exSelfGy26' } as Effect], text: 'Quando muore, esiliala.' }); }
   if (to === 'graveyard' && perm.blitzed) pushStack(state, { id: state.nextId++, kind: 'trigger', source: perm.obj, controller: perm.controller, effects: [{ kind: 'draw', n: 1 }], text: 'Lampo di guerra: quando muore, pesca una carta.' });
   if (perm.prepared) unprepare(state, perm);
   perm.obj.bestowed = undefined;
@@ -5102,7 +5121,9 @@ function dealCombatToPlayer(state: GameState, atk: Permanent, defender: PlayerId
     addPlusCounters(state, atk, renown);
     log(state, `${nm(state, atk.obj)} diventa famosa (+${renown} segnalini +1/+1).`, atk.controller);
   }
-  const toxic = halveOpp25(state, atk.controller, toxicOf(atk));
+  // Ondata 26: "Whenever a creature you control with toxic deals combat damage to a player, that player gets an additional poison counter" (Necrogen Rotpriest).
+  const tx0 = toxicOf(atk);
+  const toxic = halveOpp25(state, atk.controller, tx0 ? tx0 + w9Perms(state, atk.controller, (f) => !!f.toxPlus26).length : 0);
   if (n > 0 && toxic) {
     state.players[defender].poison += toxic;
     log(state, `Tossico: ${state.players[defender].name} prende ${toxic} segnalini veleno.`);
@@ -9663,6 +9684,7 @@ function enter11(state: GameState, perm: Permanent, human: boolean) {
   }
   enter12(state, perm);
   if (o.x11?.fin25) { (perm.named ??= {}).finality = (perm.named.finality ?? 0) + 1; delete o.x11.fin25; }
+  if (o.x11?.tap26) { perm.tapped = true; delete o.x11.tap26; }
   const f = X11OF(o);
   if (!f) return;
   if (f.wish3) (perm.named ??= {}).wish = 3;
@@ -10190,6 +10212,7 @@ function combatHit12(state: GameState, source: CardObject, pid: PlayerId) {
       takeInitiative12(state, x.controller);
     }
   }
+  { const st = st11(state); const h = st.cdh26 as { t: number; l: { o: CardObject; p: PlayerId }[] } | undefined; st.cdh26 = { t: state.turn, l: [...(h?.t === state.turn ? h.l : []), { o: x.obj, p: pid }] }; }
   for (const id of (x.x11?.ciphers ?? []) as number[]) pushStack(state, { id: state.nextId++, kind: 'trigger', source: x.obj, controller: x.controller, effects: [C11('cipherCast12', id)], text: `Cifrare: puoi lanciare una copia della carta cifrata.` });
   combatHit14(state, source, pid);
 }
@@ -11214,6 +11237,10 @@ function leave15(state: GameState, perm: Permanent, to: 'graveyard' | 'exile' | 
   if (to === 'graveyard' && isCreature(o) && perm.x11?.dmgTurn15 === state.turn) {
     const ids = (perm.x11.dmgBy15 ?? []) as number[];
     for (const w of state.battlefield) if (w !== perm && ids.includes(w.obj.id)) fireTriggers(state, 'dmgDies15', [w]);
+    for (const w of state.battlefield) if (w !== perm) for (const t of scriptFor(w.obj.card).triggers) {
+      if (t.event !== 'dmgByDies26' || !state.battlefield.some((y) => y.controller === w.controller && ids.includes(y.obj.id) && castSpec16(y.obj, t.filter?.w16?.spec ?? 'creature'))) continue;
+      pushStack(state, { id: state.nextId++, kind: 'trigger', source: w.obj, controller: w.controller, effects: t.effects, text: t.text, subject: o.id, subjectPlayer: perm.controller, ...(!t.supported && { unsupported: true }) });
+    }
   }
   const mut = perm.x11?.mut15 as Mut15 | undefined;
   if (mut) {
@@ -11998,6 +12025,10 @@ function dmg16b(state: GameState, source: CardObject, target: TargetRef, n: numb
     if (tp) fireTriggers(state, 'eqDealt21', state.battlefield.filter((a) => a.attachedTo === tp.obj.id && hasSubtype(a.obj, 'Equipment')));
     if (sp && tp && COMBAT_DMG && isCreature(tp.obj)) pairTrig17(state, sp, 'dmgCreature17', tp);
     if (sp && tp && isCreature(tp.obj)) pairTrig17(state, sp, 'dmgAnyCr18', tp);
+    if (sp && tp && isCreature(tp.obj)) for (const w of state.battlefield) if (w.controller === sp.controller) for (const t of scriptFor(w.obj.card).triggers) {
+      if (t.event !== 'yourDmgCr26' || (t.filter?.w16?.spec && !castSpec16(sp.obj, t.filter.w16.spec)) || !once16(state, w.obj, t)) continue;
+      pushStack(state, { id: state.nextId++, kind: 'trigger', source: w.obj, controller: w.controller, effects: t.effects, text: t.text, subject: sp.obj.id, subjectPlayer: sp.controller, ...(!t.supported && { unsupported: true }) });
+    }
     if (tp) fireTriggers(state, 'enchDealt18', state.battlefield.filter((a) => a.attachedTo === tp.obj.id && hasSubtype(a.obj, 'Aura')));
     if (sp && COMBAT_DMG && tp && isType(tp.obj, 'Planeswalker')) fireTriggers(state, 'dmgPw18', [sp], undefined, tp.controller);
   }
@@ -12565,6 +12596,16 @@ function resolveC17(state: GameState, player: PlayerId, source: CardObject, e: E
       if (n <= 0) return true;
       const act = String(e.s);
       if (act === 'draw') drawCards(state, player, n);
+      else if (act.startsWith('rev26:')) {
+        // Rivela N carte: una del tipo indicato in mano (la sceglie il giocatore), il resto nel cimitero.
+        const p = state.players[player];
+        const cs = p.library.splice(0, n);
+        log(state, `${p.name} rivela ${cs.map((o) => o.card.name).join(', ')}.`, player);
+        p.graveyard.push(...cs);
+        const ok = bestFirst(cs.filter((o) => castSpec16(o, act.slice(6))));
+        if (ok.length === 1 || (ok.length && !p.isHuman)) { p.graveyard.splice(p.graveyard.indexOf(ok[0]), 1); p.hand.push(ok[0]); log(state, `${p.name} prende ${ok[0].card.name}.`, player); }
+        else if (ok.length) pickCards11(state, player, source, 'rev26', ok, 'quale carta prendi in mano?', 1, 1, [0]);
+      }
       else if (act === 'gain') {
         gainLife(state, player, n);
       } else if (act === 'ctr') {
@@ -14036,6 +14077,7 @@ function gate18(state: GameState, player: PlayerId, g: string, perm?: { obj: Car
       const d = s[`desc21:${player}`] as { t: number; n: number } | undefined;
       return d?.t === state.turn && d.n > 0;
     }
+    case 'cdh26': { const h = s.cdh26 as { t: number; l: { o: CardObject; p: PlayerId }[] } | undefined; const sp = g.split(':').slice(2).join(':'); return h?.t === state.turn && h.l.some((x) => (a === 'any' || x.p !== player) && (!sp || castSpec16(x.o, sp))); }
     case 'oppLost18': return opponents(state, player).some((q) => s[`ll18:${q.id}`] === state.turn);
     case 'fromHand18': return !!perm?.obj.x11?.cast && !!perm.obj.x11.fromHand;
   }
@@ -16460,8 +16502,8 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
     }
     case 'nxtDisc23': {
       const s23 = st11(state);
-      ((s23.nd23 ??= []) as { p: PlayerId; turn: number; spec: string; n: number }[]).push({ p: player, turn: state.turn, spec: String(e.s ?? ''), n: Math.max(0, e.n ?? 1) });
-      log(state, `${state.players[player].name}: la prossima magia di questo turno costa {${Math.max(0, e.n ?? 1)}} in meno.`, player);
+      ((s23.nd23 ??= []) as { p: PlayerId; turn: number; spec: string; n: number; all?: boolean }[]).push({ p: player, turn: state.turn, spec: String(e.s ?? ''), n: Math.max(0, e.n ?? 1), ...(e.m === 1 && { all: true }) });
+      log(state, `${state.players[player].name}: ${e.m === 1 ? 'le magie' : 'la prossima magia'} di questo turno ${e.m === 1 ? 'costano' : 'costa'} {${Math.max(0, e.n ?? 1)}} in meno.`, player);
       return true;
     }
     case 'destSelf23': {

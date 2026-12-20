@@ -14,7 +14,7 @@ const fp = (p: string) => new Map(readFileSync(p, 'utf8').split('\n').filter(Boo
 const a = fp(basePath);
 const b = fp(branchPath);
 const db = JSON.parse(readFileSync(resolve(cardsPath), 'utf8'));
-const ok = (m: typeof branch, c: unknown) => (m.cardUnsupported(c).length === 0 ? 'gestita' : 'non gestita');
+const ok = (m: typeof branch, c: Parameters<typeof branch.cardUnsupported>[0]) => (m.cardUnsupported(c).length === 0 ? 'gestita' : 'non gestita');
 for (const c of db.cards) {
   if (a.get(c.id) === b.get(c.id)) continue;
   const text = (c.faces?.map((f: { oracleText?: string }) => f.oracleText ?? '').join(' // ') ?? c.oracleText ?? '').replace(/\n/g, ' ¶ ');

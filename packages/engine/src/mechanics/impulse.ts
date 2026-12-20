@@ -7,7 +7,7 @@
 import { NUM, NUM_RE, NUMW, num } from '../text.ts';
 import { LASTZ22, bag, bestFirst, castFreeAsAbility, isLand, log, pickCards11, rng } from '../game.ts';
 import type { CardObject, GameState, PlayerId } from '../types.ts';
-import { type Count, defineSentence, defineTypedEffect } from './registry.ts';
+import { type Count, defineEffect, defineSentence, defineTypedEffect } from './registry.ts';
 
 export interface PlayOpts {
   /** Si gioca senza pagarne il costo di mana. */
@@ -16,6 +16,8 @@ export interface PlayOpts {
   until?: 'turn' | 'next' | 'exiled';
   /** Per 'exiled': il permanente che dà il permesso. */
   src?: number;
+  /** Ondata 26: si spende mana come se fosse di qualsiasi colore. */
+  anyColor?: boolean;
 }
 
 /** Esilia `cards` (da dove sono) e permette a `player` di giocarle. */
@@ -26,7 +28,7 @@ export function exileToPlay(state: GameState, player: PlayerId, cards: CardObjec
     const owner = state.players[o.owner];
     for (const z of [owner.library, owner.hand, owner.graveyard]) if (z.includes(o)) z.splice(z.indexOf(o), 1);
     if (!owner.exile.includes(o)) owner.exile.push(o);
-    (state.impulse10 ??= []).push({ player, obj: o.id, turn: state.turn, ...(opts.free && { free: true }), ...(next && { next17: true }), ...(src23 !== undefined && { src23 }) });
+    (state.impulse10 ??= []).push({ player, obj: o.id, turn: state.turn, ...(opts.free && { free: true }), ...(next && { next17: true }), ...(src23 !== undefined && { src23 }), ...(opts.anyColor && { any26: true }) });
   }
   if (cards.length) log(state, `${state.players[player].name} esilia ${cards.map((o) => o.card.name).join(', ')}: può giocarle ${src23 !== undefined ? 'finché restano in esilio' : next ? 'fino alla fine del suo prossimo turno' : 'in questo turno'}.`, player);
 }
@@ -247,6 +249,19 @@ export const castManyFromTop = defineTypedEffect<{ count: number; max: number; r
     if (rest === 'hand') q.hand.push(...left);
     else if (rest === 'gy') q.graveyard.push(...left);
     else { rng(state).shuffle(left); q.library.push(...left); }
+    return true;
+  },
+});
+
+/**
+ * Ondata 26: "each opponent who has three or more poison counters exiles the top card of their library face down. You may look at and play
+ * those cards for as long as they remain exiled, and you may spend mana as though it were mana of any color to cast those spells" (Ixhel).
+ */
+defineEffect({
+  id: 'ixhel26',
+  resolve: ({ state, player, source }) => {
+    const cards = state.players.filter((q) => q.id !== player && !q.lost && q.poison >= 3 && q.library.length).map((q) => q.library[0]);
+    exileToPlay(state, player, cards, { until: 'exiled', src: source.id, anyColor: true });
     return true;
   },
 });

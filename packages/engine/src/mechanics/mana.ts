@@ -4,7 +4,7 @@
  * Pagare e produrre mana con le abilità di mana resta in mana.ts (fuori da qui).
  */
 import type { ManaSymbol } from '../abilities.ts';
-import { ANY11, LAST_MV, askChoice, bestColor11, isLand, log, st11 } from '../game.ts';
+import { ANY11, LAST_MV, askChoice, bag, bestColor11, isLand, log, st11 } from '../game.ts';
 import type { GameState, PlayerId } from '../types.ts';
 import { c9, defineCountEffect, defineEffect, defineSentence } from './registry.ts';
 
@@ -17,6 +17,7 @@ defineSentence((s) => {
   if (/^Add \{R\} for each tapped land your opponents control$/.test(s)) return [c9('manaGeyser')];
   if (/^Add \{R\} for each card in target opponent's hand$/.test(s)) return [c9('manaOppHand', { target: 'opponent' })];
   if (/^Until end of turn, you don't lose this mana as steps and phases end$/.test(s)) return [c9('keepMana20')];
+  if (/^This mana can't be spent to cast nonartifact spells$/.test(s)) return [c9('rC26')];
   return undefined;
 });
 
@@ -70,6 +71,16 @@ defineEffect({
   id: 'keepMana20',
   resolve: ({ state, player }) => {
     ((st11(state) as { keep20?: Record<number, number> }).keep20 ??= {})[player] = state.turn;
+    return true;
+  },
+});
+
+/** Ondata 26: "This mana can't be spent to cast nonartifact spells" (Karn, Legacy Reforged): il {C} in riserva resta per artefatti e abilità. */
+defineEffect({
+  id: 'rC26',
+  resolve: ({ state, player }) => {
+    const n = state.players[player].manaPool.filter((c) => c === 'C').length;
+    bag(state.players[player]).rC26 = { t: state.turn, n };
     return true;
   },
 });

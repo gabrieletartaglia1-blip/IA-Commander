@@ -362,6 +362,10 @@ export interface W9Flags {
   allCt26?: 'bf' | 'all';
   /** Ondata 25: "Once during each of your turns, you may cast a <X> spell from your graveyard" = 'spec[|fin]'. */
   gyOnce25?: string;
+  /** Ondata 26: le magie di questo tipo lanciate dal tuo cimitero vanno in esilio quando muoiono (Rivaz of the Claw). */
+  gyDieEx26?: string;
+  /** Ondata 26: un segnalino veleno in più dalle tue creature con tossico (Necrogen Rotpriest). */
+  toxPlus26?: boolean;
   /** Ondata 25: "<gruppo> have 'Whenever a creature blocks ~, that creature gets -N/-N'" = 'spec|N|N'. */
   blkMin25?: string;
   /** Ondata 22: "Creatures enter tapped" (per tutti): la descrizione. */
@@ -623,7 +627,7 @@ export type Effect =
 /** Quando si innesca un'abilità. */
 export type TriggerEvent =
   /** Ondata 20: inizio di ogni combattimento, tua fase di acquisizione. */
-  | 'permTapped23' | 'actAb23' | 'crewed23' | 'xformAny23' | 'ctrAny23' | 'ctrSelf23' | 'tapMana23' | 'state23' | 'playLand23' | 'tokCreate23' | 'anyCombat20' | 'yourDraw20' | 'enchDmg20' | 'enchCDmg20' | 'enchTapped20' | 'unlock20' | 'fullUnlock20' | 'expend20' | 'xform20' | 'dayChange20' | 'permLeaves20' | 'enchLeaves20' | 'plDealt21' | 'oppCombat21' | 'oppDraw21' | 'main2_21' | 'anyMain2_21' | 'anyMain1_21' | 'enchCtlUp21' | 'enchCtlEnd21' | 'enchCtlDraw21' | 'epEnd21' | 'epDraw21' | 'monEnd21' | 'untapSelf21' | 'eoc21' | 'sacSelf21' | 'dealtC21' | 'eqDealt21'
+  | 'permTapped23' | 'actAb23' | 'crewed23' | 'xformAny23' | 'ctrAny23' | 'ctrSelf23' | 'tapMana23' | 'state23' | 'playLand23' | 'tokCreate23' | 'anyCombat20' | 'yourDraw20' | 'enchDmg20' | 'enchCDmg20' | 'enchTapped20' | 'unlock20' | 'fullUnlock20' | 'expend20' | 'xform20' | 'dayChange20' | 'permLeaves20' | 'enchLeaves20' | 'plDealt21' | 'oppCombat21' | 'oppDraw21' | 'main2_21' | 'anyMain2_21' | 'anyMain1_21' | 'enchCtlUp21' | 'enchCtlEnd21' | 'enchCtlDraw21' | 'epEnd21' | 'epDraw21' | 'monEnd21' | 'untapSelf21' | 'yourDmgCr26' | 'dmgByDies26' | 'eoc21' | 'sacSelf21' | 'dealtC21' | 'eqDealt21'
   | 'etb' | 'dies' | 'attacks' | 'upkeep' | 'endStep' | 'combatDamagePlayer'
   /** Eventi su altri oggetti: una terra entra, lanci una magia, una creatura muore o entra. */
   | 'landfall' | 'cast' | 'creatureDies' | 'creatureEtb'
@@ -2286,6 +2290,16 @@ function parseEffects0(text: string): Effect[] | undefined {
     const inner = t2 === rd[2] ? undefined : parseEffects(`${t2}.`);
     if (inner?.length && inner.some((x) => 'n' in x && x.n === X_N)) return [C9('rollX26', { n: Number(rd[1]), inner } as never)];
   } }
+  if (/^[Cc]hoose target artifact card in your graveyard\. You may sacrifice an artifact\. If you do, return the chosen card to the battlefield\.?$/.test(text.trim())) return [C9('daretti26')];
+  // Ondata 26: "[You may] reveal that many cards from the top of your library. Put an artifact card revealed this way into your hand and the rest into your graveyard" (Glint Raker).
+  { const rv = /^(You may r|R)eveal that many cards from the top of your library\. Put an? (.+?) card revealed this way into your hand and the rest into your graveyard\.?$/.exec(text.trim()); if (rv && spec16Ok(rv[2])) { const e = C9('amt17', { s: `rev26:${rv[2]}` }); return [rv[1] === 'R' ? e : C9('may', { inner: [e] })]; } }
+  if (/^[Ee]xile it\. When you do, return up to X target cards from your graveyard to your hand, where X is the number of opponents who have three or more poison counters\.?$/.test(text.trim())) return [C9('glissaRet26')];
+  if (/^[Ee]ach opponent who has three or more poison counters exiles the top card of their library face down\. You may look at and play those cards for as long as they remain exiled, and you may spend mana as though it were mana of any color to cast those spells\.?$/.test(text.trim())) return [C9('ixhel26')];
+  // Ondata 26: "Gain control of up to one target X for as long as you control ~" (Pyreswipe Hawk): come con un bersaglio.
+  text = text.replace(/^Gain control of up to one target ([a-z]+) for as long as you control ~/, 'Gain control of target $1 for as long as you control ~');
+  if (/^[Cc]reate a token that's a copy of that creature, except it's a Food artifact with "\{2\}, \{T\}, Sacrifice (?:this token|~): You gain 3 life," and it loses all other card types\.?$/.test(text.trim())) return [C9('foodCopy26')];
+  // Ondata 26: carte "from outside the game" (desideri, Vivien Arkbow Ranger): in Commander qui non c'è una riserva, quindi non si prende nulla.
+  if (/^You may (?:reveal|choose) an? (?:[a-z]+ )?card you own from outside the game(?:,| and) (?:reveal it, and )?put it into your hand\.?$/.test(text.trim())) return [C9('wish26')];
   // Ondata 26: Assimilare dal grimorio (The Borg Queen, Gift of Perfection).
   if (/^[Tt]arget opponent exiles cards from the top of their library until they exile a creature card\. Assimilate that card\. They put the rest on the bottom (?:of their library )?in a random order\.?$/.test(text.trim())) return [C9('asmDig25', { target: 'opponent' })];
   if (/^Each opponent reveals cards from the top of their library until they reveal a creature card\. Assimilate one of the creature cards revealed this way\. Then each opponent puts the other cards they revealed this way on the bottom of their library in a random order\.?$/.test(text.trim())) return [C9('asmDig25', { m: 1 })];
@@ -3707,9 +3721,11 @@ function handleLine9(script: CardScript, l0: string, isSpell: boolean): boolean 
   if (/^You can't lose the game(?: and your opponents can't win the game)?$/.test(l0)) { w9().noLose23 = true; return true; }
   { const et = /^(Permanents|Creatures|Nonbasic lands|Artifacts|Artifacts and creatures|Non-[A-Z][a-z]+ creatures) enter tapped$/.exec(l0); const sp = et ? single16(et[1].charAt(0).toLowerCase() + et[1].slice(1)) : undefined; if (sp) { w9().allEnterT22 = sp; return true; } }
   { const rp = /^(.+?) spells you cast have replicate ((?:\{[^}]+\})+)$/.exec(l0); const sp = rp ? rp[1].replace(/^(\w)/, (c) => c.toLowerCase()).replace(/ and /g, ' or ') : ''; if (rp && spec16Ok(sp)) { script.triggers.push({ event: 'cast', filter: { whose: 'you', w16: { spec: sp } }, effects: [C9('repl25', { s: rp[2] })], text: l0, supported: true }); return true; } }
-  { const go = /^Once during each of your turns, you may cast (?:an? )?(.+?) spell from your graveyard(\. If you cast a spell this way, (?:that|it) (?:artifact creature|creature|permanent) enters with a finality counter on it)?$/.exec(l0); if (go && spec16Ok(go[1])) { w9().gyOnce25 = `${go[1]}${go[2] ? '|fin' : ''}`; return true; } }
+  { const go = /^Once during each of your turns, you may cast (?:an? )?(.+?) spell from your graveyard(\. If you cast a spell this way, (?:that|it) (?:artifact creature|creature|permanent|artifact) enters (?:with a finality counter on it|(tapped)))?$/.exec(l0); if (go && spec16Ok(go[1])) { w9().gyOnce25 = `${go[1]}${go[3] ? '|tap' : go[2] ? '|fin' : ''}`; return true; } }
   if (/^(?:Creatures you control are|Each creature you control is) the chosen type in addition to (?:their|its) other types$/.test(l0)) { w9().allCt26 ??= 'bf'; return true; }
   if (/^Creatures you control are the chosen type in addition to their other types\. The same is true for creature spells you control and creature cards you own that aren't on the battlefield$/.test(l0)) { w9().allCt26 = 'all'; return true; }
+  { const rv = /^Whenever you cast an? (.+?) spell from your graveyard, it gains "When (?:this creature|~) dies, exile it\."$/.exec(l0); if (rv && spec16Ok(rv[1])) { w9().gyDieEx26 = rv[1]; return true; } }
+  if (/^Whenever a creature you control with toxic deals combat damage to a player, that player gets an additional poison counter$/.test(l0)) { w9().toxPlus26 = true; return true; }
   if (/^Players can't activate planeswalkers' loyalty abilities$/.test(l0)) { w9().noLoy26 = true; return true; }
   { const af = /^(.+?) you control have afflict (\d+)$/.exec(l0); const sp = af ? single16(af[1].charAt(0).toLowerCase() + af[1].slice(1)) : undefined; if (af && sp) { w9().afflG25 = `${sp}|${af[2]}`; return true; } }
   { const bm = /^(.+?) you control have "Whenever a creature blocks (?:~|this creature), that creature gets -(\d+)\/-(\d+) until end of turn\.?"$/.exec(l0); const sp = bm ? single16(bm[1].charAt(0).toLowerCase() + bm[1].slice(1)) : undefined; if (bm && sp) { w9().blkMin25 = `${sp}|${bm[2]}|${bm[3]}`; return true; } }
@@ -3985,6 +4001,8 @@ function parseEffect10(s: string): Effect[] | undefined {
   // Ondata 23: "Return ~ to your hand" (dal campo o dal cimitero, dove si trova).
   if (/^Return ~ to your hand$/.test(s)) return [C9('selfHand23')];
   if (/^Destroy ~$/.test(s)) return [C9('destSelf23')];
+  // Ondata 26: "Artifact spells you cast this turn cost {1} less to cast" (Armor Wars): come nxtDisc23 ma per tutte le magie del turno (m:1).
+  if ((m = /^(?:([A-Z][a-z]+(?: (?:and|or) [a-z]+)?) )?[Ss]pells you cast this turn cost \{(\d+)\} less to cast$/.exec(s)) && (!m[1] || spec16Ok(m[1].toLowerCase().replace(/ and /, ' or ')))) return [C9('nxtDisc23', { n: Number(m[2]), s: (m[1] ?? '').toLowerCase().replace(/ and /, ' or '), m: 1 })];
   if ((m = /^[Tt]he next (?:(.+?) )?spell you cast this turn costs \{(\d+|X)\} less to cast(?:, where X is (.+?)(?: as this ability resolves)?)?$/.exec(s)) && (!m[1] || spec16Ok(m[1].replace(/ and /, ' or '))) && (m[2] === 'X') === !!m[3]) {
     const cx = m[3] ? cnt19(m[3]) : undefined;
     if (!m[3] || cx) return [{ ...C9('nxtDisc23', { n: m[2] === 'X' ? X_N : Number(m[2]), s: (m[1] ?? '').replace(/ and /, ' or ') }), ...(cx && { x20: `c19:${JSON.stringify(cx)}` }) } as Effect];
@@ -5707,6 +5725,10 @@ const HEADS16: [RegExp, (m: RegExpExecArray) => { events: TriggerEvent[]; filter
   [/^When(?:ever)? enchanted creature is dealt damage$/, () => ({ events: ['enchDealt18'] })],
   [/^Whenever you cycle another card$/, () => ({ events: ['cycleAny16'], filter: { whose: 'you', other: true, w16: {} } })],
   [/^Whenever ~ deals damage to a creature$/, () => ({ events: ['dmgAnyCr18'], filter: { whose: 'any', w16: {} } })],
+  // Ondata 26: "Whenever another creature dealt damage this turn by a Spider you controlled dies" (Shelob, Child of Ungoliant).
+  [/^Whenever another creature dealt damage this turn by (?:a|an) (.+?) you controlled dies$/, (m) => (spec16Ok(m[1]) ? { events: ['dmgByDies26'], filter: { whose: 'any', w16: { spec: m[1] } } } : undefined)],
+  // Ondata 26: "Whenever an Archer you control deals damage to a creature" (Ohabi Caleria).
+  [/^Whenever (?:a|an) (.+?) you control deals damage to a creature$/, (m) => (spec16Ok(m[1]) ? { events: ['yourDmgCr26'], filter: { whose: 'you', w16: { spec: m[1] } } } : undefined)],
   [/^Whenever ~ deals damage to (?:a|an) ([A-Z][a-z]+(?: or [A-Z][a-z]+)?|creature with [a-z ]+)$/, (m) => (spec16Ok(m[1]) ? { events: ['dmgAnyCr18'], filter: { whose: 'any', w16: { spec: m[1] } } } : undefined)],
   [/^When(?:ever)? (a|an|another) (.+?) you control (dies|leaves the battlefield)$/, (m) => (spec16Ok(m[2]) && m[3] === 'dies' ? { events: ['permDies'], filter: { whose: 'you', ...(m[1] === 'another' && { other: true }), w16: { spec: m[2] } } } : undefined)],
   [/^Whenever you complete a dungeon$/, () => ({ events: ['dungeonDone18'] })],
@@ -6732,6 +6754,8 @@ export function cond18(c: string): string | undefined {
   if (c === "you've cast an instant or sorcery spell this turn") return 'isCast21:1';
   if ((m = /^you've cast (two|three|four) or more (?:instant and\/or sorcery |instant and sorcery )?spells this turn$/.exec(c))) return `${/instant/.test(c) ? 'isCast21' : 'casts21'}:${W18N[m[1]]}`;
   if (/^an opponent (?:was|has been) dealt damage this turn$/.test(c)) return 'oppLost18';
+  // Ondata 26: "a player was dealt combat damage by a Zombie this turn" (Lost Monarch of Ifnir).
+  if ((m = /^(a player|an opponent) (?:was|has been) dealt combat damage (?:by an? (.+?) )?this turn$/.exec(c)) && (!m[2] || spec16Ok(m[2]))) return `cdh26:${m[1] === 'a player' ? 'any' : 'opp'}:${m[2] ?? ''}`;
   if ((m = /^(?:there are (two|three|four|five|six|seven|eight|nine|ten|\d+) or more ([a-z]+|\+1\/\+1|-1\/-1) counters on (?:~|it)|(?:~|it) has (a|an|one|two|three|four|five|six|seven|eight|nine|ten|\d+) or more ([a-z]+|\+1\/\+1|-1\/-1) counters on (?:~|it))$/.exec(c))) return `nctr21:${n18(m[1] ?? m[3])}:${m[2] ?? m[4]}`;
   if (c === '~ is blocked') return 'blocked21';
   if (c === 'the gift was promised') return 'gift23';

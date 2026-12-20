@@ -249,3 +249,27 @@ defineEffect({
     return true;
   },
 });
+
+/** Ondata 26: la carta scelta fra quelle rivelate (Glint Raker) passa dal cimitero alla mano. */
+defineEffect({
+  id: 'rev26',
+  resolve: () => true,
+  pick: ({ state, player, picks, ids }) => {
+    const p = state.players[player];
+    const o = p.graveyard.find((x) => x.id === ids[picks[0]]);
+    if (!o) return true;
+    p.graveyard.splice(p.graveyard.indexOf(o), 1);
+    p.hand.push(o);
+    log(state, `${p.name} prende ${o.card.name}.`, player);
+    return true;
+  },
+});
+
+/** Ondata 26: "a card you own from outside the game": la partita Commander non ha carte fuori dal gioco, quindi non succede nulla. */
+defineEffect({
+  id: 'wish26',
+  resolve: ({ state, player }) => {
+    log(state, `${state.players[player].name} non ha carte fuori dal gioco da prendere.`, player);
+    return true;
+  },
+});

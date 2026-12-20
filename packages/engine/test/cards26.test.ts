@@ -119,3 +119,56 @@ describe('ondata 26: Faerie e altro', () => {
     expect(scriptFor(card({ name: 'Astuzia', typeLine: 'Enchantment', oracleText: 'At the beginning of your upkeep, you may look at the top three cards of your library, then put them back in any order.' })).unsupported).toEqual([]);
   });
 });
+
+describe('ondata 26: le 16 carte lette solo in parte', () => {
+  cardTest('Armor Wars', 'le magie artefatto del turno costano {1} in meno, tutte', (t) => {
+    t.castText('Artifact spells you cast this turn cost {1} less to cast.');
+    t.field('Forest');
+    const a1 = t.cast(card({ name: 'Ingranaggio', typeLine: 'Artifact', oracleText: '', manaCost: '{2}', cmc: 2 }));
+    const a2 = t.cast(card({ name: 'Ruota', typeLine: 'Artifact', oracleText: '', manaCost: '{1}', cmc: 1 }));
+    expect(t.onField(a1)).toBe(true);
+    expect(t.onField(a2)).toBe(true);
+  });
+
+  cardTest('Karn, Legacy Reforged', 'il {C} riservato non paga magie non artefatto', (t) => {
+    t.castText('Add {C}{C}. This mana can\'t be spent to cast nonartifact spells.');
+    const bear = t.hand(creature('Orso', 2, 2, '', { manaCost: '{2}', cmc: 2 }));
+    expect(() => t.cast(bear)).toThrow();
+    const a = t.cast(card({ name: 'Ingranaggio', typeLine: 'Artifact', oracleText: '', manaCost: '{2}', cmc: 2 }));
+    expect(t.onField(a)).toBe(true);
+  });
+
+  cardTest('Daretti, Rocketeer Engineer', "sacrifica un artefatto per rimettere sul campo quello scelto dal cimitero", (t) => {
+    const big = t.grave(card({ name: 'Colosso', typeLine: 'Artifact Creature — Golem', oracleText: '', cmc: 6, power: '6', toughness: '6' }));
+    const tok = t.field(card({ name: 'Rottame', typeLine: 'Artifact', oracleText: '', cmc: 0 }));
+    t.castText('Choose target artifact card in your graveyard. You may sacrifice an artifact. If you do, return the chosen card to the battlefield.');
+    expect(t.onField(big)).toBe(true);
+    expect(t.onField(tok)).toBe(false);
+  });
+
+  cardTest("Glissa's Retriever", 'muore, va in esilio e riprendi carte per ogni avversario con 3+ veleno', (t) => {
+    const r = t.field(creature('Recuperatore', 2, 2, 'When this creature dies, exile it. When you do, return up to X target cards from your graveyard to your hand, where X is the number of opponents who have three or more poison counters.'));
+    t.grave('Forest');
+    t.grave('Forest');
+    t.g.players[1].poison = 3;
+    t.castText('Destroy target creature.', [{ kind: 'perm', id: r.id }]);
+    t.resolve();
+    expect(t.exileNames(0)).toContain('Recuperatore');
+    expect(t.handNames(0)).toEqual(['Forest']);
+  });
+
+  cardTest('Venser, Corpse Puppet', 'crea The Hollow Sentinel solo se non ce l\'hai già', (t) => {
+    const text = "If you don't control a creature named The Hollow Sentinel, create The Hollow Sentinel, a legendary 3/3 colorless Phyrexian Golem artifact creature token.";
+    t.castText(text);
+    t.castText(text);
+    const s = t.g.battlefield.filter((x) => x.obj.card.name === 'The Hollow Sentinel');
+    expect(s.length).toBe(1);
+    expect(s[0].obj.card.typeLine).toBe('Legendary Artifact Creature — Phyrexian Golem');
+  });
+
+  cardTest('Vivien, Arkbow Ranger', 'in Commander non ci sono carte fuori dal gioco', (t) => {
+    t.castText('You may reveal a creature card you own from outside the game and put it into your hand.');
+    expect(t.handNames(0)).toEqual([]);
+  });
+});
+

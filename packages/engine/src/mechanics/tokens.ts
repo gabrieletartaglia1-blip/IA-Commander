@@ -437,3 +437,47 @@ defineEffect({
     return true;
   },
 });
+
+/**
+ * Ondata 26: "create a token that's a copy of that creature, except it's a Food artifact with "{2}, {T}, Sacrifice this token:
+ * You gain 3 life," and it loses all other card types" (Shelob, Child of Ungoliant). La creatura è quella dell'innesco.
+ */
+defineEffect({
+  id: 'foodCopy26',
+  resolve: ({ state, player, item }) => {
+    const id = item?.subject;
+    const o = id === undefined ? undefined : state.players.flatMap((q) => [...q.graveyard, ...q.exile, ...q.hand, ...q.library]).find((x) => x.id === id);
+    if (!o) return true;
+    const c = o.front ?? o.card;
+    const sup = (c.typeLine.split(' — ')[0].match(/\b(?:Legendary|Snow)\b/g) ?? []).join(' ');
+    const card: Card = { ...c, id: `${c.id}-food26`, typeLine: `${sup ? `${sup} ` : ''}Artifact — Food`, oracleText: `${c.oracleText ? `${c.oracleText}\n` : ''}{2}, {T}, Sacrifice this token: You gain 3 life.`, power: undefined, toughness: undefined, faces: undefined };
+    const n = cardTokens(state, player, card).length;
+    log(state, `${state.players[player].name} crea ${n === 1 ? 'una pedina' : `${n} pedine`} Cibo copia di ${c.name}.`, player);
+    return true;
+  },
+});
+
+const COLOR_WORD: Record<string, Color> = { white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' };
+
+/**
+ * Ondata 26: pedina con un nome proprio: "[If you don't control a creature named N, ]create N, a legendary 3/3 colorless Phyrexian Golem
+ * artifact creature token" (Venser, Corpse Puppet).
+ */
+defineSentence((s) => {
+  const m = /^(?:If you don't control a creature named (.+?), )?[Cc]reate ([A-Z][^,]+), a (legendary )?(\d+)\/(\d+) (colorless|white|blue|black|red|green)(?: and (white|blue|black|red|green))? ((?:[A-Z][a-z]+ )+)(artifact )?creature token$/.exec(s);
+  if (!m || (m[1] && m[1] !== m[2])) return undefined;
+  const colors = [m[6], m[7]].filter((c): c is string => !!c && c !== 'colorless').map((c) => COLOR_WORD[c]);
+  return [c9('namedTok26', { s: JSON.stringify({ name: m[2], legend: !!m[3], p: m[4], t: m[5], colors, sub: m[8].trim(), art: !!m[9], only: !!m[1] }) })];
+});
+
+defineEffect<{ s?: string }>({
+  id: 'namedTok26',
+  resolve: ({ state, player, e }) => {
+    const d = JSON.parse(String(e.s)) as { name: string; legend: boolean; p: string; t: string; colors: Color[]; sub: string; art: boolean; only: boolean };
+    if (d.only && state.battlefield.some((x) => x.controller === player && isCreature(x.obj) && x.obj.card.name === d.name)) return true;
+    const card: Card = { id: `tok26-${d.name}`, name: d.name, manaCost: '', cmc: 0, typeLine: `${d.legend ? 'Legendary ' : ''}${d.art ? 'Artifact ' : ''}Creature — ${d.sub}`, oracleText: '', colors: d.colors, colorIdentity: d.colors, power: d.p, toughness: d.t, keywords: [], layout: 'token', legality: 'legal', firstReleased: '2020-01-01' } as Card;
+    const n = cardTokens(state, player, card).length;
+    if (n) log(state, `${state.players[player].name} crea ${d.name}.`, player);
+    return true;
+  },
+});
