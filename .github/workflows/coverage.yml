@@ -36,7 +36,7 @@ jobs:
         run: |
           node packages/engine/scripts/fingerprint.ts "$RUNNER_TEMP/cards.json" "$RUNNER_TEMP/fp-base.tsv" --engine base/packages/engine/src/index.ts
           node packages/engine/scripts/fingerprint.ts "$RUNNER_TEMP/cards.json" "$RUNNER_TEMP/fp-branch.tsv"
-          diff "$RUNNER_TEMP/fp-base.tsv" "$RUNNER_TEMP/fp-branch.tsv" | grep '^>' | sed 's/^/DIVERSA\t/' | head -300 || true
+          node packages/engine/scripts/fpdiff.ts "$RUNNER_TEMP/cards.json" "$RUNNER_TEMP/fp-base.tsv" "$RUNNER_TEMP/fp-branch.tsv" base/packages/engine/src/index.ts | head -300 || true
           n=$(diff "$RUNNER_TEMP/fp-base.tsv" "$RUNNER_TEMP/fp-branch.tsv" | grep -c '^>' || true)
           echo "=== CARTE LETTE IN MODO DIVERSO: $n"
           echo "Carte lette in modo diverso da main: $n" >> "$GITHUB_STEP_SUMMARY"
