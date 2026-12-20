@@ -5,7 +5,7 @@ import {
   activatableAbilities, maxHand20, mustAttack, canTurnFaceUp, possibleAttackers, canBlock, landsAllowed, checkStateBased, keywords, legalTargets, castableCards, createGame, creaturesOf, decide, findPerm, isCreature, manaChoices, maxX, modeCount, perform, planPayment, parseCost, power, randomDeck, runAI, scriptFor,
   type CardObject, type GameState, type PlayerSetup,
 } from '../src/index.ts';
-import { testIndex as idx } from './abilities.test.ts';
+import { testIndex as idx } from './test-cards.ts';
 
 const c = (n: string): Card => idx.get(n)!;
 const card = (p: Partial<Card> & { name: string; typeLine: string; oracleText: string }): Card => ({

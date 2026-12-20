@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Card } from '@iac/cards';
 import { createGame, parseEffectSentence, perform, scriptFor, type CardObject, type GameState } from '../src/index.ts';
-import { testIndex as idx } from './abilities.test.ts';
+import { testIndex as idx } from './test-cards.ts';
 
 // Meccanica "Macinare" (src/mechanics/mill.ts): lettura delle frasi ed esecuzione.
 
