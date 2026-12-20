@@ -31,7 +31,7 @@ import {
 } from '../game.ts';
 import type { Permanent } from '../types.ts';
 import { gainLife } from './life.ts';
-import { c9, defineEffect, defineSentence } from './registry.ts';
+import { c9, defineCountEffect, defineEffect, defineSentence, defineTypedEffect } from './registry.ts';
 
 // ---------------------------------------------------------------------------------------------
 // Frasi
@@ -41,7 +41,7 @@ defineSentence((s) => {
   let m: RegExpExecArray | null;
   if (/^Return all attacking creatures to their owner's hand$/.test(s)) return [c9('bounceAttackers')];
   if (/^Return enchanted creature to its owner's hand$/.test(s)) return [c9('bounceHost18')];
-  if ((m = /^Return target (creature|nonland permanent|permanent|artifact or creature) to its owner's hand unless its controller pays \{(\d)\}$/.exec(s))) return [c9('bounceUnl21', { target: m[1] as 'creature', n: Number(m[2]) })];
+  if ((m = /^Return target (creature|nonland permanent|permanent|artifact or creature) to its owner's hand unless its controller pays \{(\d)\}$/.exec(s))) return [bounceUnlessPays.make({ what: m[1], cost: Number(m[2]) })];
   if (/^If (?:a|that|one) creature(?: or planeswalker)?(?: dealt damage(?: this way| by ~ this turn))? would die this turn, exile it instead$/.test(s) || /^If (?:that creature|that permanent|it) would die this turn, exile it instead$/.test(s)) return [c9('exileDie17')];
   return undefined;
 });
@@ -77,14 +77,16 @@ defineEffect({
 });
 
 /** "Return N <tipo> you control to their owner's hand" (la frase resta in abilities.ts: usa i filtri dell'ondata 16). */
-defineEffect<{ n?: number; s?: string }>({
+export const bounceYourOwn = defineTypedEffect<{ count: number; what: string }>({
   id: 'bounceYou16',
-  resolve: ({ state, player, source, e }) => {
+  encode: (p) => ({ n: p.count, s: p.what }),
+  decode: (e) => ({ count: e.n ?? 1, what: String(e.s) }),
+  resolve: ({ state, player, source, p: { count, what } }) => {
     const p = state.players[player];
-    const cands = state.battlefield.filter((x) => x.controller === player && castSpec16(x.obj, String(e.s)));
-    const n = Math.min(e.n ?? 1, cands.length);
+    const cands = state.battlefield.filter((x) => x.controller === player && castSpec16(x.obj, what));
+    const n = Math.min(count, cands.length);
     if (!n) return true;
-    if (p.isHuman && cands.length > n) pickPerms11(state, player, source, 'bounceYou16', cands, `quale ${e.s} riprendi in mano?`, n, n);
+    if (p.isHuman && cands.length > n) pickPerms11(state, player, source, 'bounceYou16', cands, `quale ${what} riprendi in mano?`, n, n);
     else for (const x of worstFirst(cands).slice(0, n)) removePermanent(state, x, 'hand');
     return true;
   },
@@ -98,21 +100,23 @@ defineEffect<{ n?: number; s?: string }>({
 });
 
 /** "Return target … to its owner's hand unless its controller pays {N}". */
-defineEffect<{ n?: number }>({
+export const bounceUnlessPays = defineTypedEffect<{ what: string; cost: number }>({
   id: 'bounceUnl21',
-  resolve: ({ state, player, source, e, target }) => {
+  encode: (p) => ({ target: p.what as 'creature', n: p.cost }),
+  decode: (e) => ({ what: String(e.target), cost: e.n ?? 1 }),
+  resolve: ({ state, player, source, p: { cost }, target }) => {
     const x = target?.kind === 'perm' ? findPerm(state, target.id) : undefined;
     if (!x) return true;
     const q = state.players[x.controller];
-    const plan = x.controller !== player ? planPayment(state, x.controller, { generic: e.n ?? 1, pips: [] }) : undefined;
+    const plan = x.controller !== player ? planPayment(state, x.controller, { generic: cost, pips: [] }) : undefined;
     if (plan && !q.isHuman) {
       pay(state, x.controller, plan);
-      log(state, `${q.name} paga {${e.n ?? 1}}: ${nm(state, x.obj)} resta sul campo.`, x.controller);
+      log(state, `${q.name} paga {${cost}}: ${nm(state, x.obj)} resta sul campo.`, x.controller);
       return true;
     }
     if (plan && q.isHuman) {
       bag(source).bu21 = x.obj.id;
-      askOpt10(state, x.controller, source, { why: 'bounceUnl21', options: [`Paga {${e.n ?? 1}}`, 'Non pagare'], min: 1, max: 1, ai: [0], n: e.n ?? 1 }, `${source.card.name}: paghi {${e.n ?? 1}} perché ${x.obj.card.name} non torni in mano?`);
+      askOpt10(state, x.controller, source, { why: 'bounceUnl21', options: [`Paga {${cost}}`, 'Non pagare'], min: 1, max: 1, ai: [0], n: cost }, `${source.card.name}: paghi {${cost}} perché ${x.obj.card.name} non torni in mano?`);
       return true;
     }
     removePermanent(state, x, 'hand');
@@ -136,23 +140,27 @@ defineEffect<{ n?: number }>({
 // ---------------------------------------------------------------------------------------------
 
 /** Esilia lo stesso bersaglio se la condizione `s` è vera. */
-defineEffect<{ s?: string }>({
+export const exileSameIf = defineTypedEffect<{ condition: string }>({
   id: 'exileSameIf11',
-  resolve: ({ state, player, e, item }) => {
+  encode: (p) => ({ s: p.condition }),
+  decode: (e) => ({ condition: String(e.s) }),
+  resolve: ({ state, player, p, item }) => {
     const t = item?.targets?.[0];
     const x = t ? tPerm10(state, t) : undefined;
-    if (x && gate9Open(state, player, e.s!)) removePermanent(state, x, 'exile');
+    if (x && gate9Open(state, player, p.condition)) removePermanent(state, x, 'exile');
     return true;
   },
 });
 
 /** Esilia fino a N artefatti e/o incantesimi (non quelli con anti-malocchio o velo degli avversari). */
-defineEffect<{ n?: number }>({
+export const exileUpTo = defineTypedEffect<{ count: number; what: string }>({
   id: 'exileUpTo11',
-  resolve: ({ state, player, source, e }) => {
+  encode: (p) => ({ n: p.count, s: p.what }),
+  decode: (e) => ({ count: e.n ?? 2, what: String(e.s) }),
+  resolve: ({ state, player, source, p }) => {
     const cs = state.battlefield.filter((x) => (isType(x.obj, 'Artifact') || isType(x.obj, 'Enchantment')) && x.obj.id !== source.id && (x.controller === player || (!hasKw(x.obj, 'hexproof') && !hasKw(x.obj, 'shroud'))));
     if (!cs.length) return true;
-    pickPerms11(state, player, source, 'exileUpTo11', [...cs].sort((a, b) => Number(a.controller === player) - Number(b.controller === player) || permValue0(b) - permValue0(a)), 'quali artefatti e/o incantesimi esili (fino a due)?', 0, e.n ?? 2, cs.filter((x) => x.controller !== player).slice(0, 2).map((_, i) => i));
+    pickPerms11(state, player, source, 'exileUpTo11', [...cs].sort((a, b) => Number(a.controller === player) - Number(b.controller === player) || permValue0(b) - permValue0(a)), 'quali artefatti e/o incantesimi esili (fino a due)?', 0, p.count, cs.filter((x) => x.controller !== player).slice(0, 2).map((_, i) => i));
     return true;
   },
   pick: ({ state, picks, ids }) => {
@@ -199,13 +207,15 @@ defineEffect({
 });
 
 /** "~ deals N damage to target creature. If that creature would die this turn, exile it instead". */
-defineEffect<{ n?: number }>({
+export const damageThenExileIfDies = defineTypedEffect<{ amount: number }>({
   id: 'dmgExile14',
-  resolve: ({ state, source, e, target }) => {
+  encode: (p) => ({ target: 'creature', n: p.amount }),
+  decode: (e) => ({ amount: e.n ?? 0 }),
+  resolve: ({ state, source, p, target }) => {
     const x = tPerm10(state, target);
     if (!x || !target) return true;
     bag(x).exileDies14 = state.turn;
-    dealDamage(state, source, target, e.n ?? 0);
+    dealDamage(state, source, target, p.amount);
     return true;
   },
 });
@@ -226,14 +236,16 @@ defineEffect({
 // ---------------------------------------------------------------------------------------------
 
 /** "Choose artifact or creature. Destroy/Exile all permanents of the chosen type" (m = 1: esilia). */
-defineEffect<{ s?: string; m?: number }>({
+export const chooseTypeDestroyAll = defineTypedEffect<{ types: [string, string]; exile: boolean }>({
   id: 'chDestroy24',
-  resolve: ({ state, player, source, e }) => {
-    const ts = String(e.s).split('|');
+  encode: (p) => ({ s: p.types.join('|'), m: p.exile ? 1 : 0 }),
+  decode: (e) => ({ types: String(e.s).split('|') as [string, string], exile: e.m === 1 }),
+  resolve: ({ state, player, source, p }) => {
+    const ts = p.types;
     const it = { artifact: 'Artefatto', creature: 'Creatura', enchantment: 'Incantesimo', land: 'Terra', planeswalker: 'Planeswalker' } as Record<string, string>;
     const val = (t: string) => state.battlefield.filter((x) => castSpec16(x.obj, t)).reduce((n, x) => n + (x.controller === player ? -1 : 1), 0);
-    bag(source).chd24 = String(e.s);
-    askOpt10(state, player, source, { why: 'chDestroy24', options: ts.map((t) => it[t] ?? t), min: 1, max: 1, ai: [val(ts[1]) > val(ts[0]) ? 1 : 0], ids: [], n: e.m ?? 0 }, 'scegli il tipo di permanenti.');
+    bag(source).chd24 = ts.join('|');
+    askOpt10(state, player, source, { why: 'chDestroy24', options: ts.map((t) => it[t] ?? t), min: 1, max: 1, ai: [val(ts[1]) > val(ts[0]) ? 1 : 0], ids: [], n: p.exile ? 1 : 0 }, 'scegli il tipo di permanenti.');
     return true;
   },
   pick: ({ state, player, choice, picks, src }) => {
@@ -248,10 +260,11 @@ defineEffect<{ s?: string; m?: number }>({
 });
 
 /** "… You gain N life for each permanent destroyed this way" (dopo una distruzione di massa). */
-defineEffect<{ n?: number }>({
+export const gainPerDestroyed = defineCountEffect({
   id: 'gainDestroyed21',
-  resolve: ({ state, player, e }) => {
-    if (DESTROYED21 > 0) gainLife(state, player, DESTROYED21 * (e.n ?? 1));
+  fallback: 1,
+  resolve: ({ state, player, p }) => {
+    if (DESTROYED21 > 0) gainLife(state, player, DESTROYED21 * p.count);
     return true;
   },
 });
