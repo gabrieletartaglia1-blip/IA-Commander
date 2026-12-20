@@ -76,6 +76,7 @@ import {
   addCostUsable11,
   maxActX11,
   maxSacX24,
+  cyclingOf,
   costSteps17,
   extraCombats11,
   initiative12,
@@ -1016,7 +1017,7 @@ function Controls({
   if (mode.kind === 'handMenu' && myTurn) {
     const sc = scriptFor(mode.obj.card);
     const n = modeCount(mode.obj);
-    const cyc = sc.cycling;
+    const cyc = cyclingOf(s, ME, mode.obj);
     const top = maxX(s, ME, mode.obj, mode.kicked, mode.kicks ?? 0);
     const opts: CastOpts = { ...((sc.xCount || sc.xLife || sc.xDisc23) && { x: Math.min(mode.x, top) }), ...(mode.kicked && { kicked: true }), ...(mode.kicks && { kicks11: mode.kicks }), ...(mode.buyback && { buyback: true }), ...(mode.offspring && { offspring: true }), ...(mode.casualty && { askCasualty: true }), ...(mode.bargain && { askBargain: true }) };
     const inHand = s.players[ME].hand.includes(mode.obj);

@@ -22,3 +22,4 @@ import './protection.ts';
 import './goad.ts';
 import './regenerate.ts';
 import './copies.ts';
+import './modes.ts';
