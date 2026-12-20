@@ -82,6 +82,7 @@ import {
   initiative12,
   crewPow21,
   canSeeTop,
+  hasAllTargets,
 } from '@iac/engine';
 import type { ActivatedAbility, Attack, Block, CardObject, Choice, Effect, GameState, ManaSymbol, Permanent, PlayerId, PlayerSetup, StackItem, StopStep, TargetRef } from '@iac/engine';
 import { CardPreview, ManaCost } from './Mana.tsx';
@@ -493,7 +494,14 @@ export function Table({ game, index, onExit, onQuit }: { game: GameState; index?
     const alt = suspendIds.has(o.id) || plotIds.has(o.id) || foretellIds.has(o.id);
     const choices = modeCount(castView(s, o)) > 0 || sc.xCount > 0 || !!sc.kicker || !!sc.buyback || morph || !!sc.evoke || !!sc.dash || !!sc.entwine || alt || !!sc.bestow || !!sc.warp || !!sc.blitz || !!sc.offspring || !!sc.casualty || !!sc.bargain || !!sc.alt10 || !!sc.xLife || !!sc.xDisc23 || !!addCostOptions11(o) || transmuteIds.has(o.id);
     if (castable.has(o.id) && !canCycle && !choices) return castWith(o);
-    if (castable.has(o.id) || canCycle || morph || alt || transmuteIds.has(o.id) || channelIds.has(o.id)) setMode({ kind: 'handMenu', obj: o, castable: castable.has(o.id), cyclable: canCycle, x: maxX(s, ME, o), kicked: false, morph });
+    if (castable.has(o.id) || canCycle || morph || alt || transmuteIds.has(o.id) || channelIds.has(o.id)) return setMode({ kind: 'handMenu', obj: o, castable: castable.has(o.id), cyclable: canCycle, x: maxX(s, ME, o), kicked: false, morph });
+    // Non si può giocare: dico perché, invece di non fare niente.
+    if (isLand(o)) return setError(`${o.card.name}: puoi giocare una terra solo nella tua fase principale, a pila vuota, una volta per turno.`);
+    const sorceryTime = s.active === ME && (s.step === 'main1' || s.step === 'main2') && !s.stack.length;
+    if (!sorceryTime && !isType(o, 'Instant') && !keywords(o).has('flash')) return setError(`${o.card.name}: si può lanciare solo nella tua fase principale, a pila vuota.`);
+    if (!planCast(s, ME, o)) return setError(`${o.card.name}: non hai abbastanza mana (o del colore giusto) per lanciarla.`);
+    if (!hasAllTargets(s, ME, o)) return setError(`${o.card.name}: non ci sono bersagli validi.`);
+    setError(`${o.card.name}: non si può lanciare adesso.`);
   };
 
   /** Lancia una carta nel modo indicato (con X e kicker), chiedendo i bersagli se servono. */

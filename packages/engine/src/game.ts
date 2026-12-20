@@ -2120,7 +2120,7 @@ function spellFilterMatches(o: CardObject, f: SpellFilter): boolean {
   }
 }
 
-function hasAllTargets(state: GameState, player: PlayerId, obj: CardObject): boolean {
+export function hasAllTargets(state: GameState, player: PlayerId, obj: CardObject): boolean {
   // Le magie richiedono bersagli; le abilità "quando entra" no (se mancano, non fanno nulla).
   const n = Math.max(1, modeCount(obj));
   for (let m = 0; m < n; m++) if (targetedEffects(obj, m).every((e) => legalTargets(state, player, e, obj).length > 0)) return true;
