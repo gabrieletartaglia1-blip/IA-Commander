@@ -100,6 +100,11 @@ export class Table {
     return Array.from({ length: n }, () => this.field(c, owner));
   }
 
+  /** Mette N terre (o altre carte) uguali sul campo. */
+  lands(c: CardLike, n: number, owner = 0): CardObject[] {
+    return this.fieldN(c, n, owner);
+  }
+
   /** Mette una carta in mano. */
   hand(c: CardLike, owner = 0): CardObject {
     const obj = this.obj(c, owner);
@@ -144,6 +149,22 @@ export class Table {
     const g = this.g;
     for (let i = 0; i < max && g.stack.length && !g.stack.at(-1)!.choice; i++)
       perform(g, g.waitingFor, g.stack.at(-1)!.controller === g.waitingFor ? { type: 'resolve' } : { type: 'pass' });
+  }
+
+  /** Risolve solo l'oggetto in cima alla pila (chi ha la priorità lo risolve). */
+  resolveTop(extra: Omit<Extract<Action, { type: 'resolve' }>, 'type'> = {}) {
+    perform(this.g, this.g.waitingFor, { type: 'resolve', ...extra });
+  }
+
+  /** Va al combattimento e dichiara gli attaccanti: [attaccante, giocatore difensore]. */
+  attack(attacks: [CardObject, number][], player = this.g.active) {
+    perform(this.g, player, { type: 'goToCombat' });
+    perform(this.g, player, { type: 'declareAttackers', attacks: attacks.map(([a, d]) => ({ attacker: a.id, defender: d })) });
+  }
+
+  /** Il difensore dichiara i blocchi: [bloccante, attaccante]. */
+  block(defender: number, blocks: [CardObject, CardObject][] = []) {
+    perform(this.g, defender, { type: 'declareBlockers', blocks: blocks.map(([b, a]) => ({ blocker: b.id, attacker: a.id })) });
   }
 
   /** Lancia una carta dalla mano (la mette in mano se serve) e risolve la pila. */
