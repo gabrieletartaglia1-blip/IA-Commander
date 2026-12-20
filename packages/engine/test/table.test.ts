@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Card } from '@iac/cards';
 import { canSeeTop, scriptFor, castableCards, createGame, destroy, perform, removePermanent, type GameState, type Permanent, type PlayerSetup } from '../src/index.ts';
-import { testIndex as idx } from './abilities.test.ts';
+import { testIndex as idx } from './test-cards.ts';
 
 // Il tavolo: pescata del primo giocatore, checkpoint sulle fasi, cima del grimorio (Realmwalker).
 

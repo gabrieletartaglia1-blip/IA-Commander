@@ -18,7 +18,8 @@ Se l'unico parametro è un numero, `defineCountEffect({ id, fallback, resolve })
 `{ count }` (salvato in `n`, con `fallback` quando manca).
 
 Per aggiungere una meccanica: crea `nome.ts`, importalo in `index.ts`, aggiungi i test in
-`packages/engine/test/nome.test.ts`.
+`packages/engine/test/nome.test.ts`, scritti con la base comune `test/harness.ts` (`table()`,
+`cardTest()`, carte finte con `card()`/`creature()`, carte vere da `test/test-cards.ts`).
 
 Per spostare qui una meccanica che oggi sta in abilities.ts/game.ts senza cambiare nulla:
 tieni gli stessi id e gli stessi campi, togli le righe vecchie e controlla nel workflow

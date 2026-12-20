@@ -26,6 +26,8 @@ jobs:
       - run: npm ci
       - run: npm ci
         working-directory: base
+      - name: Test del motore
+        run: npm test -- --exclude 'base/**'
       - name: Scarica le carte da Scryfall
         run: npm run sync-cards -- --out "$RUNNER_TEMP/cards.json"
       - name: Tempo di avvio partita
