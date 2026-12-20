@@ -391,4 +391,7 @@ code { background: var(--panel2); padding: 1px 5px; border-radius: 4px; }
 
 /* Grimorio con la cima visibile e mano riordinabile */
 .pile.library.top-seen { border: 1px solid #6fbf73; }
-.pg-hand-cards .card-tile[draggable='true'] { cursor: grab; }
+.pg-hand-cards .card-tile[data-hand-id] { cursor: grab; touch-action: none; }
+.pg-hand-cards .card-tile.dragging { opacity: .45; cursor: grabbing; }
+.pg-hand-cards .card-tile.drop-before { box-shadow: -4px 0 0 0 var(--accent); }
+.pg-hand-cards .card-tile.drop-after { box-shadow: 4px 0 0 0 var(--accent); }
