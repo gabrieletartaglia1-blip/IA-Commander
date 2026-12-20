@@ -45,7 +45,6 @@ defineSentence((s) => {
   }
   if ((m = /^Exile the top (two|three|four|five) cards of your library(?:\. Choose one(?: of them)?|, then choose one of them)\. (?:You may play that card this turn|Until end of turn, you may play that card)$/.exec(s))) return [impulseChooseOne.make({ count: NUM[m[1]], until: 'turn' })];
   if ((m = /^Exile the top (two|three|four|five) cards of your library(?:\. Choose one(?: of them)?|, then choose one of them)\. (?:You may play that card until the end of your next turn|Until the end of your next turn, you may play that card)$/.exec(s))) return [impulseChooseOne.make({ count: NUM[m[1]], until: 'next' })];
-  if (/^(?:Until the end of your next turn, you may play that card|You may play that card until the end of your next turn)$/.test(s)) return [playThatNext.make({})];
   // Ondata 24: "Exile the top N cards of your library. You may cast any number of / up to M spells from among them without paying their mana costs. [Put the rest into your hand]".
   if ((m = new RegExp(`^(Exile|Target opponent exiles) the top ${NUM_RE} cards of (?:your|their) library\\. You may cast (any number of spells|up to ${NUM_RE} spells|a spell) from among (?:them|the exiled cards|those cards) without paying (?:their|its) mana costs?(?:\\. (Put the rest into your hand|Put the rest into your graveyard|Put the rest on the bottom of your library in a random order|Put the exiled cards not cast this way into your hand))?$`).exec(s))) {
     const max = m[3] === 'a spell' ? 1 : m[3].startsWith('any') ? 99 : num(m[4]);
