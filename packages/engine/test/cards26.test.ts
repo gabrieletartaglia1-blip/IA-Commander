@@ -1,5 +1,5 @@
 import { describe, expect } from 'vitest';
-import { activatableAbilities, hasSubtype, scriptFor, typeLine } from '../src/index.ts';
+import { activatableAbilities, hasSubtype, power, refreshAttachments, scriptFor, toughness, typeLine } from '../src/index.ts';
 import { card, cardTest, creature } from './harness.ts';
 
 // Ondata 26: Borg (Assimilare), Faerie e le altre famiglie chieste da Gabriele il 2026-12-20.
@@ -187,5 +187,20 @@ describe('mana dalle terre con più tipi base', () => {
     t.fieldN(vents, 2);
     const c = t.cast(creature('Bicolore', 2, 2, '', { manaCost: '{U}{R}', cmc: 2 }));
     expect(t.onField(c)).toBe(true);
+  });
+});
+
+describe('pedine e carte che le riguardano', () => {
+  cardTest('The Borg Queen', 'dà +2/+2 anche alle pedine creatura artefatto', (t) => {
+    t.field(card({ name: 'Regina', typeLine: 'Legendary Artifact Creature — Borg Noble', oracleText: 'Artifact creatures you control get +2/+2.', power: '4', toughness: '4' }));
+    t.castText('Create a 2/2 colorless Borg artifact creature token.');
+    t.castText('Create a 1/1 colorless Thopter artifact creature token with flying.');
+    t.castText('Create a 1/1 white Soldier creature token.');
+    const tok = (n: string) => t.g.battlefield.find((x) => x.obj.card.name === `${n} (pedina)`)!;
+    refreshAttachments(t.g);
+    expect([power(tok('Borg')), toughness(tok('Borg'))]).toEqual([4, 4]);
+    expect(power(tok('Thopter'))).toBe(3);
+    expect(power(tok('Soldier'))).toBe(1);
+    expect(hasSubtype(tok('Borg').obj, 'Borg')).toBe(true);
   });
 });

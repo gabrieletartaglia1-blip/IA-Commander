@@ -35,13 +35,13 @@ export function tokenCard(c: Card): Card {
 }
 
 /** Una sola pedina creatura (o artefatto, con `artifact`), senza raddoppi. */
-function oneToken(state: GameState, player: PlayerId, name: string, pw: number, tg: number, colors: Color[], keywords: Keyword[], text?: string, artifact?: string): Permanent {
+function oneToken(state: GameState, player: PlayerId, name: string, pw: number, tg: number, colors: Color[], keywords: Keyword[], text?: string, artifact?: string, types?: string): Permanent {
   const card: Card = {
-    id: `token-${name}`,
+    id: `token-${types ? `${types}-` : ''}${name}`,
     name: `${name} (pedina)`,
     manaCost: '',
     cmc: 0,
-    typeLine: `Token Creature — ${name}`,
+    typeLine: `Token ${types ? `${types} ` : ''}Creature — ${name}`,
     oracleText: '',
     colors,
     colorIdentity: colors,
@@ -56,13 +56,15 @@ function oneToken(state: GameState, player: PlayerId, name: string, pw: number, 
   if (text) {
     // Pedina con abilità: una carta vera (le abilità si leggono dal testo).
     card.oracleText = [keywords.join(', '), text].filter(Boolean).join('\n');
-    card.id = `token-${name}-${text}`;
+    card.id = `token-${types ? `${types}-` : ''}${name}-${text}`;
     perm = enterBattlefield(state, { id: state.nextId++, card: tokenCard(card), owner: player, isCommander: false, isToken: true }, player);
   } else {
     const obj: CardObject = { id: state.nextId++, card, owner: player, isCommander: false, token: { power: pw, toughness: tg, colors, keywords } };
     perm = enterBattlefield(state, obj, player);
   }
   if (artifact) bag(perm.obj).tl = `Token Artifact — ${artifact}`;
+  // Ondata 26: "artifact creature token": è anche un artefatto (Regina Borg, Urza…).
+  else if (types) bag(perm.obj).tl = card.typeLine;
   return perm;
 }
 
@@ -70,10 +72,10 @@ function oneToken(state: GameState, player: PlayerId, name: string, pw: number, 
  * Crea `n` pedine creatura (con i raddoppi). `artifact` = è invece una pedina artefatto
  * di quel tipo (Blood, Incubator, Map…), che non conta per i raddoppi delle sole creature.
  */
-export function makeToken(state: GameState, player: PlayerId, name: string, pw: number, tg: number, colors: Color[], keywords: Keyword[] = [], text?: string, opts: { n?: number; artifact?: string } = {}): Permanent[] {
+export function makeToken(state: GameState, player: PlayerId, name: string, pw: number, tg: number, colors: Color[], keywords: Keyword[] = [], text?: string, opts: { n?: number; artifact?: string; types?: string } = {}): Permanent[] {
   const k = (opts.n ?? 1) * tokenMultiplier(state, player, !opts.artifact);
   const out: Permanent[] = [];
-  for (let i = 0; i < k; i++) out.push(oneToken(state, player, name, pw, tg, colors, keywords, text, opts.artifact));
+  for (let i = 0; i < k; i++) out.push(oneToken(state, player, name, pw, tg, colors, keywords, text, opts.artifact, opts.types));
   return out;
 }
 

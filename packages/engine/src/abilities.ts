@@ -576,7 +576,7 @@ export type Effect =
   | { kind: 'bounce'; target: PermanentFilter }
   | { kind: 'destroyAll'; filter: 'creatures' }
   | { kind: 'searchBasics'; n: number; toBattlefield: number; tapped: boolean }
-  | { kind: 'token'; n: number; power: number; toughness: number; name: string; colors: Color[]; keywords: Keyword[]; count?: string; text?: string }
+  | { kind: 'token'; n: number; power: number; toughness: number; name: string; colors: Color[]; keywords: Keyword[]; count?: string; text?: string; types?: string }
   | { kind: 'scry'; n: number; surveil?: boolean }
   | { kind: 'loseLife'; n: number }
   | { kind: 'counters'; n: number; on: 'self' | 'eachYours' | 'target'; same?: boolean; filter?: string }
@@ -1734,11 +1734,11 @@ function parseEffectSentence0(sentence: string): Effect[] | undefined {
   if ((m = /^Search your library for a basic land card, reveal it, put it into your hand, then shuffle$/.exec(s))) {
     return [{ kind: 'searchBasics', n: 1, toBattlefield: 0, tapped: false }];
   }
-  if ((m = new RegExp(`^Create ${NUM_RE} (\\d+)/(\\d+) (white|blue|black|red|green|colorless) ((?:[A-Z][a-z]+ ?)+) (?:artifact )?creature tokens?(?: with ([a-z ,]+))?$`).exec(s))) {
+  if ((m = new RegExp(`^Create ${NUM_RE} (\\d+)/(\\d+) (white|blue|black|red|green|colorless) ((?:[A-Z][a-z]+ ?)+) (artifact |enchantment |artifact enchantment |enchantment artifact )?creature tokens?(?: with ([a-z ,]+))?$`).exec(s))) {
     const colorMap: Record<string, Color[]> = { white: ['W'], blue: ['U'], black: ['B'], red: ['R'], green: ['G'], colorless: [] };
-    const kws = (m[6] ?? '').split(/,? and |, /).map((k) => k.trim()).filter(Boolean);
+    const kws = (m[7] ?? '').split(/,? and |, /).map((k) => k.trim()).filter(Boolean);
     if (!kws.every((k) => (KNOWN_KEYWORDS as readonly string[]).includes(k))) return undefined;
-    return [{ kind: 'token', n: num(m[1]), power: Number(m[2]), toughness: Number(m[3]), colors: colorMap[m[4]], name: m[5].trim(), keywords: kws as Keyword[] }];
+    return [{ kind: 'token', n: num(m[1]), power: Number(m[2]), toughness: Number(m[3]), colors: colorMap[m[4]], name: m[5].trim(), keywords: kws as Keyword[], ...tokTypes(m[6]) }];
   }
   return parseEffectMore(s);
 }
@@ -1791,16 +1791,16 @@ function parseEffectMore(s: string): Effect[] | undefined {
     return [{ kind: 'chooseDiscard', filter: 'any', spec: m[2].trim(), ...(m[1] === 'opponent' && { to: 'opponent' as const }) }];
   }
   // Pedine con più colori o "per ogni…" / "dove X è…".
-  const tok = new RegExp(`^Create (${NUM_RE.slice(1, -1)}|X) (\\d+|X)/(\\d+|X) ([a-z ,]+?) ((?:[A-Z][a-z]+ ?)+) (?:artifact )?creature tokens?(?: with ([a-z ,]+?))?(?: for each (.+?)|, where X is (.+?))?$`).exec(s);
+  const tok = new RegExp(`^Create (${NUM_RE.slice(1, -1)}|X) (\\d+|X)/(\\d+|X) ([a-z ,]+?) ((?:[A-Z][a-z]+ ?)+) (artifact |enchantment |artifact enchantment |enchantment artifact )?creature tokens?(?: with ([a-z ,]+?))?(?: for each (.+?)|, where X is (.+?))?$`).exec(s);
   if (tok) {
     const colors = tokenColors(tok[4]);
-    const kws = (tok[6] ?? '').split(/,? and |, /).map((k) => k.trim()).filter(Boolean);
-    let count = tok[7] ?? tok[8];
+    const kws = (tok[7] ?? '').split(/,? and |, /).map((k) => k.trim()).filter(Boolean);
+    let count = tok[8] ?? tok[9];
     // Ondata 23: conteggi generici (cnt19) per "where X is …".
-    if (tok[8] && !countSpecOk(tok[8])) { const c = cnt19(tok[8]); if (c) count = `c19:${JSON.stringify(c)}`; }
+    if (tok[9] && !countSpecOk(tok[9])) { const c = cnt19(tok[9]); if (c) count = `c19:${JSON.stringify(c)}`; }
     const xpt = tok[2] === 'X' || tok[3] === 'X';
-    if (colors && kws.every((k) => (KNOWN_KEYWORDS as readonly string[]).includes(k)) && (!count || count.startsWith('c19:') || countSpecOk(count)) && (tok[1] !== 'X' || tok[8]) && !(xpt && (tok[1] === 'X' || count))) {
-      return [{ kind: 'token', n: tok[1] === 'X' ? 1 : num(tok[1]), power: tok[2] === 'X' ? X_N : Number(tok[2]), toughness: tok[3] === 'X' ? X_N : Number(tok[3]), colors, name: tok[5].trim(), keywords: kws as Keyword[], ...(count && { count }) }];
+    if (colors && kws.every((k) => (KNOWN_KEYWORDS as readonly string[]).includes(k)) && (!count || count.startsWith('c19:') || countSpecOk(count)) && (tok[1] !== 'X' || tok[9]) && !(xpt && (tok[1] === 'X' || count))) {
+      return [{ kind: 'token', n: tok[1] === 'X' ? 1 : num(tok[1]), power: tok[2] === 'X' ? X_N : Number(tok[2]), toughness: tok[3] === 'X' ? X_N : Number(tok[3]), colors, name: tok[5].trim(), keywords: kws as Keyword[], ...(count && { count }), ...tokTypes(tok[6]) }];
     }
   }
   if ((m = /^Draw a card for each (.+)$/.exec(s)) && countSpecOk(m[1].replace(/(\w+) (you control)$/, '$1s $2'))) return [{ kind: 'draw', n: 1, count: m[1].replace(/(\w+) (you control)$/, '$1s $2') }];
@@ -1897,15 +1897,15 @@ function parseEffectMore(s: string): Effect[] | undefined {
   if (/^That player loses the game$/i.test(s)) return [{ kind: 'thatPlayer', what: 'loseGame', n: 0 }];
   if ((m = /^It becomes an? [A-Z][a-z]+ in addition to its other types and gains (flying)$/.exec(s))) return [{ kind: 'custom', id: 'permFlying', same: true }];
   // Pedine con abilità tra virgolette.
-  const qt = new RegExp(`^Create (${NUM_RE.slice(1, -1)}) (\\d+)/(\\d+) ([a-z ,]+?) ((?:[A-Z][a-z]+ ?)+) (?:artifact )?creature tokens? with (?:([a-z ,]+?) and )?"(.+)"$`).exec(s)
-    ?? new RegExp(`^Create (a) () ?()([a-z ,]+?) ((?:[A-Z][a-z]+ ?)+) creature token with (?:([a-z ,]+?) and )?"(.+)"$`).exec(s);
+  const qt = new RegExp(`^Create (${NUM_RE.slice(1, -1)}) (\\d+)/(\\d+) ([a-z ,]+?) ((?:[A-Z][a-z]+ ?)+) (artifact |enchantment )?creature tokens? with (?:([a-z ,]+?) and )?"(.+)"$`).exec(s)
+    ?? new RegExp(`^Create (a) () ?()([a-z ,]+?) ((?:[A-Z][a-z]+ ?)+) ()creature token with (?:([a-z ,]+?) and )?"(.+)"$`).exec(s);
   if (qt) {
     const colors = tokenColors(qt[4]);
-    const kws = (qt[6] ?? '').split(/,? and |, /).map((k) => k.trim()).filter(Boolean);
-    const inner = qt[7].replace(/\bthis token\b/gi, 'This creature');
+    const kws = (qt[7] ?? '').split(/,? and |, /).map((k) => k.trim()).filter(Boolean);
+    const inner = qt[8].replace(/\bthis token\b/gi, 'This creature');
     const probe = scriptFor({ id: `tok:${inner}`, name: 'Pedina', manaCost: '', cmc: 0, colors: [], colorIdentity: [], keywords: [], layout: 'token', legality: 'legal', firstReleased: '', typeLine: 'Token Creature', oracleText: inner } as Card);
     if (colors && probe.fullySupported && kws.every((k) => (KNOWN_KEYWORDS as readonly string[]).includes(k))) {
-      return [{ kind: 'token', n: num(qt[1]), power: Number(qt[2] || 0), toughness: Number(qt[3] || 0), colors, name: qt[5].trim(), keywords: kws as Keyword[], text: inner }];
+      return [{ kind: 'token', n: num(qt[1]), power: Number(qt[2] || 0), toughness: Number(qt[3] || 0), colors, name: qt[5].trim(), keywords: kws as Keyword[], text: inner, ...tokTypes(qt[6]) }];
     }
   }
   return CUSTOM_LINES[s] ?? parseEffect9(s) ?? parseEffect16(s) ?? parseEffect17(s);
@@ -7108,6 +7108,12 @@ function specTarget19(s: string): Effect[] | undefined {
 }
 
 /** Ondata 19: un numero per forza/costituzione definite da caratteristiche ("twice the number of …", "1 plus …"). */
+/** Ondata 26: "artifact creature token" ecc.: i tipi di carta della pedina oltre a creatura ({ types: 'Artifact' }), solo se ci sono. */
+function tokTypes(w: string | undefined): { types?: string } {
+  const t = (w ?? '').trim().split(' ').filter(Boolean).map((x) => x.charAt(0).toUpperCase() + x.slice(1)).join(' ');
+  return t ? { types: t } : {};
+}
+
 export function cnt19(c0: string): { c: string; mul: number; plus: number } | undefined {
   let c = c0.trim().replace(/ as (?:this ability resolves|you cast ~)$/, '');
   c = c.replace(/^the (mana value|power|toughness) of that (spell|creature|permanent|card|artifact|enchantment)$/, "that $2's $1").replace(/^that (?:enchantment|Saga|artifact|land|Aura|Equipment|Vehicle)'s (mana value|power|toughness)$/, "that creature's $1");

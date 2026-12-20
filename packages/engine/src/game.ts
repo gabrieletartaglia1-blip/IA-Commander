@@ -35,7 +35,7 @@ export interface PlayerSetup {
 // ————— utilità —————
 
 export const typeLine = (o: CardObject) =>
-  o.x11?.tl ? (o.x11.tl as string) : o.token ? 'Token Creature' : o.glimmer ? 'Enchantment' : o.bestowed ? 'Enchantment — Aura' : o.reconfigured ? frontTypeLine(o.card).replace(/\bCreature /, '') : frontTypeLine(o.card);
+  o.x11?.tl ? (o.x11.tl as string) : o.token ? (/^Token Creature — /.test(o.card.typeLine) ? o.card.typeLine : 'Token Creature') : o.glimmer ? 'Enchantment' : o.bestowed ? 'Enchantment — Aura' : o.reconfigured ? frontTypeLine(o.card).replace(/\bCreature /, '') : frontTypeLine(o.card);
 export const isType = (o: CardObject, t: string) => new RegExp(`\\b${t}\\b`).test(typeLine(o)) || (t === 'Artifact' && !!(o.x11?.anim17 as Anim17 | undefined)?.art);
 export const isCreature = (o: CardObject) => (isType(o, 'Creature') && !godOff22(o)) || !!o.crewed || stationed(o) || !!o.x11?.anim17;
 /** Ondata 22: un dio di Theros senza abbastanza devozione non è una creatura (solo sul campo). */
@@ -3859,7 +3859,7 @@ function resolveEffects0(state: GameState, player: PlayerId, source: CardObject,
         break;
       }
       case 'token': {
-        const n = makeToken(state, player, e.name, e.power, e.toughness, e.colors, e.keywords, e.text, { n: e.n }).length;
+        const n = makeToken(state, player, e.name, e.power, e.toughness, e.colors, e.keywords, e.text, { n: e.n, ...(e.types && { types: e.types }) }).length;
         log(state, `${p.name} crea ${n} ${e.name} ${e.power}/${e.toughness}.`, player);
         break;
       }
