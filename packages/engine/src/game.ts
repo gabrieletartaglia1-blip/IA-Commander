@@ -2,7 +2,7 @@ import type { Card, Color } from '@iac/cards';
 import { COLORS, frontTypeLine, printingImage } from '@iac/cards';
 import type { ActivatedAbility, CardScript, Cost17, MayCost17, Prev19, Effect, EquipBonus, Face15, FilterSpec, Gate, Keyword, ManaSymbol, Modal, PermanentFilter, SpellFilter, Trigger, TriggerEvent } from './abilities.ts';
 import { KWLINE20, X_N, SUF20, CUSTOM_TARGETS, NAMED_TOKENS16, parseEffects, effectNeedsTarget, faceSpell, faceCards15, filterSpec, gateOpenFor, isPlayable, scriptFor, tierValueOf, withX } from './abilities.ts';
-import { setLandType21, setManaGate20, setNoAct21, abilityProduces, costValue, availableMana, canTapForMana, manaAbilitiesOf, parseCost, planPayment, spendOk10, type ManaCost, type PaymentPlan } from './mana.ts';
+import { painLandsHurt, setLandType21, setManaGate20, setNoAct21, abilityProduces, costValue, availableMana, canTapForMana, manaAbilitiesOf, parseCost, planPayment, spendOk10, type ManaCost, type PaymentPlan } from './mana.ts';
 import { Rng } from './rng.ts';
 import { effectDef } from './mechanics/registry.ts';
 import { exileUntilEnd, phaseOut } from './mechanics/blink.ts';
@@ -3155,6 +3155,8 @@ export function pay(state: GameState, player: PlayerId, plan: PaymentPlan) {
   const p = state.players[player];
   if (plan.spent) expend20(state, player, plan.spent);
   p.manaPool = p.manaPool.filter((_, i) => !plan.pool.includes(i));
+  // Le terre dolorose fanno danno solo se serve il loro mana colorato; altrimenti danno {C}.
+  const hurtPain = plan.pips ? new Set(painLandsHurt(state, player, plan.tap, plan.pips, (x) => !!scriptFor(x.obj.card).painLand)) : undefined;
   for (const perm of plan.tap) {
     perm.tapped = true;
     fireTriggers(state, 'becomesTapped', [perm]);
@@ -3168,7 +3170,7 @@ export function pay(state: GameState, player: PlayerId, plan: PaymentPlan) {
       p.life -= hurt;
       log(state, `${p.name} perde ${hurt} punti vita (${nm(state, perm.obj)}).`, player);
     }
-    if (sc.painLand) {
+    if (sc.painLand && (!hurtPain || hurtPain.has(perm))) {
       p.life -= 1;
       log(state, `${nm(state, perm.obj)} infligge 1 danno a ${p.name}.`, player);
     }
