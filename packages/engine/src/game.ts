@@ -16370,11 +16370,12 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
       return true;
     }
     case 'eachOpp23': {
-      const d = JSON.parse(String(e.s)) as { sp: string; v: string; min: number };
+      const d = JSON.parse(String(e.s)) as { sp: string; v: string; min: number; fetch?: string };
       const opps = opponents(state, player).filter((q) => !q.lost).map((q) => q.id);
       const cands = state.battlefield.filter((x) => opps.includes(x.controller) && castSpec16(x.obj, d.sp));
       if (!cands.length) return true;
       bag(source).eo23 = d.v;
+      bag(source).eo23f = d.fetch ?? '';
       const n = new Set(cands.map((x) => x.controller)).size;
       if (state.players[player].isHuman) {
         pickPerms11(state, player, source, 'eachOpp23', cands, `scegli al massimo un permanente per ogni avversario (${d.v === 'destroy' ? 'distruggi' : d.v === 'exile' ? 'esilia' : d.v === 'tap' ? 'TAPpa' : d.v === 'goad' ? 'provoca' : d.v === 'return' ? 'fai tornare in mano' : 'prendi il controllo'})`, d.min ? n : 0, n);
@@ -17032,6 +17033,12 @@ function eachOpp23(state: GameState, player: PlayerId, src: CardObject, xs: Perm
     }
   }
   refreshAttachments(state);
+  // Sylvan Primordial: per ogni permanente distrutto, una Foresta dal grimorio sul campo TAPpata.
+  const fetch = String(src.x11?.eo23f ?? '');
+  if (v === 'destroy' && fetch) {
+    const k = xs.filter((x) => !state.battlefield.includes(x)).length;
+    if (k > 0) resolveEffects(state, player, src, [{ kind: 'search', n: k, filter: fetch, dest: 'battlefield', tapped: true, upTo: k > 1 }], []);
+  }
 }
 /** Ondata 23: un'impronta della partita per capire se un'azione obbligatoria ha fatto qualcosa ("If you do"). */
 function snap23(state: GameState): string {

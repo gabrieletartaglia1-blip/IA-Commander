@@ -209,3 +209,40 @@ describe('attacchi', () => {
     expect([g.players[1].life, g.players[2].life]).toEqual([38, 38]);
   });
 });
+
+describe('Sylvan Primordial', () => {
+  const sylvan = card({ name: 'Sylvan Primordial', typeLine: 'Creature — Avatar', manaCost: '{5}{G}{G}', cmc: 7, colors: ['G'], power: '7', toughness: '5', keywords: ['Reach'],
+    oracleText: 'Reach\nWhen Sylvan Primordial enters, for each opponent, destroy target noncreature permanent that player controls. For each permanent destroyed this way, search your library for a Forest card and put that card onto the battlefield tapped. Then shuffle.' });
+  for (const human of [false, true]) {
+    it(`distrugge un permanente non creatura per avversario e prende altrettante Foreste TAPpate (${human ? 'umano' : 'IA'})`, () => {
+      const g = emptyGame();
+      g.players[0].isHuman = human;
+      g.active = 0;
+      g.waitingFor = 0;
+      expect(scriptFor(sylvan).unsupported).toEqual([]);
+      const lands = Array.from({ length: 7 }, () => put(g, 0, c('Forest')));
+      const rings = [1, 2].map((pl) => put(g, pl, c('Sol Ring')));
+      put(g, 3, c('Grizzly Bears'));
+      const o = { id: g.nextId++, card: sylvan, owner: 0, isCommander: false };
+      g.players[0].hand.push(o);
+      perform(g, 0, { type: 'cast', card: o.id });
+      for (let i = 0; i < 30 && g.stack.length; i++) {
+        const top = g.stack.at(-1)!;
+        const w = g.waitingFor;
+        if (top.choice && top.controller === w) {
+          const ch = top.choice;
+          if (ch.kind === 'opt') perform(g, w, { type: 'resolve', pick: ch.options.map((_, k) => k).slice(0, ch.max) });
+          else if (ch.kind === 'card') perform(g, w, { type: 'resolve', pick: ch.ids.slice(0, ch.max ?? 1) });
+          else if (ch.kind === 'sacrifice') perform(g, w, { type: 'resolve', pick: ch.ids.slice(0, 2) });
+          else perform(g, w, { type: 'resolve', pick: ['yes'] });
+        } else perform(g, w, top.controller === w ? { type: 'resolve' } : { type: 'pass' });
+      }
+      for (const r of rings) expect(g.battlefield.includes(r)).toBe(false);
+      const forests = g.battlefield.filter((x) => x.controller === 0 && x.obj.card.name === 'Forest');
+      expect(forests.length).toBe(9);
+      const fetched = forests.filter((x) => !lands.includes(x));
+      expect(fetched.length).toBe(2);
+      expect(fetched.every((x) => x.tapped)).toBe(true);
+    });
+  }
+});
