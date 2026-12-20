@@ -757,7 +757,8 @@ export function Table({ game, index, onExit, onQuit }: { game: GameState; index?
   const onOpponent = (id: PlayerId) => {
     const p = s.players[id];
     if (mode.kind === 'target' && isTarget({ kind: 'player', id })) pickTarget({ kind: 'player', id });
-    else if (mode.kind === 'attack' && !p.lost) setMode({ ...mode, defender: id, pw: undefined, attacks: mode.attacks.map((a) => ({ attacker: a.attacker, defender: id })) });
+    // Cambia il bersaglio delle prossime creature scelte; quelle già scelte restano su chi attaccavano.
+    else if (mode.kind === 'attack' && !p.lost) setMode({ ...mode, defender: id, pw: undefined });
   };
   const onMe = () => isTarget({ kind: 'player', id: ME }) && pickTarget({ kind: 'player', id: ME });
   const mulligan = s.step === 'mulligan' && myTurnToAct;
@@ -1502,7 +1503,7 @@ function Controls({
       return (
         <>
           <span>
-            Scegli chi attaccare (clicca il suo riquadro: ora <b>{s.players[mode.defender].name}</b>), poi clicca le tue creature che attaccano.
+            Clicca un avversario (ora <b>{s.players[mode.defender].name}</b>), poi le creature che attaccano lui. Puoi cambiare avversario e scegliere altre creature: ognuna attacca chi era scelto quando l'hai cliccata.
           </span>
           <button className="primary" onClick={() => act({ type: 'declareAttackers', attacks: mode.attacks })}>
             {mode.attacks.length ? `Attacca con ${mode.attacks.length}` : 'Non attaccare'}
