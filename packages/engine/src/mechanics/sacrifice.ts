@@ -22,7 +22,7 @@ import {
   worstFirst,
 } from '../game.ts';
 import { NUMW, num } from '../text.ts';
-import { c9, defineEffect, defineSentence } from './registry.ts';
+import { type Count, c9, defineCountEffect, defineEffect, defineSentence, defineTypedEffect } from './registry.ts';
 
 // ---------------------------------------------------------------------------------------------
 // Frasi
@@ -31,11 +31,11 @@ import { c9, defineEffect, defineSentence } from './registry.ts';
 defineSentence((s) => {
   let m: RegExpExecArray | null;
   if (/^That player sacrifices a creature of their choice$/.test(s)) return [c9('thatPlayerSacrifices')];
-  if ((m = new RegExp(`^Sacrifice ${NUMW} lands$`).exec(s))) return [c9('sacLands', { n: num(m[1]) })];
-  if ((m = /^Sacrifice (?:it|~)( at end of combat| at the beginning of the next end step)$/.exec(s))) return [c9('sacLater17', { s: m[1].includes('combat') ? 'eoc' : 'end' })];
-  if (/^Exile (?:it|~) at the beginning of the next end step$/.test(s)) return [c9('sacLater17', { s: 'exileEnd' })];
-  if (/^At the beginning of the next end step, sacrifice (?:it|that creature|that token)$/.test(s)) return [c9('sacLater17', { s: 'end' })];
-  if ((m = /^If there are no ([a-z]+) counters on ~, sacrifice (?:it|~)$/.exec(s))) return [c9('noCtrSac21', { s: m[1] })];
+  if ((m = new RegExp(`^Sacrifice ${NUMW} lands$`).exec(s))) return [sacrificeLands.make({ count: num(m[1]) })];
+  if ((m = /^Sacrifice (?:it|~)( at end of combat| at the beginning of the next end step)$/.exec(s))) return [sacrificeLater.make({ when: m[1].includes('combat') ? 'eoc' : 'end', of: 'self', yourNextEndStep: false })];
+  if (/^Exile (?:it|~) at the beginning of the next end step$/.test(s)) return [sacrificeLater.make({ when: 'exileEnd', of: 'self', yourNextEndStep: false })];
+  if (/^At the beginning of the next end step, sacrifice (?:it|that creature|that token)$/.test(s)) return [sacrificeLater.make({ when: 'end', of: 'self', yourNextEndStep: false })];
+  if ((m = /^If there are no ([a-z]+) counters on ~, sacrifice (?:it|~)$/.exec(s))) return [sacrificeIfNoCounters.make({ counter: m[1] })];
   return undefined;
 });
 
@@ -54,10 +54,11 @@ defineEffect({
 });
 
 /** "Sacrifice N lands". */
-defineEffect<{ n?: number }>({
+export const sacrificeLands = defineCountEffect({
   id: 'sacLands',
-  resolve: ({ state, player, source, e }) => {
-    edictFor(state, player, e.n ?? 1, 'land', source);
+  fallback: 1,
+  resolve: ({ state, player, source, p }) => {
+    edictFor(state, player, p.count, 'land', source);
     return true;
   },
 });
@@ -77,22 +78,26 @@ defineEffect({
 });
 
 /** "If there are no <tipo> counters on ~, sacrifice it". */
-defineEffect<{ s?: string }>({
+export const sacrificeIfNoCounters = defineTypedEffect<{ counter: string }>({
   id: 'noCtrSac21',
-  resolve: ({ state, source, e }) => {
+  encode: (p) => ({ s: p.counter }),
+  decode: (e) => ({ counter: String(e.s) }),
+  resolve: ({ state, source, p }) => {
     const x = findPerm(state, source.id);
-    const k = String(e.s);
+    const k = p.counter;
     if (x && (x.named?.[k] ?? (k === 'charge' ? x.obj.charge ?? 0 : 0)) <= 0) sacrifice(state, x);
     return true;
   },
 });
 
-/** "Sacrifice N <tipo>" (altri permanenti tuoi): l'umano sceglie quali. */
-defineEffect<{ n?: number; s?: string }>({
+/** "Sacrifice N <tipo>" (altri permanenti tuoi): l'umano sceglie quali (le carte le scrive handleLine11). */
+defineTypedEffect<Count & { what: string }>({
   id: 'sacN11',
-  resolve: ({ state, player, source, e }) => {
-    const n = e.n ?? 1;
-    const cands = state.battlefield.filter((x) => x.controller === player && x.obj.id !== source.id && (e.s === 'other artifact or creature' ? isCreature(x.obj) || isType(x.obj, 'Artifact') : permMatches(x.obj, e.s!)));
+  encode: (p) => ({ n: p.count, s: p.what }),
+  decode: (e) => ({ count: e.n ?? 1, what: String(e.s) }),
+  resolve: ({ state, player, source, p }) => {
+    const n = p.count;
+    const cands = state.battlefield.filter((x) => x.controller === player && x.obj.id !== source.id && (p.what === 'other artifact or creature' ? isCreature(x.obj) || isType(x.obj, 'Artifact') : permMatches(x.obj, p.what)));
     if (cands.length < n) return true;
     if (state.players[player].isHuman && cands.length > n) {
       pickPerms11(state, player, source, 'sacN11', worstFirst(cands), `scegli ${n} permanenti da sacrificare.`, n, n, undefined, n);
@@ -112,13 +117,15 @@ defineEffect<{ n?: number; s?: string }>({
 });
 
 /** "Sacrifice N <tipo> (other than ~)" (la frase resta in abilities.ts: usa i filtri dell'ondata 16). */
-defineEffect<{ n?: number; s?: string; m?: number }>({
+defineTypedEffect<Count & { what: string; otherThanSelf: boolean }>({
   id: 'sacYou16',
-  resolve: ({ state, player, source, e }) => {
-    const cands = state.battlefield.filter((x) => x.controller === player && castSpec16(x.obj, String(e.s)) && !(e.m === 1 && x.obj === source));
-    const n = Math.min(e.n ?? 1, cands.length);
+  encode: (p) => ({ n: p.count, s: p.what, ...(p.otherThanSelf && { m: 1 }) }),
+  decode: (e) => ({ count: e.n ?? 1, what: String(e.s), otherThanSelf: e.m === 1 }),
+  resolve: ({ state, player, source, p }) => {
+    const cands = state.battlefield.filter((x) => x.controller === player && castSpec16(x.obj, p.what) && !(p.otherThanSelf && x.obj === source));
+    const n = Math.min(p.count, cands.length);
     if (!n) return true;
-    if (state.players[player].isHuman && cands.length > n) pickPerms11(state, player, source, 'sacYou16', cands, `quale ${e.s} sacrifichi?`, n, n);
+    if (state.players[player].isHuman && cands.length > n) pickPerms11(state, player, source, 'sacYou16', cands, `quale ${p.what} sacrifichi?`, n, n);
     else {
       for (const x of worstFirst(cands).slice(0, n)) {
         noteSac24(x);
@@ -142,19 +149,31 @@ defineEffect<{ n?: number; s?: string; m?: number }>({
 // Più tardi
 // ---------------------------------------------------------------------------------------------
 
+interface SacrificeLater {
+  /** 'eoc' = a fine combattimento; 'end' = sacrificalo, 'exileEnd' = esilialo, nella sottofase finale. */
+  when: 'eoc' | 'end' | 'exileEnd';
+  /** ~ oppure il soggetto ("it", "that creature", "that token"). */
+  of: 'self' | 'subject';
+  /** "your next end step" invece di "the next end step". */
+  yourNextEndStep: boolean;
+}
+
 /** "Sacrifice/Exile it at end of combat / at the beginning of the (next / your next) end step". */
-defineEffect<{ s?: string; m?: number }>({
+export const sacrificeLater = defineTypedEffect<SacrificeLater>({
   id: 'sacLater17',
-  resolve: ({ state, player, source, e, item }) => {
-    const x = e.m === 1 ? subj17(state, source, item, true) : findPerm(state, source.id);
+  encode: (p) => ({ s: p.when, ...(p.yourNextEndStep && { m: p.of === 'subject' ? 1 : 2 }) }),
+  decode: (e) => ({ when: (e.s ?? 'end') as SacrificeLater['when'], of: e.m === 1 ? 'subject' : 'self', yourNextEndStep: !!e.m }),
+  resolve: ({ state, player, source, p, item }) => {
+    const x = p.of === 'subject' ? subj17(state, source, item, true) : findPerm(state, source.id);
     if (!x) return true;
     const s = st11(state);
-    if (e.m) {
-      s.end17 = [...((s.end17 ?? []) as unknown[]), { id: x.obj.id, act: e.s === 'exileEnd' ? 'exile' : 'sac', player }];
+    const act = p.when === 'exileEnd' ? 'exile' : 'sac';
+    if (p.yourNextEndStep) {
+      s.end17 = [...((s.end17 ?? []) as unknown[]), { id: x.obj.id, act, player }];
       return true;
     }
-    if (e.s === 'eoc') s.eoc17 = [...((s.eoc17 ?? []) as unknown[]), { id: x.obj.id, act: 'sac', player }];
-    else s.end17 = [...((s.end17 ?? []) as unknown[]), { id: x.obj.id, act: e.s === 'exileEnd' ? 'exile' : 'sac', player: state.active }];
+    if (p.when === 'eoc') s.eoc17 = [...((s.eoc17 ?? []) as unknown[]), { id: x.obj.id, act: 'sac', player }];
+    else s.end17 = [...((s.end17 ?? []) as unknown[]), { id: x.obj.id, act, player: state.active }];
     return true;
   },
 });

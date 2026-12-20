@@ -19,7 +19,7 @@ import {
 } from '../game.ts';
 import type { CardObject, GameState, Permanent } from '../types.ts';
 import { NUMW, num } from '../text.ts';
-import { c9, defineEffect, defineSentence } from './registry.ts';
+import { type Count, c9, defineCountEffect, defineEffect, defineSentence, defineTypedEffect } from './registry.ts';
 
 /** Mette `x` in cima al grimorio del proprietario (passando dalla mano, per le sostituzioni). True se ci è arrivato. */
 export function putOnTop(state: GameState, x: Permanent): boolean {
@@ -38,7 +38,7 @@ export function putOnTop(state: GameState, x: Permanent): boolean {
 
 defineSentence((s) => {
   let m: RegExpExecArray | null;
-  if ((m = new RegExp(`^Look at the top ${NUMW} cards of your library\\. Put ${NUMW} of them into your hand and the rest on the bottom of your library in (?:any|a random) order$`).exec(s))) return [c9('digN', { n: num(m[1]), m: num(m[2]) })];
+  if ((m = new RegExp(`^Look at the top ${NUMW} cards of your library\\. Put ${NUMW} of them into your hand and the rest on the bottom of your library in (?:any|a random) order$`).exec(s))) return [lookAndTake.make({ look: num(m[1]), take: num(m[2]) })];
   if (/^Draw a card, then put ~ on top of its owner's library$/.test(s)) return [{ kind: 'draw', n: 1 }, c9('selfToTop')];
   if (/^Put ~ on top of its owner's library$/.test(s)) return [c9('selfTop17')];
   if (s === 'Look at the top card of your library') return [c9('lookTop22')];
@@ -89,12 +89,14 @@ defineEffect({
 });
 
 /** "Look at the top N cards. Put M of them into your hand and the rest on the bottom". */
-defineEffect<{ n?: number; m?: number }>({
+export const lookAndTake = defineTypedEffect<{ look: number; take: number }>({
   id: 'digN',
-  resolve: ({ state, player, source, e }) => {
+  encode: (p) => ({ n: p.look, m: p.take }),
+  decode: (e) => ({ look: e.n ?? 7, take: e.m ?? 2 }),
+  resolve: ({ state, player, source, p: { look, take } }) => {
     const p = state.players[player];
-    const top = p.library.slice(0, e.n ?? 7);
-    const k = Math.min(e.m ?? 2, top.length);
+    const top = p.library.slice(0, look);
+    const k = Math.min(take, top.length);
     if (!top.length) return true;
     if (p.isHuman) {
       askChoice(state, player, source, { kind: 'card', ids: top.map((o) => o.id), zone: 'library', dest: 'hand', exact: k, max: k, rest: { ids: top.map((o) => o.id), to: 'bottom' } }, `${source.card.name}: scegli ${k} carte da mettere in mano; le altre vanno in fondo al grimorio.`);
@@ -116,11 +118,17 @@ defineEffect<{ n?: number; m?: number }>({
 // ---------------------------------------------------------------------------------------------
 
 /** "Search your library for up to N cards named ~ (and put them into your hand / onto the battlefield)". */
-defineEffect<{ s?: string }>({
+defineTypedEffect<{ upTo: number; may: boolean; dest: string }>({
   id: 'tutorName18',
-  resolve: ({ state, player, source, e }) => {
-    const p = state.players[player];
+  // La frase resta in abilities.ts. dest: 'hand', 'bf' (sul campo) o 'bfT' (sul campo TAPpate).
+  encode: (p) => ({ s: JSON.stringify({ n: p.upTo, may: p.may, dest: p.dest }) }),
+  decode: (e) => {
     const d = JSON.parse(String(e.s)) as { n: number; may: boolean; dest: string };
+    return { upTo: d.n, may: d.may, dest: d.dest };
+  },
+  resolve: ({ state, player, source, p: d0 }) => {
+    const p = state.players[player];
+    const d = { n: d0.upTo, may: d0.may, dest: d0.dest };
     const cs = p.library.filter((o) => o.card.name === source.card.name);
     bag(source).tn18 = d.dest;
     if (!cs.length) {

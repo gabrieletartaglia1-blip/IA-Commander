@@ -126,3 +126,19 @@ export function defineTypedEffect<P>(def: TypedEffectDef<P>): TypedEffect<P> {
   });
   return { id: def.id, make: (p) => c9(def.id, def.encode(p)), read: (e) => def.decode(e) };
 }
+
+/** Il parametro più comune: un numero (quante carte, quanti segnalini, quanti punti vita; X_N = X). */
+export interface Count {
+  count: number;
+}
+
+/** Un effetto con un solo parametro, `count`, nel campo grezzo `n` (`fallback` se manca). */
+export function defineCountEffect(def: { id: string; fallback: number; resolve(ctx: TypedResolveCtx<Count>): boolean; pick?(ctx: PickCtx): boolean }): TypedEffect<Count> {
+  return defineTypedEffect<Count>({
+    id: def.id,
+    encode: (p) => ({ n: p.count }),
+    decode: (e) => ({ count: e.n ?? def.fallback }),
+    resolve: def.resolve,
+    ...(def.pick && { pick: def.pick }),
+  });
+}
