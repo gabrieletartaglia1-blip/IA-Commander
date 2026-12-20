@@ -340,6 +340,8 @@ export function Table({ game, index, onExit, onQuit }: { game: GameState; index?
     setLogOpenState(v);
   };
   const [fast, setFast] = useState(false);
+  /** Accelera: passo e risolvo per te finché la pila è vuota (si ferma se devi scegliere qualcosa). */
+  const [autoStack, setAutoStack] = useState(false);
   const [muted, setMuted] = useMuted();
   const [stops, setStopsState] = useState<StopStep[]>(loadStops);
   const setStops = (v: StopStep[]) => {
@@ -411,8 +413,24 @@ export function Table({ game, index, onExit, onQuit }: { game: GameState; index?
         setError(`Errore dell'IA: ${(e as Error).message}`);
       }
       tick();
-    }, fast ? 0 : s.stack.length ? STACK_DELAY : AI_DELAY);
+    }, fast || autoStack ? 0 : s.stack.length ? STACK_DELAY : AI_DELAY);
     return () => clearTimeout(t);
+  });
+
+  // Accelera: senza risposte da parte tua, la pila si risolve tutta.
+  useEffect(() => {
+    if (!autoStack) return;
+    if (!s.stack.length || s.step === 'gameOver') return setAutoStack(false);
+    if (s.waitingFor !== ME) return;
+    const t = s.stack[s.stack.length - 1];
+    if (t.controller === ME && (t.choice || t.modal || t.madness || t.upkeep || stackTargetsNeeded(t).length)) return setAutoStack(false);
+    try {
+      perform(s, ME, t.controller === ME ? { type: 'resolve' } : { type: 'pass' });
+    } catch (e) {
+      setError((e as Error).message);
+      setAutoStack(false);
+    }
+    tick();
   });
 
   // Un suono per ogni carta non terra che entra in pila (lanciata o che si attiva).
@@ -759,6 +777,11 @@ export function Table({ game, index, onExit, onQuit }: { game: GameState; index?
         </div>
         <PhaseBar s={s} stops={stops} setStops={setStops} />
         <div className="pg-tools">
+          {s.stack.length > 0 && s.step !== 'gameOver' && (
+            <button className={`small${autoStack ? ' on' : ''}`} onClick={() => setAutoStack(!autoStack)} title="Risolve tutta la pila passando per te (nessuna risposta). Si ferma se devi scegliere qualcosa.">
+              {autoStack ? 'Accelera… (ferma)' : 'Accelera ⏭'}
+            </button>
+          )}
           {!myTurnToAct && s.step !== 'gameOver' && <button className="small" onClick={() => setFast(true)} title="Fai giocare l'IA senza pause fino al tuo prossimo turno">Avanti veloce ⏩</button>}
           <button className="small icon" onClick={() => setMuted(!muted)} title={muted ? 'Attiva i suoni' : 'Disattiva i suoni'}>{muted ? '🔇' : '🔊'}</button>
           <button className={`small icon${logOpen ? ' on' : ''}`} onClick={() => setLogOpen(!logOpen)} title={logOpen ? 'Nascondi il registro della partita' : 'Mostra il registro della partita'}>📜</button>
