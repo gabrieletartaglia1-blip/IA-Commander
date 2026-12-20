@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Card } from '@iac/cards';
-import { canSeeTop, castableCards, createGame, destroy, perform, removePermanent, type GameState, type Permanent, type PlayerSetup } from '../src/index.ts';
+import { canSeeTop, scriptFor, castableCards, createGame, destroy, perform, removePermanent, type GameState, type Permanent, type PlayerSetup } from '../src/index.ts';
 import { testIndex as idx } from './abilities.test.ts';
 
 // Il tavolo: pescata del primo giocatore, checkpoint sulle fasi, cima del grimorio (Realmwalker).
@@ -159,5 +159,35 @@ describe('comandante che lascia il campo', () => {
     g.battlefield.push(perm);
     destroy(g, perm);
     expect(g.players[1].commandZone).toContain(cmd);
+  });
+});
+
+describe('terre dolorose', () => {
+  const brushland = card({ name: 'Brushland', typeLine: 'Land', oracleText: '{T}: Add {C}.\n{T}: Add {G} or {W}. Brushland deals 1 damage to you.' });
+  const bear = (cost: string, cmc: number) => card({ name: `Orso ${cost}`, typeLine: 'Creature — Bear', manaCost: cost, cmc, colors: ['G'], power: '2', toughness: '2', oracleText: '' });
+  const run = (lands: Card[], cost: string, cmc: number) => {
+    const g = emptyGame();
+    g.active = 0;
+    g.waitingFor = 0;
+    for (const l of lands) put(g, 0, l);
+    const o = { id: g.nextId++, card: bear(cost, cmc), owner: 0, isCommander: false };
+    g.players[0].hand.push(o);
+    perform(g, 0, { type: 'cast', card: o.id });
+    return 40 - g.players[0].life;
+  };
+  it('nessun danno se il colore lo dà un\'altra terra', () => {
+    expect(run([brushland, c('Forest')], '{1}{G}', 2)).toBe(0);
+    expect(run([brushland, c('Forest')], '{G}', 1)).toBe(0);
+  });
+  it('1 danno solo per il colore che serve davvero', () => {
+    expect(run([brushland], '{G}', 1)).toBe(1);
+    expect(run([brushland, brushland], '{G}{G}', 2)).toBe(2);
+    expect(run([brushland, brushland, c('Forest')], '{1}{G}{G}', 3)).toBe(1);
+  });
+  it('talismani: stessa regola', () => {
+    const talisman = card({ name: 'Talisman of Unity', typeLine: 'Artifact', manaCost: '{2}', cmc: 2, oracleText: '{T}: Add {C}.\n{T}: Add {G} or {W}. Talisman of Unity deals 1 damage to you.' });
+    expect(scriptFor(talisman).painLand).toBe(true);
+    expect(run([talisman, c('Forest')], '{1}{G}', 2)).toBe(0);
+    expect(run([talisman, c('Forest')], '{G}{G}', 2)).toBe(1);
   });
 });

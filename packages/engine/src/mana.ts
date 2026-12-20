@@ -152,6 +152,8 @@ export interface PaymentPlan {
   pool: number[];
   /** Ondata 20: mana speso (per "expend"). */
   spent?: number;
+  /** I simboli colorati da pagare con le fonti TAPpate (per sapere se le terre dolorose devono fare danno). */
+  pips?: ManaSymbol[][];
 }
 
 /** Usa prima il mana già nella riserva; restituisce il costo che resta. */
@@ -231,7 +233,7 @@ export function planPayment(state: GameState, player: PlayerId, cost: ManaCost, 
   FOR_AB20 = opts.forAbil20;
   try {
     const plan = tryPlan(state, player, rest, false, exclude, opts) ?? tryPlan(state, player, rest, true, exclude, opts);
-    return plan && { tap: plan.tap, pool: used, spent: costValue(cost) };
+    return plan && { tap: plan.tap, pool: used, spent: costValue(cost), pips: rest.pips };
   } finally {
     FOR_OBJ = prev;
     FOR_AB20 = prev20;
@@ -322,7 +324,9 @@ function tryPlan(state: GameState, player: PlayerId, cost: ManaCost, filtersFirs
 /** Meno è flessibile, prima la usiamo. */
 function baseScore(s: Source): number {
   // I Tesori (si sacrificano) si usano per ultimi.
-  return s.produces.reduce((n, o) => n + o.length, 0) + (s.ability.sacrifice ? 100 : 0) + (s.convoke ? 50 : 0);
+  // Le terre dolorose si usano per il colore solo se serve (fanno 1 danno).
+  const pain = !s.convoke && scriptFor(s.perm.obj.card).painLand && s.produces.some((o) => o.some((c) => c !== 'C')) ? 4 : 0;
+  return s.produces.reduce((n, o) => n + o.length, 0) + (s.ability.sacrifice ? 100 : 0) + (s.convoke ? 50 : 0) + pain;
 }
 function genericScore(s: Source): number {
   const colorless = s.produces.every((o) => o.length === 1 && o[0] === 'C') ? -10 : 0;
@@ -535,4 +539,37 @@ export function setNoAct21(f: (state: GameState, perm: Permanent) => boolean): v
 let MANA_GATE20: ((state: GameState, player: PlayerId, code: string, perm?: Permanent) => boolean) | undefined;
 export function setManaGate20(f: (state: GameState, player: PlayerId, code: string, perm?: Permanent) => boolean): void {
   MANA_GATE20 = f;
+}
+
+/**
+ * Quante delle terre dolorose TAPpate devono davvero dare mana colorato (e fare 1 danno):
+ * i simboli colorati che le altre fonti TAPpate non riescono a coprire. Le altre danno {C}, senza danno.
+ */
+export function painLandsHurt(state: GameState, player: PlayerId, tap: Permanent[], pips: ManaSymbol[][], isPain: (p: Permanent) => boolean): Permanent[] {
+  const pain = tap.filter(isPain);
+  if (!pain.length) return [];
+  const colored = pips.filter((o) => !o.includes('C'));
+  if (!colored.length) return [];
+  // Ogni simbolo prodotto dalle altre fonti è uno "slot" con i suoi colori possibili.
+  const slots: ManaSymbol[][] = [];
+  for (const src of manaSources(state, player)) {
+    if (!tap.includes(src.perm) || isPain(src.perm)) continue;
+    slots.push(...src.produces);
+  }
+  // Abbinamento massimo simboli ↔ slot (cammini aumentanti).
+  const owner = new Array<number>(slots.length).fill(-1);
+  const tryPip = (i: number, seen: boolean[]): boolean => {
+    for (let j = 0; j < slots.length; j++) {
+      if (seen[j] || !slots[j].some((c) => colored[i].includes(c))) continue;
+      seen[j] = true;
+      if (owner[j] < 0 || tryPip(owner[j], seen)) {
+        owner[j] = i;
+        return true;
+      }
+    }
+    return false;
+  };
+  let matched = 0;
+  for (let i = 0; i < colored.length; i++) if (tryPip(i, new Array<boolean>(slots.length).fill(false))) matched++;
+  return pain.slice(0, Math.max(0, Math.min(pain.length, colored.length - matched)));
 }

@@ -82,6 +82,7 @@ import {
   initiative12,
   crewPow21,
   canSeeTop,
+  hasAllTargets,
 } from '@iac/engine';
 import type { ActivatedAbility, Attack, Block, CardObject, Choice, Effect, GameState, ManaSymbol, Permanent, PlayerId, PlayerSetup, StackItem, StopStep, TargetRef } from '@iac/engine';
 import { CardPreview, ManaCost } from './Mana.tsx';
@@ -339,6 +340,8 @@ export function Table({ game, index, onExit, onQuit }: { game: GameState; index?
     setLogOpenState(v);
   };
   const [fast, setFast] = useState(false);
+  /** Accelera: passo e risolvo per te finché la pila è vuota (si ferma se devi scegliere qualcosa). */
+  const [autoStack, setAutoStack] = useState(false);
   const [muted, setMuted] = useMuted();
   const [stops, setStopsState] = useState<StopStep[]>(loadStops);
   const setStops = (v: StopStep[]) => {
@@ -410,8 +413,24 @@ export function Table({ game, index, onExit, onQuit }: { game: GameState; index?
         setError(`Errore dell'IA: ${(e as Error).message}`);
       }
       tick();
-    }, fast ? 0 : s.stack.length ? STACK_DELAY : AI_DELAY);
+    }, fast || autoStack ? 0 : s.stack.length ? STACK_DELAY : AI_DELAY);
     return () => clearTimeout(t);
+  });
+
+  // Accelera: senza risposte da parte tua, la pila si risolve tutta.
+  useEffect(() => {
+    if (!autoStack) return;
+    if (!s.stack.length || s.step === 'gameOver') return setAutoStack(false);
+    if (s.waitingFor !== ME) return;
+    const t = s.stack[s.stack.length - 1];
+    if (t.controller === ME && (t.choice || t.modal || t.madness || t.upkeep || stackTargetsNeeded(t).length)) return setAutoStack(false);
+    try {
+      perform(s, ME, t.controller === ME ? { type: 'resolve' } : { type: 'pass' });
+    } catch (e) {
+      setError((e as Error).message);
+      setAutoStack(false);
+    }
+    tick();
   });
 
   // Un suono per ogni carta non terra che entra in pila (lanciata o che si attiva).
@@ -493,7 +512,14 @@ export function Table({ game, index, onExit, onQuit }: { game: GameState; index?
     const alt = suspendIds.has(o.id) || plotIds.has(o.id) || foretellIds.has(o.id);
     const choices = modeCount(castView(s, o)) > 0 || sc.xCount > 0 || !!sc.kicker || !!sc.buyback || morph || !!sc.evoke || !!sc.dash || !!sc.entwine || alt || !!sc.bestow || !!sc.warp || !!sc.blitz || !!sc.offspring || !!sc.casualty || !!sc.bargain || !!sc.alt10 || !!sc.xLife || !!sc.xDisc23 || !!addCostOptions11(o) || transmuteIds.has(o.id);
     if (castable.has(o.id) && !canCycle && !choices) return castWith(o);
-    if (castable.has(o.id) || canCycle || morph || alt || transmuteIds.has(o.id) || channelIds.has(o.id)) setMode({ kind: 'handMenu', obj: o, castable: castable.has(o.id), cyclable: canCycle, x: maxX(s, ME, o), kicked: false, morph });
+    if (castable.has(o.id) || canCycle || morph || alt || transmuteIds.has(o.id) || channelIds.has(o.id)) return setMode({ kind: 'handMenu', obj: o, castable: castable.has(o.id), cyclable: canCycle, x: maxX(s, ME, o), kicked: false, morph });
+    // Non si può giocare: dico perché, invece di non fare niente.
+    if (isLand(o)) return setError(`${o.card.name}: puoi giocare una terra solo nella tua fase principale, a pila vuota, una volta per turno.`);
+    const sorceryTime = s.active === ME && (s.step === 'main1' || s.step === 'main2') && !s.stack.length;
+    if (!sorceryTime && !isType(o, 'Instant') && !keywords(o).has('flash')) return setError(`${o.card.name}: si può lanciare solo nella tua fase principale, a pila vuota.`);
+    if (!planCast(s, ME, o)) return setError(`${o.card.name}: non hai abbastanza mana (o del colore giusto) per lanciarla.`);
+    if (!hasAllTargets(s, ME, o)) return setError(`${o.card.name}: non ci sono bersagli validi.`);
+    setError(`${o.card.name}: non si può lanciare adesso.`);
   };
 
   /** Lancia una carta nel modo indicato (con X e kicker), chiedendo i bersagli se servono. */
@@ -751,6 +777,11 @@ export function Table({ game, index, onExit, onQuit }: { game: GameState; index?
         </div>
         <PhaseBar s={s} stops={stops} setStops={setStops} />
         <div className="pg-tools">
+          {s.stack.length > 0 && s.step !== 'gameOver' && (
+            <button className={`small${autoStack ? ' on' : ''}`} onClick={() => setAutoStack(!autoStack)} title="Risolve tutta la pila passando per te (nessuna risposta). Si ferma se devi scegliere qualcosa.">
+              {autoStack ? 'Accelera… (ferma)' : 'Accelera ⏭'}
+            </button>
+          )}
           {!myTurnToAct && s.step !== 'gameOver' && <button className="small" onClick={() => setFast(true)} title="Fai giocare l'IA senza pause fino al tuo prossimo turno">Avanti veloce ⏩</button>}
           <button className="small icon" onClick={() => setMuted(!muted)} title={muted ? 'Attiva i suoni' : 'Disattiva i suoni'}>{muted ? '🔇' : '🔊'}</button>
           <button className={`small icon${logOpen ? ' on' : ''}`} onClick={() => setLogOpen(!logOpen)} title={logOpen ? 'Nascondi il registro della partita' : 'Mostra il registro della partita'}>📜</button>
