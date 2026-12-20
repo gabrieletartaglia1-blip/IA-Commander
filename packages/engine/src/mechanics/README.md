@@ -14,6 +14,8 @@ costruiscono l'effetto con `effetto.make({ … })` e `resolve` riceve i parametr
 `encode`/`decode` traducono da e verso i campi grezzi del copione: `encode` deve scrivere gli
 stessi campi nello stesso ordine di prima, così l'impronta delle carte non cambia. Gli effetti
 senza parametri (solo `target`, o niente) restano con `defineEffect`.
+Se l'unico parametro è un numero, `defineCountEffect({ id, fallback, resolve })` dà già
+`{ count }` (salvato in `n`, con `fallback` quando manca).
 
 Per aggiungere una meccanica: crea `nome.ts`, importalo in `index.ts`, aggiungi i test in
 `packages/engine/test/nome.test.ts`.
