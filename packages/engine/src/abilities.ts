@@ -7601,6 +7601,10 @@ function parse19b(s: string): Effect[] | undefined {
     const tail = / with (power|toughness) (\d+) or (greater|less)$/.exec(m[1]);
     if (sp !== undefined && !/ with mana value/.test(m[1])) return [C9('ctlAll21', { s: (sp || 'creature') + (tail ? tail[0] : ''), ...(m[2] && m[2] !== 'your opponents' && { target: m[2].slice(7) as 'opponent' | 'player' }), m: m[2] === 'your opponents' ? 1 : 0 })];
   }
+  // Sylvan Primordial: "For each opponent, destroy target X that player controls. For each permanent destroyed this way, search … Forest card … onto the battlefield tapped. Then shuffle".
+  if ((m = /^For each opponent, destroy target (.+?) that player controls\. For each permanent destroyed this way, search your library for an? (Forest|basic land|land) card and put (?:it|that card) onto the battlefield tapped\. Then shuffle$/.exec(s)) && spec16Ok(m[1])) {
+    return [C9('eachOpp23', { s: JSON.stringify({ sp: m[1], v: 'destroy', min: 1, fetch: m[2] }) })];
+  }
   // Ondata 23: "For each opponent, destroy/exile/tap/goad/return up to one target X that player controls".
   if ((m = /^For each opponent, (destroy|exile|tap|goad|return|gain control of) (up to one )?target (.+?) that player controls( to its owner's hand)?$/.exec(s)) && (m[1] === 'return') === !!m[4] && spec16Ok(m[3])) {
     return [C9('eachOpp23', { s: JSON.stringify({ sp: m[3], v: m[1] === 'gain control of' ? 'ctl' : m[1], min: m[2] ? 0 : 1 }) })];
