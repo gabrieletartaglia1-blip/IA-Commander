@@ -381,11 +381,13 @@ export const roleToken = defineTypedEffect<{ role: string; on: 'target' | 'self'
 });
 
 /** "Create a Treasure token or a Food token" e simili: si sceglie quale (gli effetti interni sono le alternative). */
-defineEffect<{ s?: string }>({
+export const chooseToken = defineTypedEffect<{ choices: string[]; inner: Effect[]; perChoice: number }>({
   id: 'chTok22',
-  resolve: ({ state, player, source, e }) => {
-    const parts = JSON.parse(String(e.s)) as string[];
-    bag(source).chTok22 = JSON.stringify(e.inner ?? []);
+  encode: (p) => ({ s: JSON.stringify(p.choices), inner: p.inner, n: p.perChoice }),
+  decode: (e) => ({ choices: data<string[]>(e), inner: e.inner ?? [], perChoice: e.n ?? 1 }),
+  resolve: ({ state, player, source, p }) => {
+    const parts = p.choices;
+    bag(source).chTok22 = JSON.stringify(p.inner);
     askOpt10(state, player, source, { why: 'chTok22', options: parts.map((x) => x.replace(/^(?:a|an) /, '')), min: 1, max: 1, ai: [parts.findIndex((x) => /Treasure/.test(x)) >= 0 ? parts.findIndex((x) => /Treasure/.test(x)) : 0] }, 'quale pedina crei?');
     return true;
   },
