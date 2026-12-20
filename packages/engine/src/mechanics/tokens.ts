@@ -16,7 +16,7 @@ import type { CardObject, GameState, Permanent, PlayerId } from '../types.ts';
 import { ROLES21, addTemp, askOpt10, bag, creaturesOf, enterBattlefield, exc23Card, findPerm, isCreature, log, manufactor11, nm, refreshAttachments, removePermanent, resolveEffects, rng, saveRng, st11, subj17, typeLine, w9Perms, W9OF } from '../game.ts';
 import { NUM_RE, NUMW, X_N, num } from '../text.ts';
 import { addPlusCounters } from './counters.ts';
-import { c9, defineEffect, defineSentence } from './registry.ts';
+import { c9, data, defineCountEffect, defineEffect, defineSentence, defineTypedEffect } from './registry.ts';
 
 /** Quante pedine si creano davvero per ognuna richiesta. */
 export function tokenMultiplier(state: GameState, player: PlayerId, creature = true): number {
@@ -152,9 +152,9 @@ export function createTreasure(state: GameState, player: PlayerId, noRepl = fals
 defineSentence((s) => {
   let m: RegExpExecArray | null;
   if (/^Create that many Treasure tokens$/i.test(s)) return [c9('treasureThatMuch')];
-  if ((m = /^Create (a|two|three) Blood tokens?$/.exec(s))) return [c9('blood15', { n: num(m[1]) })];
-  if ((m = new RegExp(`^Create ${NUM_RE} tapped Treasure tokens?$`).exec(s))) return [c9('tapTreasure18', { n: num(m[1]) })];
-  if ((m = new RegExp(`^Incubate ${NUMW}$`).exec(s))) return [c9('incubate14', { n: m[1] === 'X' ? X_N : num(m[1]) })];
+  if ((m = /^Create (a|two|three) Blood tokens?$/.exec(s))) return [bloodTokens.make({ count: num(m[1]) })];
+  if ((m = new RegExp(`^Create ${NUM_RE} tapped Treasure tokens?$`).exec(s))) return [tappedTreasures.make({ count: num(m[1]) })];
+  if ((m = new RegExp(`^Incubate ${NUMW}$`).exec(s))) return [incubate.make({ count: m[1] === 'X' ? X_N : num(m[1]) })];
   return undefined;
 });
 
@@ -222,19 +222,21 @@ defineEffect({
 });
 
 /** "Create N tapped Treasure tokens". */
-defineEffect<{ n?: number }>({
+export const tappedTreasures = defineCountEffect({
   id: 'tapTreasure18',
-  resolve: ({ state, player, e }) => {
-    for (const t of createTreasure(state, player, false, e.n ?? 1)) t.tapped = true;
+  fallback: 1,
+  resolve: ({ state, player, p }) => {
+    for (const t of createTreasure(state, player, false, p.count)) t.tapped = true;
     return true;
   },
 });
 
 /** "Create N Blood tokens". */
-defineEffect<{ n?: number }>({
+export const bloodTokens = defineCountEffect({
   id: 'blood15',
-  resolve: ({ state, player, e }) => {
-    makeToken(state, player, 'Blood', 0, 0, [], [], '{1}, {T}, Discard a card, Sacrifice this artifact: Draw a card.', { n: e.n ?? 1, artifact: 'Blood' });
+  fallback: 1,
+  resolve: ({ state, player, p }) => {
+    makeToken(state, player, 'Blood', 0, 0, [], [], '{1}, {T}, Discard a card, Sacrifice this artifact: Draw a card.', { n: p.count, artifact: 'Blood' });
     return true;
   },
 });
@@ -249,10 +251,11 @@ defineEffect({
 });
 
 /** Incubare N: una pedina Incubatrice con N segnalini +1/+1. */
-defineEffect<{ n?: number }>({
+export const incubate = defineCountEffect({
   id: 'incubate14',
-  resolve: ({ state, player, e }) => {
-    const n = e.n ?? 1;
+  fallback: 1,
+  resolve: ({ state, player, p }) => {
+    const n = p.count;
     for (const t of makeToken(state, player, 'Incubator', 0, 0, [], [], '{2}: Transform this artifact.', { artifact: 'Incubator' })) addPlusCounters(state, t, n);
     log(state, `${state.players[player].name} incuba ${n}.`, player);
     return true;
@@ -306,14 +309,19 @@ defineEffect({
 });
 
 /** "Create a token that's a copy of …" con varianti (fl: nl = non leggendaria, haste, flying, kw=, ctr=1, sacEnd, exEnd). */
-defineEffect<{ m?: number; s?: string }>({
+export const copyTokenWith = defineTypedEffect<{ of: 'attached' | 'that' | 'target'; what?: string; flags: string[] }>({
   id: 'cpTok21',
-  resolve: ({ state, player, source, e, target, item }) => {
-    const me3 = e.m === 3 ? findPerm(state, source.id) : undefined;
-    const x = e.m === 3 ? (me3?.attachedTo !== undefined ? findPerm(state, me3.attachedTo) : undefined) : target?.kind === 'perm' ? findPerm(state, target.id) : subj17(state, source, item, false);
+  encode: (p) => {
+    const flags = p.flags.length ? { s: p.flags.join(',') } : {};
+    return p.of === 'attached' ? { ...flags, m: 3 } : p.of === 'target' ? { target: p.what as 'creature', ...flags } : flags;
+  },
+  decode: (e) => ({ of: e.m === 3 ? 'attached' : e.target !== undefined ? 'target' : 'that', what: e.target as string | undefined, flags: String(e.s ?? '').split(',') }),
+  resolve: ({ state, player, source, p, target, item }) => {
+    const me3 = p.of === 'attached' ? findPerm(state, source.id) : undefined;
+    const x = p.of === 'attached' ? (me3?.attachedTo !== undefined ? findPerm(state, me3.attachedTo) : undefined) : target?.kind === 'perm' ? findPerm(state, target.id) : subj17(state, source, item, false);
     let o = x?.obj;
     if (!o) return true;
-    const fl = String(e.s ?? '').split(',');
+    const fl = p.flags;
     if (fl.includes('nl')) { const base = o.front ?? o.card; o = { ...o, card: { ...base, typeLine: base.typeLine.replace(/^Legendary /, '') }, front: undefined }; }
     o = exc23Card(o, fl);
     for (const t of tokenCopy(state, player, o)) {
@@ -329,12 +337,23 @@ defineEffect<{ m?: number; s?: string }>({
 });
 
 /** Pedine non creatura descritte per intero (tipo, nome, testo, colori; s = JSON). */
-defineEffect<{ s?: string; n?: number }>({
+/** Una pedina non creatura descritta per intero: riga del tipo, nome, testo, colori, se entra TAPpata. */
+interface NoncreatureToken {
+  tl: string;
+  nm: string;
+  text: string;
+  colors: Color[];
+  tapped: boolean;
+}
+
+export const noncreatureTokens = defineTypedEffect<{ count: number; token: NoncreatureToken }>({
   id: 'ncTok21',
-  resolve: ({ state, player, e }) => {
-    const d = JSON.parse(String(e.s)) as { tl: string; nm: string; text: string; colors: Color[]; tapped: boolean };
+  encode: (p) => ({ n: p.count, s: JSON.stringify(p.token) }),
+  decode: (e) => ({ count: e.n ?? 1, token: data<NoncreatureToken>(e) }),
+  resolve: ({ state, player, p }) => {
+    const d = p.token;
     const card = { id: `token-${d.nm}-${d.text}`, name: d.nm, manaCost: '', cmc: 0, typeLine: d.tl, oracleText: d.text, colors: d.colors, colorIdentity: d.colors, keywords: [], layout: 'token', legality: 'legal', firstReleased: '' } as Card;
-    const made = cardTokens(state, player, card, e.n ?? 1);
+    const made = cardTokens(state, player, card, p.count);
     if (d.tapped) for (const x of made) x.tapped = true;
     log(state, `${state.players[player].name} crea ${made.length} ${d.nm}.`, player);
     return true;
@@ -342,14 +361,16 @@ defineEffect<{ s?: string; n?: number }>({
 });
 
 /** Pedina Ruolo: Aura sulla creatura; i Ruoli più vecchi dello stesso giocatore su quella creatura vanno nel cimitero. */
-defineEffect<{ m?: number; s?: string }>({
+export const roleToken = defineTypedEffect<{ role: string; on: 'target' | 'self' | 'that'; what?: string; optional?: boolean }>({
   id: 'role21',
-  resolve: ({ state, player, source, e, target, item }) => {
-    const host = target?.kind === 'perm' ? findPerm(state, target.id) : e.m === 1 ? findPerm(state, source.id) : e.m === 2 ? findPerm(state, item?.subject ?? source.id) : undefined;
+  encode: (p) => (p.on === 'target' ? { target: p.what as 'creature', s: p.role, ...(p.optional && { optional: true }) } : { s: p.role, m: p.on === 'self' ? 1 : 2 }),
+  decode: (e) => ({ role: String(e.s), on: e.m === 1 ? 'self' : e.m === 2 ? 'that' : 'target', what: e.target as string | undefined, optional: (e as { optional?: boolean }).optional }),
+  resolve: ({ state, player, source, p, target, item }) => {
+    const host = target?.kind === 'perm' ? findPerm(state, target.id) : p.on === 'self' ? findPerm(state, source.id) : p.on === 'that' ? findPerm(state, item?.subject ?? source.id) : undefined;
     if (!host) return true;
-    const r = ROLES21[String(e.s)];
+    const r = ROLES21[p.role];
     if (!r) return true;
-    const card = { id: `token-role-${e.s}`, name: `Ruolo ${r[0]}`, manaCost: '', cmc: 0, typeLine: 'Token Enchantment — Aura Role', oracleText: `Enchant creature\n${r[1]}`, colors: [], colorIdentity: [], keywords: [], layout: 'token', legality: 'legal', firstReleased: '' } as Card;
+    const card = { id: `token-role-${p.role}`, name: `Ruolo ${r[0]}`, manaCost: '', cmc: 0, typeLine: 'Token Enchantment — Aura Role', oracleText: `Enchant creature\n${r[1]}`, colors: [], colorIdentity: [], keywords: [], layout: 'token', legality: 'legal', firstReleased: '' } as Card;
     for (const old of state.battlefield.filter((x) => x.attachedTo === host.obj.id && x.controller === player && /\bRole\b/.test(typeLine(x.obj)))) removePermanent(state, old, 'graveyard');
     const x = enterBattlefield(state, { id: state.nextId++, card, owner: player, isCommander: false, isToken: true }, player);
     x.attachedTo = host.obj.id;
