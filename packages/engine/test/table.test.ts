@@ -191,3 +191,21 @@ describe('terre dolorose', () => {
     expect(run([talisman, c('Forest')], '{G}{G}', 2)).toBe(1);
   });
 });
+
+describe('attacchi', () => {
+  it('due creature possono attaccare due avversari diversi', () => {
+    const g = emptyGame();
+    g.active = 0;
+    g.waitingFor = 0;
+    const a = put(g, 0, c('Grizzly Bears'));
+    const b = put(g, 0, c('Grizzly Bears'));
+    perform(g, 0, { type: 'goToCombat' });
+    perform(g, 0, { type: 'declareAttackers', attacks: [{ attacker: a.obj.id, defender: 1 }, { attacker: b.obj.id, defender: 2 }] });
+    for (let i = 0; i < 30 && g.step !== 'main2'; i++) {
+      const w = g.waitingFor;
+      if (g.step === 'block' && !g.combatWindow && !g.stack.length) perform(g, w, { type: 'declareBlockers', blocks: [] });
+      else perform(g, w, g.stack.length && g.stack.at(-1)!.controller === w ? { type: 'resolve' } : { type: 'pass' });
+    }
+    expect([g.players[1].life, g.players[2].life]).toEqual([38, 38]);
+  });
+});
