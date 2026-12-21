@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Card } from '@iac/cards';
-import { canSeeTop, scriptFor, castableCards, createGame, destroy, perform, removePermanent, type GameState, type Permanent, type PlayerSetup } from '../src/index.ts';
+import { canSeeTop, chargeOf, decide, isCreature, scriptFor, castableCards, createGame, destroy, perform, removePermanent, type GameState, type Permanent, type PlayerSetup } from '../src/index.ts';
 import { testIndex as idx } from './test-cards.ts';
 
 // Il tavolo: pescata del primo giocatore, checkpoint sulle fasi, cima del grimorio (Realmwalker).
@@ -243,6 +243,36 @@ describe('Sylvan Primordial', () => {
       const fetched = forests.filter((x) => !lands.includes(x));
       expect(fetched.length).toBe(2);
       expect(fetched.every((x) => x.tapped)).toBe(true);
+    });
+  }
+});
+
+describe('Seven of Nine, Tertiary Adjunct', () => {
+  const seven = card({ name: 'Seven of Nine, Tertiary Adjunct', manaCost: '{2}{U}', cmc: 3, typeLine: 'Legendary Artifact Creature — Borg', power: '1', toughness: '4',
+    oracleText: 'That Is Irrelevant — {T}: Draw a card, then discard a card. When you discard a nonland card this way, put two charge counters on up to one target artifact.' });
+  const ship = card({ name: 'Nave', manaCost: '{3}', cmc: 3, typeLine: 'Artifact — Spacecraft', power: '5', toughness: '5',
+    oracleText: "Station (Tap another creature you control: Put charge counters equal to its power on this Spacecraft. Station only as a sorcery. It's an artifact creature at 2+.)\nFlying" });
+  for (const human of [true, false]) {
+    it(`mette due segnalini carica sull'Astronave, che diventa una creatura (${human ? 'umano' : 'IA'})`, () => {
+      const g = emptyGame();
+      g.players[0].isHuman = human;
+      g.active = 0;
+      g.waitingFor = 0;
+      const s = put(g, 0, seven);
+      const sh = put(g, 0, ship);
+      put(g, 1, c('Sol Ring'));
+      g.players[0].hand.push({ id: g.nextId++, card: c('Grizzly Bears'), owner: 0, isCommander: false });
+      g.players[0].library = g.players[0].library.map((o) => ({ ...o, card: c('Grizzly Bears') }));
+      perform(g, 0, { type: 'activate', perm: s.obj.id, ability: 0 });
+      for (let i = 0; i < 20 && g.stack.length; i++) {
+        const top = g.stack.at(-1)!;
+        const w = g.waitingFor;
+        if (!human) perform(g, w, decide(g, w)!);
+        else if (top.choice && top.controller === w) perform(g, w, { type: 'resolve', pick: top.choice.kind === 'opt' ? [top.choice.options.indexOf('Grizzly Bears')] : [] });
+        else perform(g, w, top.controller === w ? { type: 'resolve', targets: top.kind === 'trigger' && top.effects.length ? [{ kind: 'perm', id: sh.obj.id }] : [] } : { type: 'pass' });
+      }
+      expect(chargeOf(sh.obj)).toBe(2);
+      expect(isCreature(sh.obj)).toBe(true);
     });
   }
 });

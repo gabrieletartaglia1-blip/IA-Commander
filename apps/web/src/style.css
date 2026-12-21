@@ -122,6 +122,7 @@ code { background: var(--panel2); padding: 1px 5px; border-radius: 4px; }
 .can-act { border-color: var(--ok) !important; box-shadow: 0 0 0 1px var(--ok); }
 .selected { border-color: var(--accent) !important; box-shadow: 0 0 0 2px var(--accent) !important; }
 .targetable { border-color: var(--warn) !important; box-shadow: 0 0 0 2px var(--warn); }
+.card-tile.choosable, .pg-hand-cards .card-tile.choosable { border-color: var(--warn) !important; box-shadow: 0 0 0 3px var(--warn) !important; cursor: pointer; }
 .attacking { border-color: var(--warn); }
 .land-chip { font-size: 12px; background: #20242d; border: 1px solid var(--line); border-radius: 12px; padding: 2px 8px; cursor: default; }
 .land-chip.tapped { opacity: .5; }
@@ -395,3 +396,18 @@ code { background: var(--panel2); padding: 1px 5px; border-radius: 4px; }
 .pg-hand-cards .card-tile.dragging { opacity: .45; cursor: grabbing; }
 .pg-hand-cards .card-tile.drop-before { box-shadow: -4px 0 0 0 var(--accent); }
 .pg-hand-cards .card-tile.drop-after { box-shadow: 4px 0 0 0 var(--accent); }
+
+/* Segnala un problema: sempre presente, anche in partita */
+.report { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.report.floating { position: fixed; z-index: 40; left: 10px; bottom: 10px; pointer-events: none; }
+body:has(.pg) .report.floating { display: none; }
+.report.inline { position: relative; flex-direction: row; align-items: center; }
+.report.inline .report-box, .report.inline .report-msg { position: absolute; top: calc(100% + 8px); right: 0; z-index: 40; }
+.report.inline .report-btn { opacity: 1; background: none; }
+.report > * { pointer-events: auto; }
+.report-btn { font-size: 12px; padding: 4px 10px; border-radius: 999px; background: rgba(20, 22, 28, .9); border: 1px solid var(--border, #3a3f4b); opacity: .75; }
+.report-btn:hover { opacity: 1; border-color: var(--accent); }
+.report-box { width: 340px; display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: 10px; background: rgba(16, 18, 23, .98); border: 1px solid var(--accent); box-shadow: 0 10px 30px rgba(0,0,0,.6); }
+.report-box textarea { width: 100%; box-sizing: border-box; resize: vertical; font: inherit; }
+.report-actions { display: flex; gap: 6px; }
+.report-msg { max-width: 420px; font-size: 12px; padding: 4px 8px; border-radius: 6px; background: rgba(20, 22, 28, .95); border: 1px solid var(--accent); cursor: pointer; }

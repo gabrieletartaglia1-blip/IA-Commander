@@ -23,6 +23,10 @@ export interface DesktopBridge {
   archidektDecks(user: string): Promise<ArchidektDeckSummary[]>;
   /** Un mazzo Archidekt, già convertito in lista. */
   archidektDeck(id: number): Promise<ArchidektDeck>;
+  /** Aggiunge una segnalazione al file Documenti/IA Commander/segnalazioni.txt (e salva la partita accanto); restituisce la cartella. Assente nelle versioni vecchie. */
+  reportIssue?(entry: string, game?: { name: string; json: string }): Promise<string>;
+  /** Apre la cartella delle segnalazioni. */
+  openReports?(): Promise<void>;
 }
 
 export interface UpdateStatus {

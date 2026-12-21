@@ -21,6 +21,8 @@ const bridge: DesktopBridge = {
   checkForUpdates: () => ipcRenderer.invoke('update:check'),
   archidektDecks: (user) => ipcRenderer.invoke('archidekt:list', user),
   archidektDeck: (id) => ipcRenderer.invoke('archidekt:deck', id),
+  reportIssue: (entry, game) => ipcRenderer.invoke('report:add', entry, game),
+  openReports: () => ipcRenderer.invoke('report:open'),
 };
 
 contextBridge.exposeInMainWorld('iacDesktop', bridge);
