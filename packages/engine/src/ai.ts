@@ -7,7 +7,7 @@ import { X_N, effectNeedsTarget, scriptFor, withX } from './abilities.ts';
 import {
   extraCombats11, alt10Usable, additionalSacrifice, pitchCards10, canBlock, castView, casualtyCandidates, bargainCandidates, creatureTypesFor, ninjutsuOptions, canPayUpkeep, canTurnFaceUp, sacrificeCandidates, unearthable, suspendable, graveReturnable, castableCards, colorsOf, costOf, creaturesOf, crewPick, morphCastable, stationCrew, findPerm, hasKw, isCreature, isLand, isType, legalTargets,
   MAX_HAND, maxHand20, faceOptions15, withFace15, activatableAbilities, maxX, modalEffects, modeCount, mulliganBottom, mustAttack, opponents, perform, planCast, playableLands,
-  possibleAttackers, bothOk21, power, spellEffectsOf, stackTargetsNeeded, toughness,
+  possibleAttackers, chargeOf, bothOk21, power, spellEffectsOf, stackTargetsNeeded, toughness,
 } from './game.ts';
 import { parseCost, planPayment } from './mana.ts';
 import type { Action, Attack, Block, CardObject, Choice, GameState, Permanent, PlayerId, StackItem, TargetRef } from './types.ts';
@@ -728,7 +728,8 @@ export { colorsOf };
 
 /** Bersagli per gli effetti dell'ondata 9. */
 function bestTarget9(state: GameState, me: PlayerId, e: Effect & { kind: 'c9' }, opts: TargetRef[]): { t: TargetRef; v: number } | undefined {
-  const friendly = ['flicker', 'permGains', 'pumpX', 'unblockable', 'copyToken'].includes(e.id);
+  // Segnalini messi su un bersaglio (ctr20): buoni per i propri permanenti, salvo quelli dannosi.
+  const friendly = ['flicker', 'permGains', 'pumpX', 'unblockable', 'copyToken'].includes(e.id) || (e.id === 'ctr20' && !['-1/-1', 'stun', 'bounty'].includes(String(e.s)));
   let best: { t: TargetRef; v: number } | undefined;
   for (const t of opts) {
     let v = -Infinity;
@@ -748,6 +749,8 @@ function bestTarget9(state: GameState, me: PlayerId, e: Effect & { kind: 'c9' },
       if (e.id === 'flicker' && (p.obj.token || p.obj.isToken)) continue;
       if (e.id === 'unblockable' && (p.tapped || state.active !== me)) continue;
       v = friendly ? (isCreature(p.obj) ? power(p) + permValue(p) * 0.2 : 1) : permValue(p) + threat(state, me, p.controller) * 0.05;
+      // Segnalini carica: meglio su un'Astronave che deve ancora arrivare alla soglia.
+      if (e.id === 'ctr20' && e.s === 'charge') { const st = scriptFor(p.obj.card).station; v += st && chargeOf(p.obj) < st.creatureAt ? 10 : 0; }
     }
     if (v > 0 && (!best || v > best.v)) best = { t, v };
   }

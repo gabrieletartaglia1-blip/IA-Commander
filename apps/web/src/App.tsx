@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { ReportButton } from './Report.tsx';
 import { prepareRandomDecks } from '@iac/engine';
 import { DeckList } from './DeckList.tsx';
 import { Editor } from './Editor.tsx';
@@ -29,6 +30,7 @@ export function App() {
 
   return (
     <div className="app">
+      <ReportButton />
       <header>
         <h1>IA Commander</h1>
         {data && (

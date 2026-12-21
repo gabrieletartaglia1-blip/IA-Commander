@@ -1,6 +1,6 @@
 import { app, BrowserWindow, ipcMain, net, shell } from 'electron';
 import { existsSync } from 'node:fs';
-import { readFile, rename, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { syncCards } from '../../../packages/cards/src/node-sync.ts';
 import { applyBanList, fetchCommanderBanList } from '../../../packages/cards/src/banlist.ts';
@@ -50,6 +50,20 @@ ipcMain.handle('cards:banlist', async () => {
 // Archidekt: dal processo principale, perché la pagina non può chiamarlo (CORS).
 ipcMain.handle('archidekt:list', (_e, user: string) => fetchArchidektDecks(String(user), netFetch));
 ipcMain.handle('archidekt:deck', (_e, id: number) => fetchArchidektDeck(Number(id), netFetch));
+
+// Segnalazioni: un file di testo nei Documenti, facile da trovare e da mandare; le partite in una sottocartella.
+const reportsDir = () => join(app.getPath('documents'), 'IA Commander');
+ipcMain.handle('report:add', async (_e, entry: string, game?: { name: string; json: string }) => {
+  const dir = reportsDir();
+  await mkdir(join(dir, 'partite'), { recursive: true });
+  await appendFile(join(dir, 'segnalazioni.txt'), String(entry).replace(/\r?\n/g, '\r\n'), 'utf8');
+  if (game && /^[\w.-]+\.json$/.test(game.name)) await writeFile(join(dir, 'partite', game.name), String(game.json), 'utf8');
+  return join(dir, 'segnalazioni.txt');
+});
+ipcMain.handle('report:open', async () => {
+  await mkdir(reportsDir(), { recursive: true });
+  await shell.openPath(reportsDir());
+});
 
 function createWindow() {
   const win = new BrowserWindow({

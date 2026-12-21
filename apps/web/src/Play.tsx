@@ -84,6 +84,7 @@ import {
   canSeeTop,
   hasAllTargets,
 } from '@iac/engine';
+import { ReportButton, setReportGame } from './Report.tsx';
 import type { ActivatedAbility, Attack, Block, CardObject, Choice, Effect, GameState, ManaSymbol, Permanent, PlayerId, PlayerSetup, StackItem, StopStep, TargetRef } from '@iac/engine';
 import { CardPreview, ManaCost } from './Mana.tsx';
 import { playSound, useMuted } from './sound.ts';
@@ -398,6 +399,11 @@ export function Table({ game, index, onExit, onQuit }: { game: GameState; index?
     window.addEventListener('pointerup', up);
     window.addEventListener('pointercancel', up);
   };
+  // Il tasto "Segnala" allega la situazione di questa partita.
+  useEffect(() => {
+    setReportGame(game);
+    return () => setReportGame(undefined);
+  }, [game]);
   const seenStack = useRef(new Set<number>());
   const logRef = useRef<HTMLOListElement>(null);
   const s = game;
@@ -493,6 +499,7 @@ export function Table({ game, index, onExit, onQuit }: { game: GameState; index?
   const me = s.players[ME];
 
   const clickHand = (o: CardObject) => {
+    if (handChoice && chooseCard(handChoice, o.id)) return;
     if (mode.kind === 'discard' || mode.kind === 'bottom') {
       setMode({ ...mode, cards: mode.cards.includes(o.id) ? mode.cards.filter((x) => x !== o.id) : [...mode.cards, o.id] });
       return;
@@ -653,7 +660,31 @@ export function Table({ game, index, onExit, onQuit }: { game: GameState; index?
   const boardChoice = myChoice?.kind === 'sacrifice' ? myChoice : undefined;
   const boardChoiceMax = boardChoice ? (boardChoice.why === 'edict' ? Math.min(boardChoice.n ?? 1, boardChoice.ids.length) : boardChoice.why === 'flickerEnd' || boardChoice.why === 'phaseOut' || boardChoice.why === 'proliferate' || boardChoice.why === 'devour' ? boardChoice.ids.length : 1) : 0;
 
+  // Scelte fra carte della mano (scartare, "scegli una carta dalla tua mano", Seven of Nine…): si cliccano nella mano.
+  // Le scelte 'opt' tengono gli indici delle opzioni, le altre gli id delle carte.
+  const pickOf = (c: Choice | undefined, inZone: (id: number) => boolean) => {
+    if (!c) return undefined;
+    if (c.kind === 'opt' && c.ids?.length === c.options.length && c.ids.some(inZone)) return { ids: c.ids, max: c.max, byIndex: true, now: c.max === 1 };
+    return undefined;
+  };
+  const handChoice = myChoice?.kind === 'discard' ? { ids: me.hand.map((o) => o.id), max: Math.min(myChoice.n, me.hand.length), byIndex: false, now: false }
+    : myChoice?.kind === 'card' && myChoice.zone === 'hand' && !myChoice.anyGrave && (myChoice.from ?? ME) === ME ? { ids: myChoice.ids, max: myChoice.max ?? 1, byIndex: false, now: false }
+    : pickOf(myChoice, (id) => me.hand.some((o) => o.id === id));
+  const optBoard = pickOf(myChoice, (id) => !!findPerm(s, id));
+  const chooseCard = (ch: NonNullable<typeof handChoice>, id: number) => {
+    if (!ch.ids.includes(id)) return false;
+    const key = ch.byIndex ? ch.ids.indexOf(id) : id;
+    if (ch.now) {
+      act({ type: 'resolve', pick: [key] });
+      return true;
+    }
+    setChoiceIds((ids) => (ids.includes(key) ? ids.filter((x) => x !== key) : ch.max === 1 ? [key] : ids.length < ch.max ? [...ids, key] : ids));
+    return true;
+  };
+  const isChosen = (ch: typeof handChoice, id: number) => !!ch && choiceIds.includes(ch.byIndex ? ch.ids.indexOf(id) : id);
+
   const clickPerm = (p: Permanent) => {
+    if (optBoard && chooseCard(optBoard, p.obj.id)) return;
     if (boardChoice) {
       if (!boardChoice.ids.includes(p.obj.id)) return;
       const id = p.obj.id;
@@ -720,6 +751,7 @@ export function Table({ game, index, onExit, onQuit }: { game: GameState; index?
   const permState = (p: Permanent): string[] => {
     const c: string[] = [];
     if (boardChoice?.ids.includes(p.obj.id)) c.push(choiceIds.includes(p.obj.id) ? 'selected' : 'targetable');
+    if (optBoard?.ids.includes(p.obj.id)) c.push(isChosen(optBoard, p.obj.id) ? 'selected' : 'targetable');
     if (mode.kind === 'target' && isTarget({ kind: 'perm', id: p.obj.id })) c.push('targetable');
     if (mode.kind === 'pick' && mode.cands.includes(p.obj.id)) c.push(mode.chosen.includes(p.obj.id) ? 'selected' : 'targetable');
     if (attackers.has(p.obj.id)) c.push('can-act');
@@ -779,6 +811,7 @@ export function Table({ game, index, onExit, onQuit }: { game: GameState; index?
         </div>
         <PhaseBar s={s} stops={stops} setStops={setStops} />
         <div className="pg-tools">
+          <ReportButton inline />
           {s.stack.length > 0 && s.step !== 'gameOver' && (
             <button className={`small${autoStack ? ' on' : ''}`} onClick={() => setAutoStack(!autoStack)} title="Risolve tutta la pila passando per te (nessuna risposta). Si ferma se devi scegliere qualcosa.">
               {autoStack ? 'Accelera… (ferma)' : 'Accelera ⏭'}
@@ -869,6 +902,7 @@ export function Table({ game, index, onExit, onQuit }: { game: GameState; index?
                 'card-tile',
                 castable.has(o.id) || lands.has(o.id) || channelIds.has(o.id) || cyclable.has(o.id) || morphable.has(o.id) || unearthIds.has(o.id) || graveIds.has(o.id) || suspendIds.has(o.id) || plotIds.has(o.id) ? 'can-act' : '',
                 (mode.kind === 'discard' || mode.kind === 'bottom') && mode.cards.includes(o.id) ? 'selected' : '',
+                handChoice?.ids.includes(o.id) ? (isChosen(handChoice, o.id) ? 'selected' : 'choosable') : '',
                 mode.kind === 'target' && mode.obj.id === o.id ? 'selected' : '',
                 dragging?.id === o.id ? 'dragging' : '',
                 dragging && dragging.id !== o.id && dragging.over === o.id ? (dragging.after ? 'drop-after' : 'drop-before') : '',
@@ -1043,7 +1077,7 @@ function ChoicePanel({ s, text, c, act, chosen, setChosen }: { s: GameState; tex
       const need = Math.min(c.n, me.hand.length);
       return (
         <>
-          <span><b>{text}</b> ({chosen.length}/{need})</span>
+          <span><b>{text}</b> ({chosen.length}/{need}). Puoi anche cliccarle nella mano.</span>
           <CardList cards={me.hand} chosen={chosen} onToggle={(id) => toggle(id, need)} />
           <button className="primary" disabled={chosen.length !== need} onClick={() => pick(chosen)}>Scarta</button>
         </>
@@ -1080,6 +1114,24 @@ function ChoicePanel({ s, text, c, act, chosen, setChosen }: { s: GameState; tex
       );
     }
     case 'opt': {
+      // Opzioni che sono carte (in mano, nel grimorio, al cimitero, sul campo): le mostro con l'immagine e l'anteprima.
+      const ordered0 = c.why === 'scry13' || c.why === 'surveil13';
+      const objs = !ordered0 && c.ids?.length === c.options.length ? c.ids.map((id) => findObj(s, id)) : [];
+      if (objs.length && objs.every((o) => !!o)) {
+        const cards = objs as CardObject[];
+        const ids = c.ids!;
+        const inHand = ids.some((id) => me.hand.some((o) => o.id === id));
+        const onBf = ids.some((id) => !!findPerm(s, id));
+        const hint = inHand ? ' Puoi anche cliccarle nella mano.' : onBf ? ' Puoi anche cliccarle sul campo.' : '';
+        return (
+          <>
+            <span><b>{text}</b>{c.max > 1 && ` (${chosen.length} scelte)`}.{hint}</span>
+            <CardList cards={cards} chosen={chosen.map((i) => ids[i])} onToggle={(id) => (c.max === 1 ? pick([ids.indexOf(id)]) : toggle(ids.indexOf(id), c.max))} />
+            {c.max > 1 && <button className="primary" disabled={chosen.length < Math.min(c.min, c.options.length)} onClick={() => pick(chosen)}>Conferma</button>}
+            {c.min === 0 && c.max === 1 && <button onClick={() => pick([])}>Nessuna</button>}
+          </>
+        );
+      }
       if (c.max === 1) {
         return (
           <>
@@ -1821,7 +1873,8 @@ function Perm({ p, cls, info, onClick, onHover, protector }: { p: Permanent; cls
     >
       {image ? <img src={image} alt={name} loading="lazy" draggable={false} /> : <span className="tile-name">{name}</span>}
       {p.obj.faceDown && !hidden && <span className="perm-info">a faccia in giù</span>}
-      {(p.obj.charge ?? 0) > 0 && <span className="charge" title="Segnalini carica">⚡{p.obj.charge}</span>}
+      {chargeTotal(p) > 0 && <span className="charge" title="Segnalini carica">⚡{chargeTotal(p)}</span>}
+      {namedCounters(p) && <span className="charge" title="Segnalini">{namedCounters(p)}</span>}
       {p.obj.level !== undefined && <span className="charge" title="Livello">Liv. {p.obj.level}</span>}
       {!image && kws.length > 0 && <span className="kw muted">{kws.join(', ')}</span>}
       {(p.counters ?? 0) !== 0 && <span className="counters">{(p.counters ?? 0) > 0 ? '+' : ''}{p.counters}</span>}
@@ -1877,4 +1930,19 @@ function StackRow({ it, s, top, onHover, targetable, onPick }: { it: StackItem; 
 
 function shortText(t: string): string {
   return t.length > 160 ? `${t.slice(0, 157)}…` : t;
+}
+
+/** Segnalini carica: quelli della Stazione più quelli messi da altre carte (Seven of Nine…). */
+function chargeTotal(p: Permanent): number {
+  return (p.obj.charge ?? 0) + Math.max(0, Number(p.named?.charge ?? 0));
+}
+/** Gli altri segnalini con nome (missione, olio, scudo…), in breve. */
+function namedCounters(p: Permanent): string {
+  return Object.entries(p.named ?? {}).filter(([k, n]) => k !== 'charge' && Number(n) > 0).map(([k, n]) => `${n} ${k}`).join(' · ');
+}
+
+/** Una carta ovunque sia (zone dei giocatori o campo), per mostrarne l'immagine nelle scelte. */
+function findObj(s: GameState, id: number): CardObject | undefined {
+  for (const q of s.players) for (const z of [q.hand, q.library, q.graveyard, q.exile, q.commandZone]) { const o = z.find((x) => x.id === id); if (o) return o; }
+  return s.battlefield.find((x) => x.obj.id === id)?.obj;
 }
