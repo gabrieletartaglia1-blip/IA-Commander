@@ -30,6 +30,8 @@ jobs:
         run: npm test -- --exclude 'base/**'
       - name: Scarica le carte da Scryfall
         run: npm run sync-cards -- --out "$RUNNER_TEMP/cards.json"
+      - name: DEBUG carte astronave
+        run: node -e "const d=require(process.env.RUNNER_TEMP+'/cards.json');for(const c of d.cards)if(['Borg Cube','The Borg Queen','Uthros Research Craft'].includes(c.name))console.log('DEBUGCARD '+JSON.stringify(c))"
       - name: Tempo di avvio partita
         run: node packages/engine/scripts/startup.ts "$RUNNER_TEMP/cards.json"
       - name: Stessa lettura delle carte su main e sul branch
