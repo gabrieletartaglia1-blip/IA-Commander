@@ -203,4 +203,32 @@ describe('pedine e carte che le riguardano', () => {
     expect(power(tok('Soldier'))).toBe(1);
     expect(hasSubtype(tok('Borg').obj, 'Borg')).toBe(true);
   });
+  cardTest('Field Marshal', 'i signori di tipo danno il bonus alle pedine di quel tipo', (t) => {
+    t.field(card({ name: 'Maresciallo', typeLine: 'Creature — Human Soldier', oracleText: 'Other Soldier creatures you control get +1/+1 and have first strike.', power: '2', toughness: '2' }));
+    t.castText('Create a 1/1 white Human Soldier creature token.');
+    t.castText('Create a 2/2 black Zombie creature token.');
+    const tok = (n: string) => t.g.battlefield.find((x) => x.obj.card.name === `${n} (pedina)`)!;
+    refreshAttachments(t.g);
+    expect(power(tok('Human Soldier'))).toBe(2);
+    expect(power(tok('Zombie'))).toBe(2);
+  });
+
+  cardTest('Amass', "l'Esercito è del tipo ammassato, al singolare, e prende anche i tipi successivi", (t) => {
+    t.castText('Amass Zombies 2.');
+    const army = t.g.battlefield.find((x) => hasSubtype(x.obj, 'Army'))!;
+    expect(hasSubtype(army.obj, 'Zombie')).toBe(true);
+    t.castText('Amass Orcs 1.');
+    expect(t.g.battlefield.filter((x) => hasSubtype(x.obj, 'Army')).length).toBe(1);
+    expect(hasSubtype(army.obj, 'Orc')).toBe(true);
+    expect(army.counters).toBe(3);
+  });
+
+  cardTest('Pedine con nome', 'Mappa, Oro e Frammento hanno il loro sottotipo (il Frammento è un incantesimo)', (t) => {
+    t.castText('Create a Map token.');
+    t.castText('Create a Shard token.');
+    const tok = (n: string) => t.g.battlefield.find((x) => x.obj.card.name === `${n} (pedina)`)!;
+    expect(hasSubtype(tok('Mappa').obj, 'Map')).toBe(true);
+    expect(typeLine(tok('Frammento').obj)).toBe('Token Enchantment — Shard');
+    expect(hasSubtype(tok('Frammento').obj, 'Shard')).toBe(true);
+  });
 });
