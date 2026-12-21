@@ -832,7 +832,8 @@ export function hasSubtype(o: CardObject, t?: string): boolean {
   if (o.x11?.sub20 && /\bCreature\b/.test(typeLine(o))) return o.x11.sub20 === t;
   const a17 = o.x11?.anim17 as Anim17 | undefined;
   if (a17 && (a17.every || a17.sub.split(' ').includes(t))) return true;
-  const sub = o.card.typeLine.split(' // ')[0].split(/[—-]/)[1] ?? '';
+  // Le pedine con il tipo scritto a parte (Esercito, Mappa, creature artefatto…) usano quello.
+  const sub = ((o.x11?.tl as string | undefined) ?? o.card.typeLine).split(' // ')[0].split(/[—-]/)[1] ?? '';
   return sub.trim().split(/\s+/).includes(t);
 }
 
@@ -11418,11 +11419,16 @@ function resolveC15(state: GameState, player: PlayerId, source: CardObject, e: E
       if (target?.kind === 'player') gainLife(state, target.id, e.n ?? 0);
       return true;
     case 'amass15': {
+      // "Amass Zombies 2": l'Esercito è uno Zombie (singolare); se ne esiste già uno, diventa anche di quel tipo.
+      const sub = String(e.s ?? '').replace(/s$/, '');
       let army = state.battlefield.find((x) => x.controller === player && hasSubtype(x.obj, 'Army'));
       if (!army) {
-        army = makeToken(state, player, `${e.s} Army`, 0, 0, ['B'], [])[0];
+        army = makeToken(state, player, `${sub} Army`, 0, 0, ['B'], [])[0];
         if (!army) return true;
-        bag(army.obj).tl = `Token Creature — ${e.s} Army`;
+        bag(army.obj).tl = `Token Creature — ${sub} Army`;
+      } else if (sub && !hasSubtype(army.obj, sub)) {
+        const tl = typeLine(army.obj);
+        bag(army.obj).tl = tl.includes('—') ? tl.replace(/ Army\b/, ` ${sub} Army`) : `${tl} — ${sub}`;
       }
       addPlusCounters(state, army, e.n ?? 1);
       log(state, `${p.name} ammassa ${e.n} (${e.s}).`, player);

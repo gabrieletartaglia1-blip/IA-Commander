@@ -41,7 +41,8 @@ function oneToken(state: GameState, player: PlayerId, name: string, pw: number, 
     name: `${name} (pedina)`,
     manaCost: '',
     cmc: 0,
-    typeLine: `Token ${types ? `${types} ` : ''}Creature — ${name}`,
+    // Pedine non creatura con nome (Mappa, Oro, Frammento…): il tipo vero, così i sottotipi contano (Ondata 26).
+    typeLine: artifact ? `Token ${artifact === 'Shard' ? 'Enchantment' : 'Artifact'} — ${artifact}` : `Token ${types ? `${types} ` : ''}Creature — ${name}`,
     oracleText: '',
     colors,
     colorIdentity: colors,
@@ -62,7 +63,7 @@ function oneToken(state: GameState, player: PlayerId, name: string, pw: number, 
     const obj: CardObject = { id: state.nextId++, card, owner: player, isCommander: false, token: { power: pw, toughness: tg, colors, keywords } };
     perm = enterBattlefield(state, obj, player);
   }
-  if (artifact) bag(perm.obj).tl = `Token Artifact — ${artifact}`;
+  if (artifact) bag(perm.obj).tl = card.typeLine;
   // Ondata 26: "artifact creature token": è anche un artefatto (Regina Borg, Urza…).
   else if (types) bag(perm.obj).tl = card.typeLine;
   return perm;
