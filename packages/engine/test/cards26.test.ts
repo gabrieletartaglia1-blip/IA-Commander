@@ -1,5 +1,5 @@
 import { describe, expect } from 'vitest';
-import { activatableAbilities, hasSubtype, power, refreshAttachments, scriptFor, toughness, typeLine } from '../src/index.ts';
+import { activatableAbilities, hasKw, hasSubtype, isCreature, power, refreshAttachments, scriptFor, toughness, typeLine } from '../src/index.ts';
 import { card, cardTest, creature } from './harness.ts';
 
 // Ondata 26: Borg (Assimilare), Faerie e le altre famiglie chieste da Gabriele il 2026-12-20.
@@ -231,4 +231,61 @@ describe('pedine e carte che le riguardano', () => {
     expect(typeLine(tok('Frammento').obj)).toBe('Token Enchantment — Shard');
     expect(hasSubtype(tok('Frammento').obj, 'Shard')).toBe(true);
   });
+});
+
+describe('astronavi e Stazione', () => {
+  const ship = (at: number, extra = '') => card({ name: `Nave ${at}`, manaCost: '{3}', cmc: 3, typeLine: 'Artifact — Spacecraft', power: '5', toughness: '5',
+    oracleText: `Station (Tap another creature you control: Put charge counters equal to its power on this Spacecraft. Station only as a sorcery. It's an artifact creature at ${at}+.)${extra}` });
+
+  cardTest('Borg Cube', 'con la Stazione diventa una creatura e prende il +2/+2 della Regina Borg', (t) => {
+    t.field(card({ name: 'Regina', typeLine: 'Legendary Artifact Creature — Borg Noble', oracleText: 'Artifact creatures you control get +2/+2.', power: '4', toughness: '4' }));
+    const cube = t.field(card({ name: 'Borg Cube', manaCost: '{5}{W}{B}', cmc: 7, typeLine: 'Artifact — Spacecraft', power: '6', toughness: '6',
+      // Testo come su Scryfall: "Station" senza richiamo, quindi è una creatura dalla sezione più alta (12+).
+      oracleText: "Affinity for artifact creatures\nStation\n12+ | Artifact creatures you control have flying." }));
+    expect(scriptFor(cube.card).station?.creatureAt).toBe(12);
+    for (let i = 0; i < 3; i++) {
+      expect(isCreature(cube)).toBe(false);
+      t.field(creature(`Orso ${i}`, 4, 4));
+      t.activate(cube, 0);
+    }
+    expect(isCreature(cube)).toBe(true);
+    expect([power(t.perm(cube)), toughness(t.perm(cube))]).toEqual([8, 8]);
+    expect(hasKw(cube, 'flying')).toBe(true);
+  });
+
+  cardTest('Stazione', 'contano anche i segnalini carica messi da altre carte', (t) => {
+    const s = t.field(ship(6));
+    t.field(creature('Orso', 4, 4));
+    t.activate(s, 0);
+    expect(isCreature(s)).toBe(false);
+    t.castText('Put two charge counters on target artifact.', [{ kind: 'perm', id: s.id }]);
+    expect(isCreature(s)).toBe(true);
+  });
+
+  cardTest('Proliferare', 'aggiunge un solo segnalino carica e può far diventare creatura', (t) => {
+    const s = t.field(ship(6));
+    t.field(creature('Orso', 4, 4));
+    t.activate(s, 0);
+    t.castText('Put a charge counter on target artifact.', [{ kind: 'perm', id: s.id }]);
+    t.castText('Proliferate.');
+    if (t.choice()) t.pick([0]);
+    expect(isCreature(s)).toBe(true);
+  });
+
+  cardTest('Spostare segnalini', 'un segnalino carica spostato conta per la Stazione dove arriva', (t) => {
+    const a = t.field(ship(6));
+    const b = t.field(ship(6));
+    t.field(creature('Orso', 4, 4));
+    t.field(creature('Lupo', 4, 4));
+    t.activate(a, 0, { choose: [t.g.battlefield.find((x) => x.obj.card.name === 'Orso')!.obj.id] });
+    t.activate(b, 0, { choose: [t.g.battlefield.find((x) => x.obj.card.name === 'Lupo')!.obj.id] });
+    t.castText('Put a charge counter on target artifact.', [{ kind: 'perm', id: b.id }]);
+    const m = t.field(card({ name: 'Spostatore', typeLine: 'Artifact', oracleText: '{1}, {T}: Move a counter from target permanent you control onto a second target permanent. Activate only as a sorcery.' }));
+    t.field('Forest');
+    t.activate(m, 0);
+    t.pickId('moveCounter11:from', a.id);
+    t.pickId('moveCounter11:to', b.id);
+    expect(isCreature(b)).toBe(true);
+    expect(a.charge).toBe(3);
+  }, { human: true });
 });

@@ -3277,7 +3277,11 @@ export function scriptFor(card: Card): CardScript {
     let gm: RegExpExecArray | null;
     if (l1 === 'Station') {
       const at = /It's an artifact creature at (\d+)\+/.exec(rawText);
-      script.station = { creatureAt: at ? Number(at[1]) : 0 };
+      // Senza testo di richiamo (Borg Cube su Scryfall): un'astronave con forza/costituzione è una creatura
+      // dalla sezione più alta in su.
+      const tops = [...rawText.matchAll(/^(\d+)\+ \|/gm)].map((g) => Number(g[1]));
+      const pt = (face ?? card).power !== undefined && tops.length ? Math.max(...tops) : 0;
+      script.station = { creatureAt: at ? Number(at[1]) : pt };
       script.activated.push({ text: 'Stazione: TAPpa un’altra tua creatura, segnalini carica pari alla sua forza', mana: '', tap: false, sacrifice: false, payLife: 0, discard: 0, sorcery: true, station: true, effects: [{ kind: 'station' }] });
       continue;
     }

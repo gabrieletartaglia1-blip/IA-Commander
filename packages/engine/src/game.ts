@@ -51,13 +51,22 @@ function godOff22(o: CardObject): boolean {
 }
 
 /** Il valore che sblocca le sezioni a soglia: segnalini carica, segnalini livello o livello della Classe. */
-export const tierValue = (o: CardObject) => tierValueOf(o);
-export const gateOpen = (o: CardObject, g?: Gate) => gateOpenFor(o, g);
+/**
+ * Segnalini carica di un oggetto: quelli della Stazione (obj.charge) più quelli messi da altre
+ * carte ("put a charge counter on…", che finiscono tra i segnalini con nome del permanente).
+ */
+export function chargeOf(o: CardObject): number {
+  const x = ST11 && !o.token ? findPerm(ST11, o.id) : undefined;
+  return (o.charge ?? 0) + Math.max(0, Number(x?.named?.charge ?? 0));
+}
+const withCharge = (o: CardObject) => (o.token || !ST11 ? o : { ...o, charge: chargeOf(o) });
+export const tierValue = (o: CardObject) => tierValueOf(withCharge(o));
+export const gateOpen = (o: CardObject, g?: Gate) => !g || gateOpenFor(withCharge(o), g);
 /** Astronave con abbastanza segnalini carica: è una creatura artefatto. */
 function stationed(o: CardObject): boolean {
-  if (o.token || !o.charge) return false;
+  if (o.token) return false;
   const st = scriptFor(o.card).station;
-  return !!st && st.creatureAt > 0 && o.charge >= st.creatureAt;
+  return !!st && st.creatureAt > 0 && chargeOf(o) >= st.creatureAt;
 }
 /** La sezione a soglia attiva con forza/costituzione (Level up). */
 function activeTierPT(o: CardObject): { power: number; toughness: number } | undefined {
@@ -3771,7 +3780,7 @@ function resolveEffects0(state: GameState, player: PlayerId, source: CardObject,
         const x = findPerm(state, source.id);
         if (x && e.n) {
           x.obj.charge = (x.obj.charge ?? 0) + e.n;
-          log(state, `${nm(state, source)}: ${x.obj.charge} segnalini carica${stationed(x.obj) ? ' (ora è una creatura)' : ''}.`, player);
+          log(state, `${nm(state, source)}: ${chargeOf(x.obj)} segnalini carica${stationed(x.obj) ? ' (ora è una creatura)' : ''}.`, player);
           refreshAttachments(state);
         }
         break;
@@ -11015,7 +11024,7 @@ function selfEach19(state: GameState, obj: CardObject, k: string, ctl?: PlayerId
     case 'devotion': return devotionTo(state, pl, spec);
     case 'ctr': {
       const me = findPerm(state, obj.id);
-      return !me ? 0 : spec === '+1/+1' ? Math.max(0, me.counters ?? 0) : spec === 'charge' ? me.obj.charge ?? 0 : spec === 'oil' ? me.oil ?? 0 : me.named?.[spec] ?? 0;
+      return !me ? 0 : spec === '+1/+1' ? Math.max(0, me.counters ?? 0) : spec === 'charge' ? chargeOf(me.obj) : spec === 'oil' ? me.oil ?? 0 : me.named?.[spec] ?? 0;
     }
     case 'atkTurn21': { const a = st11(state).atkN21 as { t: number; n: number } | undefined; return a?.t === state.turn ? a.n : 0; }
     case 'oppCast': return opponents(state, pl).reduce((n, q) => n + (state.castsThisTurn?.[q.id] ?? 0), 0);
@@ -12444,7 +12453,7 @@ function evalCount17(state: GameState, player: PlayerId, c: string): number {
   if (parts[0] === 'ctr') {
     const x = SRC17 ? findPerm(state, SRC17.id) : undefined;
     if (!x) return 0;
-    return parts[1] === '+1/+1' ? Math.max(0, x.counters ?? 0) : parts[1] === '-1/-1' ? Math.max(0, -(x.counters ?? 0)) : parts[1] === 'charge' ? x.obj.charge ?? 0 : x.named?.[parts[1]] ?? 0;
+    return parts[1] === '+1/+1' ? Math.max(0, x.counters ?? 0) : parts[1] === '-1/-1' ? Math.max(0, -(x.counters ?? 0)) : parts[1] === 'charge' ? chargeOf(x.obj) : x.named?.[parts[1]] ?? 0;
   }
   if (parts[0] === 'att') {
     const x = SRC17 ? findPerm(state, SRC17.id) : undefined;
