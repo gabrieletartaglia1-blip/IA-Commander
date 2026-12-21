@@ -273,8 +273,10 @@ export function proliferate(state: GameState, player: PlayerId, only?: Permanent
     if (mine && (x.counters ?? 0) > 0) addPlusCounters(state, x, 1);
     if (!mine && (x.counters ?? 0) < 0) x.counters = (x.counters ?? 0) - 1;
     if (mine && x.loyalty !== undefined && isType(x.obj, 'Planeswalker')) x.loyalty++;
-    if (mine && x.obj.charge !== undefined) x.obj.charge++;
-    if (mine && x.named) for (const k of Object.keys(x.named)) x.named[k]++;
+    // Segnalini carica: uno solo in più, sia che vengano dalla Stazione (obj.charge) sia da altre carte.
+    const stCh = (x.obj.charge ?? 0) > 0;
+    if (mine && stCh) x.obj.charge!++;
+    if (mine && x.named) for (const k of Object.keys(x.named)) if (!(stCh && k === 'charge') && x.named[k] > 0) x.named[k]++;
   }
   for (const o of opponents(state, player)) if ((o.poison ?? 0) > 0) o.poison = (o.poison ?? 0) + 1;
   log(state, `${state.players[player].name} prolifera.`, player);
@@ -289,6 +291,7 @@ function counterKinds(x: Permanent): string[] {
   if ((x.counters ?? 0) < 0) ks.push('-1/-1');
   if ((x.loyalty ?? 0) > 0) ks.push('loyalty');
   for (const [k, v] of Object.entries(x.named ?? {})) if (v > 0) ks.push(k);
+  if ((x.obj.charge ?? 0) > 0 && !ks.includes('charge')) ks.push('charge');
   return ks;
 }
 
@@ -298,6 +301,7 @@ function removeOne(state: GameState, x: Permanent, k: string, player: PlayerId) 
   else if (k === '-1/-1') x.counters = (x.counters ?? 0) + 1;
   else if (k === 'loyalty') x.loyalty = Math.max(0, (x.loyalty ?? 0) - 1);
   else if (x.named?.[k]) x.named[k] -= 1;
+  else if (k === 'charge' && (x.obj.charge ?? 0) > 0) x.obj.charge! -= 1;
   log(state, `Tolto un segnalino ${k} da ${nm(state, x.obj)}.`, player);
 }
 
@@ -319,7 +323,7 @@ defineEffect({
 defineEffect({
   id: 'moveCounter11',
   resolve: ({ state, player, source }) => {
-    const from = state.battlefield.filter((x) => x.controller === player && ((x.counters ?? 0) !== 0 || Object.values(x.named ?? {}).some((v) => v > 0)));
+    const from = state.battlefield.filter((x) => x.controller === player && ((x.counters ?? 0) !== 0 || (x.obj.charge ?? 0) > 0 || Object.values(x.named ?? {}).some((v) => v > 0)));
     if (!from.length) return true;
     pickPerms11(state, player, source, 'moveCounter11:from', from, 'da quale tuo permanente sposti un segnalino?', 1, 1);
     return true;
@@ -343,11 +347,14 @@ defineEffect({
       to.counters = (to.counters ?? 0) - 1;
     } else {
       const k = Object.keys(from.named ?? {}).find((n) => (from.named![n] ?? 0) > 0);
-      if (!k) return true;
-      from.named![k] -= 1;
-      (to.named ??= {})[k] = (to.named[k] ?? 0) + 1;
+      if (k) from.named![k] -= 1;
+      // Segnalino carica della Stazione: si sposta come gli altri (e conta per la Stazione dove arriva).
+      else if ((from.obj.charge ?? 0) > 0) from.obj.charge! -= 1;
+      else return true;
+      (to.named ??= {})[k ?? 'charge'] = (to.named[k ?? 'charge'] ?? 0) + 1;
     }
     log(state, `${state.players[player].name} sposta un segnalino da ${from.obj.card.name} a ${to.obj.card.name}.`, player);
+    refreshAttachments(state);
     return true;
   },
 });

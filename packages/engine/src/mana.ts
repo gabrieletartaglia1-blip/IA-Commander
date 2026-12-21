@@ -133,7 +133,7 @@ function manaSources0(state: GameState, player: PlayerId, exclude: Permanent | u
     if (NO_ACT21?.(state, perm)) continue;
     // Una sola abilità per permanente (serve un solo {T}): la più flessibile.
     const options = manaAbilitiesOf(state, perm)
-      .filter((a) => gateOpenFor(perm.obj, a.gate) && (!a.spendOnly || spendOk10(state, FOR_OBJ, a.spendOnly, perm)))
+      .filter((a) => (!a.gate || gateOpenFor({ ...perm.obj, charge: (perm.obj.charge ?? 0) + Math.max(0, Number(perm.named?.charge ?? 0)) }, a.gate)) && (!a.spendOnly || spendOk10(state, FOR_OBJ, a.spendOnly, perm)))
       .map((ability) => ({ ability, produces: abilityProduces(state, player, ability, perm) }))
       .filter((x) => x.produces.length > 0);
     // Abilità uguali che danno un solo mana di colori diversi (i tipi di terra base di un Triome: {T}: Add {G} / {U} / {R})
