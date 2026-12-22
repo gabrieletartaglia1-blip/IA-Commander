@@ -32,20 +32,29 @@ jobs:
         run: npm run sync-cards -- --out "$RUNNER_TEMP/cards.json"
       - name: Tempo di avvio partita
         run: node packages/engine/scripts/startup.ts "$RUNNER_TEMP/cards.json"
+      - name: Tempo di avvio partita su main
+        run: node packages/engine/scripts/startup.ts "$RUNNER_TEMP/cards.json" --engine base/packages/engine/src/index.ts
       - name: Stessa lettura delle carte su main e sul branch
         run: |
-          node packages/engine/scripts/fingerprint.ts "$RUNNER_TEMP/cards.json" "$RUNNER_TEMP/fp-base.tsv" --engine base/packages/engine/src/index.ts
+          node packages/engine/scripts/fingerprint.ts "$RUNNER_TEMP/cards.json" "$RUNNER_TEMP/fp-base.tsv" --engine base/packages/engine/src/index.ts & p=$!
           node packages/engine/scripts/fingerprint.ts "$RUNNER_TEMP/cards.json" "$RUNNER_TEMP/fp-branch.tsv"
-          node packages/engine/scripts/fpdiff.ts "$RUNNER_TEMP/cards.json" "$RUNNER_TEMP/fp-base.tsv" "$RUNNER_TEMP/fp-branch.tsv" base/packages/engine/src/index.ts | head -300 || true
+          wait $p
+          node packages/engine/scripts/fpdiff.ts "$RUNNER_TEMP/cards.json" "$RUNNER_TEMP/fp-base.tsv" "$RUNNER_TEMP/fp-branch.tsv" base/packages/engine/src/index.ts | head -600 || true
           n=$(diff "$RUNNER_TEMP/fp-base.tsv" "$RUNNER_TEMP/fp-branch.tsv" | grep -c '^>' || true)
           echo "=== CARTE LETTE IN MODO DIVERSO: $n"
           echo "Carte lette in modo diverso da main: $n" >> "$GITHUB_STEP_SUMMARY"
       - name: Copertura su main
-        run: node packages/engine/scripts/coverage.ts "$RUNNER_TEMP/cards.json" --engine base/packages/engine/src/index.ts --json "$RUNNER_TEMP/base.json" --lines 0
+        run: node packages/engine/scripts/coverage.ts "$RUNNER_TEMP/cards.json" --engine base/packages/engine/src/index.ts --json "$RUNNER_TEMP/base.json" --lines 0 --dump "$RUNNER_TEMP/mancanti-base.tsv"
       - name: Copertura sul branch
         run: node packages/engine/scripts/coverage.ts "$RUNNER_TEMP/cards.json" --json "$RUNNER_TEMP/branch.json" --lines 200 --dump "$RUNNER_TEMP/mancanti.tsv"
       - name: Differenza
         run: |
           node -e "const b=require(process.env.RUNNER_TEMP+'/base.json'),n=require(process.env.RUNNER_TEMP+'/branch.json');const s='Carte gestite: '+b.full+' -> '+n.full+' ('+(n.full-b.full>=0?'+':'')+(n.full-b.full)+'), top-1000 '+b.topFull+' -> '+n.topFull;console.log('=== DIFFERENZA: '+s);require('fs').appendFileSync(process.env.GITHUB_STEP_SUMMARY,s+'\n')"
+      - name: Partite di prova con le carte guadagnate
+        run: |
+          node packages/engine/scripts/stress.ts "$RUNNER_TEMP/cards.json" "$RUNNER_TEMP/mancanti-base.tsv" "$RUNNER_TEMP/mancanti.tsv" --games 20 --from 21 > "$RUNNER_TEMP/stress2.txt" 2>&1 & p=$!
+          node packages/engine/scripts/stress.ts "$RUNNER_TEMP/cards.json" "$RUNNER_TEMP/mancanti-base.tsv" "$RUNNER_TEMP/mancanti.tsv" --games 20
+          wait $p || { cat "$RUNNER_TEMP/stress2.txt"; exit 1; }
+          cat "$RUNNER_TEMP/stress2.txt"
       - name: Elenco righe mancanti (per scegliere la prossima ondata)
         run: sed 's/^/MANCA\t/' "$RUNNER_TEMP/mancanti.tsv"
