@@ -37,6 +37,7 @@ import {
   manaCombos,
   mulliganBottom,
   payLifeToEnterUntapped,
+  revealCandidates,
   targetedEffects,
   toughness,
   keywords,
@@ -207,6 +208,7 @@ type Mode =
   /** Abilità modale in cima alla pila: scegli il modo. */
   | { kind: 'resolveMode' }
   | { kind: 'payLife'; obj: CardObject; n: number }
+  | { kind: 'reveal'; obj: CardObject; cards: CardObject[] }
   | { kind: 'menu'; perm: Permanent; mana: ManaSymbol[]; combos?: ManaSymbol[][]; abilities: { index: number; ability: ActivatedAbility }[]; faceUp?: boolean }
   | { kind: 'bottom'; cards: number[] }
   | { kind: 'attack'; attacks: Attack[]; defender: PlayerId; /** Planeswalker del difensore da attaccare. */ pw?: number }
@@ -510,6 +512,9 @@ export function Table({ game, index, onExit, onQuit }: { game: GameState; index?
     if (lands.has(o.id)) {
       const n = payLifeToEnterUntapped(o);
       if (n > 0) return setMode({ kind: 'payLife', obj: o, n });
+      // Terre come Furycalm Snarl: scegli tu se e quale carta rivelare.
+      const rev = revealCandidates(s, ME, o);
+      if (rev.length) return setMode({ kind: 'reveal', obj: o, cards: rev });
       return act({ type: 'playLand', card: o.id });
     }
     if (unearthIds.has(o.id) && !castable.has(o.id)) return act({ type: 'unearth', card: o.id });
@@ -1027,6 +1032,14 @@ const COLOR_NAMES: Record<string, string> = { W: 'Bianco', U: 'Blu', B: 'Nero', 
 /** Le scelte che il motore chiede a te: tipo, colore, protettore, carta, scarto, sacrificio, sì/no. */
 function ChoicePanel({ s, text, c, act, chosen, setChosen }: { s: GameState; text: string; c: Choice; act: (a: Parameters<typeof perform>[2]) => void; chosen: number[]; setChosen: (f: (ids: number[]) => number[]) => void }) {
   const [type, setType] = useState('');
+  const onHover = useContext(HoverCtx);
+  // Le opzioni che sono carte (profetizzare, sorvegliare…): passandoci sopra si vede la carta.
+  const hoverOpt = (i: number) => {
+    const id = c.kind === 'opt' ? c.ids?.[i] : undefined;
+    const o = id !== undefined ? findObj(s, id) : undefined;
+    return o ? { onMouseEnter: () => onHover(o), onMouseLeave: () => onHover(undefined) } : {};
+  };
+  useEffect(() => () => onHover(undefined), [onHover]);
   const me = s.players[ME];
   const pick = (p: (number | string)[]) => act({ type: 'resolve', pick: p });
   const toggle = (id: number, max: number) => setChosen((ch) => (ch.includes(id) ? ch.filter((x) => x !== id) : ch.length < max ? [...ch, id] : ch));
@@ -1118,7 +1131,7 @@ function ChoicePanel({ s, text, c, act, chosen, setChosen }: { s: GameState; tex
     }
     case 'opt': {
       // Opzioni che sono carte (in mano, nel grimorio, al cimitero, sul campo): le mostro con l'immagine e l'anteprima.
-      const ordered0 = c.why === 'scry13' || c.why === 'surveil13';
+      const ordered0 = c.why === 'scry13' || c.why === 'surveil13' || c.why === 'dmgOrd21';
       const objs = !ordered0 && c.ids?.length === c.options.length ? c.ids.map((id) => findObj(s, id)) : [];
       if (objs.length && objs.every((o) => !!o)) {
         const cards = objs as CardObject[];
@@ -1139,16 +1152,16 @@ function ChoicePanel({ s, text, c, act, chosen, setChosen }: { s: GameState; tex
         return (
           <>
             <span><b>{text}</b></span>
-            {c.options.map((o, i) => <button key={i} className={i === 0 ? 'primary' : ''} onClick={() => pick([i])}>{o}</button>)}
+            {c.options.map((o, i) => <button key={i} className={i === 0 ? 'primary' : ''} onClick={() => pick([i])} {...hoverOpt(i)}>{o}</button>)}
             {c.min === 0 && <button onClick={() => pick([])}>Nessuna</button>}
           </>
         );
       }
-      const ordered = c.why === 'scry13' || c.why === 'surveil13';
+      const ordered = ordered0;
       return (
         <>
-          <span><b>{text}</b> ({chosen.length} scelte){ordered && chosen.length > 0 && ` · in cima: ${chosen.map((i) => c.options[i]).join(' → ')}`}</span>
-          {c.options.map((o, i) => <button key={i} className={chosen.includes(i) ? 'primary' : ''} onClick={() => toggle(i, c.max)}>{ordered && chosen.includes(i) ? `${chosen.indexOf(i) + 1}. ` : ''}{o}</button>)}
+          <span><b>{text}</b> ({chosen.length} scelte){ordered && chosen.length > 0 && ` · ${c.why === 'dmgOrd21' ? 'ordine' : 'in cima'}: ${chosen.map((i) => c.options[i]).join(' → ')}`}</span>
+          {c.options.map((o, i) => <button key={i} className={chosen.includes(i) ? 'primary' : ''} onClick={() => toggle(i, c.max)} {...hoverOpt(i)}>{ordered && chosen.includes(i) ? `${chosen.indexOf(i) + 1}. ` : ''}{o}</button>)}
           <button className="primary" disabled={chosen.length < Math.min(c.min, c.options.length)} onClick={() => pick(chosen)}>Conferma</button>
         </>
       );
@@ -1227,6 +1240,16 @@ function Controls({
         </span>
         <button onClick={() => act({ type: 'mulligan' })}>Mulligan</button>
         <button className="primary" onClick={() => (need ? setMode({ kind: 'bottom', cards: [] }) : act({ type: 'keep', bottom: [] }))}>Tieni</button>
+      </>
+    );
+  }
+  if (mode.kind === 'reveal') {
+    return (
+      <>
+        <span><b>{mode.obj.card.name}</b>: riveli una carta per farla entrare stappata?</span>
+        {mode.cards.map((o) => <button key={o.id} className="primary" onClick={() => act({ type: 'playLand', card: mode.obj.id, reveal: o.id })}>Rivela {o.card.name}</button>)}
+        <button onClick={() => act({ type: 'playLand', card: mode.obj.id, reveal: -1 })}>Non rivelare (entra tappata)</button>
+        <button onClick={() => setMode({ kind: 'idle' })}>Annulla</button>
       </>
     );
   }
@@ -1899,7 +1922,7 @@ function Perm({ p, cls, info, onClick, onHover, protector }: { p: Permanent; cls
       {info && <span className="perm-info">{info}</span>}
       {creature && (
         <span className="pt">
-          {power(p)}/{toughness(p)}
+          <span className={statCls(power(p), basePT(p).p)}>{power(p)}</span>/<span className={statCls(toughness(p), basePT(p).t)}>{toughness(p)}</span>
           {p.damage > 0 && <span className="warn"> · {p.damage} danni</span>}
         </span>
       )}
@@ -1956,4 +1979,16 @@ function namedCounters(p: Permanent): string {
 function findObj(s: GameState, id: number): CardObject | undefined {
   for (const q of s.players) for (const z of [q.hand, q.library, q.graveyard, q.exile, q.commandZone]) { const o = z.find((x) => x.id === id); if (o) return o; }
   return s.battlefield.find((x) => x.obj.id === id)?.obj;
+}
+
+/** Forza e costituzione stampate (o della pedina), per colorare quelle modificate. */
+function basePT(p: Permanent): { p: number; t: number } {
+  const tk = p.obj.token;
+  if (tk) return { p: tk.power, t: tk.toughness };
+  const f = p.obj.card.faces?.[0];
+  return { p: Number(p.obj.card.power ?? f?.power ?? 0) || 0, t: Number(p.obj.card.toughness ?? f?.toughness ?? 0) || 0 };
+}
+/** Verde se più alta di quella stampata, rossa se più bassa. */
+function statCls(now: number, base: number): string {
+  return now > base ? 'stat-up' : now < base ? 'stat-down' : '';
 }

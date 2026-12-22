@@ -117,9 +117,11 @@ export const damageDefendingPlayer = defineCountEffect({
 export const damageThatController = defineCountEffect({
   id: 'dmgCtl17',
   fallback: 1,
-  resolve: ({ state, source, p }) => {
+  resolve: ({ state, source, p, item }) => {
+    // In un innesco su una creatura ("Whenever a creature is dealt damage", Repercussion) è quella creatura, anche se è già morta.
+    const sub = item?.kind === 'trigger' && item.subject !== undefined && item.subject !== source.id ? item.subject : undefined;
     const l = LAST16;
-    const who = l?.kind === 'perm' ? CTL16.get(`perm:${l.id}`) : undefined;
+    const who = sub !== undefined ? findPerm(state, sub)?.controller ?? LKI18.get(sub)?.ctl ?? CTL16.get(`perm:${sub}`) : l?.kind === 'perm' ? CTL16.get(`perm:${l.id}`) : undefined;
     if (who !== undefined) dealDamage(state, source, playerRef(who), p.count);
     return true;
   },
