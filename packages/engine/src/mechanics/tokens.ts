@@ -13,16 +13,19 @@ import type { Card, Color } from '@iac/cards';
 import type { Effect, Keyword } from '../abilities.ts';
 import { scriptFor } from '../abilities.ts';
 import type { CardObject, GameState, Permanent, PlayerId } from '../types.ts';
-import { ROLES21, addTemp, askOpt10, bag, creaturesOf, enterBattlefield, exc23Card, findPerm, isCreature, log, manufactor11, nm, refreshAttachments, removePermanent, resolveEffects, rng, saveRng, st11, subj17, typeLine, w9Perms, W9OF } from '../game.ts';
+import { LASTZ22, ROLES21, addTemp, askOpt10, bag, creaturesOf, enterBattlefield, exc23Card, findPerm, isCreature, log, manufactor11, nm, refreshAttachments, removePermanent, resolveEffects, rng, saveRng, st11, subj17, typeLine, w9Perms, W9OF } from '../game.ts';
 import { NUM_RE, NUMW, X_N, num } from '../text.ts';
+import { anyCard } from './w29-triggers-lib.ts';
 import { addPlusCounters } from './counters.ts';
+import { tokBusy29, tokenDouble29, tokens29 } from './w29-statics-rules.ts';
 import { c9, data, defineCountEffect, defineEffect, defineSentence, defineTypedEffect } from './registry.ts';
 
 /** Quante pedine si creano davvero per ognuna richiesta. */
 export function tokenMultiplier(state: GameState, player: PlayerId, creature = true): number {
   const doublers = state.battlefield.filter((x) => x.controller === player && !x.obj.token && scriptFor(x.obj.card).statics.doubleTokens).length;
   const creatureMult = creature ? w9Perms(state, player, (f) => f.creatureTokenMult).reduce((m, w) => m * W9OF(w)!.creatureTokenMult!, 1) : 1;
-  return 2 ** doublers * creatureMult;
+  if (tokBusy29()) return 1;
+  return 2 ** doublers * creatureMult * tokenDouble29(state);
 }
 
 const TOKEN_CARDS = new Map<string, Card>();
@@ -75,15 +78,18 @@ function oneToken(state: GameState, player: PlayerId, name: string, pw: number, 
  */
 export function makeToken(state: GameState, player: PlayerId, name: string, pw: number, tg: number, colors: Color[], keywords: Keyword[] = [], text?: string, opts: { n?: number; artifact?: string; types?: string } = {}): Permanent[] {
   const k = (opts.n ?? 1) * tokenMultiplier(state, player, !opts.artifact);
-  const out: Permanent[] = [];
-  for (let i = 0; i < k; i++) out.push(oneToken(state, player, name, pw, tg, colors, keywords, text, opts.artifact, opts.types));
-  return out;
+  return tokens29(state, player, { creature: !opts.artifact, artifact: !!opts.artifact || /artifact/i.test(opts.types ?? ''), name }, k, () => {
+    const out: Permanent[] = [];
+    for (let i = 0; i < k; i++) out.push(oneToken(state, player, name, pw, tg, colors, keywords, text, opts.artifact, opts.types));
+    return out;
+  });
 }
 
 /** Crea `n` pedine copia di `of` (con i raddoppi); `pt` = forza e costituzione fisse. */
 export function tokenCopy(state: GameState, player: PlayerId, of: CardObject, pt?: { power: number; toughness: number }, n = 1): Permanent[] {
   const card = of.front ?? of.card;
   const k = n * tokenMultiplier(state, player, /\bCreature\b/.test(card.typeLine));
+  return tokens29(state, player, { creature: /\bCreature\b/.test(card.typeLine), artifact: /\bArtifact\b/.test(card.typeLine), name: card.name }, k, () => {
   const out: Permanent[] = [];
   for (let i = 0; i < k; i++) {
     const copy: CardObject = { id: state.nextId++, card, owner: player, isCommander: false, isToken: true, ...(of.image && { image: of.image }) };
@@ -92,14 +98,17 @@ export function tokenCopy(state: GameState, player: PlayerId, of: CardObject, pt
     out.push(perm);
   }
   return out;
+  });
 }
 
 /** Crea `n` pedine che sono copie esatte di una carta (con i raddoppi). */
 export function cardTokens(state: GameState, player: PlayerId, card: Card, n = 1): Permanent[] {
   const k = n * tokenMultiplier(state, player, /\bCreature\b/.test(card.typeLine));
+  return tokens29(state, player, { creature: /\bCreature\b/.test(card.typeLine), artifact: /\bArtifact\b/.test(card.typeLine), name: card.name }, k, () => {
   const out: Permanent[] = [];
   for (let i = 0; i < k; i++) out.push(enterBattlefield(state, { id: state.nextId++, card, owner: player, isCommander: false, isToken: true }, player));
   return out;
+  });
 }
 
 const ARTIFACT_TOKENS: Record<'Food' | 'Clue' | 'Treasure', { name: string; text: string; id: string }> = {
@@ -134,6 +143,7 @@ function oneArtifact(state: GameState, player: PlayerId, kind: 'Food' | 'Clue' |
 export function createArtifactToken(state: GameState, player: PlayerId, kind: 'Food' | 'Clue' | 'Treasure', noRepl = false, n = 1): Permanent[] {
   if (noRepl) return [oneArtifact(state, player, kind)];
   const k = n * tokenMultiplier(state, player, false);
+  return tokens29(state, player, { creature: false, artifact: true, name: kind }, k, () => {
   const out: Permanent[] = [];
   for (let i = 0; i < k; i++) {
     const mark = state.nextId;
@@ -141,6 +151,7 @@ export function createArtifactToken(state: GameState, player: PlayerId, kind: 'F
     else out.push(oneArtifact(state, player, kind));
   }
   return out;
+  });
 }
 
 /** Crea `n` Tesori (vedi createArtifactToken). */
@@ -322,7 +333,7 @@ export const copyTokenWith = defineTypedEffect<{ of: 'attached' | 'that' | 'targ
   resolve: ({ state, player, source, p, target, item }) => {
     const me3 = p.of === 'attached' ? findPerm(state, source.id) : undefined;
     const x = p.of === 'attached' ? (me3?.attachedTo !== undefined ? findPerm(state, me3.attachedTo) : undefined) : target?.kind === 'perm' ? findPerm(state, target.id) : subj17(state, source, item, false);
-    let o = x?.obj;
+    let o = x?.obj ?? (p.of === 'that' && item?.subject === undefined ? (LASTZ22 !== undefined ? anyCard(state, LASTZ22) : findPerm(state, source.id)?.obj) : undefined);
     if (!o) return true;
     const fl = p.flags;
     if (fl.includes('nl')) { const base = o.front ?? o.card; o = { ...o, card: { ...base, typeLine: base.typeLine.replace(/^Legendary /, '') }, front: undefined }; }

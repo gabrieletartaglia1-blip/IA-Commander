@@ -9,7 +9,7 @@
  */
 import type { Keyword, PermanentFilter } from '../abilities.ts';
 import { filterFrom, filterSpec, spec16Ok } from '../abilities.ts';
-import {
+import { actor28, minus28,
   addTemp,
   askChoice,
   askOpt10,
@@ -37,22 +37,28 @@ import {
   worstFirst,
   x11Perms,
 } from '../game.ts';
+import { notePerm } from './turn-log.ts';
 import { NUM_RE, num, X_N } from '../text.ts';
 import type { CardObject, GameState, Permanent, PlayerId } from '../types.ts';
 import { type Count, c9, data, defineEffect, defineSentence, defineTypedEffect } from './registry.ts';
 
 /** Mette `n` segnalini +1/+1 su `perm` (con le sostituzioni). `n` negativo = segnalini -1/-1. */
+import { counters29 } from './w29-statics-rules.ts';
 export function addPlusCounters(state: GameState, perm: Permanent, n: number) {
   if (n <= 0) {
+    if (n < 0) n = -counters29(state, perm, '-1/-1', -n, actor28());
     perm.counters = (perm.counters ?? 0) + n;
+    if (n < 0) notePerm(state, 'ctr', perm, { n: -n, f: '-1/-1', q: actor28() });
     return;
   }
   let k = n;
   for (const w of w9Perms(state, perm.controller, (f) => f.counterPlus)) if (w && (isCreature(perm.obj) || isType(perm.obj, 'Artifact'))) k += 1;
   for (const w of w9Perms(state, perm.controller, (f) => f.counterDouble)) if (w) k *= 2;
   for (const w of x11Perms(state, 'innkeeper', perm.controller)) if (w) k *= 2;
+  k = counters29(state, perm, '+1/+1', k, actor28());
   k = halveOpp25(state, perm.controller, k);
   perm.counters = (perm.counters ?? 0) + k;
+  if (k > 0) notePerm(state, 'ctr', perm, { n: k, f: '+1/+1', q: actor28() });
 }
 
 /** Ondata 25 (Vorinclex, Monstrous Raider): i segnalini messi da un avversario sono la metà, per difetto. */
@@ -122,7 +128,7 @@ defineEffect({
   resolve: ({ state, player, target }) => {
     const x = target?.kind === 'perm' ? findPerm(state, target.id) : undefined;
     if (x) {
-      x.counters = (x.counters ?? 0) - 1;
+      minus28(state, x, 1, player);
       log(state, `${nm(state, x.obj)} prende un segnalino -1/-1.`, player);
     }
     return true;
@@ -132,9 +138,9 @@ defineEffect({
 /** "Put a -1/-1 counter on ~" (come costo di un'abilità). */
 defineEffect({
   id: 'minusOneSelf',
-  resolve: ({ state, source }) => {
+  resolve: ({ state, player, source }) => {
     const perm = findPerm(state, source.id);
-    if (perm) perm.counters = (perm.counters ?? 0) - 1;
+    if (perm) minus28(state, perm, 1, player);
     return true;
   },
 });
@@ -148,7 +154,7 @@ for (const id of ['minus16', 'minusSame16']) {
     resolve: ({ state, player, source, p, target, item }) => {
       const x = id === 'minus16' ? (target?.kind === 'perm' ? findPerm(state, target.id) : undefined) : itPerm16(state, source, item);
       if (!x) return true;
-      x.counters = (x.counters ?? 0) - p.count;
+      minus28(state, x, p.count, player);
       log(state, `${nm(state, x.obj)} riceve ${p.count} segnalini -1/-1.`, player);
       return true;
     },
@@ -436,13 +442,13 @@ defineEffect({
   },
 });
 
-type Distribute = { left: number; max: number; hit: number[]; k: string; you: boolean; opp: boolean; kw?: string[] };
+type Distribute = { /** Ondata 29: "other": non questa creatura. */ other29?: boolean; left: number; max: number; hit: number[]; k: string; you: boolean; opp: boolean; kw?: string[] };
 
 /** Chiede dove va il prossimo segnalino distribuito (al massimo `max` creature diverse). */
-function distributeAsk(state: GameState, player: PlayerId, src: CardObject) {
+export function distributeAsk(state: GameState, player: PlayerId, src: CardObject) {
   const dc = src.x11?.dc21 as Distribute;
   const distinct = new Set(dc.hit);
-  const cs = state.battlefield.filter((x) => isCreature(x.obj) && (!dc.you || x.controller === player) && (!dc.opp || x.controller !== player) && !hasKw(x.obj, 'shroud') && !(hasKw(x.obj, 'hexproof') && x.controller !== player) && (distinct.size < dc.max || distinct.has(x.obj.id)));
+  const cs = state.battlefield.filter((x) => isCreature(x.obj) && (!dc.you || x.controller === player) && !(dc.other29 && x.obj.id === src.id) && (!dc.opp || x.controller !== player) && !hasKw(x.obj, 'shroud') && !(hasKw(x.obj, 'hexproof') && x.controller !== player) && (distinct.size < dc.max || distinct.has(x.obj.id)));
   if (!cs.length) return;
   const good = dc.k === '+1/+1';
   const order = [...cs].sort((a, b) => (good ? Number(b.controller === player) - Number(a.controller === player) : Number(a.controller === player) - Number(b.controller === player)) || permValue0(b) - permValue0(a));
@@ -474,7 +480,7 @@ export const distributeCounters = defineTypedEffect<{ count: number; maxCreature
       dc.hit.push(x.obj.id);
       dc.left -= 1;
       if (dc.k === '+1/+1') addPlusCounters(state, x, 1);
-      else x.counters = (x.counters ?? 0) - 1;
+      else minus28(state, x, 1, player);
       log(state, `${nm(state, x.obj)} riceve un segnalino ${dc.k}.`, player);
       refreshAttachments(state);
     }

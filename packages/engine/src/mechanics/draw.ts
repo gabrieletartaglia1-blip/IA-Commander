@@ -57,8 +57,10 @@ import { c9, defineCountEffect, defineEffect, defineSentence, defineTypedEffect 
 // ---------------------------------------------------------------------------------------------
 
 /** `player` pesca `n` carte, una alla volta. */
+import { draw29, drawCount29 } from './w29-statics-rules.ts';
 export function drawCards(state: GameState, player: PlayerId, n: number) {
   const p = state.players[player];
+  n = drawCount29(state, player, n);
   const w = w9st(state);
   if (w.drawsTurn !== state.turn) {
     w.draws = {};
@@ -74,6 +76,7 @@ export function drawCards(state: GameState, player: PlayerId, n: number) {
       return;
     }
     const exempt = state.step === 'upkeep' && state.active === player && (draws[player] ?? 0) === 0;
+    if (draw29(state, player, exempt)) continue;
     draws[player] = (draws[player] ?? 0) + 1;
     if ((archive && !exempt) || all23) {
       for (let k = 0; k < (exempt ? 0 : archive) + all23; k++) {

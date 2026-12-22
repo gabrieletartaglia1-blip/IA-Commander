@@ -2,6 +2,7 @@
  * IA avversaria, a regole: valuta le giocate con euristiche semplici e
  * ragiona sul tavolo a quattro (chi è la minaccia, chi è più debole).
  */
+import { AIM29 } from './mechanics/w29-triggers-lib.ts';
 import type { Effect } from './abilities.ts';
 import { X_N, effectNeedsTarget, scriptFor, withX } from './abilities.ts';
 import {
@@ -9,7 +10,9 @@ import {
   MAX_HAND, maxHand20, faceOptions15, withFace15, activatableAbilities, maxX, modalEffects, modeCount, mulliganBottom, mustAttack, opponents, perform, planCast, playableLands,
   possibleAttackers, chargeOf, bothOk21, power, spellEffectsOf, stackTargetsNeeded, toughness,
 } from './game.ts';
+import { withTaken29 } from './mechanics/registry.ts';
 import { parseCost, planPayment } from './mana.ts';
+import { log28 } from './mechanics/turn-log.ts';
 import type { Action, Attack, Block, CardObject, Choice, GameState, Permanent, PlayerId, StackItem, TargetRef } from './types.ts';
 
 /** Valore di un permanente sul tavolo (quanto vale toglierlo o tenerlo). */
@@ -320,7 +323,7 @@ function castOption(state: GameState, me: PlayerId, obj: CardObject, kicked: boo
       let mok = true;
       const effs = withX(spellEffectsOf(view, mode, kicked), x);
       for (const e of effs.filter(effectNeedsTarget)) {
-        const bt = bestTarget(state, me, e, view);
+        const bt = withTaken29(ts, () => bestTarget(state, me, e, view));
         if (!bt) {
           mok = false;
           break;
@@ -562,6 +565,8 @@ function activationOptions(state: GameState, me: PlayerId): Option[] {
         }
         score += effectScore(state, me, e);
       }
+      // Ondata 29: due permanenti che si STAPpano a vicenda non devono tenere l'IA in un giro senza fine.
+      if (ok && log28(state).ev.filter((v) => v.e === 'activate' && v.o === perm.obj.id).length >= 20) ok = false;
       if (ok && score > 1.5) out.push({ action: { type: 'activate', perm: perm.obj.id, ability: index, targets }, score });
     }
   }
@@ -728,16 +733,23 @@ export { colorsOf };
 
 /** Bersagli per gli effetti dell'ondata 9. */
 function bestTarget9(state: GameState, me: PlayerId, e: Effect & { kind: 'c9' }, opts: TargetRef[]): { t: TargetRef; v: number } | undefined {
+  // Ondata 29: bersagli ricordati per scudi e simili: l'IA non li usa (m = 9).
+  if (e.id === 'tgt29' && e.m === 9) return undefined;
   // Segnalini messi su un bersaglio (ctr20): buoni per i propri permanenti, salvo quelli dannosi.
-  const friendly = ['flicker', 'permGains', 'pumpX', 'unblockable', 'copyToken'].includes(e.id) || (e.id === 'ctr20' && !['-1/-1', 'stun', 'bounty'].includes(String(e.s)));
+  const friendly = (e.id === 'tg29' && e.m === 1) || ['flicker', 'permGains', 'pumpX', 'unblockable', 'copyToken'].includes(e.id) || (e.id === 'ctr20' && !['-1/-1', 'stun', 'bounty'].includes(String(e.s)));
+  // Ondata 29: m = 1: il bersaglio ne trae vantaggio (il proprio permanente, la propria magia, sé stessi).
+  const good29 = e.id === 'tg29' && e.m === 1;
+  if (AIM29.has(e.id)) return AIM29.get(e.id)!(state, me, e, opts);
   let best: { t: TargetRef; v: number } | undefined;
   for (const t of opts) {
     let v = -Infinity;
     if (t.kind === 'stack') {
       const it = state.stack.find((x) => x.id === t.id);
-      if (!it || it.controller === me) continue;
+      if (!it || (it.controller === me) !== good29) continue;
+      if (good29) { if (!best) best = { t, v: 3 }; continue; }
       v = stackThreat(state, me, it) - 3;
     } else if (t.kind === 'player') {
+      if (good29) { if (t.id === me) best = { t, v: 2 }; continue; }
       if (t.id === me) continue;
       const o = state.players[t.id];
       v = 1 + threat(state, me, t.id) * 0.05 + (e.id === 'exileGraveyard' ? o.graveyard.length * 0.1 : 0) + (e.id === 'oppMayDraw' ? -threat(state, me, t.id) * 0.1 : 0);

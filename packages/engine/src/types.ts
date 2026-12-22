@@ -195,6 +195,8 @@ export interface StackItem {
   contLast?: TargetRef;
   /** Ondata 9: quantità dell'evento ("that much life"). */
   amount?: number;
+  /** Ondata 27: l'innesco vale solo se il soggetto è entrato TAPpato / STAPpato (si guarda appena l'azione è finita). */
+  tap27?: 'tapped' | 'untapped';
 }
 
 /** Scelte del giocatore umano che il motore non fa al posto suo. */
@@ -453,7 +455,7 @@ export interface GameState {
   /** Curvatura: carte esiliate a fine turno, da rilanciare in un turno successivo. */
   warped?: { player: PlayerId; obj: number; turn: number }[];
   /** Ondata 10: carte esiliate che un giocatore può giocare fino alla fine del turno `turn` (free = senza pagare). */
-  impulse10?: { player: PlayerId; obj: number; turn: number; free?: boolean; next17?: boolean; exp17?: number; src23?: number; any26?: boolean }[];
+  impulse10?: { player: PlayerId; obj: number; turn: number; free?: boolean; next17?: boolean; exp17?: number; src23?: number; any26?: boolean; ab28?: boolean }[];
   /** Ondata 10: mana incolore da aggiungere alla prossima fase principale (Mana Drain). */
   manaDrain10?: { player: PlayerId; n: number }[];
   /** Ondata 10: la prossima magia del giocatore in questo turno non può essere neutralizzata. */

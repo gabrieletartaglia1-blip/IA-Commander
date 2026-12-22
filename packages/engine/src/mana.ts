@@ -1,3 +1,4 @@
+import { HOOKS29 } from './mechanics/registry.ts';
 import type { Color } from '@iac/cards';
 import type { ManaAbility, ManaSymbol } from './abilities.ts';
 import { gateOpenFor, scriptFor } from './abilities.ts';
@@ -95,6 +96,7 @@ function produces11(state: GameState, player: PlayerId, a: ManaAbility, perm?: P
 
 function produces0(state: GameState, player: PlayerId, a: ManaAbility, perm?: Permanent): ManaSymbol[][] {
   const p = state.players[player];
+  if (a.dyn29) return a.gate20 && MANA_GATE20 && !MANA_GATE20(state, player, a.gate20, perm) ? [] : extras9(state, player, perm, (HOOKS29.produce?.(state, player, a.dyn29, perm) ?? []) as ManaSymbol[][]);
   const n9 = produces9(state, player, a, perm);
   if (n9) return extras9(state, player, perm, n9);
   if (a.produces.length && !a.chosenColor && !a.commanderIdentity && !a.opponentLands && !a.ownLands) return extras9(state, player, perm, a.produces);
@@ -172,12 +174,14 @@ export interface PaymentPlan {
   spent?: number;
   /** I simboli colorati da pagare con le fonti TAPpate (per sapere se le terre dolorose devono fare danno). */
   pips?: ManaSymbol[][];
+  /** Ondata 29: punti vita pagati al posto di simboli colorati. */
+  life29?: number;
 }
 
 /** Usa prima il mana già nella riserva; restituisce il costo che resta. */
-function applyPool(pool: ManaSymbol[], cost: ManaCost): { rest: ManaCost; used: number[] } {
+function applyPool(pool: ManaSymbol[], cost: ManaCost, skip: number[] = []): { rest: ManaCost; used: number[] } {
   const used: number[] = [];
-  const free = () => pool.map((_, i) => i).filter((i) => !used.includes(i));
+  const free = () => pool.map((_, i) => i).filter((i) => !used.includes(i) && !skip.includes(i));
   const pips: ManaSymbol[][] = [];
   for (const pip of [...cost.pips].sort((a, b) => a.length - b.length)) {
     const i = free().find((k) => pip.includes(pool[k]));
@@ -208,6 +212,8 @@ export interface PaymentOptions {
   forObj?: CardObject;
   /** Ondata 20: si paga un'abilità di questo oggetto (mana "only to activate abilities"). */
   forAbil20?: CardObject;
+  /** Ondata 29: si paga un'azione che non è né una magia né un'abilità ('faceUp', 'morph', 'unlock', 'foretell', 'equip'). */
+  kind29?: string;
 }
 
 /** Ondata 10: la magia che si sta pagando adesso (undefined = non è una magia). */
@@ -215,7 +221,9 @@ let FOR_OBJ: CardObject | undefined;
 
 /** Il mana con "Spend this mana only to cast …" può pagare questa magia? */
 let FOR_AB20: CardObject | undefined;
+let FOR_KIND29: string | undefined;
 export function spendOk10(state: GameState, obj: CardObject | undefined, only0: string, src: Permanent): boolean {
+  if (only0.startsWith('s29:')) return HOOKS29.spend?.(state, only0.slice(4), obj, FOR_AB20, src, FOR_KIND29) ?? false;
   // Ondata 20: "…|ab20[:descrizione]" = anche per attivare abilità (di quella descrizione).
   const [only, ab] = only0.split('|');
   if (!obj) {
@@ -243,18 +251,22 @@ export function spendOk10(state: GameState, obj: CardObject | undefined, only0: 
 }
 
 export function planPayment(state: GameState, player: PlayerId, cost: ManaCost, exclude?: Permanent, opts: PaymentOptions = {}): PaymentPlan | undefined {
-  const { rest, used } = applyPool(state.players[player].manaPool ?? [], cost);
+  const pool29 = state.players[player].manaPool ?? [];
+  const { rest, used } = applyPool(pool29, cost, pool29.length ? HOOKS29.locked?.(state, player, pool29, opts.forObj, opts.forAbil20, opts.kind29) : undefined);
   // Due tentativi golosi: prima risparmiando le fonti con costo di attivazione, poi usandole per prime.
   const prev = FOR_OBJ;
   const prev20 = FOR_AB20;
   FOR_OBJ = opts.forObj;
   FOR_AB20 = opts.forAbil20;
+  const prevK29 = FOR_KIND29;
+  FOR_KIND29 = opts.kind29;
   try {
     const plan = tryPlan(state, player, rest, false, exclude, opts) ?? tryPlan(state, player, rest, true, exclude, opts);
     return plan && { tap: plan.tap, pool: used, spent: costValue(cost), pips: rest.pips };
   } finally {
     FOR_OBJ = prev;
     FOR_AB20 = prev20;
+    FOR_KIND29 = prevK29;
   }
 }
 
