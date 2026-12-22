@@ -16,6 +16,14 @@ const num = (name: string, def: number) => {
 const games = num('games', 40);
 /** Primo seme: per dividere le partite fra più processi. */
 const from = num('from', 1);
+// Una pila lunga, per vedere il giro di una ricorsione senza fine.
+Error.stackTraceLimit = 80;
+/** Le funzioni nella pila, dalla più interna, con le ripetizioni una volta sola. */
+const trace = (e: unknown) => {
+  const err = e as Error;
+  const at = (err.stack ?? '').split('\n').filter((l) => /^\s+at /.test(l)).map((l) => `${/at (\S+) \(/.exec(l)?.[1] ?? '·'}@${/([^/]+:\d+):\d+\)?$/.exec(l)?.[1] ?? '?'}`);
+  return `${err.message ?? String(e)}\t${[...new Set(at)].slice(0, 40).join(' < ')}`;
+};
 /** Tempo massimo per partita: oltre, la partita conta come non finita. */
 const LIMIT = 30000;
 
@@ -47,7 +55,7 @@ if (gained.length < 200) {
       while (g.step !== 'gameOver' && performance.now() - t0 < LIMIT) runAI(g, 500);
     } catch (e) {
       bad++;
-      console.log(`ERRORE\tseme ${seed}\t${((e as Error).stack ?? String(e)).split('\n').slice(0, 5).join(' | ')}\tpila: ${g?.stack.at(-1)?.source?.card.name ?? '-'}`);
+      console.log(`ERRORE\tseme ${seed}\t${trace(e)}\tturno ${g?.turn} ${g?.step}, pila: ${g?.stack.at(-1)?.source?.card.name ?? '-'}; ultime righe: ${JSON.stringify(g?.log.slice(-3).map((l) => l.text))}\tin campo: ${g?.battlefield.filter((x) => !/^Basic/.test(x.obj.card.typeLine)).map((x) => x.obj.card.name).join(' | ')}`);
       continue;
     }
     if (g.step === 'gameOver') over++;
