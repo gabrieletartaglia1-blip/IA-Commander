@@ -34,6 +34,7 @@ import {
   cyclableCards,
   modeCount,
   manaChoices,
+  manaCombos,
   mulliganBottom,
   payLifeToEnterUntapped,
   targetedEffects,
@@ -206,7 +207,7 @@ type Mode =
   /** Abilità modale in cima alla pila: scegli il modo. */
   | { kind: 'resolveMode' }
   | { kind: 'payLife'; obj: CardObject; n: number }
-  | { kind: 'menu'; perm: Permanent; mana: ManaSymbol[]; abilities: { index: number; ability: ActivatedAbility }[]; faceUp?: boolean }
+  | { kind: 'menu'; perm: Permanent; mana: ManaSymbol[]; combos?: ManaSymbol[][]; abilities: { index: number; ability: ActivatedAbility }[]; faceUp?: boolean }
   | { kind: 'bottom'; cards: number[] }
   | { kind: 'attack'; attacks: Attack[]; defender: PlayerId; /** Planeswalker del difensore da attaccare. */ pw?: number }
   | { kind: 'block'; blocks: Block[]; selected?: number }
@@ -721,11 +722,13 @@ export function Table({ game, index, onExit, onQuit }: { game: GameState; index?
       return;
     }
     if ((mode.kind === 'idle' || mode.kind === 'menu') && myTurnToAct && (p.controller === ME || activatableAbilities(s, ME, p).length > 0)) {
-      const mana = manaChoices(s, ME, p);
+      // Terre filtro: si sceglie la coppia ({U}{U}, {U}{R}, {R}{R}); i colori che vengono solo da lì non si offrono da soli.
+      const combos = manaCombos(s, ME, p);
+      const mana = manaChoices(s, ME, p).filter((c) => c === 'C' || !combos.some((k) => k.includes(c)));
       const abilities = activatableAbilities(s, ME, p);
       const faceUp = canTurnFaceUp(s, ME, p);
-      if (mana.length === 1 && !abilities.length && !faceUp) return act({ type: 'activateMana', perm: p.obj.id, choice: mana[0] });
-      if (mana.length || abilities.length || faceUp) return setMode({ kind: 'menu', perm: p, mana, abilities, faceUp });
+      if (mana.length === 1 && !combos.length && !abilities.length && !faceUp) return act({ type: 'activateMana', perm: p.obj.id, choice: mana[0] });
+      if (mana.length || combos.length || abilities.length || faceUp) return setMode({ kind: 'menu', perm: p, mana, combos, abilities, faceUp });
       return;
     }
     if (mode.kind === 'block' && myTurnToAct) {
@@ -1369,6 +1372,11 @@ function Controls({
             Aggiungi <span className={`pip pip-${c}`}>{c}</span>
           </button>
         ))}
+        {(mode.combos ?? []).map((k) => (
+          <button key={k.join('')} onClick={() => act({ type: 'activateMana', perm: mode.perm.obj.id, combo: k })} title="Paga il costo dell'abilità con mana della riserva o di un'altra fonte">
+            Aggiungi {k.map((c, i) => <span key={i} className={`pip pip-${c}`}>{c}</span>)}
+          </button>
+        ))}
         {mode.faceUp && <button className="primary" onClick={() => act({ type: 'turnFaceUp', perm: mode.perm.obj.id })}>{faceUpCost18(mode.perm)?.room20 ? `Sblocca ${faceUpCost18(mode.perm)?.room20}` : 'Gira a faccia in su'} {faceUpCost18(mode.perm)?.mana}</button>}
         {mode.abilities.map(({ index, ability }) => (
           <button key={index} onClick={() => activate(mode.perm, index, ability)} title={ability.text}>
@@ -1680,6 +1688,9 @@ function PlayerArea({
   const otherPerms = perms.filter((x) => !landPerms.includes(x));
   const creatures = otherPerms.filter((x) => isCreature(x.obj));
   const noncreatures = otherPerms.filter((x) => !isCreature(x.obj));
+  // Fuori fase: restano visibili, sbiaditi, ma non esistono finché non tornano.
+  const phasedOut = (s.phased ?? []).filter((x) => x.controller === id);
+  const ghost = (x: Permanent) => <Perm key={`ph${x.obj.id}`} p={x} cls={['phased']} info="fuori fase" onClick={() => {}} onHover={onHover} />;
   const cmdDmg = Object.entries(p.commanderDamage).filter(([, v]) => v > 0);
   const art = commanderArt(s, id);
   const cls = ['player', 'mat', `seat-${seat}`, compact ? 'compact' : 'mine', p.lost ? 'lost' : '', s.active === id ? 'active' : '', targetable ? 'targetable' : '', defenderPick ? 'pickable' : '', defenderSelected ? 'selected' : ''].join(' ');
@@ -1732,9 +1743,9 @@ function PlayerArea({
       </div>
       <div className="mat-body">
         <div className="mat-field">
-          <div className="perms creatures" data-band="Creature">{creatures.map((x) => perm(x))}</div>
-          <div className="perms others" data-band="Artefatti e incantesimi">{noncreatures.map((x) => perm(x))}</div>
-          <div className="perms lands" data-band="Terre">{landPerms.map((x, i) => perm(x, sameAsPrev(landPerms, i) ? 'stacked' : ''))}</div>
+          <div className="perms creatures" data-band="Creature">{creatures.map((x) => perm(x))}{phasedOut.filter((x) => isCreature(x.obj)).map(ghost)}</div>
+          <div className="perms others" data-band="Artefatti e incantesimi">{noncreatures.map((x) => perm(x))}{phasedOut.filter((x) => !isCreature(x.obj) && !isLand(x.obj)).map(ghost)}</div>
+          <div className="perms lands" data-band="Terre">{landPerms.map((x, i) => perm(x, sameAsPrev(landPerms, i) ? 'stacked' : ''))}{phasedOut.filter((x) => isLand(x.obj) && !isCreature(x.obj)).map(ghost)}</div>
         </div>
         <div className="mat-zones">
           {p.commandZone.map((o) => (

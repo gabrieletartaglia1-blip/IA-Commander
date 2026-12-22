@@ -7,6 +7,7 @@
  */
 import { filterSpec } from '../abilities.ts';
 import {
+  askOpt10,
   CTL16,
   LAST16,
   LAST_SAC17,
@@ -304,6 +305,43 @@ export const attachedOrThatFights = defineTypedEffect<{ fighter: 'attached' | 't
     const a = p.fighter === 'attached' ? host16(state, source) : subj17(state, source, item, true);
     const b = target?.kind === 'perm' ? findPerm(state, target.id) : undefined;
     if (a && b) fight(state, player, a, b);
+    return true;
+  },
+});
+
+// ---------------------------------------------------------------------------------------------
+// Crackle with Power: "~ deals five times X damage to each of up to X targets"
+// ---------------------------------------------------------------------------------------------
+
+defineSentence((s) => {
+  const m = new RegExp(`^~ deals ${NUM_RE} times X damage to each of up to X targets$`).exec(s);
+  return m ? [c9('timesX29', { n: num(m[1]) })] : undefined;
+});
+
+/** Bersagli qualsiasi (giocatori, creature, planeswalker, battaglie), scelti alla risoluzione: prima gli avversari. */
+defineEffect<{ n?: number }>({
+  id: 'timesX29',
+  resolve: ({ state, player, source, e }) => {
+    const x = Number(source.x11?.monX23 ?? source.xPaid ?? 0);
+    if (x <= 0) return true;
+    const opps = opponents(state, player).map((q) => q.id).sort((a, b) => state.players[a].life - state.players[b].life);
+    const perms = state.battlefield
+      .filter((p) => (isCreature(p.obj) || /\b(?:Planeswalker|Battle)\b/.test(p.obj.card.typeLine)) && !hasKw(p.obj, 'shroud') && !(hasKw(p.obj, 'hexproof') && p.controller !== player))
+      .sort((a, b) => Number(a.controller === player) - Number(b.controller === player));
+    const refs: TargetRef[] = [...opps.map((id) => ({ kind: 'player' as const, id })), ...perms.map(perm), { kind: 'player', id: player }];
+    const labels = refs.map((t) => (t.kind === 'player' ? `${state.players[t.id].name}${t.id === player ? ' (tu)' : ''}` : `${nm(state, findPerm(state, t.id)!.obj)}${findPerm(state, t.id)!.controller !== player ? ` (${state.players[findPerm(state, t.id)!.controller].name})` : ''}`));
+    (source.x11 ??= {}).tx29 = JSON.stringify({ refs, d: (e.n ?? 5) * x });
+    const good = opps.length + perms.filter((p) => p.controller !== player).length;
+    askOpt10(state, player, source, { why: 'timesX29', options: labels, min: 0, max: Math.min(x, refs.length), ai: [...Array(Math.min(x, good)).keys()] }, `a quali bersagli infliggi ${(e.n ?? 5) * x} danni? (fino a ${x})`);
+    return true;
+  },
+  pick: ({ state, picks, src }) => {
+    if (!src) return true;
+    const { refs, d } = JSON.parse(String(src.x11?.tx29 ?? '{"refs":[],"d":0}')) as { refs: TargetRef[]; d: number };
+    for (const i of picks) {
+      const t = refs[i];
+      if (t && (t.kind === 'player' ? !state.players[t.id].lost : !!findPerm(state, t.id))) dealDamage(state, src, t, d);
+    }
     return true;
   },
 });

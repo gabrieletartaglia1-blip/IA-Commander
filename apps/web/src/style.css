@@ -411,3 +411,4 @@ body:has(.pg) .report.floating { display: none; }
 .report-box textarea { width: 100%; box-sizing: border-box; resize: vertical; font: inherit; }
 .report-actions { display: flex; gap: 6px; }
 .report-msg { max-width: 420px; font-size: 12px; padding: 4px 8px; border-radius: 6px; background: rgba(20, 22, 28, .95); border: 1px solid var(--accent); cursor: pointer; }
+.pg .perm.phased { opacity: .35; filter: grayscale(.8); cursor: default; outline: 1px dashed var(--muted, #888); }
