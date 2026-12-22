@@ -4,6 +4,7 @@
  * Una copia di magia è un nuovo oggetto in pila (`copy: true`, lanciata gratis) con gli stessi
  * bersagli: chi la controlla può sceglierne di nuovi (`newTargets13` in game.ts).
  */
+import { notePerm } from './turn-log.ts';
 import type { TargetRef } from '../types.ts';
 import { effectNeedsTarget, isPlayable, spec16Ok } from '../abilities.ts';
 import { parseCost, planPayment } from '../mana.ts';
@@ -39,6 +40,7 @@ export function copySpell(state: GameState, player: PlayerId, source: CardObject
   const cp: StackItem = { ...it, id: state.nextId++, controller: player, copy: true, castFree: true, text: `Copia di ${it.source.card.name}`, ...(it.targets && { targets: [...it.targets] }) };
   pushStack(state, cp);
   log(state, `${state.players[player].name} copia ${it.source.card.name}.`, player);
+  notePerm(state, 'copy', { obj: it.source, controller: player });
   newTargets13(state, player, source, cp);
 }
 
@@ -49,6 +51,7 @@ export function copyStackItem(state: GameState, player: PlayerId, it: StackItem)
   const cp: StackItem = { ...it, id: state.nextId++, source: copy, controller: player, ...(it.targets && { targets: [...it.targets] }) };
   pushStack(state, cp);
   log(state, `${state.players[player].name} copia ${it.source.card.name}.`, player);
+  notePerm(state, 'copy', { obj: copy, controller: player });
   newTargets13(state, player, it.source, cp);
 }
 
@@ -90,7 +93,7 @@ function copyTargetMatches(it: StackItem, player: PlayerId, p: CopyTarget): bool
 function copyableAbilities(state: GameState, player: PlayerId, source: CardObject, f: { kinds: string; sourceType: string }): StackItem[] {
   return state.stack.filter((it) => it.controller === player && !it.choice && it.source !== source
     && (it.kind === 'trigger' ? f.kinds !== 'activated' : it.kind === 'ability' ? f.kinds !== 'triggered' : false)
-    && (!f.sourceType || (f.sourceType === 'colorless' ? colorsOf(it.source).length === 0 : isType(it.source, f.sourceType === 'creature' ? 'Creature' : 'Artifact'))));
+    && (!f.sourceType || (f.sourceType === 'colorless' ? colorsOf(it.source).length === 0 : f.sourceType === 'creature' || f.sourceType === 'artifact' ? isType(it.source, f.sourceType === 'creature' ? 'Creature' : 'Artifact') : castSpec16(it.source, f.sourceType))));
 }
 
 defineSentence((s) => {

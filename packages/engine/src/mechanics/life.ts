@@ -11,6 +11,7 @@
 import type { CardObject, GameState, PlayerId } from '../types.ts';
 import { alivePlayers, fireWatchers, lifeLost, lifePlus15, log, noGain14, oppNoGain21, st11, w9Perms, w9st } from '../game.ts';
 import { NUMW, num } from '../text.ts';
+import { gainBecomesLoss } from './rules.ts';
 import { type Count, c9, defineCountEffect, defineEffect, defineSentence, defineTypedEffect } from './registry.ts';
 
 /** `player` guadagna `n` punti vita (con tutte le regole che cambiano il guadagno). */
@@ -18,6 +19,11 @@ export function gainLife(state: GameState, player: PlayerId, n: number) {
   const p = state.players[player];
   if (noGain14(state) || oppNoGain21(state, player)) return;
   if (st11(state)[`noGain19:${player}`] === state.turn) return;
+  if (n > 0 && gainBecomesLoss(state, player)) {
+    log(state, `${p.name} perde ${n} punti vita invece di guadagnarli.`, player);
+    loseLife(state, player, n);
+    return;
+  }
   // Teferi's Protection e simili: la vita non può cambiare.
   if (st11(state).lifeLock?.[player]) return;
   n = lifePlus15(state, player, n);

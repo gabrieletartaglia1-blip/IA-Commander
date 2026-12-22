@@ -77,6 +77,40 @@ Moduli presenti:
 - `regenerate.ts` — Scudi di rigenerazione (`addRegenShield`) e "can't be regenerated".
 - `copies.ts` — Copiare magie (`copySpell`, `copyStackItem`) e abilità in pila, cambiare
   bersaglio a una magia.
+- `rules.ts` — Regole statiche generali: danno in più (Torbran), sconti a magie e abilità, magie
+  gratis (Omniscience), cascata concessa, mana che non si svuota, limiti agli attacchi, macinare
+  di più. Le righe si leggono in `fallback27` (abilities.ts) e finiscono in `x11`.
+- `group.ts` — Effetti su un gruppo descritto a parole ("creatures target player controls",
+  "creatures you control with power 2 or less"): +N/+M, abilità, danno, STAPpare.
+- `become-copy.ts` — Diventare una copia o un'altra creatura, per sempre o fino a fine turno:
+  `becomeCard` è l'unica strada e rimette tutto a posto da sola.
+
+- `turn-log.ts` — Registro degli eventi del turno (`note`, `notePerm`): chi ha lanciato, perso, scartato,
+  inflitto cosa. Da qui leggono gli inneschi generali (`log28`, `head28`), le condizioni (`cond28`) e i
+  conteggi (`number28`). Un evento nuovo si annota una volta e poi si legge a parole in questi tre punti.
+- `restrict.ts` — Chi non può attaccare o bloccare, colori fissati, abilità perse, danno che non si
+  previene, abilità concesse alle magie ("Creature spells you cast have convoke").
+- `extra-costs.ts` — Riscatto, potenziamento, intreccio e flashback pagati senza mana; mantenimento
+  cumulativo ed eco con un costo qualsiasi.
+- `instead.ts` — "Se C, B invece" sullo stesso bersaglio, scambi di controllo, airbend, segnalini sulle
+  pedine appena create.
+
+**Due letture (ondata 28).** `scriptFor` legge prima con le regole consolidate; solo se restano righe
+scoperte rilegge con quelle dell'ondata 28 (`W28`) e tiene il risultato migliore. Così una regola nuova
+non cambia le carte già gestite. `REJECT28` e `odd28` scartano le letture che sembrano buone ma non lo sono.
+
+**Terza lettura (ondata 29).** I moduli `w29-*.ts` registrano le loro regole con le funzioni in fondo a
+`registry.ts`: frasi (`defineSentence29`, `defineWhole`), condizioni (`defineCond`), numeri (`defineCount`), costi
+(`defineCost`), teste d'innesco (`defineHead`), righe (`defineLine`), riscritture (`defineRewrite`), filtri
+(`defineFilter`). Valgono solo se le prime due letture lasciano righe scoperte. Ogni regola appartiene a un'area
+(magie `spells`, inneschi `triggers`, attivate `activated`, statiche `statics`; vedi `w29-reg-*.ts`): una carta si
+legge prima con le regole della sua area, poi con tutte. `DOUBT29` in abilities.ts elenca le carte che si
+leggerebbero solo in parte: restano scoperte apposta.
+
+Le regole generali come quelle di `group.ts` si registrano con `defineLastSentence`: si provano
+solo quando nessun'altra ha riconosciuto la frase, così le carte già lette non cambiano.
+Se una riga dice con altre parole qualcosa che il motore sa già fare, basta una riscrittura in
+`candidates27` (abilities.ts): vale solo se la riga nuova si legge tutta.
 
 `registry.ts` non importa nulla del motore; `text.ts` (fuori da qui) tiene numeri e parole
 comuni a tutte le frasi.

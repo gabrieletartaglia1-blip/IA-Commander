@@ -22,6 +22,7 @@ import {
   worstFirst,
 } from '../game.ts';
 import { NUMW, num } from '../text.ts';
+import { it29 } from './w29-triggers-lib.ts';
 import { type Count, c9, defineCountEffect, defineEffect, defineSentence, defineTypedEffect } from './registry.ts';
 
 // ---------------------------------------------------------------------------------------------
@@ -164,7 +165,9 @@ export const sacrificeLater = defineTypedEffect<SacrificeLater>({
   encode: (p) => ({ s: p.when, ...(p.yourNextEndStep && { m: p.of === 'subject' ? 1 : 2 }) }),
   decode: (e) => ({ when: (e.s ?? 'end') as SacrificeLater['when'], of: e.m === 1 ? 'subject' : 'self', yourNextEndStep: !!e.m }),
   resolve: ({ state, player, source, p, item }) => {
-    const x = p.of === 'subject' ? subj17(state, source, item, true) : findPerm(state, source.id);
+    const x = p.of === 'subject' ? subj17(state, source, item, true)
+      // "It" / "that creature" sono il bersaglio o ciò che è appena entrato; solo "~" è sempre questo permanente.
+      : p.yourNextEndStep || /(?:sacrifice|exile) ~ at/i.test(item?.text ?? '') ? findPerm(state, source.id) : it29(state, source, item);
     if (!x) return true;
     const s = st11(state);
     const act = p.when === 'exileEnd' ? 'exile' : 'sac';

@@ -38,8 +38,11 @@ export function coveragePattern(line: string): string {
 }
 
 /** Le righe non gestite di una carta. */
+const SEEN = new WeakMap<Card, string[]>();
 export function cardUnsupported(c: Card): string[] {
-  return allFacesUnsupported15(c);
+  let u = SEEN.get(c);
+  if (!u) SEEN.set(c, (u = allFacesUnsupported15(c)));
+  return u;
 }
 
 export function coverageReport(cards: Card[], patternsMax = 60): CoverageReport {
