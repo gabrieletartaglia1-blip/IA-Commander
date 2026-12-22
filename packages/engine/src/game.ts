@@ -3507,7 +3507,19 @@ export function activatableAbilities(state: GameState, player: PlayerId, perm: P
 /** Ondata 29: i bersagli scelti per l'abilità che si sta attivando (per i costi che dipendono dal bersaglio). */
 let ACT_T29: TargetRef[] | undefined;
 function actCost29(state: GameState, perm: Permanent, ab: ActivatedAbility, targets: TargetRef[] | undefined, cost: ManaCost): ManaCost {
-  return abilityCost29(state, perm, ab, abilityDiscount(state, perm, ab, cost), targets, () => ab.effects.filter(effectNeedsTarget).flatMap((e) => legalTargets(state, perm.controller, e, perm.obj)));
+  return abilityCost29(state, perm, ab, abilityDiscount(state, perm, ab, cost), targets, () => costTargets29(state, perm, ab));
+}
+let COST_T29 = false;
+/**
+ * I bersagli possibili di un'abilità, per i costi che dipendono dal bersaglio (Kopala). Se a loro volta dipendono dal costo
+ * ("creature with power X" guarda la X pagabile: Ent-Draught Basin), il conto interno ignora questi rincari: niente giro senza fine.
+ */
+function costTargets29(state: GameState, perm: Permanent, ab: ActivatedAbility): TargetRef[] {
+  if (COST_T29) return [];
+  COST_T29 = true;
+  try {
+    return ab.effects.filter(effectNeedsTarget).flatMap((e) => legalTargets(state, perm.controller, e, perm.obj));
+  } finally { COST_T29 = false; }
 }
 function activateAbility(state: GameState, player: PlayerId, permId: number, index: number, targets: TargetRef[], choose?: number[], xIn?: number, cost17?: number[][]) {
   const perm = findPerm(state, permId);
