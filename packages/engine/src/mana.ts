@@ -282,6 +282,17 @@ function convokeSources(state: GameState, player: PlayerId, already: Source[], e
   return out;
 }
 
+/**
+ * Il costo di attivazione di un'abilità di mana: generico più eventuali simboli colorati.
+ * Terre filtro ({B/G}, {T}: Add …): un simbolo ibrido; "{2}{G}{G}, {T}" (genericCost 4, costPip G G): due {G}.
+ */
+export function manaAbilityCost(a: ManaAbility): ManaCost {
+  const cp = a.costPip ?? [];
+  const pips: ManaSymbol[][] = cp.length === 2 && cp[0] !== cp[1] ? [[...cp]] : cp.map((c) => [c]);
+  if (!pips.length || pips.length > a.genericCost) return { generic: a.genericCost, pips: [] };
+  return { generic: a.genericCost - pips.length, pips };
+}
+
 function tryPlan(state: GameState, player: PlayerId, cost: ManaCost, filtersFirst: boolean, exclude: Permanent | undefined, opts: PaymentOptions): { tap: Permanent[] } | undefined {
   const score = (s: Source) => baseScore(s) + (filtersFirst ? -s.ability.genericCost * 10 : s.ability.genericCost * 3);
   const base = manaSources(state, player, exclude);
@@ -296,8 +307,8 @@ function tryPlan(state: GameState, player: PlayerId, cost: ManaCost, filtersFirs
   // Mana in eccesso prodotto da fonti multiple, con la fonte che l'ha prodotto.
   const floating: { opt: ManaSymbol[]; from: Source }[] = [];
   let generic = cost.generic;
-  // Costi di attivazione (es. {1} dei Sigilli): non si pagano con il mana della fonte stessa.
-  const debts: Source[] = [];
+  // Costi di attivazione (es. {1} dei Sigilli, {B/G} delle terre filtro): non si pagano con il mana della fonte stessa.
+  const debts: { src: Source; pip?: ManaSymbol[] }[] = [];
 
   const pips = [...cost.pips].sort((a, b) => a.length - b.length);
   const takeFloating = (ok: (opt: ManaSymbol[]) => boolean, notFrom?: Source) => {
@@ -308,7 +319,10 @@ function tryPlan(state: GameState, player: PlayerId, cost: ManaCost, filtersFirs
   };
   const useSource = (src: Source, consumeIndex: number) => {
     used.add(src);
-    for (let k = 0; k < src.ability.genericCost; k++) debts.push(src);
+    const ac = manaAbilityCost(src.ability);
+    // Prima i simboli colorati (più difficili da trovare), poi il generico.
+    for (const pip of ac.pips) debts.unshift({ src, pip });
+    for (let k = 0; k < ac.generic; k++) debts.push({ src });
     src.produces.forEach((opt, i) => {
       if (i !== consumeIndex) floating.push({ opt, from: src });
     });
@@ -342,7 +356,18 @@ function tryPlan(state: GameState, player: PlayerId, cost: ManaCost, filtersFirs
   }
   // Costi di attivazione, pagati con mana di altre fonti.
   while (debts.length) {
-    const src = debts.shift()!;
+    const { src, pip } = debts.shift()!;
+    if (pip) {
+      if (takeFloating((opt) => opt.some((c) => pip.includes(c)), src)) continue;
+      const cand = sources
+        .filter((x) => !used.has(x) && x !== src)
+        .map((x) => ({ x, idx: x.produces.findIndex((opt) => opt.some((c) => pip.includes(c))) }))
+        .filter((c) => c.idx >= 0)
+        .sort((a, b) => score(a.x) - score(b.x))[0];
+      if (!cand) return undefined;
+      useSource(cand.x, cand.idx);
+      continue;
+    }
     if (takeFloating(() => true, src)) continue;
     const pick = freshSource(src);
     if (!pick) return undefined;
