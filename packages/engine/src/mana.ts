@@ -35,6 +35,8 @@ interface Source {
   produces: ManaSymbol[][];
   /** Una creatura che convoca. */
   convoke?: boolean;
+  /** Terre filtro: l'abilità senza costo dello stesso permanente ({T}: Add {C}), per pagare il generico. */
+  plain?: { ability: ManaAbility; produces: ManaSymbol[][] };
 }
 
 /** Colori che le terre di questi giocatori potrebbero produrre (senza contare le abilità "dinamiche"). */
@@ -143,7 +145,8 @@ function manaSources0(state: GameState, player: PlayerId, exclude: Permanent | u
     const merged = mergeSingle(options);
     merged.sort((a, b) => flex(b.produces, b.ability) - flex(a.produces, a.ability));
     const best = merged[0];
-    if (best) out.push({ perm, ability: best.ability, produces: best.produces });
+    const plain = best && best.ability.genericCost > 0 ? merged.find((o) => o.ability.genericCost === 0 && !o.ability.sacrifice) : undefined;
+    if (best) out.push({ perm, ability: best.ability, produces: best.produces, ...(plain && { plain }) });
   }
 }
 
@@ -327,10 +330,32 @@ function tryPlan(state: GameState, player: PlayerId, cost: ManaCost, filtersFirs
       if (i !== consumeIndex) floating.push({ opt, from: src });
     });
   };
-  const freshSource = (exclude?: Source) =>
-    sources
-      .filter((s) => !used.has(s) && s !== exclude && s.produces.length > s.ability.genericCost)
-      .sort((a, b) => genericScore(a) - genericScore(b))[0];
+  // Colori che servono alle altre carte in mano: per il generico si lasciano stappate le fonti più rare di quei colori.
+  const need = handColors(state, player);
+  const scarce = (s: Source) => {
+    let pen = 0;
+    for (const c of need) {
+      if (!s.produces.some((o) => o.includes(c))) continue;
+      const others = sources.filter((x) => x !== s && !used.has(x) && (x.plain ? x.ability.genericCost <= 1 : true) && x.produces.some((o) => o.includes(c))).length;
+      pen += 6 / (1 + others);
+    }
+    return pen;
+  };
+  const plainSrc = (s: Source): Source => ({ perm: s.perm, ability: s.plain!.ability, produces: s.plain!.produces });
+  const genericCost = (s: Source) => Math.min(genericScore(s) + scarce(s), s.plain ? genericScore(plainSrc(s)) + scarce(plainSrc(s)) : Infinity);
+  const freshSource = (exclude?: Source) => {
+    const s = sources
+      .filter((x) => !used.has(x) && x !== exclude && (x.produces.length > x.ability.genericCost || !!x.plain))
+      .sort((a, b) => genericCost(a) - genericCost(b))[0];
+    if (!s?.plain) return s;
+    // Per il generico, l'abilità senza costo della terra filtro rende lo stesso e non chiede altro mana.
+    const pl = plainSrc(s);
+    if (genericScore(pl) + scarce(pl) <= genericScore(s) + scarce(s) || s.produces.length <= s.ability.genericCost) {
+      used.add(s);
+      return pl;
+    }
+    return s;
+  };
 
   for (const pip of pips) {
     if (takeFloating((opt) => opt.some((c) => pip.includes(c)))) continue;
@@ -373,7 +398,17 @@ function tryPlan(state: GameState, player: PlayerId, cost: ManaCost, filtersFirs
     if (!pick) return undefined;
     useSource(pick, 0);
   }
-  return { tap: [...used].map((s) => s.perm) };
+  return { tap: [...new Set([...used].map((s) => s.perm))] };
+}
+
+/** I colori (simboli singoli) dei costi delle carte in mano, tranne la magia che si sta pagando. */
+function handColors(state: GameState, player: PlayerId): ManaSymbol[] {
+  const out = new Set<ManaSymbol>();
+  for (const o of state.players[player]?.hand ?? []) {
+    if (o === FOR_OBJ || (FOR_OBJ && o.id === FOR_OBJ.id)) continue;
+    for (const pip of parseCost(o.card.faces?.[0]?.manaCost ?? o.card.manaCost ?? '').pips) if (pip.length === 1 && pip[0] !== 'C') out.add(pip[0]);
+  }
+  return [...out];
 }
 
 /** Meno è flessibile, prima la usiamo. */

@@ -278,7 +278,7 @@ export type TargetRef = { kind: 'player'; id: PlayerId } | { kind: 'perm'; id: n
 export type Action =
   | { type: 'playLand'; card: number; /** Per le terre "puoi pagare N punti vita": undefined = decide il motore. */ payLife?: boolean; /** Ondata 15: gioca l'altra faccia (carte modali). */ face15?: number }
   /** TAPpa una fonte di mana: il mana va nella riserva. `choice`: il colore, se l'abilità ne offre più d'uno. */
-  | { type: 'activateMana'; perm: number; choice?: ManaSymbol }
+  | { type: 'activateMana'; perm: number; choice?: ManaSymbol; /** Terre filtro: la combinazione scelta ({U}{R}). */ combo?: ManaSymbol[] }
   /** Attiva un'abilità non di mana (indice in CardScript.activated). */
   | {
       type: 'activate';

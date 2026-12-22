@@ -2394,7 +2394,7 @@ export function perform(state: GameState, player: PlayerId, action: Action): voi
     case 'activateMana': {
       const perm = findPerm(state, action.perm);
       if (!perm || perm.controller !== player) throw new IllegalAction('Non controlli questo permanente.');
-      tapForMana(state, player, perm, action.choice);
+      tapForMana(state, player, perm, action.choice, action.combo);
       return; // nessun cambio di fase
     }
     case 'activate': {
@@ -3419,14 +3419,35 @@ export function manaChoices(state: GameState, player: PlayerId, perm: Permanent)
   return [...out];
 }
 
+/**
+ * Le combinazioni di mana delle abilità che danno più mana insieme pagando un costo (terre filtro:
+ * {U/R}, {T}: Add {U}{U}, {U}{R} o {R}{R}), da scegliere quando la si TAPpa a mano.
+ */
+export function manaCombos(state: GameState, player: PlayerId, perm: Permanent): ManaSymbol[][] {
+  if (perm.controller !== player || !canTapForMana(state, perm)) return [];
+  const out = new Map<string, ManaSymbol[]>();
+  for (const a of manaAbilitiesOf(state, perm).filter((x) => gateOpen(perm.obj, x.gate) && !x.spendOnly && x.genericCost > 0)) {
+    const prod = abilityProduces(state, player, a, perm);
+    if (prod.length < 2 || prod.length > 3 || prod.every((o) => o.length === 1)) continue;
+    if (!planPayment(state, player, manaAbilityCost(a), perm)) continue;
+    let combos: ManaSymbol[][] = [[]];
+    for (const o of prod) combos = combos.flatMap((k) => o.map((c) => [...k, c]));
+    for (const k of combos) {
+      const sorted = [...k].sort((x, y) => 'WUBRGC'.indexOf(x) - 'WUBRGC'.indexOf(y));
+      out.set(sorted.join(''), sorted);
+    }
+  }
+  return [...out.values()].slice(0, 12);
+}
+
 /** TAPpa a mano una fonte di mana: il mana va nella riserva. */
-function tapForMana(state: GameState, player: PlayerId, perm: Permanent, choice?: ManaSymbol) {
+function tapForMana(state: GameState, player: PlayerId, perm: Permanent, choice?: ManaSymbol, combo?: ManaSymbol[]) {
   const p = state.players[player];
   if (!canTapForMana(state, perm)) throw new IllegalAction('Non puoi TAPpare questo permanente adesso.');
   const s = scriptFor(perm.obj.card);
   const opts = manaAbilitiesOf(state, perm).filter((a) => gateOpen(perm.obj, a.gate) && !a.spendOnly)
     .map((a) => ({ a, prod: abilityProduces(state, player, a, perm) }))
-    .filter((x) => x.prod.length && (!choice || x.prod.some((o) => o.includes(choice))))
+    .filter((x) => x.prod.length && (!choice || x.prod.some((o) => o.includes(choice))) && (!combo || comboFits(x.prod, combo)))
     .sort((x, y) => x.a.genericCost - y.a.genericCost);
   const pick = opts[0];
   if (!pick) throw new IllegalAction('Questo permanente non produce quel mana.');
@@ -3442,7 +3463,7 @@ function tapForMana(state: GameState, player: PlayerId, perm: Permanent, choice?
   mana11(state, player, perm, [perm]);
   if (pick.a.noUntap14) bag(perm).noUntap14 = true;
   if (pick.a.sacrifice) sacrifice(state, perm);
-  const made = pick.prod.map((o, i) => (i === 0 && choice && o.includes(choice) ? choice : choice && o.includes(choice) ? choice : o[0]));
+  const made = combo && comboFits(pick.prod, combo) ? [...combo] : pick.prod.map((o, i) => (i === 0 && choice && o.includes(choice) ? choice : choice && o.includes(choice) ? choice : o[0]));
   p.manaPool.push(...made);
   tagPool29(state, player, perm, pick.a, made);
   if (pick.a.selfDamage) {
@@ -15721,7 +15742,8 @@ const cp27 = !x && EXW22.length ? e.inner?.find((q) => q.kind === 'c9' && q.id =
     }
     case 'subj20': {
       const id = item?.subject;
-      const x = id !== undefined ? findPerm(state, id) : newest29(state, source);
+      // "It" in una magia senza soggetto: il permanente appena entrato, altrimenti il bersaglio della frase prima (Slip Out the Back).
+      const x = id !== undefined ? findPerm(state, id) : newest29(state, source) ?? (item === undefined && LAST16?.kind === 'perm' ? findPerm(state, LAST16.id) : undefined);
       if (!x) return true;
       resolveEffects(state, player, source, e.inner ?? [], [{ kind: 'perm', id: x.obj.id }], item);
       return true;
@@ -17853,4 +17875,21 @@ function cost28Pay(state: GameState, player: PlayerId, perm: Permanent, c: Cost1
       break;
     }
   }
+}
+
+/** La combinazione `combo` si ottiene da queste opzioni (una per simbolo, in qualche ordine)? */
+function comboFits(prod: ManaSymbol[][], combo: ManaSymbol[]): boolean {
+  if (prod.length !== combo.length) return false;
+  const used = new Set<number>();
+  const go = (i: number): boolean => {
+    if (i === combo.length) return true;
+    for (let k = 0; k < prod.length; k++) {
+      if (used.has(k) || !prod[k].includes(combo[i])) continue;
+      used.add(k);
+      if (go(i + 1)) return true;
+      used.delete(k);
+    }
+    return false;
+  };
+  return go(0);
 }

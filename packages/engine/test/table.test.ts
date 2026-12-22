@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Card } from '@iac/cards';
-import { canSeeTop, chargeOf, decide, isCreature, scriptFor, castableCards, createGame, destroy, perform, removePermanent, type GameState, type Permanent, type PlayerSetup } from '../src/index.ts';
+import { canSeeTop, manaCombos, chargeOf, decide, isCreature, scriptFor, castableCards, createGame, destroy, perform, removePermanent, type GameState, type Permanent, type PlayerSetup } from '../src/index.ts';
 import { testIndex as idx } from './test-cards.ts';
 
 // Il tavolo: pescata del primo giocatore, checkpoint sulle fasi, cima del grimorio (Realmwalker).
@@ -301,5 +301,102 @@ describe('terre filtro (Fetid Heath)', () => {
     perform(g, 0, { type: 'cast', card: o.id });
     expect(g.stack.at(-1)?.source.id).toBe(o.id);
     expect(g.battlefield.every((x) => x.tapped)).toBe(true);
+  });
+});
+
+describe('segnalazioni del 23 dicembre', () => {
+  const bluffs = card({ name: 'Cascade Bluffs', typeLine: 'Land', colorIdentity: ['U', 'R'], oracleText: '{T}: Add {C}.\n{U/R}, {T}: Add {U}{U}, {U}{R}, or {R}{R}.' });
+  const snarl = card({ name: 'Frostboil Snarl', typeLine: 'Land', colorIdentity: ['U', 'R'], oracleText: '{T}: Add {U} or {R}.' });
+  const monk = card({ name: 'Monaco', typeLine: 'Creature — Monk', manaCost: '{4}{R}', cmc: 5, colors: ['R'], power: '2', toughness: '2', oracleText: '' });
+  const slip = card({ name: 'Slip Out the Back', typeLine: 'Instant', manaCost: '{U}', cmc: 1, colors: ['U'], oracleText: "Put a +1/+1 counter on up to one target creature. It phases out. (Treat it and anything attached to it as though they don't exist until your next untap step.)" });
+  const crackle = card({ name: 'Crackle with Power', typeLine: 'Sorcery', manaCost: '{X}{R}{R}{R}', cmc: 3, colors: ['R'], oracleText: 'Crackle with Power deals five times X damage to each of up to X targets.' });
+  const start = () => {
+    const g = emptyGame();
+    g.active = 0;
+    g.waitingFor = 0;
+    return g;
+  };
+  const hand = (g: GameState, cd: Card) => {
+    const o = { id: g.nextId++, card: cd, owner: 0, isCommander: false };
+    g.players[0].hand.push(o);
+    return o;
+  };
+  const settle = (g: GameState, pick: (ch: NonNullable<GameState['stack'][number]['choice']>) => (number | string)[] = () => [0]) => {
+    for (let i = 0; i < 20 && g.stack.length; i++) {
+      const top = g.stack.at(-1)!;
+      const w = g.waitingFor;
+      if (top.choice && top.controller === w) perform(g, w, { type: 'resolve', pick: pick(top.choice) });
+      else perform(g, w, top.controller === w ? { type: 'resolve' } : { type: 'pass' });
+    }
+  };
+
+  it('pagando una magia lascia stappata la terra che serve alle carte in mano (la terra filtro paga il generico con {C})', () => {
+    const g = start();
+    const island = put(g, 0, c('Island'));
+    put(g, 0, c('Mountain'));
+    put(g, 0, c('Mountain'));
+    put(g, 0, bluffs);
+    put(g, 0, snarl);
+    const o = hand(g, monk);
+    hand(g, slip);
+    perform(g, 0, { type: 'cast', card: o.id });
+    const untapped = g.battlefield.filter((x) => x.controller === 0 && !x.tapped);
+    expect(untapped.length).toBe(0);
+    // con una terra in più deve restare una fonte di {U} da sola
+    const g2 = start();
+    put(g2, 0, c('Island'));
+    put(g2, 0, c('Mountain'));
+    put(g2, 0, c('Mountain'));
+    put(g2, 0, bluffs);
+    put(g2, 0, c('Mountain'));
+    put(g2, 0, snarl);
+    const o2 = hand(g2, monk);
+    hand(g2, slip);
+    perform(g2, 0, { type: 'cast', card: o2.id });
+    const left = g2.battlefield.filter((x) => x.controller === 0 && !x.tapped);
+    expect(left.length).toBe(1);
+    expect(['Island', 'Frostboil Snarl']).toContain(left[0].obj.card.name);
+    void island;
+  });
+
+  it('terra filtro TAPpata a mano: si sceglie {U}{R}', () => {
+    const g = start();
+    put(g, 0, c('Island'));
+    const b = put(g, 0, bluffs);
+    const combos = manaCombos(g, 0, b).map((k) => k.join(''));
+    expect(combos).toEqual(expect.arrayContaining(['UU', 'UR', 'RR']));
+    perform(g, 0, { type: 'activateMana', perm: b.obj.id, combo: ['U', 'R'] });
+    expect([...g.players[0].manaPool].sort()).toEqual(['R', 'U']);
+    expect(g.battlefield.every((x) => x.tapped)).toBe(true);
+  });
+
+  it('Slip Out the Back: segnalino +1/+1 e la creatura va fuori fase', () => {
+    const g = start();
+    put(g, 0, c('Island'));
+    const bears = put(g, 0, c('Grizzly Bears'));
+    const o = hand(g, slip);
+    perform(g, 0, { type: 'cast', card: o.id, targets: [{ kind: 'perm', id: bears.obj.id }] });
+    settle(g);
+    expect(bears.counters).toBe(1);
+    expect(g.battlefield.includes(bears)).toBe(false);
+    expect(g.phased).toContain(bears);
+  });
+
+  it('Crackle with Power: X=2 infligge 10 danni a due bersagli', () => {
+    const g = start();
+    for (let i = 0; i < 5; i++) put(g, 0, c('Mountain'));
+    const bears = put(g, 1, c('Grizzly Bears'));
+    const o = hand(g, crackle);
+    expect(scriptFor(crackle).unsupported).toEqual([]);
+    perform(g, 0, { type: 'cast', card: o.id, x: 2 });
+    let labels: string[] = [];
+    settle(g, (ch) => {
+      if (ch.kind !== 'opt') return [];
+      labels = ch.options;
+      return [ch.options.findIndex((l) => l.startsWith('G1')), ch.options.findIndex((l) => l.startsWith('Grizzly'))];
+    });
+    expect(labels.length).toBeGreaterThan(2);
+    expect(g.players[1].life).toBe(30);
+    expect(g.battlefield.includes(bears)).toBe(false);
   });
 });
