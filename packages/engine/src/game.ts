@@ -2,7 +2,7 @@ import type { Card, Color } from '@iac/cards';
 import { COLORS, frontTypeLine, printingImage } from '@iac/cards';
 import type { ActivatedAbility, CardScript, Cost17, MayCost17, Prev19, Effect, EquipBonus, Face15, FilterSpec, Gate, Keyword, ManaSymbol, Modal, PermanentFilter, SpellFilter, Trigger, TriggerEvent } from './abilities.ts';
 import { KWLINE20, X_N, SUF20, CUSTOM_TARGETS, NAMED_TOKENS16, parseEffects, effectNeedsTarget, faceSpell, faceCards15, filterSpec, gateOpenFor, isPlayable, scriptFor, tierValueOf, withX } from './abilities.ts';
-import { painLandsHurt, setLandType21, setManaGate20, setNoAct21, abilityProduces, costValue, availableMana, canTapForMana, manaAbilitiesOf, parseCost, planPayment, spendOk10, type ManaCost, type PaymentPlan } from './mana.ts';
+import { painLandsHurt, setLandType21, setManaGate20, setNoAct21, abilityProduces, costValue, availableMana, canTapForMana, manaAbilitiesOf, manaAbilityCost, parseCost, planPayment, spendOk10, type ManaCost, type PaymentPlan } from './mana.ts';
 import { Rng } from './rng.ts';
 import { effectDef } from './mechanics/registry.ts';
 import { exileUntilEnd, phaseOut } from './mechanics/blink.ts';
@@ -3243,7 +3243,7 @@ export function manaChoices(state: GameState, player: PlayerId, perm: Permanent)
   if (perm.controller !== player || !canTapForMana(state, perm)) return [];
   const out = new Set<ManaSymbol>();
   for (const a of manaAbilitiesOf(state, perm).filter((x) => gateOpen(perm.obj, x.gate) && !x.spendOnly)) {
-    if (a.genericCost > 0 && !planPayment(state, player, { generic: a.genericCost, pips: [] }, perm)) continue;
+    if (a.genericCost > 0 && !planPayment(state, player, manaAbilityCost(a), perm)) continue;
     for (const o of abilityProduces(state, player, a, perm)) for (const c of o) out.add(c);
   }
   return [...out];
@@ -3261,7 +3261,7 @@ function tapForMana(state: GameState, player: PlayerId, perm: Permanent, choice?
   const pick = opts[0];
   if (!pick) throw new IllegalAction('Questo permanente non produce quel mana.');
   if (pick.a.genericCost > 0) {
-    const plan = planPayment(state, player, { generic: pick.a.genericCost, pips: [] }, perm);
+    const plan = planPayment(state, player, manaAbilityCost(pick.a), perm);
     if (!plan) throw new IllegalAction('Non hai il mana per attivarla.');
     pay(state, player, plan);
   }

@@ -276,3 +276,30 @@ describe('Seven of Nine, Tertiary Adjunct', () => {
     });
   }
 });
+
+describe('terre filtro (Fetid Heath)', () => {
+  const heath = card({ name: 'Fetid Heath', typeLine: 'Land', colorIdentity: ['B', 'G'], oracleText: '{T}: Add {C}.\n{B/G}, {T}: Add {B}{B}, {B}{G}, or {G}{G}.' });
+  const gg = card({ name: 'Doppio Verde', typeLine: 'Sorcery', manaCost: '{G}{G}', cmc: 2, colors: ['G'], oracleText: 'You gain 1 life.' });
+  const wastes = card({ name: 'Deserto', typeLine: 'Basic Land', oracleText: '{T}: Add {C}.' });
+  const setupHeath = (other: string) => {
+    const g = emptyGame();
+    g.active = 0;
+    g.waitingFor = 0;
+    put(g, 0, heath);
+    put(g, 0, other === 'Wastes' ? wastes : c(other));
+    const o = { id: g.nextId++, card: gg, owner: 0, isCommander: false };
+    g.players[0].hand.push(o);
+    return { g, o };
+  };
+  it('il costo {B/G} non si paga con mana incolore', () => {
+    const { g, o } = setupHeath('Wastes');
+    expect(castableCards(g, 0).some((x) => x.id === o.id)).toBe(false);
+  });
+  it('con una Foresta: la Foresta paga {B/G} e la terra filtro dà {G}{G}', () => {
+    const { g, o } = setupHeath('Forest');
+    expect(castableCards(g, 0).some((x) => x.id === o.id)).toBe(true);
+    perform(g, 0, { type: 'cast', card: o.id });
+    expect(g.stack.at(-1)?.source.id).toBe(o.id);
+    expect(g.battlefield.every((x) => x.tapped)).toBe(true);
+  });
+});
