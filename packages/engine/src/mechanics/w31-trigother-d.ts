@@ -37,7 +37,7 @@ ripresa('Tinybones, Bauble Burglar', { k: 'stash', ok: (o, p) => o.owner !== p, 
 K('Tinybones, Bauble Burglar|Whenever', { h: { e: 'discard', who: 'opp' } }, (c) => { const o = c.sub; if (!o || !c.pl(o.owner).graveyard.includes(o)) return; c.put(o, 'exile'); segna(o, 'stash'); if (c.self) permetti(c.s, c.me, c.src.id, o, { any: true, mio: true }); });
 N('Tinybones, Bauble Burglar', 'During your turn, you may play cards');
 ripresa('Grolnok, the Omnivore', { k: 'croak', ok: (o, p) => o.owner === p });
-K('Grolnok, the Omnivore|Whenever a permanent card', { h: { e: 'mill', who: 'you', ok: (h) => !!h.o && isPerm(h.o) } }, (c) => { const o = c.sub; if (!o || !c.gy().includes(o)) return; c.put(o, 'exile'); segna(o, 'croak'); if (c.self) permetti(c.s, c.me, c.src.id, o, {}); });
+K('Grolnok, the Omnivore|Whenever a permanent card', { h: { e: 'mill', lib: true, who: 'you', ok: (h) => !!h.o && isPerm(h.o) } }, (c) => { const o = c.sub; if (!o || !c.gy().includes(o)) return; c.put(o, 'exile'); segna(o, 'croak'); if (c.self) permetti(c.s, c.me, c.src.id, o, {}); });
 N('Grolnok, the Omnivore', 'You may play lands and cast spells from among');
 K('Mari, the Killing Quill|Whenever a creature', (c) => { const o = c.sub; if (!o || o.isToken || !c.pl(o.owner).graveyard.includes(o)) return; c.put(o, 'exile'); segna(o, 'hit'); });
 R('Mari, the Killing Quill|Assassins', 'Assassins, Mercenaries, and Rogues you control have deathtouch.');

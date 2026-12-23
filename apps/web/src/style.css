@@ -427,3 +427,31 @@ body:has(.pg) .report.floating { display: none; }
 .pg button:not(.primary) { background: var(--panel2); }
 .deck-search { min-width: 280px; max-width: 420px; margin: 0 0 12px; }
 .toolbar .deck-search { margin: 0; }
+
+/* Finestra delle carte rivelate */
+.reveal-backdrop { z-index: 35; }
+.reveal-box { display: flex; flex-direction: column; gap: 12px; width: min(980px, 92vw); max-height: 86vh; padding: 16px 18px; border-radius: 14px; background: rgba(16, 18, 23, .98); border: 1px solid var(--accent); box-shadow: 0 20px 60px rgba(0, 0, 0, .7); }
+.reveal-box h3 { margin: 0; }
+.reveal-box > button { align-self: flex-end; }
+.reveal-body { overflow-y: auto; display: flex; flex-direction: column; gap: 14px; }
+.reveal-source { color: var(--accent); font-weight: 700; margin-bottom: 6px; }
+.reveal-player + .reveal-player { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.reveal-cards { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.reveal-card { width: 118px; height: 165px; border-radius: 7px; overflow: hidden; background: var(--panel2); display: flex; align-items: center; justify-content: center; text-align: center; font-size: 13px; }
+.reveal-card img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.pg-preview { z-index: 45; }
+
+/* Sorteggio di chi inizia */
+.starter { position: fixed; inset: 0; z-index: 38; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; background: #0a0b0f; cursor: pointer; }
+.starter h2 { margin: 0; font-size: 34px; }
+.starter-names { display: grid; grid-template: 'tl tr' 1fr 'bl br' 1fr / 1fr 1fr; gap: 16px; width: min(860px, 90vw); }
+.starter-name { position: relative; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; gap: 2px; min-height: 150px; padding: 14px 18px; border-radius: 14px; border: 3px solid var(--line); background: linear-gradient(180deg, rgba(16, 18, 23, .15), rgba(16, 18, 23, .9)), var(--art, none) center 30% / cover no-repeat, var(--panel2); opacity: .4; }
+.starter-name b { font-size: 26px; }
+.starter-name span { color: var(--text); font-size: 14px; }
+.starter-name.at-tl { grid-area: tl; } .starter-name.at-tr { grid-area: tr; } .starter-name.at-bl { grid-area: bl; } .starter-name.at-br { grid-area: br; }
+.starter-name.lit { opacity: 1; border-color: var(--accent); box-shadow: 0 0 34px color-mix(in srgb, var(--accent) 60%, transparent); }
+.starter-name.lit b { color: var(--accent); }
+.starter.over .starter-name:not(.lit) { opacity: .22; transition: opacity .4s; }
+.starter.over .starter-name.lit { animation: starter-win .5s ease-out; }
+@keyframes starter-win { 0% { transform: scale(1); } 45% { transform: scale(1.07); } 100% { transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .starter.over .starter-name.lit { animation: none; } }

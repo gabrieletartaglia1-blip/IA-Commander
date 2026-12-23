@@ -26,7 +26,7 @@ function tone(a: AudioContext, freq: number, start: number, dur: number, gain: n
   o.stop(start + dur + 0.02);
 }
 
-export function playSound(kind: 'cast' | 'trigger' | 'click') {
+export function playSound(kind: 'cast' | 'trigger' | 'click' | 'tick') {
   const a = audio();
   if (!a) return;
   const t = a.currentTime;
@@ -34,6 +34,10 @@ export function playSound(kind: 'cast' | 'trigger' | 'click') {
     // Click breve e morbido per i bottoni dei menu.
     tone(a, 1200, t, 0.05, 0.05, 'triangle');
     tone(a, 700, t + 0.012, 0.06, 0.03, 'sine');
+    return;
+  }
+  if (kind === 'tick') {
+    tone(a, 620, t, 0.05, 0.06, 'triangle');
     return;
   }
   if (kind === 'cast') {

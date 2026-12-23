@@ -179,7 +179,7 @@ defineEffect<{ m?: number }>({
         }
         out.push(o);
       }
-      if (out.length) log(state, `${q.name} ${e.m ? 'rivela' : 'esilia'} ${out.map((o) => o.card.name).join(', ')}.`, player);
+      if (out.length) log(state, `${q.name} ${e.m ? 'rivela' : 'esilia'} ${out.map((o) => o.card.name).join(', ')}.`, player, e.m ? out : []);
       rest.set(q.id, out);
     }
     const bottom = (q: PlayerId, extra: CardObject[]) => {

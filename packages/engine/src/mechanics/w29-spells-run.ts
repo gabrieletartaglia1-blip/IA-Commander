@@ -27,6 +27,7 @@ import { trig29 } from '../game.ts';
 import { addPlusCounters } from './counters.ts';
 import { takeControl } from './control.ts';
 import { discardObj } from './draw.ts';
+import { reveal, revealsFromHand } from './reveal.ts';
 import { exileToPlay } from './impulse.ts';
 import { gainLife, loseLife } from './life.ts';
 import { c9, defineEffect, defineTargets29 } from './w29-reg-spells.ts';
@@ -588,6 +589,8 @@ const OPS: Ops = {
     r.c.o[s.v] = [];
     if (by === undefined) return;
     let cs = zoneCards(r, s.z, s.pv).filter((o) => o !== r.source && cardOk(r, o, s.g));
+    // "Reveal any number of … cards from your hand": scelte le carte, si mostrano.
+    if (s.z === 'hand' && revealsFromHand(r.state)) r.c.q.unshift({ op: 'x30', k: 'mostra33', v: s.v } as never);
     if (s.z === 'gy' && gyLock312(r.state, r.item?.text, true)) cs = [];
     if (/^(?:lib|gyh?l)$/.test(s.z)) { const l30 = new Set(lib30(r.state, by)); cs = cs.filter((o) => !r.state.players[o.owner].library.includes(o) || o.owner !== by || l30.has(o)); }
     if (s.dif) cs = cs.filter((o, i) => cs.findIndex((y) => y.card.name === o.card.name) === i);
@@ -711,7 +714,7 @@ const OPS: Ops = {
     r.c.o[s.v] = [];
     const n = num(r, s.n);
     for (const p of pls(r, s.pv)) r.c.o[s.v].push(...r.state.players[p].library.slice(0, Math.max(0, n)).map((o) => o.id));
-    if (s.show && r.c.o[s.v].length) log(r.state, `Carte rivelate: ${r.c.o[s.v].map((id) => anyObj(r, id)?.card.name).join(', ')}.`, r.player);
+    if (s.show && r.c.o[s.v].length) log(r.state, `Carte rivelate: ${r.c.o[s.v].map((id) => anyObj(r, id)?.card.name).join(', ')}.`, r.player, r.c.o[s.v].map((id) => anyObj(r, id)));
     if (s.show) r.c.s['shown'] = '1';
   },
   until: (r, s) => {
@@ -727,7 +730,7 @@ const OPS: Ops = {
     r.c.o[s.v] = found;
     r.c.o[s.rest] = rest;
     r.c.s['shown'] = '1';
-    log(r.state, found.length ? `Rivela ${found.map((id) => anyObj(r, id)?.card.name).join(', ')} (dopo altre ${rest.length} carte).` : `Rivela ${rest.length} carte senza trovare quella giusta.`, r.player);
+    log(r.state, found.length ? `Rivela ${found.map((id) => anyObj(r, id)?.card.name).join(', ')} (dopo altre ${rest.length} carte).` : `Rivela ${rest.length} carte senza trovare quella giusta.`, r.player, [...rest, ...found].map((id) => anyObj(r, id)));
   },
   shuf: (r, s) => { for (const p of pls(r, s.pv)) shuffle16(r.state, r.state.players[p].library); },
   zone2lib: (r, s) => {
@@ -989,6 +992,7 @@ const OPS: Ops = {
   src: (r, s) => { r.c.o[s.v] = [r.source.id]; },
   x30: (r, s) => { STEPS30.get(s.k)?.(r, s); },
 };
+step30('mostra33', (r, s) => reveal(r.state, ids(r, s.v).map((id) => anyObj(r, id))));
 const scriptUnc = (it: StackItem) => /\bcan't be countered\b/.test(it.source.card.oracleText.split('\n').find((l) => /^(?:This spell|[^.]{0,60}) can't be countered/.test(l)) ?? '');
 export const one = (r: Run, id: number, g: Group): boolean => { const x = findPerm(r.state, id); if (x) return inGroup(r, x, g); const o = anyObj(r, id), l = r.c.lk[id]; if (l && ((g.who === 'you' && l.ctl !== r.player) || (g.who === 'opp' && l.ctl === r.player) || (g.pv && !(r.c.p[g.pv] ?? []).includes(l.ctl)))) return false; return !!o && cardOk(r, o, g); };
 

@@ -104,6 +104,7 @@ export function drawCards(state: GameState, player: PlayerId, n: number) {
       return;
     }
     p.hand.push(c);
+    state.revealSnap?.drawn.push(c.id);
     drew11(state, player, c, exempt);
     drew14(state, player, c, draws[player] === 1);
     fireWatchers(state, 'draw', { obj: c, controller: player });
@@ -703,6 +704,6 @@ function clique26(state: GameState, player: PlayerId, q: PlayerId, o: CardObject
   const p = state.players[q];
   p.hand.splice(p.hand.indexOf(o), 1);
   p.library.push(o);
-  log(state, `${p.name} rivela ${o.card.name}, la mette in fondo al grimorio e pesca una carta.`, player);
+  log(state, `${p.name} rivela ${o.card.name}, la mette in fondo al grimorio e pesca una carta.`, player, [o]);
   drawCards(state, q, 1);
 }

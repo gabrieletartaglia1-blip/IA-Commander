@@ -158,7 +158,7 @@ L('As ~ enters, mill three cards for each time it was kicked', (s) => lhur(s));
 const whack = E31('whack31', (state, x) => { const c = ctx31(state, x.controller, x.obj); bag(x).whack31 = [c.roll(6), c.roll(6)] as never; });
 const whackP = P31('whack31', (_s, w) => { const v = w.x11?.whack31 as [number, number] | undefined; if (v) bag(w).base21 = { p: v[0], t: v[1] }; });
 L('As ~ enters, roll a six-sided die twice. Its base power becomes the first result and its base toughness becomes the second result', (s) => { whack(s); whackP(s); });
-const name = E31('name31', (state, x, _d, ask) => { const os = opponents(state, x.controller).flatMap((p) => { if (p.hand.length) log(state, `${p.name} rivela la mano: ${p.hand.map((o) => o.card.name).join(', ')}.`, p.id); return p.hand.filter((o) => !isLand(o)); }).sort((a, b) => cmcOf(b) - cmcOf(a)); const l = [...new Set(os.map((o) => o.card.faces?.[0]?.name ?? o.card.name))]; bag(x).names31 = l as never; ask({ options: l, ai: [0], txt: 'scegli un nome.' }); }, (state, x, _i, picks) => { const n = (x.x11?.names31 as string[] | undefined)?.[picks[0]]; if (n) { bag(x.obj).name21 = n; bag(x).name21 = n; log(state, `${nm(state, x.obj)}: nome scelto ${n}.`, x.controller); } });
+const name = E31('name31', (state, x, _d, ask) => { const os = opponents(state, x.controller).flatMap((p) => { if (p.hand.length) log(state, `${p.name} rivela la mano: ${p.hand.map((o) => o.card.name).join(', ')}.`, p.id, p.hand); return p.hand.filter((o) => !isLand(o)); }).sort((a, b) => cmcOf(b) - cmcOf(a)); const l = [...new Set(os.map((o) => o.card.faces?.[0]?.name ?? o.card.name))]; bag(x).names31 = l as never; ask({ options: l, ai: [0], txt: 'scegli un nome.' }); }, (state, x, _i, picks) => { const n = (x.x11?.names31 as string[] | undefined)?.[picks[0]]; if (n) { bag(x.obj).name21 = n; bag(x).name21 = n; log(state, `${nm(state, x.obj)}: nome scelto ${n}.`, x.controller); } });
 L('As ~ enters, each opponent reveals their hand. You choose the name of a nonland card revealed this way', (s) => name(s));
 L('Each creature without mana value of the chosen quality enters tapped', (s) => x30(s, 'tapIn31', {}));
 const SAR = [['Citizen', 'white'], ['Camarid', 'blue'], ['Thrull', 'black'], ['Goblin', 'red'], ['Saproling', 'green']];
@@ -259,7 +259,7 @@ const ask31 = (id: string, f: (x: { state: GameState; p: PlayerId; w: Permanent 
 const weird = Q31('weird31', ({ state, p, w }) => {
   const o = state.players[p].library[0];
   if (!w || !o) return false;
-  log(state, `${state.players[p].name} rivela ${o.card.name} (${nm(state, w.obj)}).`, p);
+  log(state, `${state.players[p].name} rivela ${o.card.name} (${nm(state, w.obj)}).`, p, [o]);
   weirdAsk(state, w, o, p, alive(state, p));
   return true;
 });
@@ -279,7 +279,7 @@ const crypt = Q31('crypt31', ({ state, p, w }) => {
   noDraw31(w, () => drawCards(state, p, 1));
   const o = h.length > n ? h[h.length - 1] : undefined;
   if (!o) return true;
-  log(state, `${state.players[p].name} rivela ${o.card.name}.`, p);
+  log(state, `${state.players[p].name} rivela ${o.card.name}.`, p, [o]);
   if (isType(o, 'Creature')) askOpt10(state, p, w.obj, { why: 'crypt31', options: ['Scartala', 'Paga 3 punti vita'], min: 1, max: 1, ai: [state.players[p].life > 12 ? 1 : 0], ids: [o.id, o.id] }, `${o.card.name}: paghi 3 punti vita per tenerla?`);
   return true;
 });

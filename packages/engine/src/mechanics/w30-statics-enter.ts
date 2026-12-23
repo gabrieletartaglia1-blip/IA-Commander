@@ -239,7 +239,7 @@ export function openHands30(state: GameState) {
   for (let i = 0; i < state.players.length; i++) {
     const p = state.players[(state.active + i) % state.players.length];
     for (const o of [...p.hand]) for (const r of openOf(o)) {
-      if (r.when !== 'field') { todo.push({ p: p.id, o, r }); log(state, `${p.name} rivela ${o.card.name} dalla mano iniziale.`, p.id); continue; }
+      if (r.when !== 'field') { todo.push({ p: p.id, o, r }); log(state, `${p.name} rivela ${o.card.name} dalla mano iniziale.`, p.id, [o]); continue; }
       if (r.notFirst && p.id === state.active) continue;
       if (!p.hand.includes(o)) continue;
       p.hand.splice(p.hand.indexOf(o), 1);

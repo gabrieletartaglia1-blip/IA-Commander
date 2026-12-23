@@ -335,7 +335,7 @@ defineCost<{ n: number; sp: string; rev?: boolean }>({
     const p = state.players[player];
     const xs = handCards(state, player, r.sp, perm.obj).sort((a, b) => Number(isLand(b)) - Number(isLand(a)) || cmcOf(a) - cmcOf(b)).slice(0, r.n);
     if (!r.rev) for (const o of xs) { p.hand.splice(p.hand.indexOf(o), 1); p.exile.push(o); }
-    log(state, `${p.name} ${r.rev ? 'rivela' : 'esilia dalla mano'} ${xs.map((o) => o.card.name).join(', ')}.`, player);
+    log(state, `${p.name} ${r.rev ? 'rivela' : 'esilia dalla mano'} ${xs.map((o) => o.card.name).join(', ')}.`, player, r.rev ? xs : []);
   },
 });
 /** Costi aggiuntivi dei permanenti: gli stessi delle magie. */

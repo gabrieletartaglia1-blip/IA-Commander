@@ -110,7 +110,7 @@ export const CTYPES30 = subs;
 
 // ————— Carte —————
 /** Rivela le carte di un insieme (con `priv` le vede solo chi controlla la magia: nel registro non compaiono). */
-INNER.mostra = (r, s) => { const l = ids(r, s.v).map((id) => anyObj(r, id)?.card.name).filter(Boolean); if (l.length && !s.priv) { r.c.s.shown = '1'; log(r.state, `Carte rivelate: ${l.join(', ')}.`, r.player); } };
+INNER.mostra = (r, s) => { const l = ids(r, s.v).map((id) => anyObj(r, id)?.card.name).filter(Boolean); if (l.length && !s.priv) { r.c.s.shown = '1'; log(r.state, `Carte rivelate: ${l.join(', ')}.`, r.player, ids(r, s.v).map((id) => anyObj(r, id))); } };
 /** In cima al grimorio, nell'ordine voluto. */
 INNER.cima = (r, s) => next(r, { op: 'order', v: s.v }, { op: 'move', v: s.v, to: 'top' });
 INNER.inEsilio = (r, s) => { r.c.o[s.v] = ids(r, s.v).filter((id) => r.state.players.some((q) => q.exile.some((o) => o.id === id))); };

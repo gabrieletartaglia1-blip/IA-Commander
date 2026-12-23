@@ -11,6 +11,7 @@ import { list27 } from '../abilities.ts';
 import { bag, castSpec16, cmcOf, colorsOf, evalFor29, evidence28, exiledWith25, isType, log, st11 } from '../game.ts';
 import type { CardObject, GameState, Permanent, PlayerId } from '../types.ts';
 import { discardObj } from './draw.ts';
+import { fromLib } from './turn-log.ts';
 import { defineCond, defineFirstLine, defineRewrite } from './w30-reg-statics.ts';
 import { rules30, x30 } from './w30-statics-lib.ts';
 import { nathan31, surv31, used31 } from './w31-statics1-lib.ts';
@@ -38,11 +39,12 @@ export function fromOk30(state: GameState, w: Permanent, r: From29, o: CardObjec
   }
   switch (r.q30) {
     case undefined: return true;
+    case 'lib32': return evs(state).some((e) => fromLib(e) && e.o === o.id);
     case 'mill': return evs(state).some((e) => e.e === 'mill' && e.o === o.id);
     case 'surv31': return surv31(state, o);
     case 'topGy31': return state.players[player].graveyard.at(-1) === o;
     case 'surveil': return evs(state).some((e) => e.o === o.id && e.e === 'surveil');
-    case 'notBf': return evs(state).some((e) => e.o === o.id && (e.e === 'mill' || e.e === 'discard')) && !state.battlefield.some((x) => x.obj.id === o.id);
+    case 'notBf': return evs(state).some((e) => e.o === o.id && (fromLib(e) || e.e === 'discard')) && !state.battlefield.some((x) => x.obj.id === o.id);
     case 'own': return o.owner === player;
     case 'cycling': return /(?:^|\n)[A-Z]?[a-z ]*cycling[ —]/i.test(o.card.oracleText);
     case 'share': return exiledWith25(state, w).some((c) => ['Artifact', 'Battle', 'Creature', 'Enchantment', 'Instant', 'Kindred', 'Land', 'Planeswalker', 'Sorcery'].some((t) => isType(c, t) && isType(o, t)));
@@ -78,7 +80,7 @@ defineFirstLine((script, line, isSpell) => {
   let m: RegExpExecArray | null;
   if (/^During each of your turns, you may play a land and cast a permanent spell of each permanent type from your graveyard$/.test(l)) return add('gyx29', { land: '', sp: 'permanent', mine: true, types30: true });
   if (/^Once during each of your turns, you may play a land from your graveyard or cast a permanent spell with mana value 3 or less from your graveyard\. If you do, it gains "When ~ is put into a graveyard from the battlefield, exile it and you gain 2 life\."$/.test(l)) return add('gyx29', { land: '', sp: 'permanent with mana value 3 or less', once: 'mine', gr30: 'When ~ is put into a graveyard from the battlefield, exile it and you gain 2 life' });
-  if (/^Once during each of your turns, you may play a land or cast a permanent spell from among cards in your graveyard that were put there from your library this turn$/.test(l)) return add('gyx29', { land: '', sp: 'permanent', once: 'mine', q30: 'mill' });
+  if (/^Once during each of your turns, you may play a land or cast a permanent spell from among cards in your graveyard that were put there from your library this turn$/.test(l)) return add('gyx29', { land: '', sp: 'permanent', once: 'mine', q30: 'lib32' });
   if (/^Once during each of your turns, you may cast a spell from among cards in your graveyard that were milled this turn$/.test(l)) return add('gyx29', { sp: '', once: 'mine', q30: 'mill' });
   if (/^Once during each of your turns, you may cast a creature spell from among cards in your graveyard that were put there from anywhere other than the battlefield this turn$/.test(l)) return add('gyx29', { sp: 'creature', once: 'mine', q30: 'notBf' });
   if (/^During your turn, you may cast creature spells with power or toughness 1 or less from your graveyard\. If you cast a spell this way, that creature enters with a finality counter on it$/.test(l)) return add('gyx29', { sp: 'creature with power 1 or less', mine: true, fin: true }) && add('gyx29', { sp: 'creature with toughness 1 or less', mine: true, fin: true });

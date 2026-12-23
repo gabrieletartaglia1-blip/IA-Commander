@@ -4464,7 +4464,7 @@ function handleLine10(script: CardScript, l0: string, isSpell: boolean): boolean
   if (/^You may play lands and cast spells from the top of your library$/.test(l0) || /^You may play the top card of your library$/.test(l0)) { w9().castFromTop = 'all21'; return true; }
   if ((m = /^You may cast (.+?) spells from the top of your library$/.exec(l0)) && spec16Ok(m[1].replace(/ and /g, ' or '))) { w9().castFromTop = `spec21:${m[1].replace(/ and /g, ' or ')}`; return true; }
   if (/^You may play lands and cast spells from the top of your library\. If you cast a spell this way, pay life equal to its mana value rather than pay its mana cost$/.test(l0)) { w9().castFromTop = 'citadel'; return true; }
-  if (/^At the beginning of your draw step, if ~ is tapped, it deals 1 damage to you$/.test(l0)) { script.triggers.push({ event: 'eachDrawStep', effects: [C9('vaultDmg')], text: l0, supported: true }); return true; }
+  if (/^At the beginning of your draw step, if ~ is tapped, it deals 1 damage to you$/.test(l0)) { script.triggers.push({ event: 'yourDraw20', gate9: 'tapped22', effects: [C9('vaultDmg')], text: l0, supported: true }); return true; }
   if (/^Counter target noncreature spell\. If that spell is countered this way, exile it instead of putting it into its owner's graveyard$/.test(l0) && isSpell) {
     script.spellEffects.push({ kind: 'counter', filter: 'noncreature spell' });
     return true;
