@@ -332,12 +332,6 @@ magia("Winter's Chill|Choose X target attacking creatures", (s, me) => { const l
 L30('distruggi32', (c) => { c.destroy(c.subP); });
 L30('gelo32', (c) => { if (c.subP?.x11) delete c.subP.x11.noCombatDmg; });
 
-/**
- * Il motore non segnala che un permanente si TAPpa per pagare la propria abilità non di mana (activateAbility mette solo
- * `tapped = true`): per Sorrow's Path lo si dice qui. Se un giorno lo farà game.ts, questa riga va tolta.
- */
-{ const was = ACT30.event; ACT30.event = (state, ev) => { was?.(state, ev); const x = ev.e === 'act30' && ev.o !== undefined ? findPerm(state, ev.o) : undefined; if (x?.tapped && x.obj.card.name === "Sorrow's Path") fireTriggers(state, 'becomesTapped', [x]); }; }
-
 // ————— Effetti continui —————
 
 H("Wirecat|~ can't attack or block", { on: (h, add) => { if (h.s.battlefield.some((x) => isType(x.obj, 'Enchantment'))) add(h.w.obj.id, { power: 0, toughness: 0, keywords: [], cantAttackOrBlock: true }); } });

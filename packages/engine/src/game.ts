@@ -3953,15 +3953,7 @@ export function activateAbility(state: GameState, player: PlayerId, permId: numb
     const host = findPerm(state, targets[0].id);
     if (!host || (ab.equipOnly11 === 'commander' ? !host.obj.isCommander : !/\bLegendary\b/.test(typeLine(host.obj)))) throw new IllegalAction(ab.equipOnly11 === 'commander' ? 'Si può equipaggiare così solo un comandante.' : 'Si può equipaggiare così solo una creatura leggendaria.');
   }
-  if (ab.tap) perm.tapped = true;
-  if (ab.untap21) perm.tapped = false;
-  if (ab.removeCounters?.name === '+1/+1') perm.counters = (perm.counters ?? 0) - ab.removeCounters.n;
-  else if (ab.removeCounters?.name === 'fade' && perm.fade !== undefined) perm.fade -= ab.removeCounters.n;
-  else if (ab.removeCounters) (perm.named ??= {})[ab.removeCounters.name] -= ab.removeCounters.n;
-  if (ab.exileSelf10) {
-    removePermanent(state, perm, 'exile');
-    log(state, `${nm(state, perm.obj)} viene esiliato.`, player);
-  }
+  // Prima il mana di {X}: se non basta, il permanente non deve restare TAPpato o senza segnalini.
   let xVal = 0;
   if (ab.x11) {
     xVal = ab.xSac24 ? ACTX24 : Math.max(0, Math.floor(xIn ?? wantX29(state, player, perm, ab, maxActX11(state, player, perm, ab), targets)));
@@ -3972,6 +3964,15 @@ export function activateAbility(state: GameState, player: PlayerId, permId: numb
     bag(perm.obj).col31 = spentColors23(state, player, plan, xc);
     pay(state, player, plan);
     if (ab.wb21 && !(ab as { conv31?: boolean }).conv31) note(state, { e: 'bend32', p: player, f: 'acqua' });
+  }
+  if (ab.tap) perm.tapped = true;
+  if (ab.untap21) perm.tapped = false;
+  if (ab.removeCounters?.name === '+1/+1') perm.counters = (perm.counters ?? 0) - ab.removeCounters.n;
+  else if (ab.removeCounters?.name === 'fade' && perm.fade !== undefined) perm.fade -= ab.removeCounters.n;
+  else if (ab.removeCounters) (perm.named ??= {})[ab.removeCounters.name] -= ab.removeCounters.n;
+  if (ab.exileSelf10) {
+    removePermanent(state, perm, 'exile');
+    log(state, `${nm(state, perm.obj)} viene esiliato.`, player);
   }
   if (ab.loyaltyX || ab.loyalty !== undefined) { loyUse30(state, perm); perm.loyalty = (perm.loyalty ?? 0) + loyPlus30(state, player); }
   if (ab.loyaltyX) {
@@ -4024,6 +4025,12 @@ export function activateAbility(state: GameState, player: PlayerId, permId: numb
   log(state, `${p.name} attiva ${nm(state, perm.obj)}.`, player);
   pushStack(state, { id: state.nextId++, kind: 'ability', source: perm.obj, controller: player, effects, targets, text: ab.text, ...((ab.x11 || ab.xSac24 || ab.loyaltyX) && { x: xVal }) });
   notePerm(state, 'act30', perm, { p: player, n: state.nextId - 1, f: isType(perm.obj, 'Planeswalker') && /^[+−0-]/.test(ab.text) ? 'loyalty' : 'ability' });
+  // TAPpato come costo: "becomes tapped" va in pila sopra l'abilità.
+  for (const x of [...(ab.tap ? [perm] : []), ...(stationer ? [stationer] : []), ...(crew ?? [])]) {
+    if (!x.tapped || !findPerm(state, x.obj.id)) continue;
+    fireTriggers(state, 'becomesTapped', [x]);
+    tapped20(state, x);
+  }
   targetedTriggers(state, targets, player, false);
   activated30(state, perm, ab, targets);
   if (ab.sacrifice) sacrifice(state, perm);
@@ -11422,7 +11429,7 @@ export function noGain14(state: GameState): boolean {
 /** Imboscata: solo durante la dichiarazione degli attaccanti, se ti hanno attaccato. */
 function ambushOk14(state: GameState, player: PlayerId, o: CardObject): boolean {
   if (!F14(o)?.ambush14) return true;
-  return state.step === 'attack' && state.combatWindow?.stage === 'attackers' && state.attacks.some((a) => a.defender === player);
+  return state.combatWindow?.stage === 'attackers' && state.attacks.some((a) => a.defender === player);
 }
 
 /** Lampo pagando di più, finestra del Miracolo. */
@@ -14159,7 +14166,7 @@ function castOnly21(state: GameState, player: PlayerId, co: string): boolean {
     case 'combat': return combat;
     // Dichiarati gli attaccanti lo step è già 'block': fino ai blocchi è ancora la sottofase degli attaccanti.
     case 'preBlk': return state.step === 'attack' || state.combatWindow?.stage === 'attackers';
-    case 'atk': return state.step === 'attack' && state.attacks.length > 0;
+    case 'atk': return (state.step === 'attack' || state.combatWindow?.stage === 'attackers') && state.attacks.length > 0;
     case 'blk': return state.step === 'block' && !!state.blockersWindowDone;
     case 'oppCombat': return combat && state.active !== player;
     case 'after': return state.step === 'main2';

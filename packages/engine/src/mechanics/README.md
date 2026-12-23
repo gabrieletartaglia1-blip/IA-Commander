@@ -119,6 +119,12 @@ le `define…` da `w31-reg-<gruppo>.ts`. Vale solo per le carte che le prime qua
 rami di lettura nuovi vanno sotto `groupOn31('…')`/`wave31()`; i testi letti a partita in corso si leggono con `with31`.
 Quasi tutte le carte sono scritte per nome con le librerie a passi (`K`, `S`, `R` in `w30-trigother-lib.ts`).
 
+**Ondata 32.** Le ultime carte dal testo unico, tutte scritte per nome nella quinta lettura: `w32-a*.ts` (giocare carte altrui,
+controllare un giocatore), `w32-b*.ts` (attacchi e blocchi decisi da altri, bande, danno diviso), `w32-c*.ts` (mana e costi),
+`w32-d*.ts` (copie, nomi, testi cambiati, Attrazioni), `w32-e*.ts` (congiure, nella zona di comando), `w32-f*.ts` (altre bandite:
+ante, sotto-partita di Shahrazad…). I file `*-hook.ts`, `w32-e-ganci.ts` e `w32-f-canale.ts` sono gli agganci chiamati da game.ts:
+non importano il motore, altrimenti cambia l'ordine di caricamento dei moduli. I fogli di adesivi restano fuori apposta.
+
 **Regola delle leggende.** `legend-rule.ts`, chiamata da `checkStateBased`: resta il permanente più "carico".
 
 Le regole generali come quelle di `group.ts` si registrano con `defineLastSentence`: si provano

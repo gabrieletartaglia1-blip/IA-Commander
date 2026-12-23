@@ -2866,7 +2866,7 @@ export function scriptFor(card: Card): CardScript {
   } finally {
     DEPTH28--;
     CUR29 = prev29;
-    if (!DEPTH28) { W28 = W29 = false; setArea29(undefined); }
+    if (!DEPTH28) { W28 = W29 = false; setArea29(undefined); NO16.clear(); }
   }
 }
 /** "It" che è la creatura dell'evento, non questo permanente. */
@@ -5868,9 +5868,16 @@ export function sub16(text: string, isSpell: boolean): CardScript | undefined {
   const c = CUR16;
   const typeLine = isSpell ? 'Instant' : c ? frontTypeLine(c) : 'Creature';
   const card = { id: `sub16:${typeLine}:${text}`, name: c?.name ?? (wave30() ? 'Zzq' : 'X'), manaCost: c?.manaCost ?? '', cmc: c?.cmc ?? 0, colors: [], colorIdentity: [], keywords: [], layout: 'normal', legality: 'legal', firstReleased: '', typeLine, oracleText: text, power: c?.power, toughness: c?.toughness } as Card;
+  // La stessa frase viene riprovata decine di volte dentro la lettura di una carta: se non si legge, non si legge nemmeno dopo.
+  const k = DEPTH28 ? `${pass28()}|${card.name}|${CUR29?.name}|${card.id}` : '';
+  if (k && NO16.has(k)) return undefined;
   const s = scriptFor(card);
-  return s.unsupported.length ? undefined : s;
+  if (!s.unsupported.length) return s;
+  if (k) NO16.add(k);
+  return undefined;
 }
+/** Frasi già provate a vuoto da `sub16` nella lettura in corso (si svuota alla fine di ogni carta). */
+const NO16 = new Set<string>();
 
 /** Inneschi scritti in forme generali. */
 const HEADS16: [RegExp, (m: RegExpExecArray) => { events: TriggerEvent[]; filter?: TriggerFilter } | undefined][] = [

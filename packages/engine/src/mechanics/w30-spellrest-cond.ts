@@ -55,7 +55,7 @@ const FIX: [string, RegExp, Test][] = [
   ['life5', /^your life total is 5 or less$/, (s, p) => s.players[p].life <= 5],
   ['turnomio', /^it's not your turn$/, (s, p) => s.active !== p],
   ['q_mio', /^$^/, (s, p) => s.active === p && (s.step === 'attack' || s.step === 'block')],
-  ['q_mioatk', /^$^/, (s, p) => s.active === p && s.step === 'attack'],
+  ['q_mioatk', /^$^/, (s, p) => s.active === p && (s.step === 'attack' || s.combatWindow?.stage === 'attackers')],
   ['q_dopo', /^$^/, (s, p) => s.active !== p && s.step !== 'upkeep'],
   ['q_blk', /^$^/, (s, p) => s.active !== p && s.step === 'block' && !!s.blockersWindowDone],
   ['q_prima', /^$^/, (s) => (s.step === 'main1' || s.step === 'upkeep') || (s.step === 'attack' && !s.attacks.length)],

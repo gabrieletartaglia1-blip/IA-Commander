@@ -165,6 +165,8 @@ defineCond<{ all: Req[] }>({
 });
 function reqOk(state: GameState, player: PlayerId, q: Req, perm: Permanent | undefined): boolean {
   const me = state.active === player;
+  // Dichiarati gli attaccanti lo step è già 'block': fino ai blocchi è ancora la sottofase degli attaccanti.
+  const inAtk = state.step === 'attack' || state.combatWindow?.stage === 'attackers';
   switch (q.k) {
     case 'c': return gate9Open(state, player, q.c!, perm);
     case 'sorcery': return me && (state.step === 'main1' || state.step === 'main2') && state.stack.length === 0;
@@ -172,12 +174,12 @@ function reqOk(state: GameState, player: PlayerId, q: Req, perm: Permanent | und
     case 'oppTurn': return !me;
     case 'oppPreCombat': return !me && (state.step === 'upkeep' || state.step === 'main1' || (state.step === 'attack' && !state.attacks.length));
     case 'preDamage': return state.step === 'upkeep' || state.step === 'main1' || state.step === 'attack' || state.step === 'block';
-    case 'preBlock': return state.step === 'upkeep' || state.step === 'main1' || state.step === 'attack';
-    case 'afterBlock': return state.step === 'block';
-    case 'atkStep': return state.step === 'attack' && state.attacks.length > 0;
+    case 'preBlock': return state.step === 'upkeep' || state.step === 'main1' || inAtk;
+    case 'afterBlock': return state.step === 'block' && state.combatWindow?.stage !== 'attackers';
+    case 'atkStep': return inAtk && state.attacks.length > 0;
     case 'anyMain': return me;
-    case 'attackedMe': return state.step === 'attack' && state.attacks.some((a) => a.defender === player);
-    case 'atkTwo': return state.step === 'attack' && new Set(state.attacks.filter((a) => findPerm(state, a.attacker)?.controller === player).map((a) => a.defender)).size >= 2;
+    case 'attackedMe': return inAtk && state.attacks.some((a) => a.defender === player);
+    case 'atkTwo': return inAtk && new Set(state.attacks.filter((a) => findPerm(state, a.attacker)?.controller === player).map((a) => a.defender)).size >= 2;
     case 'noCombat': return state.step !== 'attack' && state.step !== 'block';
     case 'ctrlLong': return !!perm && perm.enteredTurn < state.turn;
     case 'defSnow': { const d = state.attacks.length ? state.attacks[0].defender : undefined; const has = d !== undefined && state.battlefield.some((x) => x.controller === d && isLand(x.obj) && isType(x.obj, 'Snow')); return (state.step === 'attack' || state.step === 'block') && has === (q.n === 1); }
