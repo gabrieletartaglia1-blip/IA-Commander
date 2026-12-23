@@ -5685,9 +5685,27 @@ function declareAttackers(state: GameState, player: PlayerId, attacks: Attack[])
   B32.dichiarati(state, player);
 }
 
+/** Un obbligo di blocco vale solo "se possibile": contro minaccia serve un'altra creatura che possa bloccare insieme. */
+const mustOk32 = (state: GameState, c: Permanent, a: Permanent): boolean =>
+  canBlock(c, a, state) && (!hasKw(a.obj, 'menace') || creaturesOf(state, c.controller).some((x) => x !== c && !x.tapped && canBlock(x, a, state)));
+/** Blocchi obbligati rimasti da soli contro minaccia: si aggiunge un compagno, o il blocco non si fa. */
+function menace32(state: GameState, player: PlayerId, blocks: Block[], chosen: Block[]): Block[] {
+  let out = blocks;
+  for (const a of state.attacks.filter((x) => x.defender === player)) {
+    const atk = findPerm(state, a.attacker);
+    const on = out.filter((b) => b.attacker === a.attacker);
+    if (!atk || on.length !== 1 || !hasKw(atk.obj, 'menace') || chosen.some((b) => b.attacker === a.attacker && b.blocker === on[0].blocker)) continue;
+    const free = creaturesOf(state, player).filter((x) => !x.tapped && !out.some((b) => b.blocker === x.obj.id) && canBlock(x, atk, state)).sort((x, y) => permValue0(x) - permValue0(y));
+    if (free.length && state.players[player].isHuman) throw new IllegalAction(`${nm(state, atk.obj)} ha minaccia e va bloccata: scegli anche un secondo bloccante.`);
+    out = free.length ? [...out, { blocker: free[0].obj.id, attacker: a.attacker }] : out.filter((b) => b !== on[0]);
+  }
+  return out;
+}
+
 function declareBlockers(state: GameState, player: PlayerId, blocks0: Block[]) {
   let blocks = B32.obblighi(state, player, blocks0, () => blockSet30(state, player, blockReqs15(state, player, blockReqs14(state, player, blocks0))));
   blocks = TSELF31.blocks?.(state, player, blocks) ?? blocks;
+  blocks = menace32(state, player, blocks, blocks0);
   {
     const keep = alone15(state, player, [...new Set(blocks.map((b) => b.blocker))], 'block');
     blocks = blocks.filter((b) => keep.includes(b.blocker));
@@ -11548,7 +11566,7 @@ function blockReqs14(state: GameState, player: PlayerId, blocks: Block[]): Block
   for (const c of mine) {
     const r = c.x11?.mb19 ? (JSON.parse(String(c.x11.mb19)) as { t: number; a?: number }) : statics(c).mustBlock21 ? { t: state.turn } : undefined;
     if (!r || r.t !== state.turn) continue;
-    const opts = incoming.filter((a) => (r.a === undefined || a.obj.id === r.a) && canBlock(c, a, state));
+    const opts = incoming.filter((a) => (r.a === undefined || a.obj.id === r.a) && mustOk32(state, c, a));
     if (!opts.length || out.some((b) => b.blocker === c.obj.id && opts.some((a) => a.obj.id === b.attacker))) continue;
     if (state.players[player].isHuman && r.a === undefined) throw new IllegalAction(`${nm(state, c.obj)} deve bloccare in questo turno, se possibile.`);
     out = out.filter((b) => b.blocker !== c.obj.id);
@@ -11570,8 +11588,8 @@ function blockReqs14(state: GameState, player: PlayerId, blocks: Block[]): Block
   }
   for (const a of incoming.filter((x) => F14(x.obj)?.mustBeBlocked14 || x.x11?.mbb19 === state.turn)) {
     if (out.some((b) => b.attacker === a.obj.id)) continue;
-    const free = mine.filter((c) => !out.some((b) => b.blocker === c.obj.id) && canBlock(c, a, state));
-    const any = mine.filter((c) => canBlock(c, a, state));
+    const free = mine.filter((c) => !out.some((b) => b.blocker === c.obj.id) && mustOk32(state, c, a));
+    const any = mine.filter((c) => mustOk32(state, c, a));
     if (!any.length) continue;
     if (state.players[player].isHuman) {
       if (free.length) throw new IllegalAction(`${nm(state, a.obj)} deve essere bloccata da almeno una creatura, se possibile.`);
@@ -12104,7 +12122,7 @@ function blockReqs15(state: GameState, player: PlayerId, blocks: Block[]): Block
     const pv = c.x11?.provoke15 as { turn: number; by: number } | undefined;
     if (!pv || pv.turn !== state.turn || c.tapped) continue;
     const a = findPerm(state, pv.by);
-    if (!a || !state.attacks.some((x) => x.attacker === a.obj.id && x.defender === player) || !canBlock(c, a, state)) continue;
+    if (!a || !state.attacks.some((x) => x.attacker === a.obj.id && x.defender === player) || !mustOk32(state, c, a)) continue;
     if (out.some((b) => b.blocker === c.obj.id && b.attacker === a.obj.id)) continue;
     if (state.players[player].isHuman) throw new IllegalAction(`${nm(state, c.obj)} è stata provocata: deve bloccare ${nm(state, a.obj)}.`);
     out = out.filter((b) => b.blocker !== c.obj.id);

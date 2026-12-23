@@ -1,4 +1,5 @@
 import { describe, expect } from 'vitest';
+import { perform } from '../src/index.ts';
 import { LAND, card, cardTest, creature, spell } from './harness.ts';
 
 /** Difetti generali del motore trovati scrivendo l'ondata 32. */
@@ -23,5 +24,15 @@ describe('correzioni dell\'ondata 32', () => {
     t.g.combatWindow = { stage: 'attackers', passed: [] }; t.g.waitingFor = 0;
     t.cast(s, { noResolve: true });
     expect(t.g.stack.length).toBe(1);
+  });
+  for (const [quanti, blocca] of [[0, 0], [1, 2]] as const) cardTest('Watchdog', `contro minaccia, con ${quanti} compagni, ${blocca} creature bloccano`, (t) => {
+    const a = t.field(creature('Bruto', 5, 5, 'Menace'), 1);
+    t.field(card({ name: 'Watchdog', typeLine: 'Artifact Creature — Dog', oracleText: 'This creature blocks each combat if able.', power: '1', toughness: '2', cmc: 3 }));
+    t.fieldN(creature(), quanti);
+    t.g.active = 1; t.g.step = 'block'; t.g.attacks = [{ attacker: a.id, defender: 0 }] as never; t.g.pendingBlockers = [0]; t.g.waitingFor = 0;
+    perform(t.g, 0, { type: 'declareBlockers', blocks: [] });
+    // Watchdog fa 1 danno, il compagno 2: il combattimento si chiude subito, si guarda che cosa ha lasciato.
+    expect(t.perm(a).damage).toBe(blocca ? 3 : 0);
+    expect(t.life()).toBe(blocca ? 40 : 35);
   });
 });
