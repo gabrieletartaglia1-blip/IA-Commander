@@ -9,6 +9,7 @@
  */
 import { die31 } from './w31-statics1-lib.ts';
 import { D32 } from './w32-d-hook.ts';
+import { agent32 } from './w32-a2.ts';
 import { type CardScript, type Effect, type Keyword, cond18, cur29, effectNeedsTarget, filterFrom, parseEffects, spec16Ok, sub16, with30, withX, with31 } from '../abilities.ts';
 import {
   fireTriggers, fireWatchers, bestColor11, manaChoices, newTargets13, pushStack, addTemp, alivePlayers, askOpt10, bag, castFreeAsAbility, castSpec16, cmcOf, counterItem, creaturesOf, dealDamage, destroy, enterBattlefield, exc23Card, exiledWith25, findPerm, gate9Open, hasKw, isCreature, isLand, isType, legalTargets,
@@ -189,7 +190,7 @@ export class Ctx {
     return i;
   }
   /** Cercare nel grimorio (poi `gotC`, e `shuffle`). */
-  search(tag: string, cs: CardObject[], o: AskOpts = {}) { opponentSearched(this.s, o.p ?? this.me); this.card(tag, cs, o); }
+  search(tag: string, cs: CardObject[], o: AskOpts = {}) { opponentSearched(this.s, o.p ?? this.me); if (agent32(this.s, o.p ?? this.me, this.src, cs, o.max ?? 1)) { this.f.a[tag] = { i: [], id: [] }; return; } this.card(tag, cs, o); }
   // ————— Azioni —————
   log(t: string, p = this.me) { log(this.s, t, p); }
   /** Esegue un testo inglese. `on`: gli oggetti al posto dei bersagli; `sub`: "that creature"; `p`: chi è "you". */

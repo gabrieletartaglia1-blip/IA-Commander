@@ -21,6 +21,7 @@ import { combatOk31, fineExtra31, main31, primaDellaFine31, regolaCombat31, serv
 import { EV31, investiga31, paga31, manaDi31, paid31 as paidT31, resolved31, saga31, shuffled31, trig31, upkeepPaid31 } from './mechanics/w31-trigother-ev.ts';
 import { backCards30, lifeCast30, playable30, skipCombat30 } from './mechanics/w30-trigself-zone.ts';
 import { TSELF31, paid31 as paidPlan31, tapped31 } from './mechanics/w31-trigself-hook.ts';
+import { adv32, agent32, altCost32, beam32, beamers32, blood32, bloodPay32, cloaked32, extra32, guile32, landZone32, lend32, lentFrom32, maskCombat32, maskDamage32, noAct32, start32, via32, waterbend32 } from './mechanics/w32-a2.ts';
 import { exileUntilEnd, phaseOut } from './mechanics/blink.ts';
 import { exileToPlay } from './mechanics/impulse.ts';
 import { copyStackItem, copyTargetOk } from './mechanics/copies.ts';
@@ -1206,6 +1207,7 @@ export function foretellable(state: GameState, player: PlayerId): CardObject[] {
 /** Ondata 30: "You may cast it this turn" su una carta del tuo cimitero. */
 const gy30 = (state: GameState, o: CardObject): boolean => ((st11(state).gy30 ?? []) as { p: PlayerId; id: number; t: number }[]).some((g) => g.id === o.id && g.t === state.turn && g.p === o.owner);
 export function altCast(state: GameState, obj: CardObject): 'flashback' | 'retrace' | 'escape' | 'disturb' | 'foretold' | 'grave11' | undefined {
+  { const v = via32(state, obj, () => altCast(state, obj)); if (v) return v.v; }
   const p = state.players[obj.owner];
   const s = scriptFor(obj.front ?? obj.card);
   if (p.graveyard.includes(obj)) {
@@ -1702,7 +1704,7 @@ function resolveTop(state: GameState, player: PlayerId, targets: TargetRef[] | u
       if (pick.some((i) => used.includes(i))) { log(state, `${nm(state, obj)}: quel modo è già stato scelto.`, player); return; }
       bag(obj).mc23 = { t: state.turn, m: [...(item.modal.un23 === 'turn' && (obj.x11?.mc23 as { t: number } | undefined)?.t !== state.turn ? [] : used), ...pick] } as never;
     }
-    note(state, { e: 'dilemma', p: player });
+    note(state, { e: 'dilemma', p: player, ...(item.castFree && !item.copy && { o: obj.id, c: obj.card, n: item.modal.choices[choice]?.length ?? 1 }) });
     resolveEffects(state, player, obj, modalEffects(item.modal, choice), targets ?? [], item);
   } else resolveEffects(state, player, obj, item.effects, item.kind === 'ability' ? item.targets ?? [] : targets ?? [], item);
   if (item.castFree && !item.copy && !state.players[obj.owner].lost) (obj.x11?.exSelf20 === state.turn ? state.players[obj.owner].exile : obj.x11?.bot31 === state.turn ? state.players[obj.owner].library : state.players[obj.owner].graveyard).push(obj);
@@ -1959,7 +1961,7 @@ export interface CastChoices {
 
 /** Lanciata dal cimitero con flashback? */
 export function isFlashbackCast(state: GameState, obj: CardObject): boolean {
-  return (!!scriptFor(obj.card).flashback || !!X11OF(obj)?.jumpstart || !!X11OF(obj)?.beam15 || obj.x11?.fb21 === state.turn) && state.players[obj.owner].graveyard.includes(obj);
+  return (!!scriptFor(obj.card).flashback || !!X11OF(obj)?.jumpstart || !!X11OF(obj)?.beam15 || !!beam32(state, obj) || obj.x11?.fb21 === state.turn) && state.players[obj.owner].graveyard.includes(obj);
 }
 
 /** Ondata 29: "Once each turn, you may pay {0} rather than pay the mana cost …": gratis quando conviene. */
@@ -1972,17 +1974,17 @@ function freeCheck29(state: GameState, obj: CardObject): boolean {
     return free29(state, obj, costValue(c), () => !!planPayment(state, obj.owner, c, undefined, { forObj: obj }));
   } finally { FREE29 = false; }
 }
-export function costOf(state: GameState, obj: CardObject, ch: CastChoices = {}, noDelve = false): ManaCost { const c = cost31(state, obj, costoBase31(state, obj, ch, noDelve), () => costoBase31(state, obj, ch, true), TARGETS15); MANA32.cast?.(state, obj, c, ch); return c; }
+export function costOf(state: GameState, obj: CardObject, ch: CastChoices = {}, noDelve = false): ManaCost { const v32 = via32(state, obj, () => costOf(state, obj, ch, noDelve)); if (v32) return v32.v; const c = cost31(state, obj, costoBase31(state, obj, ch, noDelve), () => costoBase31(state, obj, ch, true), TARGETS15); MANA32.cast?.(state, obj, c, ch); return c; }
 function costoBase31(state: GameState, obj: CardObject, ch: CastChoices = {}, noDelve = false): ManaCost {
   ch = ways312(state, obj, ch);
   const card = obj.card;
   const s = scriptFor(card);
   if (ch.faceDown) return { generic: 3, pips: [] };
-  if (isPlotCast(state, obj)) return { generic: 0, pips: [] };
-  if (freeCast10(state, obj)) return { generic: 0, pips: [] };
+  // Senza pagarne il costo di mana, X può essere solo 0.
+  if (isPlotCast(state, obj) || freeCast10(state, obj)) return { generic: ch.x && s.xCount ? 9999 : 0, pips: [] };
   if (s.freeCommander && state.battlefield.some((x) => x.controller === obj.owner && x.obj.isCommander)) return { generic: 0, pips: [] };
   const alt = altCast(state, obj);
-  const base14 = baseCost14(state, obj) ?? altMana29(state, obj);
+  const base14 = baseCost14(state, obj) ?? altCost32(obj) ?? altMana29(state, obj);
   const cost =
     base14 ? parseCost(base14)
     : ch.alt10 && s.alt10 ? parseCost(s.alt10.mana)
@@ -1996,11 +1998,11 @@ function costoBase31(state: GameState, obj: CardObject, ch: CastChoices = {}, no
     : alt === 'disturb' ? parseCost(s.disturb!)
     : alt === 'foretold' ? parseCost(String(obj.x11?.fore31 ?? s.foretell!))
     : (state.impulse10 ?? []).some((x) => x.ab28 && x.obj === obj.id) ? parseCost('{2}')
-    : !ch.x && (freeSpell(state, obj) || free312(state, obj) || freeCheck29(state, obj)) ? { generic: 0, pips: [] }
+    : !ch.x && (freeSpell(state, obj) || free312(state, obj) || freeCheck29(state, obj) || blood32(state, obj)) ? { generic: 0, pips: [] }
     : ((c) => (s.xCount ? c : fistOfSuns(state, obj, c)))(parseCost(card.faces?.[0]?.manaCost ?? card.manaCost.split(' // ')[0]));
   const p = state.players[obj.owner];
   if (p.commandZone.includes(obj)) cost.generic += commanderTax(p, obj);
-  if (ch.x) cost.generic += ch.x * s.xCount;
+  if (ch.x) cost.generic += altCost32(obj) ? 9999 : ch.x * s.xCount;
   cost.generic += addCostMana11(obj, ch);
   if (s.wbAdd23) cost.generic += s.wbAdd23;
   const spree = s.modeCosts && ch.mode !== undefined ? (s.modeChoices?.[ch.mode] ?? []).map((i) => s.modeCosts![i]) : [];
@@ -2080,6 +2082,7 @@ export function hideRestrictedC26<T>(state: GameState, player: PlayerId, obj: Ca
   }
 }
 export function planCast(state: GameState, player: PlayerId, obj: CardObject, ch: CastChoices = {}): PaymentPlan | undefined {
+  { const v = via32(state, obj, () => planCast(state, player, obj, ch), player); if (v) return v.v; }
   ch = ways312(state, obj, ch);
   const s = scriptFor(obj.card);
   if (!beholdOk30(state, obj) || (ch.kicks11 && sacLess30(state, obj, ch.kicks11) === undefined)) return undefined;
@@ -2088,7 +2091,7 @@ export function planCast(state: GameState, player: PlayerId, obj: CardObject, ch
   if (!scelte30Ok(state, player, obj, ch.kicks11 ?? 0)) return undefined;
   if (!costi31Ok(state, player, obj, ch)) return undefined;
   if (!extrasOk28(state, player, obj, spellExtras28(obj, ch, isFlashbackCast(state, obj), state))) return undefined;
-  return hide31(state, player, obj, !!ch.alt10, () => hideRestrictedC26(state, player, obj, () => lifePlan29(state, player, c29, obj, { convoke: s.convoke || s.wb23 || spellHas28(state, player, obj, 'convoke'), improvise: s.improvise || s.wb23 || spellHas28(state, player, obj, 'improvise') || (!isType(obj, 'Artifact') && x11Perms(state, 'statuary', player).length > 0), forObj: obj, alt32: !!(ch.faceDown || ch.alt10 || ch.bestow || ch.warp || ch.blitz || ch.dash || ch.evoke || altCast(state, obj)) })));
+  return hide31(state, player, obj, !!ch.alt10, () => hideRestrictedC26(state, player, obj, () => lifePlan29(state, player, c29, obj, { convoke: s.convoke || s.wb23 || waterbend32(obj) || spellHas28(state, player, obj, 'convoke'), improvise: s.improvise || s.wb23 || waterbend32(obj) || spellHas28(state, player, obj, 'improvise') || (!isType(obj, 'Artifact') && x11Perms(state, 'statuary', player).length > 0), forObj: obj, alt32: !!(ch.faceDown || ch.alt10 || ch.bestow || ch.warp || ch.blitz || ch.dash || ch.evoke || altCast(state, obj)) })));
 }
 /** Ondata 29: il pagamento, con 2 punti vita al posto di alcuni simboli colorati solo se il mana non basta (K'rrik, i Defiler). */
 function lifePlan29(state: GameState, player: PlayerId, cost: ManaCost, obj: CardObject | undefined, opts: Parameters<typeof planPayment>[4], exclude?: Permanent): PaymentPlan | undefined {
@@ -2119,6 +2122,7 @@ export function isSorcerySpeed(state: GameState, player: PlayerId): boolean {
 
 /** Le carte che il giocatore può lanciare adesso (mano e zona di comando). */
 export function castableCards(state: GameState, player: PlayerId): CardObject[] {
+  { const l = extra32(state, player, false, () => castableCards(state, player)); if (l) return l; }
   TARGETS15 = undefined;
   const sorcery = isSorcerySpeed(state, player);
   if (!sorcery && !canRespond(state, player)) return [];
@@ -2180,6 +2184,7 @@ export function instantResponses(state: GameState, player: PlayerId): CardObject
 }
 
 export function playableLands(state: GameState, player: PlayerId): CardObject[] {
+  { const l = extra32(state, player, true, () => playableLands(state, player)); if (l) return l; }
   const no31 = ACT31.noCast;
   return no31 ? playableLands0(state, player).filter((o) => !no31(state, player, o)) : playableLands0(state, player);
 }
@@ -2600,12 +2605,12 @@ export function perform(state: GameState, player: PlayerId, action: Action): voi
       }
       const obj = playableLands(state, player).find((o) => o.id === action.card);
       if (!obj) throw new IllegalAction('Non puoi giocare questa terra adesso.');
-      const from = p.hand.includes(obj) ? p.hand : p.graveyard.includes(obj) ? p.graveyard : p.library.includes(obj) ? p.library : state.players[obj.owner].exile;
+      const from = landZone32(state, player, obj) ?? (p.hand.includes(obj) ? p.hand : p.graveyard.includes(obj) ? p.graveyard : p.library.includes(obj) ? p.library : state.players[obj.owner].exile);
       landNote29(state, player, obj);
       from.splice(from.indexOf(obj), 1);
       state.impulse10 = (state.impulse10 ?? []).filter((x) => x.obj !== obj.id);
       p.landsPlayed++;
-      const from29 = from === p.hand ? 'hand' : from === p.graveyard ? 'gy' : from === p.library ? 'library' : 'exile';
+      const from29 = from === p.hand ? 'hand' : from === p.graveyard ? 'gy' : from === p.library ? 'library' : state.players.some((q) => q.exile === from) ? 'exile' : 'other';
       bag(obj).played29 = { t: state.turn, f: from29 };
       log(state, `${p.name} gioca ${nm(state, obj)}.`, player);
       if (!clone10Enter(state, player, obj)) enterBattlefield(state, obj, player, action.payLife);
@@ -2676,7 +2681,7 @@ export function perform(state: GameState, player: PlayerId, action: Action): voi
       const next = Array.from({ length: n }, (_, i) => (state.active + i) % n).find((i) => !state.players[i].kept);
       if (next !== undefined) state.waitingFor = next;
       // In Commander (multigiocatore) anche chi inizia pesca nel primo turno.
-      else { openHands30(state); startTurn(state, state.active); }
+      else { openHands30(state); start32(state); startTurn(state, state.active); }
       break;
     }
     case 'cast': {
@@ -2838,7 +2843,9 @@ export function perform(state: GameState, player: PlayerId, action: Action): voi
       if (cycleX29(state, player, obj, cyc.mana)) break;
       cycled16(state, player, obj);
       const tc = X11OF(obj)?.typecycling as string | undefined;
-      if (tc) pickCards11(state, player, obj, 'libToHand', p.library.filter((o) => tc.split('|').some((t) => hasSubtype(o, t) || (t.includes(' ') && castSpec16(o, t)))), `quale carta ${tc.split('|').join(' o ')} cerchi?`, 0, 1);
+      const tc32 = tc ? p.library.filter((o) => tc.split('|').some((t) => hasSubtype(o, t) || (t.includes(' ') && castSpec16(o, t)))) : [];
+      if (tc && agent32(state, player, obj, tc32, 1)) break;
+      if (tc) pickCards11(state, player, obj, 'libToHand', tc32, `quale carta ${tc.split('|').join(' o ')} cerchi?`, 0, 1);
       else if (cyc.landcycling) resolveEffects(state, player, obj, [{ kind: 'searchBasics', n: 1, toBattlefield: 0, tapped: false }], []);
       else if (!cycDraw31(state, player, obj)) drawCards(state, player, 1);
       break;
@@ -3275,7 +3282,7 @@ export function cyclingOf(state: GameState, player: PlayerId, o: CardObject): Ca
 
 /** Carte in mano che si possono ciclare adesso. */
 export function cyclableCards(state: GameState, player: PlayerId): CardObject[] {
-  if (noCycle31(state)) return [];
+  if (noCycle31(state) || noAct32(state, player)) return [];
   if (state.waitingFor !== player || state.step === 'mulligan' || state.step === 'gameOver') return [];
   return state.players[player].hand.filter((o) => {
     const c = cyclingOf(state, player, o);
@@ -3283,7 +3290,8 @@ export function cyclableCards(state: GameState, player: PlayerId): CardObject[] 
   });
 }
 
-function castSpell(state: GameState, player: PlayerId, obj: CardObject, targets: TargetRef[], mode?: number, ch: CastChoices = {}) {
+export function castSpell(state: GameState, player: PlayerId, obj: CardObject, targets: TargetRef[], mode?: number, ch: CastChoices = {}) { lend32(state, player, obj, () => castSpell0(state, player, obj, targets, mode, ch)); }
+function castSpell0(state: GameState, player: PlayerId, obj: CardObject, targets: TargetRef[], mode?: number, ch: CastChoices = {}) {
   D32.unwrap?.(state, obj);
   ch = ways312(state, obj, ch);
   const p = state.players[player];
@@ -3317,8 +3325,8 @@ function castSpell(state: GameState, player: PlayerId, obj: CardObject, targets:
   const retrace = alt === 'retrace';
   const entwine = !!ch.entwine && !!s0.entwine && !!s0.modes;
   const fromHand = p.hand.includes(obj);
-  const fromGy20 = p.graveyard.includes(obj);
-  const fromEx21 = state.players.some((q) => q.exile.includes(obj));
+  const fromGy20 = p.graveyard.includes(obj) || lentFrom32() === 'gy';
+  const fromEx21 = lentFrom32() ? lentFrom32() === 'exile' : state.players.some((q) => q.exile.includes(obj));
   const bestow = !!ch.bestow && !!s0.bestow;
   const warp = !!ch.warp && !!s0.warp && (fromHand || gyWay312(state, obj) === 'warp');
   if (warp) st11(state).warp18 = state.turn;
@@ -3341,6 +3349,7 @@ function castSpell(state: GameState, player: PlayerId, obj: CardObject, targets:
   if (ch.bargain !== undefined && !bargainVictim) throw new IllegalAction('Patteggiare: scegli un tuo artefatto, incantesimo o pedina.');
   const sunColors = s0.statics.sunburst ? colorsInPlan(state, player, plan) : 0;
   lifeCast30(state, player, obj);
+  bloodPay32(state, player, obj, x);
   // Ondata 30: "if its surge cost was paid".
   bag(obj).alt30 = alt10 ? s0.alt10?.cond ?? 'alt' : undefined;
   bag(obj).sc23 = spentColors23(state, player, plan, costOf(state, obj, { x: s0.xLife ? 0 : x, kicked, buyback, evoke, dash, entwine, bestow, warp, blitz, offspring, alt10, addCost11: ch.addCost11, kicks11: ch.kicks11, ...(mode !== undefined && { mode }) }));
@@ -3482,7 +3491,7 @@ function castSpell(state: GameState, player: PlayerId, obj: CardObject, targets:
     p.hand.splice(p.hand.indexOf(obj), 1);
   }
   if (alt === 'grave11' && gy30(state, obj)) bag(obj).exSelf20 = state.turn;
-  if (alt === 'grave11' && X11OF(obj)?.beam15) bag(obj).beamCast15 = true;
+  if (alt === 'grave11' && (X11OF(obj)?.beam15 || beam32(state, obj))) bag(obj).beamCast15 = true;
   { const g25 = alt === 'grave11' ? gyOnce25(state, obj) : undefined; if (g25) { st11(state)[`go25:${g25.obj.id}`] = state.turn; if (statics(g25).w9?.gyOnce25?.endsWith('|fin')) bag(obj).fin25 = true; if (statics(g25).w9?.gyOnce25?.endsWith('|tap')) bag(obj).tap26 = true; } }
   if ((alt === 'grave11' && X11OF(obj)?.mutateGrave15) || (alt10 && s0.alt10?.cond === 'mutate15')) bag(obj).mutateCast15 = true;
   if (alt === 'grave11' && X11OF(obj)?.jumpstart) {
@@ -3585,8 +3594,8 @@ function castSpell(state: GameState, player: PlayerId, obj: CardObject, targets:
   bag(obj).tr29 = !!state.players[player].x11?.tr29;
   delete bag(state.players[player]).tr29;
   cast312(state, player, obj, plan, paid29);
-  if (s0.wb23 && (s0.wbAdd23 || x || obj.kicked)) note(state, { e: 'bend32', p: player, f: 'acqua' });
-  if (nModes > 1) note(state, { e: 'dilemma', p: player });
+  if ((s0.wb23 && (s0.wbAdd23 || x || obj.kicked)) || waterbend32(obj)) note(state, { e: 'bend32', p: player, f: 'acqua' });
+  if (nModes > 1) note(state, { e: 'dilemma', p: player, o: obj.id, c: obj.card, n: entwine ? s0.modes!.length : s0.modeChoices?.[mode ?? 0]?.length ?? 1 });
   fireWatchers(state, 'cast', { obj, controller: player });
   extortTriggers(state, player, obj);
   for (let i = (s0.cascade ?? 0) + (s0.x11?.selfCasc29 && gate9Open(state, player, String(s0.x11.selfCasc29), { obj, controller: player }) ? 1 : 0) + casc312(state, player, obj) + extraCascade(state, player, obj, fromHand ? 'hand' : fromEx21 ? 'exile' : 'other'); i > 0; i--) cascade(state, player, obj.card.cmc);
@@ -3826,7 +3835,7 @@ export function activatableAbilities(state: GameState, player: PlayerId, perm: P
   if ((other18 && !scriptFor(perm.obj.card).activated.some((a) => a.anyPlayer18)) || (perm.obj.token && !scriptFor(perm.obj.card).activated.length)) return [];
   if (state.waitingFor !== player || state.step === 'mulligan' || state.step === 'gameOver') return [];
   if (detained18(state, perm)) return [];
-  if (noAct21(state, perm, false) || noActivate29(state, player)) return [];
+  if (noAct21(state, perm, false) || noActivate29(state, player) || noAct32(state, player)) return [];
   const sorceryOk = state.active === player && (state.step === 'main1' || state.step === 'main2') && state.stack.length === 0;
   return scriptFor(perm.obj.card).activated
     .map((ability, index) => ({ ability, index }))
@@ -4233,6 +4242,8 @@ type G19 = { base: Card; card: Card; key: string };
 /** La carta del permanente con le abilità concesse aggiunte al testo (si ricalcola a ogni aggiornamento). */
 export function grant19Apply(o: CardObject, grants: string[], add?: string, mods?: Mod29[]) {
   // Ondata 29: una pedina senza testo che riceve un'abilità diventa una pedina con il testo scritto (altrimenti non la userebbe).
+  // Ondata 32: una carta a faccia in giù non è una pedina: la sua carta non si tocca (altrimenti andrebbe persa).
+  if (o.token && o.faceDown && !o.isToken) return;
   if (o.token && (grants.length || mods?.length)) {
     const t = o.token;
     const c0: Card = { ...o.card, typeLine: typeLine(o), oracleText: t.keywords.join(', '), power: String(t.power), toughness: String(t.toughness), colors: t.colors, colorIdentity: t.colors, id: `${o.card.id}-${t.power}/${t.toughness}-${t.colors.join('')}` };
@@ -4464,6 +4475,7 @@ function resolveEffects0(state: GameState, player: PlayerId, source: CardObject,
       case 'searchBasics': {
         const r = rng(state);
         const basics = lib30(state, player).filter((o) => /\bBasic\b/.test(typeLine(o)) && isLand(o));
+        if (agent32(state, player, source, basics, e.n)) break;
         if (p.isHuman && basics.length) {
           const ids = basics.map((o) => o.id);
           const toHand = e.n - e.toBattlefield;
@@ -4687,6 +4699,7 @@ function resolveEffects0(state: GameState, player: PlayerId, source: CardObject,
         break;
       }
       case 'tutor': {
+        if (agent32(state, player, source, p.library, 1)) break;
         if (p.isHuman) {
           if (p.library.length) askChoice(state, player, source, { kind: 'card', ids: p.library.map((o) => o.id), zone: 'library', dest: e.top ? 'top' : 'hand', shuffle: true }, `${source.card.name}: scegli una carta dal grimorio.`);
           break;
@@ -4998,6 +5011,7 @@ function resolveMore(state: GameState, player: PlayerId, source: CardObject, e: 
       if (!e.filter && !e.dest) return false;
       const cands = lib30(state, player).filter((o) => cardMatches(o, e.filter ?? 'card') && (e.maxMv === undefined || cmcOf(o) <= e.maxMv));
       const dest = e.dest ?? 'hand';
+      if (agent32(state, player, source, cands, 1)) return true;
       if (human) {
         askChoice(state, player, source, { kind: 'card', ids: cands.map((o) => o.id), zone: 'library', dest, optional: true, shuffle: true, tapped: e.tapped }, `${source.card.name}: scegli una carta dal grimorio.`);
         return true;
@@ -5258,6 +5272,7 @@ function landReturnValue(p: Permanent, source: CardObject): number {
 
 /** Toglie una magia dalla pila: va nel cimitero (o nella zona di comando, o in esilio se con flashback). */
 export function counterItem(state: GameState, it: StackItem) {
+  if (guile32(state, it, ITEM21?.controller)) return;
   state.stack.splice(state.stack.indexOf(it), 1);
   state.stack = state.stack.filter((x) => (x as { splice312?: number }).splice312 !== it.id);
   log(state, `${nm(state, it.source)} viene neutralizzata.`, it.controller);
@@ -5278,6 +5293,7 @@ export function dealDamage(state: GameState, source: CardObject, target: TargetR
   if (n <= 0) return;
   if (MANA32.grey?.(state, source, () => dealDamage(state, source, target, n, deathtouch, lifelinkController))) return;
   if (ACT31.prevent?.(state, source, target)) return;
+  maskDamage32(state, source, target.kind === 'perm' ? target.id : undefined);
   if (target.kind === 'perm') {
     const tobj = findPerm(state, target.id)?.obj;
     const rl = tobj?.x11?.redir22 as unknown as { n: number; to: number; turn: number }[] | undefined;
@@ -5772,6 +5788,7 @@ function askDmgOrder21(state: GameState): boolean {
 }
 
 function combatDamageStep0(state: GameState, strikes: (p: Permanent) => boolean) {
+  maskCombat32(state);
   // Chi blocca più creature divide il suo danno tra loro (letale al primo, poi al successivo).
   const left = new Map<number, number>();
   const blockDmg = (bl: Permanent, atk: Permanent): number => {
@@ -6343,6 +6360,7 @@ function transmute(state: GameState, player: PlayerId, id: number) {
   discardObj(state, player, obj);
   log(state, `${p.name} trasmuta ${obj.card.name}.`, player);
   const cands = lib30(state, player).filter((o) => o.card.cmc === obj.card.cmc);
+  if (agent32(state, player, obj, cands, 1)) return;
   if (!cands.length) {
     rng(state).shuffle(p.library);
     return;
@@ -6465,6 +6483,7 @@ function resolve9(state: GameState, player: PlayerId, source: CardObject, e: Eff
       // Ondata 23: "with different names": un solo candidato per nome.
       const cands = e.s === 'diff23' ? cands0.filter((o, i) => cands0.findIndex((q) => q.card.name === o.card.name) === i) : cands0;
       opponentSearched(state, player);
+      if (agent32(state, player, source, cands, e.n)) return true;
       if (human) {
         if (cands.length) {
           askChoice(state, player, source, { kind: 'card', ids: cands.map((o) => o.id), zone: 'library', dest: e.dest, optional: true, shuffle: true, tapped: e.tapped, max: Math.min(e.n, cands.length), ...(e.s === 'landsToBattlefield' && { landsField: true }) }, `${source.card.name}: scegli ${e.n === 1 ? 'una carta' : `fino a ${e.n === 99 ? 'tutte le' : e.n} carte`} dal grimorio.`);
@@ -6496,6 +6515,7 @@ function resolve9(state: GameState, player: PlayerId, source: CardObject, e: Eff
       } else {
         const basics = lib30(state, ctrl).filter((o) => isLand(o) && frontTypeLine(o.card).includes('Basic'));
         opponentSearched(state, ctrl);
+        if (agent32(state, ctrl, source, basics, 1)) return true;
         if (cp.isHuman) {
           if (basics.length) askChoice(state, ctrl, source, { kind: 'card', ids: basics.map((o) => o.id), zone: 'library', dest: 'battlefield', optional: true, shuffle: true, tapped: e.what === 'basicTapped' }, `${source.card.name}: puoi cercare una terra base e metterla sul campo${e.what === 'basicTapped' ? ' TAPpata' : ''}.`);
         } else {
@@ -6799,6 +6819,7 @@ function resolveC9(state: GameState, player: PlayerId, source: CardObject, e: Ef
     case 'myriadLandscape': {
       const basics = lib30(state, player).filter((o) => isLand(o) && frontTypeLine(o.card).includes('Basic'));
       opponentSearched(state, player);
+      if (agent32(state, player, source, basics, 2)) return true;
       if (human) {
         if (basics.length) askChoice(state, player, source, { kind: 'card', ids: basics.map((o) => o.id), zone: 'library', dest: 'battlefield', optional: true, shuffle: true, tapped: true, max: 2, shareType: true }, `${source.card.name}: scegli fino a due terre base con un tipo in comune.`);
         return true;
@@ -10559,7 +10580,8 @@ function graveAlt11(state: GameState, obj: CardObject): 'retrace' | 'grave11' | 
   if (f?.jumpstart && p.hand.length > 0) return 'grave11';
   if (obj.x11?.fb21 === state.turn && !isLand(obj)) return 'grave11';
   if (f?.mayhem14 && obj.x11?.discTurn === state.turn) return 'grave11';
-  if (f?.beam15 && creaturesOf(state, obj.owner).length > 0) return 'grave11';
+  if ((f?.beam15 && creaturesOf(state, obj.owner).length > 0) || beam32(state, obj)) return 'grave11';
+  if (obj.x11?.faceOrig15 && obj.x11.faceKind15 === 'adventure' && adv32(state, obj.owner, obj)) return 'grave11';
   if (f?.mutateGrave15 && mutateHosts15(state, obj.owner).length > 0) return 'grave11';
   if (f?.gyCond23 && !isLand(obj) && (f.gyCond23 === '1' || gate9Open(state, obj.owner, String(f.gyCond23)))) return 'grave11';
   if (gyOnce25(state, obj) || gyCast29(state, obj)) return 'grave11';
@@ -11417,6 +11439,7 @@ function miracleOpen14(state: GameState, o: CardObject): boolean {
 /** Costo che sostituisce quello stampato (Caos dal cimitero, Miracolo). */
 function baseCost14(state: GameState, obj: CardObject): string | undefined {
   const f = F14(obj);
+  if (!f?.beam15 && state.players[obj.owner].graveyard.includes(obj)) { const b32 = beam32(state, obj); if (b32 !== undefined) return b32; }
   if (!f) return undefined;
   if (f.mayhem14 && obj.x11?.discTurn === state.turn && state.players[obj.owner].graveyard.includes(obj)) return String(f.mayhem14);
   if (f.beam15 && state.players[obj.owner].graveyard.includes(obj)) return String(f.beam15);
@@ -12223,7 +12246,7 @@ function cast15(state: GameState, player: PlayerId, obj: CardObject, ch: CastCho
   }
   if (obj.x11?.beamCast15) {
     delete obj.x11.beamCast15;
-    const cs = creaturesOf(state, player);
+    const cs = beam32(state, obj) ? beamers32(state, player) : creaturesOf(state, player);
     pickPerms11(state, player, obj, 'beam15', worstFirst(cs), 'Beam me up: quale tua creatura rimetti in mano?', 1, 1, [0]);
   }
   if (f?.teamwork15 && obj.kicked) {
@@ -12625,6 +12648,7 @@ function swapFace15(o: CardObject, f: Face15) {
 function faceZoneOk15(state: GameState, player: PlayerId, o: CardObject, f: Face15): boolean {
   const p = state.players[player];
   if (f.kind === 'aftermath') return p.graveyard.includes(o);
+  if (f.kind === 'adventure' && adv32(state, player, o)) return true;
   return p.hand.includes(o);
 }
 
@@ -15303,13 +15327,14 @@ export function faceUpCost18(perm: Permanent): { mana: string; mega?: boolean; r
 
 /** Ward di un permanente: la sua, quella concessa da un'aura/equipaggiamento o da un gruppo. */
 function wardOf21(state: GameState, y: Permanent): { n: number; life?: boolean } | undefined {
+  if (y.obj.faceDown) return cloaked32(y) ? { n: 2 } : undefined;
   return wardX312(state, y) ?? ward21(y.obj) ?? state.battlefield.filter((a) => a.attachedTo === y.obj.id).map((a) => /has ward \{(\d+)\}/.exec(a.obj.card.oracleText ?? '')).filter(Boolean).map((m) => ({ n: Number(m![1]) }) as { n: number; life?: boolean })[0] ?? wardG22(state, y);
 }
 /** Qualche bersaglio ha ward contro il controllore di `item`? */
 function wardHit21(state: GameState, item: StackItem, targets: TargetRef[]): boolean {
   return targets.some((x) => {
     const y = x.kind === 'perm' ? findPerm(state, x.id) : undefined;
-    return !!y && y.controller !== item.controller && !y.obj.faceDown && !noWard30(state, y) && (!!wardOf21(state, y) || !!ward29(y.obj));
+    return !!y && y.controller !== item.controller && (!y.obj.faceDown || cloaked32(y)) && !noWard30(state, y) && (!!wardOf21(state, y) || !!ward29(y.obj));
   });
 }
 
@@ -15319,7 +15344,7 @@ function targeted18(state: GameState, item: StackItem, targets: TargetRef[]) {
   for (const x of targets) {
     if (x.kind !== 'perm') continue;
     const y = findPerm(state, x.id);
-    if (!y || y.controller === item.controller || y.obj.faceDown || noWard30(state, y)) continue;
+    if (!y || y.controller === item.controller || (y.obj.faceDown && !cloaked32(y)) || noWard30(state, y)) continue;
     const w = wardOf21(state, y);
     const w29 = w ? undefined : ward29(y.obj);
     if (w29) {
@@ -18052,7 +18077,7 @@ function resolveDig20(state: GameState, player: number, src: CardObject, chosenI
 
 // Ondata 20: le abilità di mana con "Activate only if …" usano le stesse condizioni degli inneschi.
 setManaGate20((state, player, code, perm) => gate9Open(state, player, code, perm));
-setNoAct21((state, perm) => noAct21(state, perm, true) || noAct30(state, perm, perm.controller, true));
+setNoAct21((state, perm) => noAct21(state, perm, true) || noAct32(state, perm.controller) || noAct30(state, perm, perm.controller, true));
 setLandType21((state, perm) => landType21(state, perm));
 
 /** Ondata 20: "Whenever enchanted creature/land becomes tapped". */
