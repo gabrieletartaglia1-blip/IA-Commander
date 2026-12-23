@@ -9,6 +9,7 @@
  * `refreshAttachments` (game.ts). Le altre famiglie sono nei file `w29-statics-*.ts`.
  */
 
+import { share32 } from './w32-d-hook.ts';
 import type { Card } from '@iac/cards';
 import { cnt19, cond18, count17, grantOk19, KNOWN_KEYWORDS, type Keyword, list27, scriptFor, spec16Ok } from '../abilities.ts';
 import type { CardScript, EquipBonus } from '../abilities.ts';
@@ -45,6 +46,8 @@ export interface Mod29 {
   subs?: string[];
   types?: string[];
   noct?: boolean;
+  /** Un soprattipo che non ha più (Melting). */
+  rm312?: string;
   nm?: string;
 }
 interface S29 {
@@ -534,8 +537,8 @@ export function inGroup29(state: GameState, w: Permanent, x: Permanent, g: G29):
   if (g.nm && x.obj.card.name !== w.obj.card.name) return false;
   if (g.noab && (x.obj.token ? x.obj.token.keywords.length > 0 || !!x.obj.card.oracleText : !!((x.obj.card.faces?.[0]?.oracleText ?? x.obj.card.oracleText) || '').replace(/\([^)]*\)/g, '').trim())) return false;
   if (g.myAura && !state.battlefield.some((a) => a.attachedTo === x.obj.id && a.controller === w.controller && hasSubtype(a.obj, 'Aura'))) return false;
-  if (g.sp && !g.sp.split(' or ').some((s) => permSpec18(x, s))) return false;
-  if (g.sp2 && !g.sp2.split(' or ').some((s) => permSpec18(x, s))) return false;
+  if (g.sp && !g.sp.split(/ or (?!greater\b|less\b)/).some((s) => permSpec18(x, s))) return false;
+  if (g.sp2 && !g.sp2.split(/ or (?!greater\b|less\b)/).some((s) => permSpec18(x, s))) return false;
   return true;
 }
 function ownCount(state: GameState, w: Permanent, x: Permanent, k: string): number {
@@ -544,7 +547,7 @@ function ownCount(state: GameState, w: Permanent, x: Permanent, k: string): numb
   switch (a) {
     case 'colors': return colorsOf(x.obj).length;
     case 'share': return state.battlefield.filter((y) => y !== x && isCreature(y.obj) && (b === 'any' || y.controller === w.controller) && (hasKw(x.obj, 'changeling') ? subs(y).length > 0 || hasKw(y.obj, 'changeling') : subs(x).some((s) => hasSubtype(y.obj, s)))).length;
-    case 'name': return state.battlefield.filter((y) => y !== x && isCreature(y.obj) && y.controller === w.controller && y.obj.card.name === x.obj.card.name).length;
+    case 'name': return state.battlefield.filter((y) => y !== x && isCreature(y.obj) && y.controller === w.controller && share32(y, x)).length;
     case 'ctr': return ctrs29(x, b);
     case 'sym': return (x.obj.card.manaCost.match(/\{[^}]+\}/g) ?? []).filter((s) => s.includes(b)).length;
     case 'ctypes': return hasKw(x.obj, 'changeling') ? 10 : Math.min(10, subs(x).length);
@@ -579,7 +582,7 @@ export function statics29(state: GameState, add: (id: number, b: EquipBonus) => 
         const now0 = x.obj.card;
         const g0 = x.obj.x11?.g19 as { base: Card; card: Card } | undefined;
         if (r.b0 && g0 && g0.card === now0) x.obj.card = g0.base;
-        const hit = r.w.some((g) => inGroup29(state, w, x, g)) && !(r.hs && !r.hs.split(' or ').some((s) => permSpec18(x, s))) && !(r.nhs && r.nhs.split(' or ').some((s) => permSpec18(x, s)));
+        const hit = r.w.some((g) => inGroup29(state, w, x, g)) && !(r.hs && !r.hs.split(/ or (?!greater\b|less\b)/).some((s) => permSpec18(x, s))) && !(r.nhs && r.nhs.split(/ or (?!greater\b|less\b)/).some((s) => permSpec18(x, s)));
         x.obj.card = now0;
         if (!hit) continue;
         const k = r.own ? ownCount(state, w, x, r.own) : each ? evalFor29(state, w.controller, r.n!, x.obj) : n;
@@ -611,6 +614,7 @@ export function typeMod29(tl: string, m: Mod29): string {
   const TY = TYPES.map(cap);
   if (m.types) { left = [...left.filter((w) => !TY.includes(w) && w !== 'Battle'), ...m.types.map(cap)]; subs = [...(m.subs ?? [])]; } else if (m.subs) subs = [...subs.filter((s) => NOCRE.has(s)), ...m.subs];
   if (m.noct) subs = subs.filter((s) => NOCRE.has(s));
+  if (m.rm312) left = left.filter((w) => w !== m.rm312);
   for (const w of m.add ?? []) {
     if (/^[A-Z]/.test(w)) { if (!subs.includes(w)) subs.push(w); } else if (!left.includes(cap(w))) { if (SUPER.includes(w)) left.unshift(cap(w)); else left.push(cap(w)); }
   }

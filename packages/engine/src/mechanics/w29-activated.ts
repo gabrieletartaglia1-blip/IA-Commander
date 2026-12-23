@@ -2,6 +2,7 @@
  * Ondata 29: abilità attivate. Qui ci sono i filtri di bersaglio, le restrizioni ("Activate only …"),
  * i conteggi, i costi e le riscritture; gli effetti nuovi stanno nei moduli `w29-activated-*.ts`.
  */
+import { vita32 } from './registry.ts';
 import { cond18, filterFrom, filterSpec, parseEffects, spec16Ok, sub16 } from '../abilities.ts';
 import type { Effect } from '../abilities.ts';
 import {
@@ -156,7 +157,7 @@ defineSentence29((s) => {
 // Restrizioni di attivazione
 // ---------------------------------------------------------------------------------------------
 
-interface Req { k: string; n?: number; c?: string; sp?: string }
+export interface Req { k: string; n?: number; c?: string; sp?: string }
 defineCond<{ all: Req[] }>({
   id: 'req',
   read: () => undefined,
@@ -164,6 +165,8 @@ defineCond<{ all: Req[] }>({
 });
 function reqOk(state: GameState, player: PlayerId, q: Req, perm: Permanent | undefined): boolean {
   const me = state.active === player;
+  // Dichiarati gli attaccanti lo step è già 'block': fino ai blocchi è ancora la sottofase degli attaccanti.
+  const inAtk = state.step === 'attack' || state.combatWindow?.stage === 'attackers';
   switch (q.k) {
     case 'c': return gate9Open(state, player, q.c!, perm);
     case 'sorcery': return me && (state.step === 'main1' || state.step === 'main2') && state.stack.length === 0;
@@ -171,12 +174,12 @@ function reqOk(state: GameState, player: PlayerId, q: Req, perm: Permanent | und
     case 'oppTurn': return !me;
     case 'oppPreCombat': return !me && (state.step === 'upkeep' || state.step === 'main1' || (state.step === 'attack' && !state.attacks.length));
     case 'preDamage': return state.step === 'upkeep' || state.step === 'main1' || state.step === 'attack' || state.step === 'block';
-    case 'preBlock': return state.step === 'upkeep' || state.step === 'main1' || state.step === 'attack';
-    case 'afterBlock': return state.step === 'block';
-    case 'atkStep': return state.step === 'attack' && state.attacks.length > 0;
+    case 'preBlock': return state.step === 'upkeep' || state.step === 'main1' || inAtk;
+    case 'afterBlock': return state.step === 'block' && state.combatWindow?.stage !== 'attackers';
+    case 'atkStep': return inAtk && state.attacks.length > 0;
     case 'anyMain': return me;
-    case 'attackedMe': return state.step === 'attack' && state.attacks.some((a) => a.defender === player);
-    case 'atkTwo': return state.step === 'attack' && new Set(state.attacks.filter((a) => findPerm(state, a.attacker)?.controller === player).map((a) => a.defender)).size >= 2;
+    case 'attackedMe': return inAtk && state.attacks.some((a) => a.defender === player);
+    case 'atkTwo': return inAtk && new Set(state.attacks.filter((a) => findPerm(state, a.attacker)?.controller === player).map((a) => a.defender)).size >= 2;
     case 'noCombat': return state.step !== 'attack' && state.step !== 'block';
     case 'ctrlLong': return !!perm && perm.enteredTurn < state.turn;
     case 'defSnow': { const d = state.attacks.length ? state.attacks[0].defender : undefined; const has = d !== undefined && state.battlefield.some((x) => x.controller === d && isLand(x.obj) && isType(x.obj, 'Snow')); return (state.step === 'attack' || state.step === 'block') && has === (q.n === 1); }
@@ -184,7 +187,7 @@ function reqOk(state: GameState, player: PlayerId, q: Req, perm: Permanent | und
   }
 }
 /** Legge una restrizione ("only as a sorcery", "only if you control an Island", "only during your turn"). */
-function readReq(p: string): { req?: Req[]; once?: 'turn' | 'game'; sorcery?: boolean; who?: 'opp' | 'any' } | undefined {
+export function readReq(p: string): { req?: Req[]; once?: 'turn' | 'game'; sorcery?: boolean; who?: 'opp' | 'any' } | undefined {
   const R = (k: string, n?: number): { req: Req[] } => ({ req: [{ k, ...(n !== undefined && { n }) }] });
   let m: RegExpExecArray | null;
   switch (p) {
@@ -243,7 +246,7 @@ defineLine((script, line, isSpell) => {
   if (!s || s.triggers.length || s.channel) return false;
   const code = req.length ? (req.length === 1 && req[0].k === 'c' ? req[0].c! : `k29:req:${JSON.stringify({ all: req })}`) : undefined;
   if (s.graveReturn && !s.activated.length && !s.manaAbilities.length) {
-    if (script.graveReturn || s.graveReturn.req23 || once || any) return false;
+    if (script.graveReturn || s.graveReturn.z30 || s.graveReturn.req23 || once || any) return false;
     script.graveReturn = { ...s.graveReturn, ...(code && { req23: `g18:${code}` }) };
     return true;
   }
@@ -379,7 +382,7 @@ defineCost<object>({
   id: 'halfLife',
   read: (p) => (/^Pay half your life(?: rounded up)?$/.test(p) ? {} : undefined),
   ok: ({ state, player }) => state.players[player].life > 0,
-  pay: ({ state, player }) => { const p = state.players[player]; const n = Math.ceil(p.life / 2); p.life -= n; log(state, `${p.name} paga ${n} punti vita.`, player); },
+  pay: ({ state, player }) => { const p = state.players[player]; const n = Math.ceil(p.life / 2); p.life -= n; vita32(state, player, n); log(state, `${p.name} paga ${n} punti vita.`, player); },
 });
 defineCost<{ sp: string }>({
   id: 'sacAttached',

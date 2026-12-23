@@ -1,4 +1,5 @@
-import { HOOKS29 } from './mechanics/registry.ts';
+import { HOOKS29, HOOKS30, MANA32 } from './mechanics/registry.ts';
+import { pianoCanale32 } from './mechanics/w32-f-canale.ts';
 import type { Color } from '@iac/cards';
 import type { ManaAbility, ManaSymbol } from './abilities.ts';
 import { gateOpenFor, scriptFor } from './abilities.ts';
@@ -8,7 +9,10 @@ export interface ManaCost {
   generic: number;
   /** Simboli colorati; un simbolo ibrido ha più colori tra cui scegliere. */
   pips: ManaSymbol[][];
+  /** Ondata 32: terre da sacrificare in più (Drought, Brutal Suppression). */
+  sac32?: Sac32[];
 }
+export interface Sac32 { sp: 'Swamp' | 'land'; n: number }
 
 export function parseCost(cost: string): ManaCost {
   const out: ManaCost = { generic: 0, pips: [] };
@@ -55,7 +59,8 @@ function landColors(state: GameState, players: PlayerId[]): ManaSymbol[] {
 
 /** Cosa produce davvero un'abilità di mana adesso (identità del comandante, terre degli avversari…). */
 export function abilityProduces(state: GameState, player: PlayerId, a: ManaAbility, perm?: Permanent): ManaSymbol[][] {
-  const r = produces11(state, player, a, perm) ?? produces0(state, player, a, perm);
+  const r0 = produces11(state, player, a, perm) ?? produces0(state, player, a, perm);
+  const r = perm && r0.length && HOOKS30.produce ? (HOOKS30.produce(state, player, perm, r0) as ManaSymbol[][]) : r0;
   // Ondata 24: Nyxbloom Ancient / Mana Reflection: il mana prodotto TAPpando si moltiplica.
   if (!perm || !r.length) return r;
   let k = 1;
@@ -133,7 +138,7 @@ export function manaSources(state: GameState, player: PlayerId, exclude?: Perman
 
 function manaSources0(state: GameState, player: PlayerId, exclude: Permanent | undefined, out: Source[]) {
   for (const perm of state.battlefield) {
-    if (perm.controller !== player || perm === exclude || !canTapForMana(state, perm)) continue;
+    if ((perm.controller !== player && !MANA32.foreign?.(state, player, perm, FOR_OBJ)) || perm === exclude || !canTapForMana(state, perm)) continue;
     if (NO_ACT21?.(state, perm)) continue;
     // Una sola abilità per permanente (serve un solo {T}): la più flessibile.
     const options = manaAbilitiesOf(state, perm)
@@ -179,10 +184,13 @@ export interface PaymentPlan {
   pips?: ManaSymbol[][];
   /** Ondata 29: punti vita pagati al posto di simboli colorati. */
   life29?: number;
+  /** Ondata 32: terre da sacrificare; il mana vale come di ogni tipo (North Star). */
+  sac32?: Sac32[];
+  star32?: boolean;
 }
 
 /** Usa prima il mana già nella riserva; restituisce il costo che resta. */
-function applyPool(pool: ManaSymbol[], cost: ManaCost, skip: number[] = []): { rest: ManaCost; used: number[] } {
+function applyPool(pool: ManaSymbol[], cost: ManaCost, skip: number[] = [], noGen: number[] = []): { rest: ManaCost; used: number[] } {
   const used: number[] = [];
   const free = () => pool.map((_, i) => i).filter((i) => !used.includes(i) && !skip.includes(i));
   const pips: ManaSymbol[][] = [];
@@ -193,7 +201,7 @@ function applyPool(pool: ManaSymbol[], cost: ManaCost, skip: number[] = []): { r
   }
   let generic = cost.generic;
   // Per il generico usa prima l'incolore, poi il resto.
-  const order = free().sort((a, b) => (pool[a] === 'C' ? 0 : 1) - (pool[b] === 'C' ? 0 : 1));
+  const order = free().filter((i) => !noGen.includes(i)).sort((a, b) => (pool[a] === 'C' ? 0 : 1) - (pool[b] === 'C' ? 0 : 1));
   for (const i of order) {
     if (generic <= 0) break;
     used.push(i);
@@ -217,6 +225,8 @@ export interface PaymentOptions {
   forAbil20?: CardObject;
   /** Ondata 29: si paga un'azione che non è né una magia né un'abilità ('faceUp', 'morph', 'unlock', 'foretell', 'equip'). */
   kind29?: string;
+  /** Ondata 32: non si paga il costo di mana stampato ma uno alternativo. */
+  alt32?: boolean;
 }
 
 /** Ondata 10: la magia che si sta pagando adesso (undefined = non è una magia). */
@@ -254,8 +264,13 @@ export function spendOk10(state: GameState, obj: CardObject | undefined, only0: 
 }
 
 export function planPayment(state: GameState, player: PlayerId, cost: ManaCost, exclude?: Permanent, opts: PaymentOptions = {}): PaymentPlan | undefined {
+  const go = (c: ManaCost) => planPayment0(state, player, c, exclude, opts);
+  return MANA32.plan ? MANA32.plan(state, player, cost, opts, go) : go(cost);
+}
+export const forKind29 = () => FOR_KIND29;
+function planPayment0(state: GameState, player: PlayerId, cost: ManaCost, exclude: Permanent | undefined, opts: PaymentOptions): PaymentPlan | undefined {
   const pool29 = state.players[player].manaPool ?? [];
-  const { rest, used } = applyPool(pool29, cost, pool29.length ? HOOKS29.locked?.(state, player, pool29, opts.forObj, opts.forAbil20, opts.kind29) : undefined);
+  const { rest, used } = applyPool(pool29, cost, pool29.length ? HOOKS29.locked?.(state, player, pool29, opts.forObj, opts.forAbil20, opts.kind29) : undefined, pool29.length ? MANA32.noGen?.(state, player) : undefined);
   // Due tentativi golosi: prima risparmiando le fonti con costo di attivazione, poi usandole per prime.
   const prev = FOR_OBJ;
   const prev20 = FOR_AB20;
@@ -264,7 +279,11 @@ export function planPayment(state: GameState, player: PlayerId, cost: ManaCost, 
   const prevK29 = FOR_KIND29;
   FOR_KIND29 = opts.kind29;
   try {
-    const plan = tryPlan(state, player, rest, false, exclude, opts) ?? tryPlan(state, player, rest, true, exclude, opts);
+    const plan = tryPlan(state, player, rest, false, exclude, opts) ?? tryPlan(state, player, rest, true, exclude, opts)
+      // Ondata 32: con Jegantha, il suo mana ai simboli colorati e il resto al generico.
+      ?? (rest.generic && state.battlefield.some((x) => x.controller === player && !x.tapped && scriptFor(x.obj.card).manaAbilities.some((a) => a.noGen32)) ? tryPlan(state, player, rest, false, exclude, opts, true) : undefined);
+    const vita32 = plan ? undefined : pianoCanale32(state, player, rest, opts.forObj, (c) => tryPlan(state, player, c, false, exclude, opts) ?? tryPlan(state, player, c, true, exclude, opts));
+    if (vita32) return { tap: vita32.tap, pool: used, spent: costValue(cost), pips: rest.pips, life29: vita32.vita };
     return plan && { tap: plan.tap, pool: used, spent: costValue(cost), pips: rest.pips };
   } finally {
     FOR_OBJ = prev;
@@ -296,8 +315,10 @@ export function manaAbilityCost(a: ManaAbility): ManaCost {
   return { generic: a.genericCost - pips.length, pips };
 }
 
-function tryPlan(state: GameState, player: PlayerId, cost: ManaCost, filtersFirst: boolean, exclude: Permanent | undefined, opts: PaymentOptions): { tap: Permanent[] } | undefined {
-  const score = (s: Source) => baseScore(s) + (filtersFirst ? -s.ability.genericCost * 10 : s.ability.genericCost * 3);
+function tryPlan(state: GameState, player: PlayerId, cost: ManaCost, filtersFirst: boolean, exclude: Permanent | undefined, opts: PaymentOptions, nogFirst = false): { tap: Permanent[] } | undefined {
+  // Ondata 32: prima le terre altrui (Piracy).
+  const alien = (s: Source) => (s.perm.controller === player ? 0 : -60) - (nogFirst && s.ability.noGen32 ? 60 : 0);
+  const score = (s: Source) => alien(s) + baseScore(s) + (filtersFirst ? -s.ability.genericCost * 10 : s.ability.genericCost * 3);
   const base = manaSources(state, player, exclude);
   let sources = opts.convoke ? [...base, ...convokeSources(state, player, base, exclude)] : base;
   if (opts.improvise) {
@@ -314,8 +335,8 @@ function tryPlan(state: GameState, player: PlayerId, cost: ManaCost, filtersFirs
   const debts: { src: Source; pip?: ManaSymbol[] }[] = [];
 
   const pips = [...cost.pips].sort((a, b) => a.length - b.length);
-  const takeFloating = (ok: (opt: ManaSymbol[]) => boolean, notFrom?: Source) => {
-    const i = floating.findIndex((f) => ok(f.opt) && f.from !== notFrom);
+  const takeFloating = (ok: (opt: ManaSymbol[]) => boolean, notFrom?: Source, gen = false) => {
+    const i = floating.findIndex((f) => ok(f.opt) && f.from !== notFrom && !(gen && f.from.ability.noGen32));
     if (i < 0) return false;
     floating.splice(i, 1);
     return true;
@@ -342,10 +363,10 @@ function tryPlan(state: GameState, player: PlayerId, cost: ManaCost, filtersFirs
     return pen;
   };
   const plainSrc = (s: Source): Source => ({ perm: s.perm, ability: s.plain!.ability, produces: s.plain!.produces });
-  const genericCost = (s: Source) => Math.min(genericScore(s) + scarce(s), s.plain ? genericScore(plainSrc(s)) + scarce(plainSrc(s)) : Infinity);
+  const genericCost = (s: Source) => Math.min(genericScore(s) + scarce(s), s.plain ? genericScore(plainSrc(s)) + scarce(plainSrc(s)) : Infinity) + alien(s);
   const freshSource = (exclude?: Source) => {
     const s = sources
-      .filter((x) => !used.has(x) && x !== exclude && (x.produces.length > x.ability.genericCost || !!x.plain))
+      .filter((x) => !used.has(x) && !x.ability.noGen32 && x !== exclude && (x.produces.length > x.ability.genericCost || !!x.plain))
       .sort((a, b) => genericCost(a) - genericCost(b))[0];
     if (!s?.plain) return s;
     // Per il generico, l'abilità senza costo della terra filtro rende lo stesso e non chiede altro mana.
@@ -370,7 +391,7 @@ function tryPlan(state: GameState, player: PlayerId, cost: ManaCost, filtersFirs
   }
   // Generico del costo: prima il mana già prodotto in eccesso, poi altre fonti.
   while (generic > 0) {
-    if (takeFloating(() => true)) {
+    if (takeFloating(() => true, undefined, true)) {
       generic--;
       continue;
     }
@@ -393,7 +414,7 @@ function tryPlan(state: GameState, player: PlayerId, cost: ManaCost, filtersFirs
       useSource(cand.x, cand.idx);
       continue;
     }
-    if (takeFloating(() => true, src)) continue;
+    if (takeFloating(() => true, src, true)) continue;
     const pick = freshSource(src);
     if (!pick) return undefined;
     useSource(pick, 0);
@@ -450,7 +471,7 @@ const powerOf = (p: Permanent) => (p.obj.token ? p.obj.token.power : parseInt(p.
 const w9Of = (p: Permanent) => (p.obj.token ? undefined : scriptFor(p.obj.card).statics.w9);
 /** I permanenti con regole dell'ondata 9 (calcolati una volta per manaSources). */
 let W9S: Permanent[] | undefined;
-const w9List = (state: GameState) => W9S ?? state.battlefield.filter((w) => w9Of(w));
+const w9List = (state: GameState) => W9S ?? (state.emblems?.length ? [...state.battlefield, ...state.emblems.map((e) => ({ obj: e.obj, controller: e.player, tapped: false, enteredTurn: 0, damage: 0, deathtouched: false }) as Permanent)] : state.battlefield).filter((w) => w9Of(w));
 
 /** "Activate only if you control …". */
 function requires9(state: GameState, player: PlayerId, req: string): boolean {
@@ -600,6 +621,10 @@ const BASIC21: Record<string, ManaSymbol> = { Plains: 'W', Island: 'U', Swamp: '
 export function manaAbilitiesOf(state: GameState, perm: Permanent): ManaAbility[] {
   const lt = LAND_TYPE21?.(state, perm);
   if (lt && BASIC21[lt]) return [{ genericCost: 0, produces: [[BASIC21[lt]]] } as ManaAbility];
+  const all = manaAbilities0(state, perm);
+  return MANA32.abilities ? MANA32.abilities(state, perm, all) : all;
+}
+function manaAbilities0(state: GameState, perm: Permanent): ManaAbility[] {
   const own = scriptFor(perm.obj.card).manaAbilities;
   const g = [...granted9(state, perm), ...granted11(state, perm)];
   return g.length ? [...own, ...g] : own;

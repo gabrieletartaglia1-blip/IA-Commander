@@ -9,11 +9,14 @@
 import { cnt19, cond18, cur29, effectNeedsTarget, filterFrom, parseEffects, spec16Ok } from '../abilities.ts';
 import type { Effect } from '../abilities.ts';
 import { X_N } from '../text.ts';
-import { c9 } from './w29-reg-spells.ts';
+import { c9, groupOn30 } from './w29-reg-spells.ts';
 import type { Cond, Group, Num, Q, Step, Tgt, Zone } from './w29-spells-run.ts';
 
 export interface Ref { v: string; one: boolean; kind: 'perm' | 'card' | 'spell'; tok?: boolean; what?: string; mix?: boolean }
 export interface St {
+  /** Ondata 30: si legge il testo di un innesco: che cosa porta l'evento. `loop`: dentro un "for each", i bersagli si scelgono giro per giro. */
+  t30?: { head: string; amt?: boolean; line?: string };
+  loop?: boolean;
   hist?: Ref[];
   tg: Effect[];
   steps: Step[];
@@ -34,6 +37,11 @@ export interface St {
   chosen?: { color?: string; type?: string; ctype?: string; num?: string; name?: string };
   votes?: string[];
   paid?: boolean;
+  /** Ondata 30: l'ultima carta si poteva lanciare pagando ("If you don't, …"). */
+  paid30?: boolean;
+  /** Moneta lanciata; Codie. */
+  flip30?: boolean;
+  codie30?: boolean;
   piles?: { a: string; b: string };
   pile?: { out: string; rest: string };
   /** La frase prima era "You may …" / "If …": per "If you do", "Otherwise". */
@@ -46,13 +54,23 @@ export interface St {
   /** Tutte le carte rivelate o esiliate dall'ultima azione. */
   shown?: string;
 }
+/** Ondata 30: letture in più dei moduli `w30-spelltarget*.ts`, provate prima di quelle qui sotto (solo per il loro gruppo). */
+export const HOOK30: {
+  number: ((st: St, s: string) => Num | undefined)[]; cond: ((st: St, s: string) => Cond | undefined)[]; perms: ((st: St, s: string, harm: boolean) => Ref | undefined)[];
+  player: ((st: St, s: string, harm: boolean) => string | undefined)[]; group: ((st: St, s: string, card: boolean) => Group | undefined)[]; spell: ((st: St, s: string) => Ref | undefined)[];
+} = { number: [], cond: [], perms: [], player: [], group: [], spell: [] };
+function hook30<T>(k: keyof typeof HOOK30, st: St, s: string, x?: boolean): T | undefined {
+  if (!groupOn30('spelltarget')) return undefined;
+  for (const f of HOOK30[k] as ((st: St, s: string, x?: boolean) => unknown)[]) { let r: unknown; if (attempt(st, (c) => (r = f(c, s, x)) !== undefined)) return r as T; }
+  return undefined;
+}
 const W: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, twenty: 20 };
 export const NW = '(?:a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|twenty|X|\\d+)';
 export const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-const low = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
+export const low = (s: string) => (/^X /.test(s) && groupOn30('spelltarget') ? s : s.charAt(0).toLowerCase() + s.slice(1));
 const X: Num = { k: 'x' };
 /** X si può leggere solo sulle magie e sulle abilità con X nel costo: altrove "X" non ha un valore. */
-export const hasX = () => { const c = cur29(); return !c || /\{X\}/.test(`${c.manaCost}${c.oracleText}${c.faces?.map((f) => f.manaCost).join('') ?? ''}`); };
+export const hasX = () => { const c = cur29(); if (c && groupOn30('activated') && /(?:^|\n|, |— )[−-]X: |\b(?:X|one or more|any number of)\b[^.:"\n]*: /.test(c.oracleText)) return true; return !c || /\{X\}/.test(`${c.manaCost}${c.oracleText}${c.faces?.map((f) => f.manaCost).join('') ?? ''}`); };
 export const word = (s: string): Num | undefined => (s === 'X' ? (hasX() ? X : undefined) : W[s] ?? (/^\d+$/.test(s) ? Number(s) : undefined));
 export const fork = (st: St): St => structuredClone(st);
 export function become(st: St, o: St) { for (const k of Object.keys(st)) delete (st as unknown as Record<string, unknown>)[k]; Object.assign(st, o); }
@@ -76,7 +94,7 @@ export const sing = (s: string): string =>
     .replace(/\b([A-Z][a-z]+)\b/g, (w) => IRR[w] ?? (/^(?:Plains|Eldrazi|Merfolk|Samurai|Locus|Pegasus|Fungus|Octopus|Walrus|Citizens)$|ss$|us$/.test(w) ? w : w.replace(/s$/, '')));
 const COL = ['white', 'blue', 'black', 'red', 'green'];
 /** "red or white creature" → "red creature§white creature"; "artifact, creature, and land" → con "or". */
-function spec(s0: string): string | undefined {
+export function spec(s0: string): string | undefined {
   let s = sing(s0).replace(/, (?=non-?\w+)/g, ' ').replace(/^all /, '').replace(/ and\/or | and /g, ' or ').replace(/,? or /g, ' or ').replace(/, /g, ' or ').trim();
   if (s === 'permanent' || s === 'card' || s === '') return '';
   s = s.replace(/ cards?$/, '');
@@ -95,6 +113,8 @@ function spec(s0: string): string | undefined {
 const QF: Record<string, Q[0]> = { power: 'pw', toughness: 'th', 'mana value': 'mv', 'total power and toughness': 'pt' };
 /** Descrizione (senza articolo) di permanenti o carte: chi li controlla, condizioni, tipo. */
 export function group(st: St, s0: string, card = false): Group | undefined {
+  { const h = hook30<Group>('group', st, s0.trim(), card); if (h) return h; }
+  if (st.t30) { const h = THOOK30.group?.(st, s0.trim(), card); if (h !== undefined) return h ?? undefined; }
   let s = s0.trim();
   const g: Group = { sp: '' };
   let m: RegExpExecArray | null;
@@ -151,7 +171,17 @@ export function group(st: St, s0: string, card = false): Group | undefined {
 const ANA = /\b(?:that|its|it|those|them|this way|their|they|the (?:exiled|returned|destroyed|discarded|revealed|chosen|spell|creature|permanent|card|artifact|land))\b/;
 /** I nomi di un oggetto già nominato, al singolare. */
 const THAT = "(?:that (?:creature|permanent|card|spell|artifact|land|enchantment|planeswalker|token|Aura|Equipment|Vehicle|object)|the (?:(?:exiled|returned|destroyed|discarded|revealed|chosen|milled|targeted) )?(?:creature|card|permanent|spell|artifact|enchantment|land))";
-const refOf = (st: St, t: string): Ref | undefined => {
+/** Ondata 30: letture in più per i testi degli inneschi (vedi w30-trigself-read.ts). */
+export const THOOK30: {
+  number?: (st: St, s: string) => Num | null | undefined; cond?: (st: St, s: string) => Cond | undefined; player?: (st: St, s: string) => string | null | undefined;
+  group?: (st: St, s: string, card: boolean) => Group | null | undefined; target?: (st: St, s: string, harm: boolean, other: boolean) => Ref | null | undefined;
+  pron?: (st: St, s: string) => Ref | undefined;
+} = {};
+export const ME: Ref = { v: 'me', one: true, kind: 'perm', what: 'permanent' };
+/** "Another", "other": non questa carta e non l'ultimo oggetto nominato. */
+export const exOf = (st: St): string => { const o = st.obj?.v ?? 'me'; if (o === 'me') return o; const v = nv(st); st.steps.push({ op: 'join', v, from: ['me', o] }); return v; };
+export const refOf = (st: St, t: string): Ref | undefined => {
+  if (st.t30 && /^(?:that|the)\b/.test(t)) { const r = refOf({ ...st, t30: undefined }, t); return r?.v === 'me' ? undefined : r; }
   if (/discarded/.test(t)) return st.way?.verb === 'discarded' ? st.card : undefined;
   if (/\bcard\b/.test(t)) return st.card ?? (st.obj?.kind === 'card' ? st.obj : undefined);
   if (/\bspell\b/.test(t)) return st.spell;
@@ -161,9 +191,14 @@ const refOf = (st: St, t: string): Ref | undefined => {
   if (noun) { const h = [...(st.hist ?? [])].reverse().find((r) => (noun === 'token' ? r.tok : !r.what || new RegExp(`\\b${noun}s?\\b|\\bpermanents?\\b`).test(r.what) || (noun === 'creature' && /\b[A-Z][a-z]+/.test(r.what) && !/Equipment|Aura|Vehicle|Forest|Island|Swamp|Plains|Mountain/.test(r.what)))); if (h) return h; }
   return st.perm ?? (st.obj?.kind !== 'spell' ? st.obj : undefined);
 };
+/** Ondata 30: numeri letti da altri moduli, provati per primi. */
+export const NUM30: ((st: St, s: string) => Num | undefined)[] = [];
 export function number(st: St, s0: string): Num | undefined {
+  { const h = hook30<Num>('number', st, s0.trim()); if (h !== undefined) return h; }
   const s = s0.trim();
+  if (groupOn30('activated')) for (const f of NUM30) { const n = f(st, s); if (n !== undefined) return n; }
   let m: RegExpExecArray | null;
+  if (st.t30) { const h = THOOK30.number?.(st, s); if (h !== undefined) return h ?? undefined; }
   const w = word(s);
   if (w !== undefined) return w;
   const lin = (n: Num | undefined, o: { mul?: number; plus?: number; half?: 'up' | 'down' }): Num | undefined => (n === undefined ? undefined : typeof n === 'number' ? (o.half ? (o.half === 'up' ? Math.ceil(n / 2) : Math.floor(n / 2)) : n * (o.mul ?? 1) + (o.plus ?? 0)) : n.half || n.mul !== undefined || n.plus !== undefined ? { k: 'sum', a: n, b: 0, ...o } : { ...n, ...o });
@@ -257,7 +292,7 @@ export function withNum(st: St, s: string): { s: string; x?: Num; times?: Num } 
 // Giocatori e oggetti
 // ---------------------------------------------------------------------------------------------
 
-function addTgt(st: St, t: Omit<Tgt, 'v'>, target: string, good: boolean, p = 'v'): string {
+export function addTgt(st: St, t: Omit<Tgt, 'v'>, target: string, good: boolean, p = 'v'): string {
   const v = nv(st, p);
   if (st.nested) return v;
   st.tg.push(c9('tg29', { target: target as 'creature', s: JSON.stringify({ v, ...t, i: st.tg.length }), ...(good && { m: 1 }), n: X_N }));
@@ -269,7 +304,7 @@ export function tgtPlayer(st: St, w: 'player' | 'opponent', harm: boolean): stri
   st.ply = v;
   return v;
 }
-function plOf(st: St, k: 'controller' | 'owner', r: Ref | undefined = st.obj): string | undefined {
+export function plOf(st: St, k: 'controller' | 'owner', r: Ref | undefined = st.obj): string | undefined {
   if (!r) return undefined;
   const v = nv(st, 'p');
   st.steps.push({ op: 'pof', v: r.v, out: v, ...(k === 'owner' && { own: true }) });
@@ -277,8 +312,10 @@ function plOf(st: St, k: 'controller' | 'owner', r: Ref | undefined = st.obj): s
 }
 /** Il giocatore (o i giocatori) di cui parla la frase. */
 export function player(st: St, s0: string, harm: boolean): string | undefined {
+  { const h = hook30<string>('player', st, low(s0), harm); if (h) return h; }
   const s = low(s0);
   let m: RegExpExecArray | null;
+  if (st.t30) { const h = THOOK30.player?.(st, s); if (h !== undefined) return h ?? undefined; }
   if (s === 'you') return 'you';
   if ((m = /^target (player|opponent)$/.exec(s))) return tgtPlayer(st, m[1] as 'player', harm);
   if (/^(?:that player|the player|they|that opponent)$/.test(s)) return st.ply;
@@ -315,6 +352,7 @@ const DMGW = /^(?:each |the |any )?(?:creatures?|permanents?) dealt damage (?:th
 const PRONN = /^(?:them|they|(?:each of |all )?(?:those|the chosen|the exiled|the returned) (?:creatures|permanents|tokens|lands|artifacts|cards|enchantments|creature tokens)|each of them|the tokens?|the rest of those (?:creatures|permanents))$/;
 export function pronoun(st: St, s0: string): Ref | undefined {
   const s = low(s0);
+  if (st.t30) { const h = s === '~' ? { ...ME } : THOOK30.pron?.(st, s); if (h) return h; }
   if (DMGW.test(s)) return st.way?.verb === 'dealt damage' ? { v: st.way.v, one: false, kind: 'perm' } : undefined;
   if (/^it$/.test(s)) return st.obj?.one ? st.obj : undefined;
   if (/^(?:them|they|each of them)$/.test(s)) return st.obj && !st.obj.one ? st.obj : undefined;
@@ -352,10 +390,13 @@ function spellOrPerm(st: St, s: string, harm: boolean): Ref | undefined {
   return r;
 }
 export function perms(st: St, s0: string, harm: boolean): Ref | undefined {
+  { const h = hook30<Ref>('perms', st, low(s0.trim()), harm); if (h) return h; }
   if (/\bunless\b/.test(s0)) return undefined;
   const s = low(s0.trim());
   let m: RegExpExecArray | null;
   if (/^target spell or /.test(s)) return spellOrPerm(st, s, harm);
+  // Ondata 30: nelle abilità attivate ~ è il permanente stesso.
+  if (s === '~' && groupOn30('activated')) { const v = nv(st); st.steps.push({ op: 'src', v }); setObj(st, { v, one: true, kind: 'perm' }, '~'); return st.obj; }
   const p = pronoun(st, s);
   if (p) return p.kind === 'spell' ? undefined : p;
   const done = (r: Ref) => { setObj(st, r, s0); return st.obj; };
@@ -369,6 +410,7 @@ export function perms(st: St, s0: string, harm: boolean): Ref | undefined {
     const c = count(m[1]);
     const g = c && group(st, m[3]);
     if (!c || !g) return undefined;
+    if (st.t30 && m[2]) g.ex ??= exOf(st);
     if (m[2]) { if (!st.obj) return undefined; g.ex ??= st.obj.v; }
     const v = nv(st);
     st.steps.push({ op: 'pick', v, g, min: c.min, max: c.max, harm: g.who === 'you' ? false : g.who === 'opp' ? true : harm, tg: true });
@@ -400,10 +442,11 @@ export function perms(st: St, s0: string, harm: boolean): Ref | undefined {
   return undefined;
 }
 
-function target(st: St, f0: string, harm: boolean, other: boolean): Ref | undefined {
+export function target(st: St, f0: string, harm: boolean, other: boolean): Ref | undefined {
   const f = f0.trim();
   const mine = / you control$/.test(f), theirs = / (?:an opponent controls|you don't control|your opponents control|defending player controls)$/.test(f);
   const good = mine || (!theirs && !harm);
+  if (st.t30) { const h = THOOK30.target?.(st, f, !good, other); if (h !== undefined) return h ?? undefined; }
   if (st.nested) {
     const g = group(st, f);
     if (!g) return undefined;
@@ -435,9 +478,11 @@ function target(st: St, f0: string, harm: boolean, other: boolean): Ref | undefi
 export function anyTarget(st: St, s0: string): { v: string; other?: boolean } | undefined {
   const s = low(s0);
   const m = /^(?:(any target)|(any other target|another target)|target (creature or player|player or planeswalker|opponent or planeswalker|creature, player, or planeswalker|permanent or player|creature or opponent))$/.exec(s);
-  if (!m || st.nested) return undefined;
+  if (!m || (st.nested && !groupOn30('activated'))) return undefined;
   const k = m[3];
   const f = !k || /creature, player/.test(k) ? 'creature or planeswalker' : /planeswalker/.test(k) ? 'planeswalker' : /permanent/.test(k) ? 'permanent' : 'creature';
+  if (st.nested) { const v = nv(st); st.steps.push({ op: 'x30', k: 'anyt', v, f, pl: /opponent/.test(k ?? '') ? 'opponent' : 'player' }); st.ply = v; setObj(st, { v, one: true, kind: 'perm' }); return { v }; }
+  if (st.t30 && m[2]) { const o = addTgt(st, { g: { sp: 'creature or planeswalker', ex: 'me' }, pl: 'player', dif: true }, 'any', false); st.ply = o; setObj(st, { v: o, one: true, kind: 'perm' }); return { v: o }; }
   const v = addTgt(st, { f: !k ? 'creature or planeswalker' : f, pl: /opponent/.test(k ?? '') ? 'opponent' : 'player', ...(m[2] && { dif: true }) }, !k ? 'any' : 'player', false);
   st.ply = v;
   setObj(st, { v, one: true, kind: 'perm' });
@@ -446,6 +491,7 @@ export function anyTarget(st: St, s0: string): { v: string; other?: boolean } | 
 
 /** Una magia bersaglio: "target spell", "target creature spell with mana value 2 or less", "target instant or Aura spell that targets a permanent you control". */
 export function spellTarget(st: St, s0: string, good = false): Ref | undefined {
+  { const h = hook30<Ref>('spell', st, s0.trim()); if (h) return h; }
   const m = /^target (.*?)spell( you control| you don't control| an opponent controls)?((?: with| that) .+)?$/.exec(s0.trim());
   if (!m || st.nested) return undefined;
   let sp = m[1].trim();
@@ -508,8 +554,10 @@ export function graveCards(st: St, s0: string): Ref | undefined {
 // ---------------------------------------------------------------------------------------------
 
 export function cond(st: St, s0: string): Cond | undefined {
+  { const h = hook30<Cond>('cond', st, s0.trim()); if (h) return h; }
   const s = s0.trim();
   let m: RegExpExecArray | null;
+  if (st.t30) { const h = THOOK30.cond?.(st, s); if (h) return h; }
   const not = (c: Cond | undefined): Cond | undefined => c && { k: 'not', c };
   if (/^(?:~|it) was (?:kicked|bargained)$/.test(s)) return { k: 'kicked' };
   if (/^(?:~|it) wasn't kicked$/.test(s)) return { k: 'not', c: { k: 'kicked' } };
@@ -542,7 +590,10 @@ export function cond(st: St, s0: string): Cond | undefined {
     const card = /\bcards?\b/.test(m[2]);
     const g = /^(?:cards?|permanents?)$/.test(m[2]) ? { sp: '' } : group(st, m[2], card);
     if (!g) return undefined;
-    const c: Cond = { k: 'some', v: st.way.v, g, min: m[1].startsWith('two') ? 2 : m[1].startsWith('three') ? 3 : m[1].startsWith('four') ? 4 : 1 };
+    // Dopo "put … into your hand" le carte macinate o rivelate "this way" restano tutte quelle di prima.
+    const put30 = groupOn30('activated') && st.way.verb === 'put' && /milled|revealed|exiled/.test(m[3]);
+    if (put30 && !st.shown) return undefined;
+    const c: Cond = { k: 'some', v: put30 ? st.shown! : st.way.v, g, min: m[1].startsWith('two') ? 2 : m[1].startsWith('three') ? 3 : m[1].startsWith('four') ? 4 : 1 };
     return m[1] === 'no' ? not(c) : c;
   }
   if ((m = new RegExp(`^(?:its|${THAT}'s) (controller|owner) ((?:has|controls|is) .+)$`).exec(s))) { const o = plOf(st, m[1] as 'owner', refOf(st, /\bspell\b/.test(s) ? 'that spell' : 'that permanent') ?? st.obj); return o ? cond({ ...st, ply: o } as St, `that player ${m[2]}`) : undefined; }

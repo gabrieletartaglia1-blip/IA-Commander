@@ -18,14 +18,14 @@ import { NUM_RE, NUMW, X_N, num } from '../text.ts';
 import { anyCard } from './w29-triggers-lib.ts';
 import { addPlusCounters } from './counters.ts';
 import { tokBusy29, tokenDouble29, tokens29 } from './w29-statics-rules.ts';
-import { c9, data, defineCountEffect, defineEffect, defineSentence, defineTypedEffect } from './registry.ts';
+import { ACT30, c9, data, defineCountEffect, defineEffect, defineSentence, defineTypedEffect } from './registry.ts';
 
 /** Quante pedine si creano davvero per ognuna richiesta. */
 export function tokenMultiplier(state: GameState, player: PlayerId, creature = true): number {
   const doublers = state.battlefield.filter((x) => x.controller === player && !x.obj.token && scriptFor(x.obj.card).statics.doubleTokens).length;
   const creatureMult = creature ? w9Perms(state, player, (f) => f.creatureTokenMult).reduce((m, w) => m * W9OF(w)!.creatureTokenMult!, 1) : 1;
   if (tokBusy29()) return 1;
-  return 2 ** doublers * creatureMult * tokenDouble29(state);
+  return 2 ** doublers * creatureMult * tokenDouble29(state) * (ACT30.tokens?.(state, player) ?? 1);
 }
 
 const TOKEN_CARDS = new Map<string, Card>();
@@ -78,7 +78,7 @@ function oneToken(state: GameState, player: PlayerId, name: string, pw: number, 
  */
 export function makeToken(state: GameState, player: PlayerId, name: string, pw: number, tg: number, colors: Color[], keywords: Keyword[] = [], text?: string, opts: { n?: number; artifact?: string; types?: string } = {}): Permanent[] {
   const k = (opts.n ?? 1) * tokenMultiplier(state, player, !opts.artifact);
-  return tokens29(state, player, { creature: !opts.artifact, artifact: !!opts.artifact || /artifact/i.test(opts.types ?? ''), name }, k, () => {
+  return tokens29(state, player, { creature: !opts.artifact, artifact: !!opts.artifact || /artifact/i.test(opts.types ?? ''), name, pw }, k, () => {
     const out: Permanent[] = [];
     for (let i = 0; i < k; i++) out.push(oneToken(state, player, name, pw, tg, colors, keywords, text, opts.artifact, opts.types));
     return out;

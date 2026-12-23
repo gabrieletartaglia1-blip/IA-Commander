@@ -3,21 +3,23 @@
  * spent on …" (`rider29`) e mana contato dal gioco (`dyn29`). Il mana già in riserva porta un'etichetta
  * (`tags29`) con le stesse regole, finché dura la fase in cui è stato prodotto.
  */
+import { wave31 } from './registry.ts';
 import { cnt19, parseEffects, scriptFor, spec16Ok } from '../abilities.ts';
 import type { Effect, Keyword, ManaAbility, ManaSymbol } from '../abilities.ts';
 import type { PaymentPlan } from '../mana.ts';
 import { abilityProduces, manaAbilitiesOf } from '../mana.ts';
 import {
-  addTemp, alivePlayers, altCast, askOpt10, bag, bestColor11, castSpec16, cmcOf, colorsOf, evalCountOf29, exiledWith25, findPerm, hasSubtype, isLand, isType, log, nm, pushStack, st11, typeLine,
+  x11Perms, addTemp, alivePlayers, altCast, askOpt10, bag, bestColor11, castSpec16, cmcOf, colorsOf, evalCountOf29, exiledWith25, findPerm, hasSubtype, isLand, isType, log, nm, pushStack, st11, typeLine,
 } from '../game.ts';
 import type { CardObject, GameState, Permanent, PlayerId } from '../types.ts';
 import { NUM, X_N, num } from '../text.ts';
 import type { Next29 } from './w29-activated-fx.ts';
 import { subLine29 } from './w29-activated.ts';
+import { ACT31 } from './registry.ts';
 import { HOOKS29, c9, defineEffect, defineFirstLine, defineLine, definePre29, defineSentence29 } from './w29-reg-activated.ts';
 
 /** Una cosa per cui il mana si può spendere. */
-interface Alt { k: 'cast' | 'ab' | 'kind'; sp?: string; from?: 'gy' | 'exile' | 'nothand'; w?: string; mv?: number; kind?: string }
+interface Alt { k: 'cast' | 'ab' | 'kind'; sp?: string; from?: 'gy' | 'exile' | 'nothand'; w?: string; mv?: number; mvMax31?: number; kind?: string }
 interface Rule { a?: Alt[]; not?: Alt[] }
 
 const SPELL_WORDS: [RegExp, string][] = [
@@ -29,6 +31,7 @@ function readCast(t0: string): Alt | undefined {
   let m: RegExpExecArray | null;
   if (/^your commander$/.test(t)) return { ...a, sp: 'commander' };
   if ((m = / from (your graveyard|a graveyard|exile)$/.exec(t))) { a.from = m[1] === 'exile' ? 'exile' : 'gy'; t = t.slice(0, m.index); }
+  if (wave31() && / from anywhere other than your hand$/.test(t)) { a.from = 'nothand'; t = t.replace(/ from anywhere other than your hand$/, ''); }
   if ((m = / with mana value (\d+) or greater$/.exec(t))) { a.mv = Number(m[1]); t = t.slice(0, m.index); }
   if ((m = / with \{X\} in (?:its|their) mana costs?$/.exec(t))) { a.w = 'x'; t = t.slice(0, m.index); }
   if ((m = / without \{X\} in its mana cost$/.exec(t))) { a.w = 'nox'; t = t.slice(0, m.index); }
@@ -80,6 +83,7 @@ function altOk(state: GameState, a: Alt, obj: CardObject | undefined, abil: Card
     if (obj || !abil) return false;
     if (a.w === 'equip') return hasSubtype(abil, 'Equipment');
     if (a.w === 'powerup') return scriptFor(abil.card).activated.some((x) => x.powerUp17);
+    if (a.w === 'chtype') return !!src?.chosenType && hasSubtype(abil, src.chosenType);
     if (a.sp === 'X') return scriptFor(abil.card).activated.some((x) => x.x11);
     return !a.sp || castSpec16(abil, a.sp);
   }
@@ -91,10 +95,14 @@ function altOk(state: GameState, a: Alt, obj: CardObject | undefined, abil: Card
   if (a.from === 'exile' && !state.players.some((p) => p.exile.includes(obj))) return false;
   if (a.from === 'nothand' && owner.hand.includes(obj)) return false;
   if (a.mv !== undefined && cmcOf(obj) < a.mv) return false;
+  if (a.w?.startsWith('id:')) return obj.id === Number(a.w.slice(3));
+  if (a.mvMax31 !== undefined && cmcOf(obj) > a.mvMax31) return false;
   switch (a.w) {
     case undefined: return true;
     case 'x': return /\{X\}/.test(cost);
     case 'nox': return !/\{X\}/.test(cost);
+    case 'noab': return !(obj.card.faces?.[0]?.oracleText ?? obj.card.oracleText).trim();
+    case 'col3': return colorsOf(obj).length === 3;
     case 'needC': return /\{C\}/.test(cost);
     case 'notown': return !state.players.some((p) => p.id === src?.controller && p.id === obj.owner);
     case 'chtype': return !!src?.chosenType && hasSubtype(obj, src.chosenType);
@@ -122,7 +130,7 @@ function tags(state: GameState, player: PlayerId, pool: string[]): Tag[] {
   if (!all.length) return all;
   const left: Record<string, number> = {};
   for (const c of pool) left[c] = (left[c] ?? 0) + 1;
-  const out = all.filter((t) => t.at === at(state) && (left[t.c] ?? 0) > 0 && !!(left[t.c]--, 1));
+  const out = all.filter((t) => (t.at === at(state) || t.at === `T${state.turn}`) && (left[t.c] ?? 0) > 0 && !!(left[t.c]--, 1));
   bag(p).tags29 = out;
   return out;
 }
@@ -132,10 +140,20 @@ HOOKS29.locked = (state, player, pool, obj, abil, kind) => {
   return pool.flatMap((c, i) => ((bad[c] ?? 0) > 0 ? (bad[c]--, [i]) : []));
 };
 let UID = 0;
+/** Ondata 31: mana aggiunto da un effetto, con quello che succede quando lo si spende (`rider`) e per cosa si può spendere (`rule`). */
+export function tagMana31(state: GameState, player: PlayerId, src: CardObject, made: ManaSymbol[], x: { rider?: object[]; rule?: object }) {
+  const p = state.players[player];
+  tags(state, player, p.manaPool);
+  p.manaPool.push(...made);
+  UID++;
+  ((bag(p).tags29 ??= []) as Tag[]).push(...made.map((c) => ({ c, src: src.id, uid: UID, subs: [], ...(x.rider && { rider: JSON.stringify(x.rider) }), ...(x.rule && { rule: JSON.stringify(x.rule) }), at: at(state) }) as Tag));
+  log(state, `${p.name} aggiunge ${made.map((c) => `{${c}}`).join('')}.`, player);
+}
 /** Mana aggiunto alla riserva TAPpando a mano una fonte: si ricorda da dove viene. */
 export function tagPool29(state: GameState, player: PlayerId, perm: Permanent, a: ManaAbility, made: ManaSymbol[]) {
   const subs = (typeLine(perm.obj).split(' — ')[1] ?? '').split(' ').filter(Boolean);
-  if (!a.rider29 && !subs.includes('Treasure')) return;
+  if (x11Perms(state, 'coin312').length && isType(perm.obj, 'Artifact')) subs.push('#Artifact');
+  if (!a.rider29 && !subs.includes('Treasure') && !subs.includes('#Artifact')) return;
   const p = state.players[player];
   tags(state, player, p.manaPool);
   UID++;
@@ -178,7 +196,10 @@ export function spendPool29(state: GameState, player: PlayerId, plan: PaymentPla
 }
 /** Da che fonti viene il mana speso per attivare un'abilità ("If mana from a Treasure was spent …"). */
 export function notePaid29(state: GameState, player: PlayerId, perm: Permanent, plan: PaymentPlan) {
-  bag(perm.obj).paid29 = { t: state.turn, subs: paidWith29(state, player, plan, undefined, perm.obj).subs };
+  bag(perm.obj).paid31 = plan.spent ?? plan.tap.length + plan.pool.length;
+  const pw31 = paidWith29(state, player, plan, undefined, perm.obj);
+  bag(perm.obj).paid29 = { t: state.turn, subs: pw31.subs };
+  if (pw31.riders.length) ACT31.paidAb?.(state, player, perm, pw31.riders);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -284,14 +305,14 @@ defineEffect({
   id: 'poolRule29',
   resolve: ({ state, player, source, e }) => {
     const p = state.players[player];
-    const d = JSON.parse(String(e.s)) as { rule?: string; rider?: string };
+    const d = JSON.parse(String(e.s)) as { rule?: string; rider?: string; turn?: boolean };
     const before = [...((p.x11?.snap29 ?? []) as string[])];
     tags(state, player, p.manaPool);
     UID++;
     for (const c of p.manaPool) {
       const i = before.indexOf(c);
       if (i >= 0) { before.splice(i, 1); continue; }
-      ((bag(p).tags29 ??= []) as Tag[]).push({ c, src: source.id, uid: UID, subs: [], ...d, at: at(state) });
+      ((bag(p).tags29 ??= []) as Tag[]).push({ c, src: source.id, uid: UID, subs: [], ...d, at: d.turn ? `T${state.turn}` : at(state) });
     }
     return true;
   },
@@ -323,7 +344,7 @@ function produce(state: GameState, player: PlayerId, d: Dyn, perm: Permanent | u
   }
 }
 let DEPTH = 0;
-HOOKS29.produce = (state, player, code, perm) => { if (DEPTH > 2) return []; DEPTH++; try { return produce(state, player, JSON.parse(code) as Dyn, perm); } finally { DEPTH--; } };
+HOOKS29.produce = (state, player, code, perm) => { if (code.includes('spire312')) return [[...String(perm?.x11?.spire312 ?? 'WU')] as ManaSymbol[]]; if (DEPTH > 2) return []; DEPTH++; try { return produce(state, player, JSON.parse(code) as Dyn, perm); } finally { DEPTH--; } };
 
 function readDyn(s: string): Dyn | undefined {
   let m: RegExpExecArray | null;

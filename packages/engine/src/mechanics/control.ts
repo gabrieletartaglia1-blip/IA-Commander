@@ -4,6 +4,7 @@
  * `takeControl` cambia il controllore per sempre; `threaten21` (game.ts) lo fa fino a fine turno
  * (con rapidità e STAPpando la creatura).
  */
+import { noSteal312 } from './w31-statics2-lib.ts';
 import {
   bag,
   castSpec16,
@@ -21,10 +22,13 @@ import {
   threaten21,
 } from '../game.ts';
 import type { GameState, Permanent, PlayerId } from '../types.ts';
+import { lost31 } from './w31-statics1-lib.ts';
 import { type Count, c9, defineCountEffect, defineEffect, defineSentence, defineTypedEffect } from './registry.ts';
 
 /** `player` prende il controllo di `x` per sempre. */
 export function takeControl(state: GameState, player: PlayerId, x: Permanent) {
+  if (x.controller !== player && noSteal312(state, x)) { log(state, `Il controllo di ${nm(state, x.obj)} non può cambiare.`, player); return; }
+  if (x.controller !== player) lost31(state, x);
   x.controller = player;
   x.threatenedFrom = undefined;
   x.enteredTurn = state.turn;

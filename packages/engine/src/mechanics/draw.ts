@@ -8,6 +8,10 @@
  * - `discardObj` gestisce Follia e fa scattare "whenever you discard";
  * - `discardCards` fa scegliere all'umano quali carte scartare; per l'IA scarta le meno utili.
  */
+import { noDisc30 } from './w30-statics-more.ts';
+import { resolving30 } from '../game.ts';
+import { draw30 } from './w30-statics-rules.ts';
+import { draw31 } from './w31-statics1-lib.ts';
 import { scriptFor } from '../abilities.ts';
 import {
   LAST16,
@@ -50,7 +54,8 @@ import {
 import type { CardObject, GameState, PlayerId } from '../types.ts';
 import { NUM, NUMW, NUM_RE, num } from '../text.ts';
 import { addPlusCounters } from './counters.ts';
-import { c9, defineCountEffect, defineEffect, defineSentence, defineTypedEffect } from './registry.ts';
+import { bottom312, leng312 } from './w31-statics2-lib.ts';
+import { ACT30, c9, defineCountEffect, defineEffect, defineSentence, defineTypedEffect } from './registry.ts';
 
 // ---------------------------------------------------------------------------------------------
 // Primitive
@@ -76,11 +81,14 @@ export function drawCards(state: GameState, player: PlayerId, n: number) {
       return;
     }
     const exempt = state.step === 'upkeep' && state.active === player && (draws[player] ?? 0) === 0;
+    if (draw30(state, player, draws[player] ?? 0)) continue;
+    if (draw31(state, player, exempt, draws[player] ?? 0)) continue;
     if (draw29(state, player, exempt)) continue;
+    if (ACT30.draw?.(state, player)) continue;
     draws[player] = (draws[player] ?? 0) + 1;
     if ((archive && !exempt) || all23) {
       for (let k = 0; k < (exempt ? 0 : archive) + all23; k++) {
-        const extra = p.library.shift();
+        const extra = bottom312(state, player) ? p.library.pop() : p.library.shift();
         if (!extra) {
           p.drewFromEmpty = true;
           return;
@@ -89,7 +97,7 @@ export function drawCards(state: GameState, player: PlayerId, n: number) {
       }
     }
     if (dredgeDraw12(state, player)) continue;
-    const c = p.library.shift();
+    const c = bottom312(state, player) ? p.library.pop() : p.library.shift();
     if (!c) {
       p.drewFromEmpty = true;
       if (w9Perms(state, player, (f) => f.labMan).length) p.labWin = true;
@@ -107,6 +115,7 @@ export function discardObj(state: GameState, pid: PlayerId, o: CardObject) {
   const pl = state.players[pid];
   const i = pl.hand.indexOf(o);
   if (i < 0) return;
+  if (noDisc30(state, pid, resolving30())) return;
   pl.hand.splice(i, 1);
   discarded14(state, o);
   discard16(state, pid, o);
@@ -114,7 +123,7 @@ export function discardObj(state: GameState, pid: PlayerId, o: CardObject) {
   if (mad) {
     pl.exile.push(o);
     pushStack(state, { id: state.nextId++, kind: 'trigger', source: o, controller: pid, effects: [], text: `Follia: lancia ${o.card.name} per ${mad} o mettila nel cimitero.`, madness: mad });
-  } else pl.graveyard.push(o);
+  } else if (leng312(state, pid, o)) pl.library.unshift(o); else pl.graveyard.push(o);
   discarded11(state, pid, o);
   st11(state)[`disc23:${pid}`] = state.turn;
   { const k = st11(state)[`discN23:${pid}`] as { t: number; n: number } | undefined; st11(state)[`discN23:${pid}`] = { t: state.turn, n: (k?.t === state.turn ? k.n : 0) + 1 }; }

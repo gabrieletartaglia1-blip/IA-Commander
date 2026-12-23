@@ -12,11 +12,15 @@
 import { cond18, effectNeedsTarget, list27, parseEffects, spec16Ok, withX } from '../abilities.ts';
 import type { CardScript, Effect } from '../abilities.ts';
 import {
-  askOpt10, bag, castSpec16, dealDamage, evalFor29, findPerm, gate9Open, isCreature, isLand, isType, log, nm, opponents, pushStack, power, removePermanent, resolveEffects, st11, x11Perms,
+  askOpt10, bag, castSpec16, dealDamage, evalFor29, findPerm, gate9Open, isCreature, isLand, isType, log, nm, opponents, pushStack, power, removePermanent, resolveEffects, st11, x11Perms, actor28,
 } from '../game.ts';
+import { notePerm } from './turn-log.ts';
 import type { CardObject, GameState, Permanent, PlayerId, TargetRef } from '../types.ts';
 import { defineEffect, defineLine, defineRewrite } from './w29-reg-statics.ts';
 import { rules28 } from './restrict.ts';
+import { tokens30 } from './w30-statics-more.ts';
+import { gyOk31, prev31, tokens31 } from './w31-statics1-lib.ts';
+import { noCounter30 } from './w30-statics-rules.ts';
 import { type Cnt29, count29, desc29, type G29, group29, inGroup29 } from './w29-statics.ts';
 
 const N: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
@@ -257,6 +261,7 @@ export function damage29(state: GameState, source: CardObject, target: TargetRef
       }
       case 'all': n = 0; break;
     }
+    if (n < was && !r.rep) prev31(state, source, target, was - n);
     if (n < was && !r.rep) log(state, `${nm(state, w.obj)}: ${was - n} danni di ${nm(state, source)} vengono prevenuti.`, w.controller);
     if (r.then && was > n) {
       const q = was - n;
@@ -305,7 +310,9 @@ let TOKBUSY = 0;
 export const tokenDouble29 = (state: GameState) => (TOKBUSY ? 1 : 2 ** x11Perms(state, 'tok29').reduce((n, w) => n + rules28<Tok29>(w, 'tok29').filter((r) => r.op === 'x2').length, 0));
 export const tokBusy29 = () => TOKBUSY > 0;
 /** Crea le pedine con `make` applicando le sostituzioni; `info` dice che pedina è. */
-export function tokens29(state: GameState, player: PlayerId, info: { creature: boolean; artifact: boolean; name: string }, k: number, make: () => Permanent[]): Permanent[] {
+export function tokens29(state: GameState, player: PlayerId, info: { creature: boolean; artifact: boolean; name: string; pw?: number }, k: number, make: () => Permanent[]): Permanent[] {
+  if (!TOKBUSY) { const r31 = tokens31(state, player, k, info); if (r31) return r31; }
+  if (!TOKBUSY) { const r30 = tokens30(state, player, k, info.creature ? 3 : 1); if (r30) return r30; }
   const ws = TOKBUSY || k <= 0 ? [] : x11Perms(state, 'tok29', player);
   if (!ws.length) return make();
   const rs = ws.flatMap((w) => rules28<Tok29>(w, 'tok29').map((r) => [w, r] as const)).filter(([, r]) => r.op !== 'x2' && (r.kind === 'any' || (r.kind === 'creature' ? info.creature : r.kind === 'artifact' ? info.artifact : info.name === r.kind)));
@@ -341,10 +348,12 @@ defineLine((script, line, isSpell) => {
 /** Quanti segnalini `k` si mettono davvero su `x`. */
 export function counters29(state: GameState, x: Permanent, k: string, n: number, by: PlayerId | undefined): number {
   if (n <= 0) return n;
+  if (noCounter30(state, x, k)) return 0;
   const rs = x11Perms(state, 'ctr29').flatMap((w) => rules28<Ctr29>(w, 'ctr29').map((r) => [w, r] as const)).filter(([w, r]) => (r.k === 'any' || r.k === k) && (!r.me || (by ?? x.controller) === w.controller) && r.on.some((g) => inGroup29(state, w, x, g)));
   for (const [, r] of rs) if (r.op === 'plus') n++;
   for (const [, r] of rs) if (r.op === 'x2') n *= 2;
   for (const [, r] of rs) if (r.op === 'minus') n = Math.max(0, n - 1);
+  if (n > 0) notePerm(state, 'ctrAny', x, { n, f: k, ...((by ?? actor28()) !== undefined && { q: by ?? actor28() }) });
   return n;
 }
 
@@ -511,7 +520,7 @@ export function muted29(state: GameState, event: string, cause: CardObject, ctl:
 // Al cimitero? In esilio
 // ---------------------------------------------------------------------------------------------
 
-interface Gy29 { who: 'any' | 'opp' | 'you' | 'ep'; sp: string; tok?: boolean; bf?: 'die' | 'perm'; nontoken?: boolean; to: 'exile' | 'bottom'; then?: Effect[]; ent?: boolean; owner?: boolean; hurt?: boolean }
+interface Gy29 { ice312?: boolean; who: 'any' | 'opp' | 'you' | 'ep'; sp: string; tok?: boolean; bf?: 'die' | 'perm'; nontoken?: boolean; to: 'exile' | 'bottom'; then?: Effect[]; ent?: boolean; owner?: boolean; hurt?: boolean; x31?: string }
 defineLine((script, line, isSpell) => {
   if (isSpell || !/would (?:be put into|die)/.test(line)) return false;
   const l = line.replace(/\.$/, '');
@@ -546,7 +555,9 @@ export function dieExile29(state: GameState, x: Permanent): boolean {
       if (r.who === 'opp' ? own === w.controller : r.who === 'you' ? own !== w.controller : r.who === 'ep' ? own !== w.enchantedPlayer : false) continue;
       if (r.sp && !castSpec16(x.obj, r.sp)) continue;
     }
+    if (r.x31 && !gyOk31(state, w, r.x31, x.obj, x.controller)) continue;
     log(state, `${nm(state, x.obj)} va in esilio invece che al cimitero (${nm(state, w.obj)}).`, w.controller);
+    if (r.ice312) (x.obj.x11 ??= {}).exCtr29 = { ice: 1 } as never;
     if (r.then) ((st11(state).after29 ??= []) as object[]).push({ c: w.controller, id: w.obj.id, e: r.then, n: Math.max(0, power(x)) });
     return true;
   }
@@ -567,7 +578,7 @@ export function graveSweep29(state: GameState) {
   const seen = new Set(prev ?? state.players.flatMap((p) => p.graveyard.map((o) => o.id)));
   for (const p of state.players) for (const o of [...p.graveyard]) {
     if (seen.has(o.id)) continue;
-    const hit = ws.find(([w, r]) => (r.who === 'opp' ? p.id !== w.controller : r.who === 'you' ? p.id === w.controller : r.who === 'ep' ? p.id === w.enchantedPlayer : true) && (!r.sp || castSpec16(o, r.sp)));
+    const hit = ws.find(([w, r]) => (r.who === 'opp' ? p.id !== w.controller : r.who === 'you' ? p.id === w.controller : r.who === 'ep' ? p.id === w.enchantedPlayer : true) && (!r.sp || castSpec16(o, r.sp)) && (!r.x31 || gyOk31(state, w, r.x31, o, undefined)));
     if (!hit) continue;
     p.graveyard.splice(p.graveyard.indexOf(o), 1);
     if (hit[1].to === 'bottom') p.library.push(o); else p.exile.push(o);

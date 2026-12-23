@@ -3,6 +3,9 @@
  * valore di mana contato, copie con eccezioni, segnalini di ogni tipo, attaccare Equipaggiamenti,
  * scambi di punti vita, "la prossima magia che lanci", distruzioni di gruppo.
  */
+import { named32 } from './w32-d-hook.ts';
+import { agent32 } from './w32-a2.ts';
+import { lib30 } from './w30-statics-cast.ts';
 import { cnt19, effectNeedsTarget, filterFrom, filterSpec, grantOk19, parseEffects, scriptFor, spec16Ok } from '../abilities.ts';
 import type { ActivatedAbility, Effect } from '../abilities.ts';
 import {
@@ -237,8 +240,9 @@ defineEffect({
     const d = JSON.parse(String(e.s)) as Srch;
     const v = (c: string) => evalCountOf29(state, player, c, source);
     const p = state.players[player];
-    const cs = bestFirst(p.library.filter((o) => (!d.sp || castSpec16(o, d.sp)) && (d.eq === undefined || cmcOf(o) === v(d.eq)) && (d.le === undefined || cmcOf(o) <= v(d.le)) && (d.lt === undefined || cmcOf(o) < v(d.lt)))).filter((o, i, a) => a.findIndex((c) => c.card.name === o.card.name) === i);
+    const cs = bestFirst(lib30(state, player).filter((o) => (!d.sp || castSpec16(o, d.sp)) && (d.eq === undefined || cmcOf(o) === v(d.eq)) && (d.le === undefined || cmcOf(o) <= v(d.le)) && (d.lt === undefined || cmcOf(o) < v(d.lt)))).filter((o, i, a) => a.findIndex((c) => c.card.name === o.card.name) === i);
     bag(source).srch29 = JSON.stringify(d);
+    if (agent32(state, player, source, cs, 1)) return true;
     if (!cs.length) { shuffle16(state, p.library); log(state, `${p.name} cerca nel grimorio ma non trova nulla.`, player); return true; }
     pickCards11(state, player, source, 'srch29', cs, 'quale carta prendi dal grimorio?', 0, 1, [0]);
     return true;
@@ -282,7 +286,7 @@ defineSentence29((s) => {
 });
 defineEffect({
   id: 'two29',
-  resolve: ({ state, player, source, e }) => { const p = state.players[player]; const cs = p.library.filter((o) => castSpec16(o, String(e.s))).filter((o, i, a) => a.filter((c, j) => j < i && c.card.name === o.card.name).length < 2); bag(source).two29 = 0; pickCards11(state, player, source, 'two29', cs, 'quali terre prendi (la prima entra sul campo TAPpata, la seconda va in mano)?', 0, 2, cs.length > 1 ? [0, cs.findIndex((c) => c.card.name !== cs[0].card.name) > 0 ? cs.findIndex((c) => c.card.name !== cs[0].card.name) : 1] : cs.length ? [0] : []); return true; },
+  resolve: ({ state, player, source, e }) => { const p = state.players[player]; const cs = p.library.filter((o) => castSpec16(o, String(e.s))).filter((o, i, a) => a.filter((c, j) => j < i && c.card.name === o.card.name).length < 2); if (agent32(state, player, source, cs, 2)) return true; bag(source).two29 = 0; pickCards11(state, player, source, 'two29', cs, 'quali terre prendi (la prima entra sul campo TAPpata, la seconda va in mano)?', 0, 2, cs.length > 1 ? [0, cs.findIndex((c) => c.card.name !== cs[0].card.name) > 0 ? cs.findIndex((c) => c.card.name !== cs[0].card.name) : 1] : cs.length ? [0] : []); return true; },
   pick: ({ state, player, picks, ids }) => {
     const p = state.players[player];
     picks.map((i) => p.library.find((o) => o.id === ids[i])).forEach((o, k) => { if (!o) return; p.library.splice(p.library.indexOf(o), 1); if (k === 0) { enterBattlefield(state, o, player).tapped = true; log(state, `${p.name} mette ${o.card.name} sul campo TAPpata.`, player); } else { p.hand.push(o); log(state, `${p.name} prende in mano ${o.card.name}.`, player); } });
@@ -873,7 +877,7 @@ defineSentence29((s) => {
   return undefined;
 });
 defineEffect({ id: 'prolX29', resolve: ({ state, player, source, e, item }) => { const n = evalCountOf29(state, player, String(e.s), source); const one = parseEffects('Proliferate.'); for (let i = 0; i < Math.min(n, 30); i++) if (one) resolveEffects(state, player, source, structuredClone(one), [], item); return true; } });
-defineEffect({ id: 'named29', resolve: ({ state, player, source, e }) => { for (const x of state.battlefield) if (isCreature(x.obj) && x.obj.card.name === source.card.name && (e.s !== 'you' || x.controller === player)) { addTemp(x, e.n ?? 0, e.m ?? 0); if (e.s === 'unb') resolveEffects(state, player, source, [c9('unblockable', { target: 'creature' } as never)], [{ kind: 'perm', id: x.obj.id }]); } refreshAttachments(state); return true; } });
+defineEffect({ id: 'named29', resolve: ({ state, player, source, e }) => { for (const x of state.battlefield) if (isCreature(x.obj) && named32(x.obj, source.card.name) && (e.s !== 'you' || x.controller === player)) { addTemp(x, e.n ?? 0, e.m ?? 0); if (e.s === 'unb') resolveEffects(state, player, source, [c9('unblockable', { target: 'creature' } as never)], [{ kind: 'perm', id: x.obj.id }]); } refreshAttachments(state); return true; } });
 
 // Due soggetti in una frase: "Return ~ and target creature you control to their owner's hand".
 defineFirst29((s) => {

@@ -8,17 +8,20 @@
  * - `loseLife` rispetta "la tua vita non può cambiare" e fa salire la velocità di chi è di turno.
  * Le abilità "whenever a player loses life" le fa scattare il controllo della vita a ogni passo.
  */
+import { gain30 } from './w30-statics-rules.ts';
 import type { CardObject, GameState, PlayerId } from '../types.ts';
 import { alivePlayers, fireWatchers, lifeLost, lifePlus15, log, noGain14, oppNoGain21, st11, w9Perms, w9st } from '../game.ts';
 import { NUMW, num } from '../text.ts';
 import { gainBecomesLoss } from './rules.ts';
-import { type Count, c9, defineCountEffect, defineEffect, defineSentence, defineTypedEffect } from './registry.ts';
+import { vita32, type Count, c9, defineCountEffect, defineEffect, defineSentence, defineTypedEffect } from './registry.ts';
 
 /** `player` guadagna `n` punti vita (con tutte le regole che cambiano il guadagno). */
 export function gainLife(state: GameState, player: PlayerId, n: number) {
   const p = state.players[player];
   if (noGain14(state) || oppNoGain21(state, player)) return;
+  if (n > 0 && (n = gain30(state, player, n)) <= 0) return;
   if (st11(state)[`noGain19:${player}`] === state.turn) return;
+  if (((st11(state).noGain30 ?? []) as number[]).includes(player)) return;
   if (n > 0 && gainBecomesLoss(state, player)) {
     log(state, `${p.name} perde ${n} punti vita invece di guadagnarli.`, player);
     loseLife(state, player, n);
@@ -41,13 +44,16 @@ export function gainLife(state: GameState, player: PlayerId, n: number) {
   p.life += n;
   log(state, `${p.name} guadagna ${n} punti vita.`, player);
   if (n > 0) fireWatchers(state, 'gainLife', { obj: p.hand[0] ?? p.library[0] ?? { id: -1, card: p.commandZone[0]?.card, owner: player, isCommander: false } as CardObject, controller: player }, undefined, undefined, n);
+  // Ondata 30: False Cure.
+  const f30 = st11(state).falsa30 as { t: number; n: number } | undefined;
+  if (n > 0 && f30?.t === state.turn) { loseLife(state, player, 2 * n * f30.n); log(state, `${p.name} perde ${2 * n * f30.n} punti vita (False Cure).`, player); }
 }
 
 /** `pid` perde `n` punti vita (non danno). */
 export function loseLife(state: GameState, pid: PlayerId, n: number) {
   const q = state.players[pid];
   if (q.lost || n <= 0) return;
-  if (st11(state).lifeLock?.[pid]) return;
+  if (st11(state).lifeLock?.[pid] || st11(state).noLoss30 === state.turn) return;
   q.life -= n;
   lifeLost(state, pid);
 }
@@ -121,7 +127,7 @@ defineEffect({
   resolve: ({ state, player }) => {
     const p = state.players[player];
     const n = p.colorIdentity.length;
-    loseLife(state, player, n);
+    loseLife(state, player, n); vita32(state, player, n);
     log(state, `${p.name} paga ${n} punti vita.`, player);
     return true;
   },

@@ -7,6 +7,8 @@ import { type Keyword, scriptFor } from '../abilities.ts';
 import { bag, castSpec16, findPerm, permSpec18, st11, x11Perms } from '../game.ts';
 import type { CardObject, GameState, Permanent, PlayerId } from '../types.ts';
 
+import { noPrev30 } from './w30-statics-cast.ts';
+
 const CACHE = new Map<string, unknown[]>();
 export function rules28<T>(x: Permanent, key: string): T[] {
   const s = scriptFor(x.obj.card).x11?.[key];
@@ -43,6 +45,7 @@ const colorsIn = (o: CardObject): Color[] => (o.x11?.colS28 !== undefined ? ([..
 /** Il danno (di questa fonte, da combattimento o no) non si può prevenire. */
 export function noPrevent28(state: GameState, source: CardObject, combat: boolean): boolean {
   if (st11(state).noPrev28 === state.turn) return true;
+  if (noPrev30(state, source, combat)) return true;
   return x11Perms(state, 'noPrev28').some((w) => {
     const k = scriptFor(w.obj.card).x11!.noPrev28;
     return k === 'all' || (k === 'combat' && combat) || (k === 'self' && w.obj.id === source.id);

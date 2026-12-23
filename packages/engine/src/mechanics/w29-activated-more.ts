@@ -286,7 +286,7 @@ defineSentence29((s) => {
   if (/^Destroy target artifact\. ~ deals damage to that artifact's controller equal to the artifact's mana value$/.test(s)) return fx('dmgOwnerMv', { target: 'artifact' });
   if ((m = /^Target (artifact creature|creature|artifact)'s controller sacrifices it$/.exec(s))) return fx('ctrlSac', { target: m[1] });
   if ((m = /^You may play the exiled card without paying its mana cost if (.+)$/.exec(s))) { const c = cond18(m[1]); return c ? [c9('if19', { s: JSON.stringify({ s: c, k: 1 }) } as never), c9('hideawayPlay11', { s: 'ok29' } as never)] : undefined; }
-  if (/^The "legend rule" doesn't apply to permanents you control this turn$/.test(s)) return [c9('noop27')];
+  if (/^The "legend rule" doesn't apply to permanents you control this turn$/.test(s)) return [c9('legendOff30')];
   if ((m = /^~'s base (power|toughness) becomes equal to (.+)$/.exec(s))) { const t = /^target (.+?)'s power$/.exec(m[2]); if (t) { const f = filterFrom(t[1]); return f ? [c9('basePow29', { target: f, s: m[1] } as never)] : undefined; } const c = cnt(m[2]); return c && !/target/.test(m[2]) ? [c9('basePow29', { s: `${m[1]}|perm`, n: 1, count: c } as never)] : undefined; }
   if ((m = /^Until end of turn, ~'s base (power|toughness) becomes equal to (.+)$/.exec(s))) { const c = cnt(m[2]); return c ? [c9('basePow29', { s: `${m[1]}|eot`, n: 1, count: c } as never)] : undefined; }
   // Un X fisso scritto dentro la frase del danno.

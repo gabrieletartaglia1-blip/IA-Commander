@@ -16,7 +16,7 @@ import { addCounters, addPlusCounters } from './counters.ts';
 import { goad } from './goad.ts';
 import { c9, defineEffect, defineSentence29 } from './w29-reg-triggers.ts';
 import { AIM29, type Dur29, addLasting29, crewOf, defenderOf, defineTarget29, it29, delay29, num29, readCount, subjectOf } from './w29-triggers-lib.ts';
-import { ptOf } from './turn-log.ts';
+import { notePerm, ptOf } from './turn-log.ts';
 
 export const cap29 = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 export const eff29 = (s: string): Effect[] | undefined => { const e = parseEffects(`${cap29(s.trim())}.`); return e?.length ? e : undefined; };
@@ -86,7 +86,10 @@ export function putCtr29(state: GameState, player: PlayerId, x: Permanent, ctr: 
   if (n <= 0) return;
   if (ctr === '+1/+1') addPlusCounters(state, x, n);
   else if (ctr === '-1/-1') minus28(state, x, n, player);
-  else if (/^-0\/-\d$|^\+0\/\+\d$/.test(ctr)) addLasting29(state, { id: x.obj.id, d: { k: 'ever', p: player, t: state.turn, src: 0 }, b: { power: 0, toughness: Number(ctr.split('/')[1]) * n } });
+  else { if (!/^[+-]\d\/[+-]\d$/.test(ctr)) notePerm(state, 'ctrAny', x, { n, f: ctr, q: player }); putOther29(state, player, x, ctr, n); }
+}
+function putOther29(state: GameState, player: PlayerId, x: Permanent, ctr: string, n: number) {
+  if (/^-0\/-\d$|^\+0\/\+\d$/.test(ctr)) addLasting29(state, { id: x.obj.id, d: { k: 'ever', p: player, t: state.turn, src: 0 }, b: { power: 0, toughness: Number(ctr.split('/')[1]) * n } });
   else if (ctr === 'charge') x.obj.charge = (x.obj.charge ?? 0) + n;
   else if (ctr === 'stun') x.stun = (x.stun ?? 0) + n;
   else if (ctr === 'loyalty') x.loyalty = (x.loyalty ?? 0) + n;

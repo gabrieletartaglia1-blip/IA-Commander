@@ -7,10 +7,11 @@ import type { Effect } from './abilities.ts';
 import { X_N, effectNeedsTarget, scriptFor, withX } from './abilities.ts';
 import {
   extraCombats11, alt10Usable, additionalSacrifice, pitchCards10, canBlock, castView, casualtyCandidates, bargainCandidates, creatureTypesFor, ninjutsuOptions, canPayUpkeep, canTurnFaceUp, sacrificeCandidates, unearthable, suspendable, graveReturnable, castableCards, colorsOf, costOf, creaturesOf, crewPick, morphCastable, stationCrew, findPerm, hasKw, isCreature, isLand, isType, legalTargets,
-  MAX_HAND, maxHand20, faceOptions15, withFace15, activatableAbilities, maxX, modalEffects, modeCount, mulliganBottom, mustAttack, opponents, perform, planCast, playableLands,
+  forcedAttacks30, MAX_HAND, maxHand20, faceOptions15, withFace15, activatableAbilities, maxX, modalEffects, modeCount, mulliganBottom, mustAttack, opponents, perform, planCast, playableLands,
   possibleAttackers, chargeOf, bothOk21, power, spellEffectsOf, stackTargetsNeeded, toughness,
+  emblemPerms,
 } from './game.ts';
-import { withTaken29 } from './mechanics/registry.ts';
+import { ACT31, withTaken29 } from './mechanics/registry.ts';
 import { parseCost, planPayment } from './mana.ts';
 import { log28 } from './mechanics/turn-log.ts';
 import type { Action, Attack, Block, CardObject, Choice, GameState, Permanent, PlayerId, StackItem, TargetRef } from './types.ts';
@@ -109,7 +110,7 @@ function effectScore(state: GameState, me: PlayerId, e: Effect): number {
       return v - 2;
     }
     default:
-      return 0;
+      return ACT31.score?.(e, state, me) ?? 0;
   }
 }
 
@@ -315,7 +316,7 @@ function castOption(state: GameState, me: PlayerId, obj: CardObject, kicked: boo
     const modes = nModes ? [...Array(nModes).keys()] : [undefined];
     let bestMode: { mode?: number; score: number; targets: TargetRef[] } | undefined;
     for (const mode of modes) {
-      if (mode !== undefined && s.modeCosts && !planCast(state, me, obj, { x, kicked, mode, ...extra, casualty: undefined, bargain: undefined })) continue;
+      if (mode !== undefined && (s.modeCosts || s.escalate21) && !planCast(state, me, obj, { x, kicked, mode, ...extra, casualty: undefined, bargain: undefined })) continue;
       if (mode !== undefined && s.modesBoth21 && (s.modeChoices?.[mode]?.length ?? 0) > 1 && !bothOk21(state, me, obj, !!kicked)) continue;
       if (mode !== undefined && s.modesBothIfCommander && (s.modeChoices?.[mode]?.length ?? 0) > 1 && !state.battlefield.some((p) => p.controller === me && p.obj.isCommander)) continue;
       let ms = 0;
@@ -499,6 +500,8 @@ function chooseDiscard(state: GameState, me: PlayerId): number[] {
 function chooseMulligan(state: GameState, me: PlayerId): Action {
   const p = state.players[me];
   const lands = p.hand.filter(isLand).length;
+  const powder = lands < 2 || lands > 5 ? p.hand.find((o) => scriptFor(o.card).x11?.powder32) : undefined;
+  if (powder) return { type: 'mulligan', powder32: powder.id };
   if (p.mulligans < 2 && (lands < 2 || lands > 5)) return { type: 'mulligan' };
   const n = mulliganBottom(p);
   // In fondo: terre in eccesso se ne ha tante, altrimenti le magie più care.
@@ -513,7 +516,7 @@ function keepValue(o: CardObject, lands: number): number {
 /** Abilità attivate che vale la pena usare (equipaggiare, pescare…). */
 function activationOptions(state: GameState, me: PlayerId): Option[] {
   const out: Option[] = [];
-  for (const perm of state.battlefield) {
+  for (const perm of state.emblems?.length ? [...state.battlefield, ...emblemPerms(state)] : state.battlefield) {
     if (perm.controller !== me) continue;
     for (const { index, ability } of activatableAbilities(state, me, perm)) {
       let score = -1 - (ability.sacrifice ? permValue(perm) : 0) - ability.payLife * 0.3 - ability.discard * 2 - (ability.sacCost ? sacCostValue(state, me, ability.sacCost, perm) : 0);
@@ -546,7 +549,8 @@ function activationOptions(state: GameState, me: PlayerId): Option[] {
         if (e.kind === 'attach') {
           // Equipaggia la creatura migliore che non ha già questo equipaggiamento.
           const only = (ability as { equipOnly11?: string }).equipOnly11;
-          const best = creaturesOf(state, me).filter((c) => perm.attachedTo !== c.obj.id && (!only || (only === 'commander' ? c.obj.isCommander : /\bLegendary\b/.test(c.obj.card.typeLine)))).sort((a, b) => permValue(b) - permValue(a))[0];
+          const can = new Set(legalTargets(state, me, e, perm.obj).map((t) => (t.kind === 'perm' ? t.id : -1)));
+          const best = creaturesOf(state, me).filter((c) => perm.attachedTo !== c.obj.id && can.has(c.obj.id) && (!only || (only === 'commander' ? c.obj.isCommander : /\bLegendary\b/.test(c.obj.card.typeLine)))).sort((a, b) => permValue(b) - permValue(a))[0];
           if (!best) ok = false;
           else {
             targets.push({ kind: 'perm', id: best.obj.id });
@@ -619,6 +623,7 @@ function aiPick(state: GameState, me: PlayerId, c: Choice): (number | string)[] 
 
 /** La prossima azione dell'IA per il giocatore `me`. */
 export function decide(state: GameState, me: PlayerId): Action {
+  { const h31 = ACT31.decide?.(state, me); if (h31) return h31 as Action; }
   const top = state.stack[state.stack.length - 1];
   if (top && top.controller !== me) {
     // Risposta: la migliore magia istantanea che vale la pena giocare adesso, altrimenti passa.
@@ -656,7 +661,7 @@ export function decide(state: GameState, me: PlayerId): Action {
   if (state.combatWindow) {
     // Ninjutsu: scambia un attaccante non bloccato più debole con un ninja più forte.
     const nj = ninjutsuOptions(state, me)
-      .map((o) => ({ o, gain: (parseInt(state.players[me].hand.find((h) => h.id === o.card)?.card.power ?? '0', 10) || 0) - power(findPerm(state, o.attacker)!) }))
+      .map((o) => { const c = state.players[me].hand.find((h) => h.id === o.card)?.card; return { o, gain: (/\b(?:Instant|Sorcery)\b/.test(c?.typeLine ?? '') ? 2 : parseInt(c?.power ?? '0', 10) || 0) - power(findPerm(state, o.attacker)!) }; })
       .sort((a, b) => b.gain - a.gain)[0];
     if (nj && nj.gain > 0) return { type: 'ninjutsu', card: nj.o.card, attacker: nj.o.attacker };
     // Finestra di combattimento: un trucco istantaneo se vale la pena, altrimenti passa.
@@ -693,7 +698,7 @@ export function decide(state: GameState, me: PlayerId): Action {
       return { type: 'endTurn' };
     }
     case 'attack':
-      return { type: 'declareAttackers', attacks: chooseAttacks(state, me) };
+      return { type: 'declareAttackers', attacks: forcedAttacks30(state, me, chooseAttacks(state, me)) };
     case 'block':
       return { type: 'declareBlockers', blocks: chooseBlocks(state, me) };
     case 'discard':

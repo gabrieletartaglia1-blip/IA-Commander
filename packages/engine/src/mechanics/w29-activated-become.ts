@@ -5,6 +5,7 @@
  * Ogni cambiamento è una voce di `mods29`; la carta del permanente si ricostruisce da quella vera
  * applicando le voci in ordine, così quando una finisce le altre restano (`apply29`).
  */
+import { TSELF31 } from './w31-trigself-hook.ts';
 import type { Card } from '@iac/cards';
 import { KWLINE20, cnt19, filterFrom, filterSpec, grantOk19, parseKeywordList } from '../abilities.ts';
 import type { Effect, Keyword } from '../abilities.ts';
@@ -26,6 +27,12 @@ export interface Mod29 {
   cols?: string; keepCols?: boolean;
   kws?: Keyword[]; lk?: Keyword[]; txt?: string[];
   lose?: boolean;
+  /** Ondata 31: perde le parole chiave che cominciano così (protezione, egida), scritte sulla carta. */
+  rm31?: string[];
+  /** Perde tutti i sottotipi (e il supertipo «base» resta). */
+  dropSubs31?: boolean;
+  /** Perde questo supertipo (Snow). */
+  dropSup31?: string;
   /** "that's no longer an Equipment". */
   drop?: string;
   /** Tutti i tipi di creatura / nessuno. */
@@ -34,7 +41,7 @@ export interface Mod29 {
   /** Diventa una copia di questa carta (le eccezioni sono già dentro). */
   cp?: Card;
 }
-export type Until29 = 'eot' | 'next' | 'upkeep' | 'tapped' | 'eoc' | 'perm' | `ctr:${string}`;
+export type Until29 = 'eot' | 'next' | 'upkeep' | 'tapped' | 'eoc' | 'perm' | `ctr:${string}` | `${string}31`;
 interface Entry { id: number; mod: Mod29; until: Until29; by: PlayerId; src: number; turn: number }
 interface Rec { base: Card; card: Card; key: string; tok?: NonNullable<CardObject['token']>; tl?: string | null }
 
@@ -59,6 +66,8 @@ function newType(tl: string, m: Mod29): string {
   if (m.subs && !m.keepSubs) r = r.filter((w) => NONCREATURE_SUBS.test(w));
   if (m.noCt) r = r.filter((w) => NONCREATURE_SUBS.test(w));
   if (m.drop) r = r.filter((w) => w !== m.drop);
+  if (m.dropSubs31) r = [];
+  if (m.dropSup31) l = l.filter((w) => w !== m.dropSup31);
   for (const s of m.subs ?? []) if (!r.includes(s)) r.push(s);
   return `${l.join(' ')}${r.length ? ` — ${r.join(' ')}` : ''}`;
 }
@@ -79,6 +88,7 @@ export function build(base: Card, mods: Mod29[]): Card {
   for (const m of mods) {
     if (m.cp) { f = { typeLine: m.cp.typeLine, oracleText: m.cp.oracleText }; colors = [...m.cp.colors]; power = m.cp.power; toughness = m.cp.toughness; name = m.cp.name; continue; }
     f = { typeLine: newType(f.typeLine, m), oracleText: [m.lose ? '' : m.noCt ? f.oracleText.replace(/(^|\n)Changeling[^\n]*/, '') : f.oracleText, ...lines(m, name)].filter(Boolean).join('\n') };
+    if (m.rm31) f.oracleText = f.oracleText.split('\n').map((l) => { const ps = l.replace(/ ?\([^)]*\)/g, '').split(/[,;] /); return ps.every((q) => /^[A-Za-z][a-z ]*(?:from .+|\{.+\}| \d+)?\.?$/.test(q)) ? ps.filter((q) => !m.rm31!.some((k) => q.toLowerCase().startsWith(k))).join(', ') : l; }).filter(Boolean).join('\n');
     if (m.cols !== undefined) colors = (m.keepCols ? [...new Set([...colors, ...m.cols])] : [...m.cols]) as Card['colors'];
     if (m.p !== undefined) power = String(m.p);
     if (m.t !== undefined) toughness = String(m.t);
@@ -99,6 +109,7 @@ export function apply29(state: GameState) {
     if (!x) return false;
     if (e.until === 'tapped') return !!findPerm(state, e.src)?.tapped;
     if (e.until === 'eoc') return state.step === 'attack' || state.step === 'block';
+    if (e.until.endsWith('31')) return !!TSELF31.alive?.(state, e);
     if (e.until.startsWith('ctr:')) return (x.named?.[e.until.slice(4)] ?? 0) > 0;
     return true;
   });

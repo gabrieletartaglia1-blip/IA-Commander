@@ -44,14 +44,18 @@ if (gained.length < 200) {
   let bad = 0;
   for (let seed = from; seed < from + games; seed++) {
     // Un ordine di popolarità diverso a ogni partita, così girano tutte le carte.
-    const cards = [...gained.map((c, i) => ({ ...c, edhrecRank: 1 + ((i * 7919 + seed * 104729) % gained.length) })), ...basics];
+    // Si cambia il posto in classifica sugli stessi oggetti: con delle copie ogni partita rileggerebbe da capo migliaia di carte.
+    gained.forEach((c, i) => { c.edhrecRank = 1 + ((i * 7919 + seed * 104729) % gained.length); });
+    const cards = [...gained, ...basics];
     const index = new CardIndex({ ...db, cards } as ConstructorParameters<typeof CardIndex>[0]);
-    const t0 = performance.now();
+    let t0 = performance.now();
     let g: ReturnType<typeof createGame> | undefined;
     try {
       const decks = [0, 1, 2, 3].map((i) => randomDeck(index, seed * 7 + i, `IA ${i}`));
       for (const d of decks) for (const c of [...d.commanders, ...d.cards]) seen.add(c.name);
       g = createGame(decks, seed);
+      // Il tempo massimo vale per la partita, non per la prima lettura delle carte.
+      t0 = performance.now();
       while (g.step !== 'gameOver' && performance.now() - t0 < LIMIT) runAI(g, 500);
     } catch (e) {
       bad++;

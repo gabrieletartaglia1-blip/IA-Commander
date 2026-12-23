@@ -82,14 +82,17 @@ export function headOk29(state: GameState, w: { obj: CardObject; controller: Pla
 
 // ————— Effetti rimandati —————
 
-interface Late { w: 'end' | 'myEnd' | 'eoc' | 'upkeep' | 'myUpkeep'; p: PlayerId; src: CardObject; e: Effect[]; text: string; subject?: number; sp?: PlayerId; turn: number; amount?: number }
+interface Late { w: 'end' | 'myEnd' | 'eoc' | 'upkeep' | 'myUpkeep' | 'myMain' | 'myMain1' | 'myNext'; p: PlayerId; src: CardObject; e: Effect[]; text: string; subject?: number; sp?: PlayerId; turn: number; amount?: number }
+/** Ondata 31, spells: chi vuole sapere quando comincia una fase. */
+export const MOMENTO31: ((state: GameState, when: string) => void)[] = [];
 export function delay29(state: GameState, d: Omit<Late, 'turn'>) {
   ((st11(state).late29 ??= []) as Late[]).push({ ...d, turn: state.turn });
 }
-export function tick29(state: GameState, when: 'end' | 'eoc' | 'upkeep') {
+export function tick29(state: GameState, when: 'end' | 'eoc' | 'upkeep' | 'main1' | 'main2') {
+  MOMENTO31.forEach((f) => f(state, when));
   const list = (st11(state).late29 ?? []) as Late[];
   if (!list.length) return;
-  const now = (d: Late) => (d.w === when || (d.w === 'myEnd' && when === 'end' && state.active === d.p) || (d.w === 'myUpkeep' && when === 'upkeep' && state.active === d.p));
+  const now = (d: Late) => (d.w === when || (d.w === 'myEnd' && when === 'end' && state.active === d.p) || (d.w === 'myNext' && when === 'end' && state.active === d.p && state.turn > d.turn) || (d.w === 'myUpkeep' && when === 'upkeep' && state.active === d.p) || (((d.w === 'myMain' && (when === 'main1' || when === 'main2')) || (d.w === 'myMain1' && when === 'main1')) && state.active === d.p));
   st11(state).late29 = list.filter((d) => !now(d));
   for (const d of list.filter(now)) {
     if (state.players[d.p].lost) continue;

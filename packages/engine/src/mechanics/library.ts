@@ -25,6 +25,7 @@ import {
 import type { CardObject, GameState, Permanent, PlayerId } from '../types.ts';
 import { NUMW, NUM_RE, num } from '../text.ts';
 import { makeToken } from './tokens.ts';
+import { agent32 } from './w32-a2.ts';
 import { type Count, c9, defineCountEffect, defineEffect, defineSentence, defineTypedEffect } from './registry.ts';
 
 /** Mette `x` in cima al grimorio del proprietario (passando dalla mano, per le sostituzioni). True se ci è arrivato. */
@@ -138,6 +139,7 @@ defineTypedEffect<{ upTo: number; may: boolean; dest: string }>({
     const p = state.players[player];
     const d = { n: d0.upTo, may: d0.may, dest: d0.dest };
     const cs = p.library.filter((o) => o.card.name === source.card.name);
+    if (agent32(state, player, source, cs, d.n)) return true;
     bag(source).tn18 = d.dest;
     if (!cs.length) {
       shuffle16(state, p.library);

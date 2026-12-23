@@ -27,7 +27,7 @@ describe('lettura delle abilità', () => {
     expect(s('Rampant Growth').spellEffects[0]).toMatchObject({ kind: 'searchBasics', n: 1, toBattlefield: 1, tapped: true });
     expect(s('Raise the Alarm').spellEffects[0]).toMatchObject({ kind: 'token', n: 2, power: 1, toughness: 1, name: 'Soldier' });
     expect(isPlayable(idx.get('Counterspell')!)).toBe(true); // contromagie dalla 0.11
-    expect(isPlayable(idx.get('Fireball')!)).toBe(false); // X
+    expect(isPlayable(idx.get('Fireball')!)).toBe(true); // X e un costo per ogni bersaglio in più (ondata 30)
   });
   it('abilità quando entra e terre che entrano TAPpate', () => {
     expect(s('Mulldrifter').etbEffects).toEqual([{ kind: 'draw', n: 2 }]);

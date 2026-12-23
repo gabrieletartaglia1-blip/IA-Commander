@@ -7,7 +7,8 @@ import type { Card } from '@iac/cards';
 import { cur29, normalizeText, parseEffects, parseKeywordList } from '../abilities.ts';
 import type { Effect } from '../abilities.ts';
 import { X_N } from '../text.ts';
-import { c9, defineWhole, quiet29 } from './w29-reg-spells.ts';
+import { c9, defineWhole, groupOn30, quiet29, wave30 } from './w29-reg-spells.ts';
+import { HOOKS30 } from './registry.ts';
 import {
   ANA, NW, THAT, X, anyTarget, hasX, attempt, become, cap, cond, count, fork, graveCards, group, imper, number, nv, perms, player, pred, pronoun, selfEff, setObj, sing, spellTarget, tgtPlayer, usesX, verb, withNum, word,
 } from './w29-spells-read.ts';
@@ -19,13 +20,34 @@ type Rule = (st: St, s: string) => boolean;
 const RULES: Rule[] = [];
 export const rule = (re: RegExp, f: (st: St, m: RegExpExecArray, s: string) => boolean) => { RULES.push((st, s) => { const m = re.exec(s); return !!m && f(st, m, s); }); };
 
+/** Ondata 30 (gruppo spelltarget): regole provate prima di queste; quelle di `WHOLE30` leggono il testo intero (o più frasi di fila). */
+const RULES30: Rule[] = [];
+const WHOLE30: Rule[] = [];
+/** Le più precise: provate per prime. */
+const PRIME30: Rule[] = [];
+export const prime30 = (re: RegExp, f: (st: St, m: RegExpExecArray, s: string) => boolean) => { PRIME30.push((st, s) => { const m = re.exec(s); return !!m && f(st, m, s); }); };
+const POST30: ((st: St) => void)[] = [];
+export const post30 = (f: (st: St) => void) => { POST30.push(f); };
+export const rule30 = (re: RegExp, f: (st: St, m: RegExpExecArray, s: string) => boolean) => { RULES30.push((st, s) => { const m = re.exec(s); return !!m && f(st, m, s); }); };
+export const whole30 = (re: RegExp, f: (st: St, m: RegExpExecArray, s: string) => boolean) => { WHOLE30.push((st, s) => { const m = re.exec(s); return !!m && f(st, m, s); }); };
+const PREP30: ((t: string) => string)[] = [];
+export const prep30 = (f: (t: string) => string) => { PREP30.push(f); };
+/** Ondata 30: regole che valgono solo per i testi degli inneschi: prima delle altre, e dopo. */
+const T30: Rule[] = [], T30L: Rule[] = [];
+export const trule30 = (re: RegExp, f: (st: St, m: RegExpExecArray, s: string) => boolean) => { T30.push((st, s) => { const m = re.exec(s); return !!m && f(st, m, s); }); };
+export const late30 = (re: RegExp, f: (st: St, m: RegExpExecArray, s: string) => boolean) => { T30L.push((st, s) => { const m = re.exec(s); return !!m && f(st, m, s); }); };
+
 /** Regole provate dopo tutte le altre, quando nessuna divisione della frase ha funzionato. */
 const LATE: Rule[] = [];
 export const late = (re: RegExp, f: (st: St, m: RegExpExecArray, s: string) => boolean) => { LATE.push((st, s) => { const m = re.exec(s); return !!m && f(st, m, s); }); };
 
+/** Ondata 30: regole provate prima delle altre (ogni regola controlla da sé di valere per la sua ondata). */
+const EARLY: Rule[] = [];
+export const early = (re: RegExp, f: (st: St, m: RegExpExecArray, s: string) => boolean) => { EARLY.push((st, s) => { const m = re.exec(s); return !!m && f(st, m, s); }); };
+
 /** Male o bene per l'oggetto: decide dall'insieme del testo quando la frase dice solo "Choose target creature". */
 const HARM = /\b(?:destroy|exile (?:it|that|them|those|target)|deals? .*damage to (?:it|that creature|them|the chosen)|gets? [-−]|can't (?:attack|block)|sacrifices?|tap (?:it|that|target)|loses all|counter (?:it|that)|gain control|its controller loses|-1\/-1 counter)/i;
-const harmful = (st: St) => HARM.test(st.text);
+export const harmful = (st: St) => HARM.test(st.text);
 
 // ---------------------------------------------------------------------------------------------
 // Scegliere
@@ -210,7 +232,7 @@ rule(/^Double the number of (\+1\/\+1 counters|counters|each kind of counter) on
 // ---------------------------------------------------------------------------------------------
 
 /** I bersagli di un danno: permanenti, giocatori o tutti e due. */
-function hit(st: St, s: string): { v?: string; pv?: string } | undefined {
+export function hit(st: St, s: string): { v?: string; pv?: string } | undefined {
   const t = s.charAt(0).toLowerCase() + s.slice(1);
   const any = anyTarget(st, t);
   if (any) return { v: any.v, pv: any.v };
@@ -324,7 +346,7 @@ RULES.push((st, s0) => {
   }
   return false;
 });
-function predicate(st: St, subj: string, p0: string): boolean {
+export function predicate(st: St, subj: string, p0: string): boolean {
   let p = third(p0.replace(/^each /, ''));
   const minus = /gets [-−]|loses|can't|doesn't untap|attacks|becomes (?!a |an )|gets \+\d+\/-/.test(p) && !/can't be blocked|can't be (?:countered|the target)/.test(p);
   if (/^gains control\b/.test(p)) return false;
@@ -370,7 +392,7 @@ function predOne(p: string): Effect[] | undefined {
 // ---------------------------------------------------------------------------------------------
 
 /** Quello che un giocatore fa ("draws two cards"), con un numero o un gruppo del contesto. */
-function act(st: St, pv: string, p0: string): boolean {
+export function act(st: St, pv: string, p0: string): boolean {
   let p = p0;
   let m: RegExpExecArray | null;
   const keep = st.ply;
@@ -446,7 +468,7 @@ function act(st: St, pv: string, p0: string): boolean {
   return true;
 }
 /** Il giocatore è più d'uno? ("each opponent"). */
-const manyP = (st: St, pv: string) => st.steps.some((s) => (s.op === 'pset' || s.op === 'pjoin' || (s.op === 'ppick' && s.max !== undefined)) && s.out === pv);
+export const manyP = (st: St, pv: string) => st.steps.some((s) => (s.op === 'pset' || s.op === 'pjoin' || (s.op === 'ppick' && s.max !== undefined)) && s.out === pv);
 
 RULES.push((st, s) => {
   const m = new RegExp(`^(You and (?:target (?:player|opponent)|that player)(?: each)?|(?:Two|Three|Any number of|Up to \\w+|One or two) target (?:players|opponents)(?: each)?|You|Target (?:player|opponent)|That player|That opponent|The player|They|Each (?:other )?(?:player|opponent)(?: other than (?:that player|its controller))?|Each (?:player|opponent) who .+?|An opponent|(?:Its|Their|The|${THAT.replace('(?:that', '(?:That')}'s) (?:controller|owner)s?|The (?:controller|owner) of that \\w+) ((?:may )?(?:draw|discard|gain|lose|create|mill|sacrifice|exile|return|put|reveal|search|shuffle|scry|scrie|surveil|get|untap|investigate|proliferate|incubate|choose|manifest|become|take|add|skip|tap|look|cloak|discover|can't)(?:s|es)?\\b.*)$`).exec(s);
@@ -461,7 +483,7 @@ RULES.push((st, s) => {
   return chain(st, p, (c, q) => act(c, pv, q));
 });
 /** "draws a card and loses 1 life", "discards two cards, then draws a card": ogni pezzo con lo stesso soggetto. */
-function chain(st: St, p: string, f: (st: St, q: string) => boolean): boolean {
+export function chain(st: St, p: string, f: (st: St, q: string) => boolean): boolean {
   if (attempt(st, (c) => f(c, p))) return true;
   const cuts = [...p.matchAll(/,? and then |, then |, and |,? and |, /g)];
   for (const k of cuts) {
@@ -564,7 +586,7 @@ rule(/^(?:Put|Shuffle) (.+?) (on top of|on the bottom of|into) (?:your|its owner
 // ---------------------------------------------------------------------------------------------
 
 const LIB = "(your library|target player's library|target opponent's library|that player's library|their library|each player's library|each opponent's library|its owner's library|its controller's library)";
-function lib(st: St, s: string): string | undefined {
+export function lib(st: St, s: string): string | undefined {
   if (s === 'your library') return 'you';
   if (/^(?:that player's|their)/.test(s)) return st.ply;
   if (/^target/.test(s)) return tgtPlayer(st, /opponent/.test(s) ? 'opponent' : 'player', true);
@@ -619,7 +641,7 @@ export function put(st: St, v: string, d: Dest, many = true): void {
   st.steps.push({ op: 'move', v, to: d.to, ...(d.tap && { tap: true }), ...(d.rand && { rand: true }), ...(d.ctl && { ctl: d.ctl }) });
 }
 /** Quello che resta delle carte rivelate, tolte quelle prese. */
-function left(st: St, taken: string): string | undefined {
+export function left(st: St, taken: string): string | undefined {
   if (!st.rest || st.rest.startsWith('hand:')) return undefined;
   const v = nv(st);
   st.steps.push({ op: 'filt', v, from: st.rest, not: taken });
@@ -793,7 +815,7 @@ rule(new RegExp(`^Search (your|target player's|target opponent's|that player's|t
   return !tail || foundTail(st, v, tail, c.max !== 1);
 });
 /** "reveal them, put them into your hand, then shuffle". */
-function foundTail(st: St, v: string, t0: string, many: boolean): boolean {
+export function foundTail(st: St, v: string, t0: string, many: boolean): boolean {
   let shuffle = false;
   for (const p of t0.split(/, then |,? and then |, and |, | and (?=put|exile|reveal|shuffle)/)) {
     const q = p.trim();
@@ -820,6 +842,7 @@ rule(/^Mill (.+?) cards?$/, (st, m) => {
   st.steps.push({ op: 'top', v, pv: 'you', n }, { op: 'effp', pv: 'you', e: [{ kind: 'mill', n: X_N }], x: n });
   setObj(st, { v, one: n === 1, kind: 'card' });
   st.way = { v, verb: 'milled' };
+  if (groupOn30('activated')) st.shown = v;
   st.rest = v;
   return true;
 });
@@ -840,7 +863,7 @@ rule(/^Draw that many cards(?: plus (\w+))?$/, (st, m) => { if (!st.way || !/dis
 // ---------------------------------------------------------------------------------------------
 
 /** "except it isn't legendary and it has haste" → i segni di exc23Card. */
-function except(s: string | undefined): string[] | undefined {
+export function except(s: string | undefined): string[] | undefined {
   if (!s) return [];
   const out: string[] = [];
   for (const p0 of s.split(/,? and (?=it|they|the|has|isn't|is )|, (?=it|they)/)) {
@@ -885,6 +908,7 @@ export function inner(st: St, s: string): Step[] | undefined {
   const n = c.steps.length;
   const was = c.nested;
   c.nested = true;
+  if (c.t30 && !c.loop) c.nested = false;
   if (!sentence(c, cap(s))) return undefined;
   const body = c.steps.splice(n);
   c.nested = was;
@@ -904,6 +928,8 @@ rule(/^For each (.+?), (.+)$/, (st, m) => {
   let from: string | undefined;
   let q: RegExpExecArray | null;
   const as = nv(st, 'it');
+  const loop = st.loop;
+  st.loop = true;
   if (/^(?:opponent|player|other player)$/.test(m[1])) {
     const pv = player(st, `each ${m[1]}`, false);
     if (!pv || /\bcopy ~|vote/.test(m[2])) return false;
@@ -911,6 +937,7 @@ rule(/^For each (.+?), (.+)$/, (st, m) => {
     st.ply = as;
     const body = inner(st, m[2]);
     st.ply = keep;
+    st.loop = loop;
     if (!body) return false;
     const a = gather(st, body);
     st.steps.push({ op: 'forp', pv, as, body });
@@ -936,6 +963,7 @@ rule(/^For each (.+?), (.+)$/, (st, m) => {
   if (kind === 'card') st.card = st.obj;
   const body = inner(st, m[2]);
   st.obj = o; st.ply = p; st.perm = pm; st.card = cd; st.hist = hs;
+  st.loop = loop;
   if (!body) return false;
   const a = gather(st, body);
   st.steps.push({ op: 'for', v: from, as, body });
@@ -1007,7 +1035,7 @@ rule(/^Otherwise, (.+)$/, (st, m) => {
   if (x.op === 'if') x.e = e;
   return true;
 });
-function mayDo(st: St, pv: string, what: string): boolean {
+export function mayDo(st: St, pv: string, what: string): boolean {
   if (/^(?:cast|play) /.test(what)) return false;
   // Più giocatori: ognuno decide per sé.
   if (pv !== 'you' && pv !== 'pc' && manyP(st, pv)) {
@@ -1022,6 +1050,7 @@ function mayDo(st: St, pv: string, what: string): boolean {
   const c = fork(st);
   const n = c.steps.length;
   c.nested = true;
+  if (c.t30 && !c.loop) c.nested = false;
   if (!(pv === 'you' ? sentence(c, cap(what)) : chain(c, what, (d, q) => act(d, pv, q)))) return false;
   const t = c.steps.splice(n);
   c.nested = st.nested;
@@ -1140,6 +1169,7 @@ rule(/^(?:Choose|Each player chooses) (up to one|an?) (.+?)(?: (?:they|you) cont
 /** Frasi senza legami col resto: le legge il motore. */
 RULES.push((st, s) => {
   const loose = s.replace(/"[^"]*"/g, '').replace(/\bthat's\b|\bthat are\b|\bthat (?:player|creature)'s (?:next|controller's next)\b/g, '');
+  if (groupOn30('spelltarget') && /^(?:It|They|That|Those|Its|Their)\b/.test(s)) return false;
   if (ANA.test(loose) || /\b(?:instead|otherwise|target|chosen|the rest)\b|^(?:Then )?[Ii]f |^You may /.test(loose)) return false;
   // Con un numero del contesto ("equal to the number of …") e senza.
   if (/\bdiscarded\b/.test(st.text) && /\bdiscard\b/.test(s)) return false;
@@ -1177,13 +1207,16 @@ export function sentence(st: St, s0: string): boolean {
   if (!s) return false;
   const m0 = st.steps.length;
   const b0 = { obj: st.obj, perm: st.perm, card: st.card, rest: st.rest, way: st.way, shown: st.shown };
-  for (const r of RULES) if (attempt(st, (c) => r(c, s))) { if (!st.nested) { st.mark = m0; st.before = b0; st.after = { rest: st.rest, obj: st.obj }; } return true; }
+  const all30 = (rs: Rule[]) => rs.some((r) => attempt(st, (c) => r(c, s))) && (st.nested || ((st.mark = m0), (st.before = b0), (st.after = { rest: st.rest, obj: st.obj })), true);
+  if (st.t30 && all30(T30)) return true;
+  for (const r of wave30() ? [...(groupOn30('spelltarget') ? PRIME30 : []), ...EARLY, ...(groupOn30('spelltarget') ? RULES30 : []), ...RULES] : RULES) if (attempt(st, (c) => r(c, s))) { if (!st.nested) { st.mark = m0; st.before = b0; st.after = { rest: st.rest, obj: st.obj }; } return true; }
+  if (st.t30 && all30(T30L)) return true;
   // "If C, A and B": la condizione vale per tutti e due, quindi una frase con "if" non si divide.
   if (/^If /.test(s)) return false;
   // "A, then B", "A and B".
   for (const k of s.matchAll(/, then |,? and then |, and |,? and |, (?=reveal|put|exile|create|you |each |it |that )/g)) {
     const a = s.slice(0, k.index), b = s.slice(k.index! + k[0].length);
-    if (!/^(?:destroy|exile|return|put|tap|untap|draw|discard|create|gain|lose|you|it|that|those|they|its|each|target|up to|~|scry|surveil|mill|shuffle|counter|sacrifice|reveal|look|search|choose|investigate|proliferate|goad|if|all|creatures|permanents)\b/.test(b)) continue;
+    if (!groupOn30('spelltarget') && !/^(?:destroy|exile|return|put|tap|untap|draw|discard|create|gain|lose|you|it|that|those|they|its|each|target|up to|~|scry|surveil|mill|shuffle|counter|sacrifice|reveal|look|search|choose|investigate|proliferate|goad|if|all|creatures|permanents)\b/.test(b)) continue;
     const imp = /^(?:gain|lose)\b/.test(b) ? `you ${b}` : b;
     if (attempt(st, (c) => sentence(c, a) && sentence(c, cap(imp)))) { st.mark = m0; st.before = b0; st.after = { rest: st.rest, obj: st.obj }; return true; }
   }
@@ -1193,24 +1226,40 @@ export function sentence(st: St, s0: string): boolean {
 
 const split = (t: string): string[] => t.split(/(?<=\.)\s+(?=[A-Z~"])/).map((x) => x.replace(/\.$/, '').trim()).filter(Boolean);
 
+/** Per le prove: la frase che ha fermato la lettura. */
+export const DBG30: { f?: (s: string, all: string) => void } = {};
 /** Legge una riga intera: bersagli e programma, oppure niente. */
 export function compile(text0: string, piece = false): Effect[] | undefined {
   let text = text0;
-  if (/\n|•|"[^"]*$/.test(text) || text.length > 700) return undefined;
+  const t30 = groupOn30('spelltarget');
+  const q30 = t30 || groupOn30('activated');
+  if (t30) for (const f of PREP30) text = f(text);
+  if ((q30 ? /\n|•/.test(text) || (text.match(/"/g) ?? []).length % 2 === 1 : /\n|•|"[^"]*$/.test(text)) || text.length > (t30 ? 1500 : 700)) return undefined;
   text = text.replace(/^[A-Z][A-Za-z' ]{2,40} — (?=[A-Z~])/, '').replace(/( creature tokens?)\. (?:They have|It has|Those tokens have) ("[^"]+")/, '$1 with $2').replace(/\."$/, '.".');
-  const ss = split(text).map((x) => x.replace(/^([^,"]+?) instead if ([^"]+)$/, 'If $2, $1 instead'));
+  // Le frasi fra virgolette non si dividono.
+  const hold: string[] = [];
+  if (q30) text = text.replace(/"[^"]*"/g, (x) => { hold.push(x); return `"@${hold.length - 1}"${/\."$/.test(x) ? '\u0001' : ''}`; });
+  const back = (x: string) => x.replace(/"@(\d+)"\u0001?/g, (_y, i: string) => hold[Number(i)]);
+  if (q30) text = text.replace(/\u0001(?= [A-Z~])/g, '.').replace(/\u0001/g, '');
+  const ss = split(text).map(back).map((x) => x.replace(/^([^,"]+?) instead if ([^"]+)$/, 'If $2, $1 instead'));
   const st: St = { tg: [], steps: [], i: 0, text };
   for (let i = 0; i < ss.length; i++) {
+    if (t30) {
+      let k = ss.length;
+      for (; k > i; k--) { const t = ss.slice(i, k).join('. '); if (WHOLE30.some((r) => attempt(st, (c) => r(c, t)))) break; }
+      if (k > i) { i = k - 1; continue; }
+    }
     // "Choose X. Destroy the rest": due frasi insieme.
     if (i + 1 < ss.length && /^(?:Choose|Each player chooses) /.test(ss[i]) && /^(?:Destroy|Exile|Sacrifice) (?:the rest|all other )/.test(ss[i + 1]) && attempt(st, (c) => sentence(c, `${ss[i]}. ${ss[i + 1]}`))) { i++; continue; }
     if (/^X can't be 0$/.test(ss[i])) continue;
     // Un pezzo di riga: i pronomi devono riferirsi a una frase precedente dello stesso pezzo, non a quello che c'era prima.
     if (piece && !st.obj && !st.ply && !st.way && ANA.test(ss[i].replace(/\bthat's\b|\bthat are\b|\btheir owners?'s?\b|\bits owner's\b|\btheir power\b/g, ''))) return undefined;
     const open = st.open;
-    if (!sentence(st, ss[i])) return undefined;
+    if (!sentence(st, ss[i])) { DBG30.f?.(ss[i], text0); return undefined; }
     if (st.open === open) st.open = undefined;
   }
   if (!st.steps.length) return undefined;
+  if (t30) for (const f of POST30) f(st);
   const x = hasX();
   if (!x) for (const t of st.tg) delete (t as { n?: number }).n;
   return [...st.tg, c9('pg29', { s: JSON.stringify(st.steps), ...(x && { n: X_N }), ...(st.tg.length > 0 && { m: 1 }) })];
@@ -1233,3 +1282,4 @@ defineWhole((s) => {
   if (!c || !/\b(?:Instant|Sorcery)\b/.test(c.typeLine)) return undefined;
   return quiet29(() => compile(s, !linesOf(c).has(s.replace(/\.$/, ''))));
 });
+HOOKS30.compile = compile;

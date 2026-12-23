@@ -6,6 +6,8 @@
  * - costi aggiuntivi e alternativi, Morph e Ciclo pagati non in mana, Ciclo con X;
  * - conteggi nuovi.
  */
+import { MANA32, vita32 } from './registry.ts';
+import { mimeo31 } from './w31-statics1-lib.ts';
 import type { Card } from '@iac/cards';
 import { cond18, extraCost29, grantOk19, KNOWN_KEYWORDS, type Keyword, list27, scriptFor, sub16 } from '../abilities.ts';
 import type { CardScript } from '../abilities.ts';
@@ -226,7 +228,7 @@ export function enterTap29(state: GameState, x: Permanent) {
 // Copie
 // ---------------------------------------------------------------------------------------------
 
-export interface Clone29 { gy?: 'any' | 'you'; fromBf?: boolean; ent?: boolean; other?: boolean; ctrX?: boolean; same?: boolean; shield?: boolean; keepText?: boolean; exile?: boolean; tapIt?: boolean; van?: number; veh?: number; ptSelf?: boolean; cr2?: boolean; c?: string }
+export interface Clone29 { gy?: 'any' | 'you'; fromBf?: boolean; ent?: boolean; other?: boolean; ctrX?: boolean; same?: boolean; shield?: boolean; keepText?: boolean; exile?: boolean; tapIt?: boolean; van?: number; veh?: number; ptSelf?: boolean; cr2?: boolean; c?: string; crTxt31?: string; mimeo31?: boolean; ex31?: string; col31?: boolean }
 defineLine((script, line, isSpell) => {
   if (isSpell || script.clone10 || !/ enter (?:tapped )?as a copy of /.test(line)) return false;
   let l = line.replace(/\.$/, '');
@@ -283,6 +285,7 @@ const pseudo = (o: CardObject, controller: PlayerId): Permanent => ({ obj: o, co
 /** Le carte del cimitero che un clone di quest'ondata può copiare (come permanenti finti). */
 export function cloneGy29(state: GameState, player: PlayerId, c: NonNullable<CardScript['clone10']>): Permanent[] | undefined {
   const x = c.x29;
+  if (x?.ex31) return state.players.flatMap((p) => p.exile.filter((o) => castSpec16(o, 'creature') && Number((o.x11?.xc30 as Record<string, number> | undefined)?.[x.ex31!] ?? 0) > 0).map((o) => pseudo(o, p.id)));
   if (!x?.gy) return undefined;
   const died = st11(state).died23 as { t: number; l: { o: CardObject }[] } | undefined;
   return state.players.filter((p) => x.gy === 'any' || p.id === player).flatMap((p) => p.graveyard.filter((o) => castSpec16(o, c.spec!) && (!x.fromBf || (died?.t === state.turn && died.l.some((d) => d.o.id === o.id)))).map((o) => pseudo(o, p.id)));
@@ -296,6 +299,8 @@ export function cloneCard29(copy: Card, x: Clone29 | undefined, orig: Card): Car
   if (x.keepText) c.oracleText = `${c.oracleText}\n${own.split(orig.name).join(copy.name).split(orig.name.split(',')[0]).join(copy.name)}`;
   if (x.van && !/\bVanishing\b/i.test(c.oracleText)) c.oracleText = `${c.oracleText}\nVanishing ${x.van}`;
   if (x.veh) { c.typeLine = `${/\bLegendary\b/.test(c.typeLine) ? 'Legendary ' : ''}Artifact — Vehicle`; c.oracleText = `${c.oracleText}\nCrew ${x.veh}`; }
+  if (x.col31) c.colors = [...orig.colors];
+  if (x.crTxt31 && /\bCreature\b/.test(c.typeLine)) c.oracleText = `${c.oracleText}\n${x.crTxt31}`;
   if (x.ptSelf) { c.power = orig.power; c.toughness = orig.toughness; }
   if (c.faces?.length) c.faces = [{ ...c.faces[0], oracleText: c.oracleText, typeLine: c.typeLine, power: c.power, toughness: c.toughness }, ...c.faces.slice(1)];
   return c;
@@ -307,6 +312,7 @@ export function cloned29(state: GameState, player: PlayerId, perm: Permanent, of
   if (x.shield && of.controller === player) addCtr29(perm, 'shield', 1);
   if (x.same) for (const k of ['+1/+1', '-1/-1', 'stun', ...Object.keys(of.named ?? {})]) { const n = ctrs29(of, k); if (n > 0) { if (k === '+1/+1') plus(n); else addCtr29(perm, k, n); } }
   if (x.tapIt) { of.tapped = true; bag(of.obj).lock21 = JSON.stringify({ src: perm.obj.id, k: 'ctl', ctl: player }); }
+  if (x.mimeo31) mimeo31(state, player, perm, of.obj.id);
   if (x.exile) for (const p of state.players) if (p.graveyard.includes(of.obj)) { p.graveyard.splice(p.graveyard.indexOf(of.obj), 1); p.exile.push(of.obj); log(state, `${of.obj.card.name} va in esilio.`, player); }
 }
 
@@ -379,7 +385,7 @@ export function extraOk29(state: GameState, player: PlayerId, o: CardObject, key
 export function extraPay29(state: GameState, player: PlayerId, o: CardObject, key: 'morph29' | 'cyc29') {
   const e = extraOf(o, key);
   if (!e) return;
-  if (e.life) { state.players[player].life -= e.life; log(state, `${state.players[player].name} paga ${e.life} punti vita.`, player); }
+  if (e.life) { state.players[player].life -= e.life; vita32(state, player, e.life); log(state, `${state.players[player].name} paga ${e.life} punti vita.`, player); }
   if (e.cost17?.length) payCost28(state, player, asPerm(o, player), { cost17: e.cost17 } as ActivatedAbility);
 }
 /** Ward con un costo insolito: "Ward—Discard a card", "Ward—{2}, Pay 2 life", "Ward—Discard a card or pay {2}". */
@@ -407,7 +413,7 @@ function wardPay(state: GameState, pl: PlayerId, src: CardObject, a: Ward29['alt
   const w = findPerm(state, src.id);
   const life = (a.life ?? 0) + (a.pow && w ? Math.max(0, power(w)) : 0);
   if (a.mana) pay(state, pl, planPayment(state, pl, parseCost(a.mana))!);
-  if (life) state.players[pl].life -= life;
+  if (life) { state.players[pl].life -= life; vita32(state, pl, life); }
   if (a.cost17?.length) payCost28(state, pl, asPerm(src, pl), { cost17: a.cost17 } as ActivatedAbility);
   log(state, `${state.players[pl].name} paga Ward (${a.t}).`, pl);
 }
@@ -439,7 +445,7 @@ export function cycleCost29(state: GameState, player: PlayerId, mana: string): M
     if (r.free) return { generic: 0, pips: [] };
     c.generic = Math.max(0, c.generic - (r.n ?? 0));
   }
-  return c;
+  return MANA32.zone?.(state, player, undefined, c) ?? c;
 }
 /** Il ciclo con X: chiede (o sceglie) la X dopo aver pagato il resto. `true` = ci pensa lei a finire il ciclo. */
 export function cycleX29(state: GameState, player: PlayerId, o: CardObject, mana: string): boolean {

@@ -21,6 +21,7 @@ import {
   alt10Usable,
   altSteps20,
   impulseCards10,
+  shown32,
   additionalSacrifice,
   pitchCards10,
   possibleAttackers,
@@ -36,6 +37,7 @@ import {
   manaChoices,
   manaCombos,
   mulliganBottom,
+  emblemPerms,
   payLifeToEnterUntapped,
   revealCandidates,
   targetedEffects,
@@ -57,6 +59,7 @@ import {
   suspendable,
   plottable,
   graveReturnable,
+  infoCongiura32,
   faceOptions15,
   parseCost,
   planPayment,
@@ -85,6 +88,9 @@ import {
   crewPow21,
   canSeeTop,
   hasAllTargets,
+  ante32,
+  canale32,
+  livello32,
 } from '@iac/engine';
 import { ReportButton, setReportGame } from './Report.tsx';
 import type { ActivatedAbility, Attack, Block, CardObject, Choice, Effect, GameState, ManaSymbol, Permanent, PlayerId, PlayerSetup, StackItem, StopStep, TargetRef } from '@iac/engine';
@@ -270,7 +276,7 @@ const PITCH20: Record<string, string> = { W: 'bianca', U: 'blu', B: 'nera', R: '
 const COST20: Record<string, string> = { sac: 'sacrifica', tap: 'TAPpa', bounce: 'fai tornare in mano', exileGrave: 'esilia dal cimitero', discard: 'scarta', exileYou: 'esilia' };
 const ALT14: Record<string, string> = { freerun: 'Corsa libera', prowl: 'Aggirarsi', proto: 'Prototipo', awaken: 'Risveglio', surge15: 'Impeto', mutate15: 'Mutare' };
 const UNDERCITY = ['Entrata segreta', 'Forgia', 'Pozzo perduto', 'Trappola!', 'Arena', 'Nascondiglio', 'Archivi', 'Catacombe', 'Trono dei Tre Morti'];
-const ADD_COST11: Record<string, string> = { sacCreature: 'sacrificando una creatura', sacArtifact: 'sacrificando un artefatto', discard: 'scartando una carta', life5: 'pagando 5 punti vita', life3: 'pagando 3 punti vita', mana2: 'pagando {2} in più' };
+const ADD_COST11: Record<string, string> = { sacCreature: 'sacrificando una creatura', sacArtifact: 'sacrificando un artefatto', discard: 'scartando una carta', sacPerm: 'sacrificando un permanente', life4: 'pagando 4 punti vita', life5: 'pagando 5 punti vita', life3: 'pagando 3 punti vita', mana2: 'pagando {2} in più' };
 
 /** Le scelte del lancio come campi dell'azione 'cast'. */
 function castFields(castMode: number | undefined, o: CastOpts) {
@@ -531,6 +537,7 @@ export function Table({ game, index, onExit, onQuit }: { game: GameState; index?
     }
     if (unearthIds.has(o.id) && !castable.has(o.id)) return act({ type: 'unearth', card: o.id });
     if (graveIds.has(o.id) && !castable.has(o.id)) return act({ type: 'graveReturn', card: o.id });
+    if (infoCongiura32(o)) return;
     const canCycle = cyclable.has(o.id);
     const sc = scriptFor(o.card);
     const morph = morphable.has(o.id);
@@ -738,7 +745,7 @@ export function Table({ game, index, onExit, onQuit }: { game: GameState; index?
       setMode({ ...mode, defender: p.protector, pw: mode.pw === p.obj.id ? undefined : p.obj.id });
       return;
     }
-    if ((mode.kind === 'idle' || mode.kind === 'menu') && myTurnToAct && (p.controller === ME || activatableAbilities(s, ME, p).length > 0)) {
+    if ((mode.kind === 'idle' || mode.kind === 'menu') && myTurnToAct && (p.controller === ME || activatableAbilities(s, ME, p).length > 0 || manaChoices(s, ME, p).length > 0)) {
       // Terre filtro: si sceglie la coppia ({U}{U}, {U}{R}, {R}{R}); i colori che vengono solo da lì non si offrono da soli.
       const combos = manaCombos(s, ME, p);
       const mana = manaChoices(s, ME, p).filter((c) => c === 'C' || !combos.some((k) => k.includes(c)));
@@ -814,7 +821,7 @@ export function Table({ game, index, onExit, onQuit }: { game: GameState; index?
   };
   const onMe = () => isTarget({ kind: 'player', id: ME }) && pickTarget({ kind: 'player', id: ME });
   const mulligan = s.step === 'mulligan' && myTurnToAct;
-  const handCards = mulligan ? me.hand : [...me.commandZone, ...me.hand, ...me.graveyard.filter((o) => castable.has(o.id) || unearthIds.has(o.id) || graveIds.has(o.id) || lands.has(o.id)), ...me.exile.filter((o) => castable.has(o.id) || lands.has(o.id)), ...impulseCards10(s, ME).filter((o) => !me.exile.includes(o)), ...(me.library[0] && (castable.has(me.library[0].id) || lands.has(me.library[0].id) || canSeeTop(s, ME)) ? [me.library[0]] : [])];
+  const handCards = mulligan ? me.hand : [...me.commandZone, ...me.hand, ...me.graveyard.filter((o) => castable.has(o.id) || unearthIds.has(o.id) || graveIds.has(o.id) || lands.has(o.id) || faceIds.has(o.id)), ...me.exile.filter((o) => castable.has(o.id) || lands.has(o.id) || graveIds.has(o.id)), ...impulseCards10(s, ME).filter((o) => !me.exile.includes(o)), ...shown32(s, ME, (o) => castable.has(o.id) || lands.has(o.id)), ...(me.library[0] && (castable.has(me.library[0].id) || lands.has(me.library[0].id) || canSeeTop(s, ME)) ? [me.library[0]] : [])];
   const lastLog = [...s.log].reverse().find((l) => !l.text.startsWith('—'))?.text;
 
   return (
@@ -888,6 +895,13 @@ export function Table({ game, index, onExit, onQuit }: { game: GameState; index?
               })}
             </div>
             {lastLog && s.step !== 'gameOver' && <div className="pg-ticker" title="Ultima azione">{lastLog}</div>}
+            {(livello32(s) > 0 || ante32(s).length > 0 || canale32(s, ME)) && s.step !== 'gameOver' && (
+              <span className="row">
+                {livello32(s) > 0 && <span className="hud-badge warn" title="La partita principale riprende quando questa finisce: chi non la vince perde metà dei punti vita">Sotto-partita (Shahrazad)</span>}
+                {ante32(s).length > 0 && <span className="hud-badge" title={ante32(s).map((o) => `${o.card.name} (${s.players[o.owner].name})`).join('\n')}>Ante: {ante32(s).length}</span>}
+                {canale32(s, ME) && s.waitingFor === ME && <button onClick={() => act({ type: 'life32' })} title="Channel: paga 1 punto vita e aggiungi {C} alla riserva">Paga 1 vita: {'{C}'}</button>}
+              </span>
+            )}
             {s.stack.length > 0 && <StackPanel s={s} onHover={setHover} isTarget={(id) => isTarget({ kind: 'stack', id })} onPick={(id) => pickTarget({ kind: 'stack', id })} />}
             {s.step === 'gameOver' && (
               <div className="pg-over">
@@ -945,11 +959,13 @@ export function Table({ game, index, onExit, onQuit }: { game: GameState; index?
                       <span className="tile-type muted">{shortType(o)}</span>
                     </>
                   )}
-                  {inCZ && <span className="tile-badge">Zona di comando{commanderTax(me, o) ? ` · tassa +${commanderTax(me, o)}` : ''}</span>}
+                  {inCZ && infoCongiura32(o) && <span className="tile-badge">{congiuraBadge(o, graveIds.has(o.id))}</span>}
+                  {inCZ && !infoCongiura32(o) && <span className="tile-badge">Zona di comando{commanderTax(me, o) ? ` · tassa +${commanderTax(me, o)}` : ''}</span>}
                   {inGY && castable.has(o.id) && <span className="tile-badge">{graveBadge(s, o)}</span>}
                   {inGY && !castable.has(o.id) && unearthIds.has(o.id) && <span className="tile-badge">Dissotterra {scriptFor(o.card).unearth}</span>}
                   {inGY && !castable.has(o.id) && !unearthIds.has(o.id) && graveIds.has(o.id) && <span className="tile-badge">{scriptFor(o.card).graveReturn?.eternalize11 ? "Eternare" : scriptFor(o.card).graveReturn?.encore12 ? "Bis" : "Riprendi in mano"} {scriptFor(o.card).graveReturn?.cost}</span>}
                   {me.library[0] === o && <span className="tile-badge">Cima del grimorio</span>}
+                  {o.owner !== ME && !impulseCards10(s, ME).includes(o) && <span className="tile-badge">Di {s.players[o.owner].name}{castable.has(o.id) || lands.has(o.id) ? ': puoi giocarla' : ''}</span>}
                   {!me.exile.includes(o) && impulseCards10(s, ME).includes(o) && <span className="tile-badge">Esiliata: giocala in questo turno</span>}
                   {me.exile.includes(o) && <span className="tile-badge">{impulseCards10(s, ME).includes(o) ? 'Esiliata: giocala in questo turno' : o.prepCopyOf !== undefined ? 'Preparata: copia della magia' : (s.warped ?? []).some((w) => w.obj === o.id) ? 'Curvatura: lanciala dall\'esilio' : altCast(s, o) === 'foretold' ? `Predetta: ${scriptFor(o.card).foretell}` : 'Complottata: gratis'}</span>}
                   {!scriptFor(o.card).fullySupported && <span className="tile-warn" title="Alcune abilità di questa carta non sono ancora gestite">⚠</span>}
@@ -970,6 +986,13 @@ export function Table({ game, index, onExit, onQuit }: { game: GameState; index?
     </section>
     </HoverCtx.Provider>
   );
+}
+
+/** Congiure: il nome (o il numero) scelto e se è ancora a faccia in giù. */
+function congiuraBadge(o: CardObject, canAct = false): string {
+  const c = infoCongiura32(o)!;
+  const what = [...c.nomi, ...(c.numero !== undefined ? [String(c.numero)] : [])].join(' / ');
+  return `${c.giu ? 'Congiura segreta' : 'Congiura'}${what ? `: ${what}` : ''}${canAct ? (c.giu ? ' · clicca per rivelarla' : ' · clicca per attivarla') : ''}`;
 }
 
 function stepLabel(s: GameState): string {
@@ -1231,7 +1254,7 @@ function Controls({
   setChosen: (f: (ids: number[]) => number[]) => void;
 }) {
   if (s.step === 'gameOver') return null;
-  if (s.step === 'mulligan' && myTurn) {
+  if (s.step === 'mulligan' && myTurn && !s.stack.at(-1)?.choice) {
     const p = s.players[ME];
     const need = mulliganBottom(p);
     if (mode.kind === 'bottom') {
@@ -1251,6 +1274,7 @@ function Controls({
           {p.mulligans === 0 ? 'Il primo mulligan è gratuito.' : need === 0 ? 'Questa mano la tieni intera; un altro mulligan ti costa una carta.' : `Se tieni metti ${need} ${need === 1 ? 'carta' : 'carte'} in fondo.`}
         </span>
         <button onClick={() => act({ type: 'mulligan' })}>Mulligan</button>
+        {p.hand.filter((o) => scriptFor(o.card).x11?.powder32).map((o) => <button key={o.id} onClick={() => act({ type: 'mulligan', powder32: o.id })} title="Esilia tutta la mano e pesca altrettante carte: non conta come mulligan">{o.card.name}</button>)}
         <button className="primary" onClick={() => (need ? setMode({ kind: 'bottom', cards: [] }) : act({ type: 'keep', bottom: [] }))}>Tieni</button>
       </>
     );
@@ -1364,6 +1388,7 @@ function Controls({
         {mode.castable && inHand && sc.warp && !!planCast(s, ME, mode.obj, { warp: true }) && <button onClick={() => castWith(mode.obj, undefined, { ...opts, warp: true })} title="A fine turno va in esilio; da un prossimo turno la puoi rilanciare">Curvatura {sc.warp}</button>}
         {mode.castable && inHand && sc.blitz && !!planCast(s, ME, mode.obj, { blitz: true }) && <button onClick={() => castWith(mode.obj, undefined, { ...opts, blitz: true })} title="Rapidità e pesca quando muore; si sacrifica a fine turno">Lampo di guerra {sc.blitz}</button>}
         {inHand && isLand(mode.obj) && playableLands(s, ME).some((o) => o.id === mode.obj.id) && <button className="primary" onClick={() => act({ type: 'playLand', card: mode.obj.id })}>Gioca la terra</button>}
+        {!sc.channel && isLand(mode.obj) && channelableCards(s, ME).some((o) => o.id === mode.obj.id) && <button onClick={() => act({ type: 'channel', card: mode.obj.id })} title="Due segnalini carica sulla magia in pila, e puoi cambiarle bersaglio">Scarta per Lightning Storm</button>}
         {sc.channel && channelableCards(s, ME).some((o) => o.id === mode.obj.id) && <button onClick={() => act({ type: 'channel', card: mode.obj.id })} title="Abilità dalla mano">{sc.channel.effects.some((e) => e.kind === 'c9' && e.id === 'selfToBattlefield') ? 'Metti sul campo' : sc.channel.forecast28 ? 'Previsione' : 'Canalizza'} {sc.channel.cost}</button>}
         {sc.transmute && transmutableCards(s, ME).some((o) => o.id === mode.obj.id) && <button onClick={() => act({ type: 'transmute', card: mode.obj.id })} title="Scartala e cerca una carta con lo stesso valore di mana">Trasmuta {sc.transmute}</button>}
         {mode.castable && sc.dash && !!planCast(s, ME, mode.obj, { dash: true }) && <button onClick={() => castWith(mode.obj, undefined, { dash: true })}>Scatto {sc.dash}</button>}
@@ -1725,6 +1750,8 @@ function PlayerArea({
   const noncreatures = otherPerms.filter((x) => !isCreature(x.obj));
   // Fuori fase: restano visibili, sbiaditi, ma non esistono finché non tornano.
   const phasedOut = (s.phased ?? []).filter((x) => x.controller === id);
+  // Le congiure a faccia in su stanno fra gli emblemi del motore, ma si vedono già nella zona di comando.
+  const emblems = (s.emblems ?? []).filter((e) => !infoCongiura32(e.obj));
   const ghost = (x: Permanent) => <Perm key={`ph${x.obj.id}`} p={x} cls={['phased']} info="fuori fase" onClick={() => {}} onHover={onHover} />;
   const cmdDmg = Object.entries(p.commanderDamage).filter(([, v]) => v > 0);
   const art = commanderArt(s, id);
@@ -1763,9 +1790,9 @@ function PlayerArea({
         {s.monarch === id && <span className="hud-badge monarch" title="Il monarca pesca una carta in più alla fine del suo turno">♛ Monarca</span>}
         {(p.energy ?? 0) > 0 && <span className="hud-badge" title="Segnalini energia">⚡ {p.energy}</span>}
         {(p.speed ?? 0) > 0 && <span className="hud-badge" title="Velocità (massima 4)">🏁 {p.speed}/4</span>}
-        {(s.emblems ?? []).some((e) => e.player === id) && (
-          <span className="hud-badge" title={(s.emblems ?? []).filter((e) => e.player === id).map((e) => e.obj.card.oracleText).join('\n')}>
-            ✦ {(s.emblems ?? []).filter((e) => e.player === id).length === 1 ? 'Emblema' : `${(s.emblems ?? []).filter((e) => e.player === id).length} emblemi`}
+        {emblems.some((e) => e.player === id) && (
+          <span className="hud-badge" title={emblems.filter((e) => e.player === id).map((e) => e.obj.card.oracleText).join('\n')} onClick={(e) => { const x = emblemPerms(s).find((y) => y.controller === id && activatableAbilities(s, ME, y).length > 0); if (x) { e.stopPropagation(); onPerm(x); } }}>
+            ✦ {emblems.filter((e) => e.player === id).length === 1 ? 'Emblema' : `${emblems.filter((e) => e.player === id).length} emblemi`}
           </span>
         )}
         {p.blessing && <span className="hud-badge" title="Benedizione della città">🏙</span>}
@@ -1783,12 +1810,14 @@ function PlayerArea({
           <div className="perms lands" data-band="Terre">{landPerms.map((x, i) => perm(x, sameAsPrev(landPerms, i) ? 'stacked' : ''))}{phasedOut.filter((x) => isLand(x.obj) && !isCreature(x.obj)).map(ghost)}</div>
         </div>
         <div className="mat-zones">
-          {p.commandZone.map((o) => (
-            <div key={o.id} className="pile cz-pile" onMouseEnter={() => onHover(o)} onMouseLeave={() => onHover(undefined)} title={`${o.card.name} · zona di comando`}>
+          {p.commandZone.map((o) => (o.faceDown && id !== ME ? (
+            <div key={o.id} className="pile cz-pile" title="Congiura a faccia in giù · zona di comando"><span className="pile-back" /><span className="pile-label">Comando</span></div>
+          ) : (
+            <div key={o.id} className="pile cz-pile" onMouseEnter={() => onHover(o)} onMouseLeave={() => onHover(undefined)} title={infoCongiura32(o) ? `${o.card.name} · ${congiuraBadge(o)}` : `${o.card.name} · zona di comando`}>
               {imageOf(o) ? <img src={imageOf(o)} alt="" draggable={false} /> : <span className="pile-name">{o.card.name}</span>}
               <span className="pile-label">Comando</span>
             </div>
-          ))}
+          )))}
           {(() => {
             // La cima del grimorio si vede se una regola lo permette (Realmwalker, Future Sight…).
             const libTop = id === ME && p.library[0] && canSeeTop(s, ME) ? p.library[0] : undefined;
@@ -1984,7 +2013,10 @@ function chargeTotal(p: Permanent): number {
 }
 /** Gli altri segnalini con nome (missione, olio, scudo…), in breve. */
 function namedCounters(p: Permanent): string {
-  return Object.entries(p.named ?? {}).filter(([k, n]) => k !== 'charge' && Number(n) > 0).map(([k, n]) => `${n} ${k}`).join(' · ');
+  const l = Object.entries(p.named ?? {}).filter(([k, n]) => k !== 'charge' && Number(n) > 0).map(([k, n]) => `${n} ${k}`);
+  // Space Beleren: il settore della creatura.
+  if (p.x11?.sett32 !== undefined) l.push(`settore ${['alfa', 'beta', 'gamma'][Number(p.x11.sett32)]}`);
+  return l.join(' · ');
 }
 
 /** Una carta ovunque sia (zone dei giocatori o campo), per mostrarne l'immagine nelle scelte. */
