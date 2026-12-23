@@ -200,6 +200,8 @@ export interface StackItem {
   amount?: number;
   /** Ondata 27: l'innesco vale solo se il soggetto è entrato TAPpato / STAPpato (si guarda appena l'azione è finita). */
   tap27?: 'tapped' | 'untapped';
+  /** Innesco con i bersagli già scelti, rimesso in pila sotto l'innesco di ward. */
+  ward21Set?: boolean;
 }
 
 /** Scelte del giocatore umano che il motore non fa al posto suo. */
@@ -280,9 +282,9 @@ export interface Block {
 export type TargetRef = { kind: 'player'; id: PlayerId } | { kind: 'perm'; id: number } | { kind: 'stack'; id: number };
 
 export type Action =
-  | { type: 'playLand'; card: number; /** Per le terre "puoi pagare N punti vita": undefined = decide il motore. */ payLife?: boolean; /** Ondata 15: gioca l'altra faccia (carte modali). */ face15?: number }
+  | { type: 'playLand'; card: number; /** Per le terre "puoi pagare N punti vita": undefined = decide il motore. */ payLife?: boolean; /** Ondata 15: gioca l'altra faccia (carte modali). */ face15?: number; /** Terre "you may reveal a X card": la carta rivelata (-1 = nessuna); undefined = decide il motore. */ reveal?: number }
   /** TAPpa una fonte di mana: il mana va nella riserva. `choice`: il colore, se l'abilità ne offre più d'uno. */
-  | { type: 'activateMana'; perm: number; choice?: ManaSymbol }
+  | { type: 'activateMana'; perm: number; choice?: ManaSymbol; /** Terre filtro: la combinazione scelta ({U}{R}). */ combo?: ManaSymbol[] }
   /** Attiva un'abilità non di mana (indice in CardScript.activated). */
   | {
       type: 'activate';

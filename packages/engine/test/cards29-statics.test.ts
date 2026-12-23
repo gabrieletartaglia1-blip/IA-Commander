@@ -469,3 +469,26 @@ describe('ondata 29 statiche: controlli della rilettura', () => {
     expect([pt(t, c), pt(t, b)]).toEqual(['3/3', '2/2']);
   });
 });
+
+describe('ondata 29: costi e bersagli che dipendono l\'uno dall\'altro', () => {
+  cardTest('Ent-Draught Basin', 'con Kopala in campo il calcolo della X non gira a vuoto', (t) => {
+    const basin = put(t, art('Ent-Draught Basin', '{X}, {T}: Put a +1/+1 counter on target creature with power X. Activate only as a sorcery.'));
+    put(t, creature('Kopala, Warden of Waves', 2, 2, 'Spells your opponents cast that target a Merfolk you control cost {2} more to cast.\nAbilities your opponents activate that target a Merfolk you control cost {2} more to activate.', { typeLine: 'Legendary Creature — Merfolk Wizard' }), 1);
+    const usable = () => activatableAbilities(t.g, 0, t.perm(basin)).length > 0;
+    t.cast(spell('You gain 1 life.')); // Una magia qualsiasi: il motore aggiorna lo stato in uso.
+    // L'unica creatura è di Kopala: servono {2} per la X e {2} di rincaro.
+    for (let i = 0; i < 3; i++) t.field(forest);
+    expect(usable()).toBe(false);
+    t.field(forest);
+    expect(usable()).toBe(true);
+    // Con una creatura propria con forza 2 bastano due mana.
+    const u = t.g.battlefield.filter((x) => x.obj.card.name === 'Forest').slice(0, 2);
+    for (const x of u) x.tapped = true;
+    expect(usable()).toBe(false);
+    const mine = t.field(bear);
+    expect(usable()).toBe(true);
+    t.activate(basin, 0, { targets: [T(mine)], x: 2 });
+    settle(t);
+    expect(pt(t, mine)).toBe('3/3');
+  });
+});

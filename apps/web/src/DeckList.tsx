@@ -4,6 +4,7 @@ import type { Deck } from '@iac/deck';
 import { deckFromList, newDeck, parseDeckList, validateDeck } from '@iac/deck';
 import { ArchidektImport, errorMessage, isFromArchidekt, resyncArchidekt } from './ArchidektImport.tsx';
 import { Identity } from './Mana.tsx';
+import { deckMatches } from './Play.tsx';
 
 interface Props {
   decks: Deck[];
@@ -15,6 +16,7 @@ interface Props {
 
 export function DeckList({ decks, index, onOpen, onSave, onRemove }: Props) {
   const [importing, setImporting] = useState(false);
+  const [query, setQuery] = useState('');
   const [archidekt, setArchidekt] = useState(false);
   const [syncing, setSyncing] = useState<Set<string>>(new Set());
   const fromArchidekt = decks.filter(isFromArchidekt);
@@ -64,6 +66,7 @@ export function DeckList({ decks, index, onOpen, onSave, onRemove }: Props) {
         <button className="primary" onClick={create}>+ Nuovo mazzo</button>
         <button onClick={() => setImporting((v) => !v)}>Importa lista</button>
         <button onClick={() => setArchidekt((v) => !v)}>Importa da Archidekt</button>
+        {decks.length > 3 && <input className="deck-search" type="search" placeholder="🔍 Cerca per nome o comandante" value={query} onChange={(e) => setQuery(e.target.value)} />}
         {fromArchidekt.length > 0 && (
           <button disabled={syncing.size > 0} onClick={() => void resync(fromArchidekt)}>
             {syncing.size ? `Aggiorno… (${syncing.size})` : `↻ Aggiorna da Archidekt (${fromArchidekt.length})`}
@@ -93,10 +96,13 @@ export function DeckList({ decks, index, onOpen, onSave, onRemove }: Props) {
       )}
       {decks.length === 0 && !importing && <p className="muted">Nessun mazzo ancora. Creane uno o importa una lista.</p>}
       <ul className="deck-grid">
-        {decks.map((d) => {
+        {decks.filter((d) => deckMatches(d, query)).map((d) => {
           const v = validateDeck(d, index);
+          const arts = d.commanders.map((n) => commanderArt(index, d, n)).filter((x): x is string => !!x);
+          const bg = arts.length > 1 ? `linear-gradient(90deg, transparent 49.5%, #0008 50%, transparent 50.5%), url("${arts[0]}") left center / 50% auto no-repeat, url("${arts[1]}") right center / 50% auto no-repeat` : arts.length ? `url("${arts[0]}") center 25% / cover no-repeat` : undefined;
           return (
-            <li key={d.id} className="deck-tile" onClick={() => onOpen(d)}>
+            <li key={d.id} className={`deck-tile${bg ? ' has-art' : ''}`} onClick={() => onOpen(d)}>
+              {bg && <div className="deck-art" style={{ background: bg }} />}
               <div className="deck-name">{d.name}</div>
               <div className="muted">{d.commanders.join(' + ') || 'Senza comandante'}</div>
               <div className="row">
@@ -131,4 +137,12 @@ export function DeckList({ decks, index, onOpen, onSave, onRemove }: Props) {
       </ul>
     </section>
   );
+}
+
+/** Illustrazione ritagliata del comandante (stampa scelta nel mazzo, se c'è) per lo sfondo della tessera. */
+function commanderArt(index: CardIndex, d: Deck, name: string): string | undefined {
+  const card = index.get(name);
+  const img = card && index.image(card, d.art?.[name]);
+  if (!img) return undefined;
+  return /scryfall/.test(img) ? img.replace(/\/(normal|large|small|png|border_crop)\//, '/art_crop/').replace(/\.png(\?|$)/, '.jpg$1') : img;
 }
