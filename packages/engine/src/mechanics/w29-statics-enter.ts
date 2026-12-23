@@ -6,6 +6,7 @@
  * - costi aggiuntivi e alternativi, Morph e Ciclo pagati non in mana, Ciclo con X;
  * - conteggi nuovi.
  */
+import { MANA32, vita32 } from './registry.ts';
 import { mimeo31 } from './w31-statics1-lib.ts';
 import type { Card } from '@iac/cards';
 import { cond18, extraCost29, grantOk19, KNOWN_KEYWORDS, type Keyword, list27, scriptFor, sub16 } from '../abilities.ts';
@@ -384,7 +385,7 @@ export function extraOk29(state: GameState, player: PlayerId, o: CardObject, key
 export function extraPay29(state: GameState, player: PlayerId, o: CardObject, key: 'morph29' | 'cyc29') {
   const e = extraOf(o, key);
   if (!e) return;
-  if (e.life) { state.players[player].life -= e.life; log(state, `${state.players[player].name} paga ${e.life} punti vita.`, player); }
+  if (e.life) { state.players[player].life -= e.life; vita32(state, player, e.life); log(state, `${state.players[player].name} paga ${e.life} punti vita.`, player); }
   if (e.cost17?.length) payCost28(state, player, asPerm(o, player), { cost17: e.cost17 } as ActivatedAbility);
 }
 /** Ward con un costo insolito: "Ward—Discard a card", "Ward—{2}, Pay 2 life", "Ward—Discard a card or pay {2}". */
@@ -412,7 +413,7 @@ function wardPay(state: GameState, pl: PlayerId, src: CardObject, a: Ward29['alt
   const w = findPerm(state, src.id);
   const life = (a.life ?? 0) + (a.pow && w ? Math.max(0, power(w)) : 0);
   if (a.mana) pay(state, pl, planPayment(state, pl, parseCost(a.mana))!);
-  if (life) state.players[pl].life -= life;
+  if (life) { state.players[pl].life -= life; vita32(state, pl, life); }
   if (a.cost17?.length) payCost28(state, pl, asPerm(src, pl), { cost17: a.cost17 } as ActivatedAbility);
   log(state, `${state.players[pl].name} paga Ward (${a.t}).`, pl);
 }
@@ -444,7 +445,7 @@ export function cycleCost29(state: GameState, player: PlayerId, mana: string): M
     if (r.free) return { generic: 0, pips: [] };
     c.generic = Math.max(0, c.generic - (r.n ?? 0));
   }
-  return c;
+  return MANA32.zone?.(state, player, undefined, c) ?? c;
 }
 /** Il ciclo con X: chiede (o sceglie) la X dopo aver pagato il resto. `true` = ci pensa lei a finire il ciclo. */
 export function cycleX29(state: GameState, player: PlayerId, o: CardObject, mana: string): boolean {

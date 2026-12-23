@@ -9,6 +9,7 @@
  * - `mana30` cosa producono le terre;
  * - `acts30` abilità attivate prese da altre carte.
  */
+import { MANA32 } from './registry.ts';
 import { toHand312 } from './w31-statics2-lib.ts';
 import { cond18, grantOk19, normalizeText, scriptFor } from '../abilities.ts';
 import type { CardScript, EquipBonus, ManaSymbol } from '../abilities.ts';
@@ -155,8 +156,8 @@ defineFirstLine((script, line, isSpell) => {
   if ((m = /^If you would get one or more \{E\}, you get (that many plus one|twice that many) \{E\} instead$/.exec(l))) return x30(script, 'plEn30', /twice/.test(m[1]) ? { x2: true } : { plus: 1 });
   return false;
 });
-export const noCounter30 = (state: GameState, x: Permanent, k: string): boolean => rules30<{ w: G30[]; k?: string }>(state, 'noCt30').some(([w, r]) => (!r.k || r.k === k) && any30(state, w, x, r.w));
-export const noPlayerCtr30 = (state: GameState, p: PlayerId, k: 'poison' | 'other'): boolean => rules30<{ any?: boolean; poison?: boolean }>(state, 'noPl30').some(([w, r]) => !!r.any || (!!r.poison && k === 'poison' && w.controller === p));
+export const noCounter30 = (state: GameState, x: Permanent, k: string): boolean => rules30<{ w: G30[]; k?: string }>(state, 'noCt30').some(([w, r]) => (!r.k || r.k === k) && any30(state, w, x, r.w)) || !!MANA32.noCtr?.(state, x);
+export const noPlayerCtr30 = (state: GameState, p: PlayerId, k: 'poison' | 'other'): boolean => rules30<{ any?: boolean; poison?: boolean }>(state, 'noPl30').some(([w, r]) => !!r.any || (!!r.poison && k === 'poison' && w.controller === p)) || !!MANA32.noCtrP?.(state, p);
 /** Segnalini energia ed esperienza: quanti davvero. Si confronta con l'ultimo valore visto. */
 export function playerCounters30(state: GameState) {
   const s = st11(state);

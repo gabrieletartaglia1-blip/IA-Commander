@@ -7,7 +7,8 @@
  * possono leggerlo senza cicli. I moduli delle meccaniche si registrano da soli quando
  * index.ts importa `mechanics/index.ts`.
  */
-import type { CardScript, Effect } from '../abilities.ts';
+import type { ActivatedAbility, CardScript, Effect, ManaAbility } from '../abilities.ts';
+import type { ManaCost, PaymentOptions, PaymentPlan } from '../mana.ts';
 import type { Card } from '@iac/cards';
 import type { CardObject, Choice, GameState, Permanent, PlayerId, StackItem, TargetRef } from '../types.ts';
 
@@ -479,3 +480,37 @@ export const ZN31 = new Set<string>();
 export const Z31 = (...names: string[]): void => { for (const n of names) ZN31.add(n); };
 /** Ondata 31, trigother: le votazioni. Quanti voti ha un giocatore, chi li decide, e l'annuncio dei risultati. */
 export const VOTI31: { n?: (state: GameState, p: PlayerId) => number; per?: (state: GameState, p: PlayerId) => PlayerId; fine?: (state: GameState, voti: [PlayerId, string][], player: PlayerId) => void } = {};
+/** Ondata 32, gruppo c: mana di colori cambiati o vincolati, costi in terre, punti vita pagati in carte (w32-c.ts). */
+export const MANA32: {
+  /** Avvolge `planPayment`: cambia i simboli da pagare, controlla i sacrifici richiesti, riprova con North Star. */
+  plan?: (state: GameState, player: PlayerId, cost: ManaCost, opts: PaymentOptions, go: (c: ManaCost) => PaymentPlan | undefined) => PaymentPlan | undefined;
+  /** Si può TAPpare per mana un permanente altrui? (`obj`: la magia che si paga; `manual`: a mano, nella riserva). */
+  foreign?: (state: GameState, player: PlayerId, perm: Permanent, obj: CardObject | undefined, manual?: boolean) => boolean;
+  /** Le posizioni della riserva che non pagano mana generico. */
+  noGen?: (state: GameState, player: PlayerId) => number[];
+  /** Le abilità di mana che si possono offrire adesso. */
+  abilities?: (state: GameState, perm: Permanent, list: ManaAbility[]) => ManaAbility[];
+  /** Una fonte è stata TAPpata a mano: `made` è appena andato nella riserva. */
+  tapped?: (state: GameState, player: PlayerId, perm: Permanent, a: ManaAbility, made: string[]) => void;
+  /** Si sta per spendere (`before`) o si è speso `plan`. */
+  paid?: (state: GameState, player: PlayerId, plan: PaymentPlan, before?: boolean) => void;
+  /** Il costo di una magia, di un'abilità sul campo, di un'abilità di una carta fuori dal campo. */
+  cast?: (state: GameState, obj: CardObject, cost: ManaCost, x: { kicks11?: number }) => void;
+  act?: (state: GameState, perm: Permanent, ab: ActivatedAbility, cost: ManaCost) => ManaCost;
+  zone?: (state: GameState, player: PlayerId, o: CardObject | undefined, cost: ManaCost) => ManaCost;
+  /** Pagati `n` punti vita (già tolti): può restituirli. */
+  life?: (state: GameState, p: PlayerId, n: number) => boolean;
+  /** Creatura sacrificata per il costo di emersione. */
+  emerge?: (state: GameState, player: PlayerId, perm: Permanent) => void;
+  /** `x` può essere bersagliata da `p` come se non avesse velo. */
+  open?: (state: GameState, p: PlayerId, x: Permanent) => boolean;
+  /** Ripete il danno di `src` con la fonte incolore (`true` = già fatto). */
+  grey?: (state: GameState, src: CardObject, go: () => void) => boolean;
+  /** Il pagamento di un mantenimento, se la carta preferisce un certo mana. */
+  upkeep?: (state: GameState, player: PlayerId, perm: Permanent, cost: ManaCost, go: (c: ManaCost) => PaymentPlan | undefined) => PaymentPlan | undefined;
+  /** Su questo permanente (questo giocatore) non si possono mettere segnalini. */
+  noCtr?: (state: GameState, x: Permanent) => boolean;
+  noCtrP?: (state: GameState, p: PlayerId) => boolean;
+} = {};
+/** `p` ha appena pagato `n` punti vita (Ashiok, Wicked Manipulator); `paga31` la chiama da sé. */
+export const vita32 = (state: GameState, p: PlayerId, n: number): void => { if (n > 0) MANA32.life?.(state, p, n); };

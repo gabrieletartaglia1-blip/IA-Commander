@@ -1,4 +1,5 @@
 /** Ondata 30: gli agganci di game.ts per gli inneschi su sé stesse (carte che tornano in mano, permessi di giocare con una condizione). */
+import { vita32 } from './registry.ts';
 import { cmcOf, findPerm, lifeLost, log, st11 } from '../game.ts';
 import type { CardObject, GameState, Permanent, PlayerId } from '../types.ts';
 
@@ -28,7 +29,7 @@ export function playable30(state: GameState, x0: object): boolean {
 export function lifeCast30(state: GameState, player: PlayerId, o: CardObject): void {
   if (!(state.impulse10 ?? []).some((x) => x.obj === o.id && x.player === player && (x as { life30?: boolean }).life30)) return;
   const n = cmcOf(o);
-  state.players[player].life -= n;
+  state.players[player].life -= n; vita32(state, player, n);
   if (n) lifeLost(state, player);
   log(state, `${state.players[player].name} paga ${n} punti vita per ${o.card.name}.`, player);
 }

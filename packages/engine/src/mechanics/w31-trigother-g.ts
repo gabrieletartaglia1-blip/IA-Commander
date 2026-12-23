@@ -1,7 +1,7 @@
 /** Ondata 31, inneschi su altri eventi: carte scritte a passi, settimo blocco. */
 import { IS, K, L30, N, R, S, T, also, cmcOf, isCreature, isLand, isPerm, isType, kin, share, types } from './w31-trigother-lib.ts';
 import { W31, altroCombattimento, batch, coloriComuni, colsOf, copiaCon, copiaMagia, cost, ctlOf, ctrIn, dat, daCimitero, digBottom, digExile, each, emblem, esiliaMagia, grant, inFondo, inGy, lanciaTutte, manaPer, mustAttack, noAct, permCol, permetti, retarget, segna, segni, stealEot, stealWhile, tipi, tornaTrasformata, txt, wait } from './w31-trigother-lib.ts';
-import { Z31 } from './registry.ts';
+import { vita32, Z31 } from './registry.ts';
 import { log28 } from './turn-log.ts';
 import { castSpec16, evidence28, findPerm, hasKw, hasSubtype, power, st11 } from '../game.ts';
 import { defineCond, defineCost } from './w31-reg-trigother.ts';
@@ -57,7 +57,7 @@ K('Boxing Ring|Whenever', (c) => { const x = c.subP; if (x) c.pick('t', c.legal(
 defineCond<{ k: 1 }>({ id: 'lottato31', read: (s) => (s === 'you control a creature that fought this turn' ? { k: 1 } : undefined), open: ({ state, player }) => log28(state).ev.some((e) => e.e === 'fight31' && state.battlefield.some((x) => x.obj.id === e.o && x.controller === player)) });
 const lotta = (c: C, a: import('../types.ts').Permanent, b: import('../types.ts').Permanent) => c.do('~ fights target creature.', { src: a.obj, on: [b] });
 K('Hand of Vecna|At the beginning', (c) => { const l = [c.host, ...c.creatures().filter((x) => x.obj.card.name.startsWith('Vecna'))].filter((x, i, a) => !!x && a.indexOf(x) === i); c.pick('t', l as never, { txt: 'quale creatura prende +X/+X?' }); }, (c) => { const n = c.hand().length; c.pump(c.got('t')[0], n, n); });
-defineCost<{ k: 1 }>({ id: 'vitaMano31', read: (p) => (p === 'Pay 1 life for each card in your hand' ? { k: 1 } : undefined), ok: ({ state, player }) => state.players[player].life >= state.players[player].hand.length, pay: ({ state, player }) => { state.players[player].life -= state.players[player].hand.length; } });
+defineCost<{ k: 1 }>({ id: 'vitaMano31', read: (p) => (p === 'Pay 1 life for each card in your hand' ? { k: 1 } : undefined), ok: ({ state, player }) => state.players[player].life >= state.players[player].hand.length, pay: ({ state, player }) => { state.players[player].life -= state.players[player].hand.length; vita32(state, player, state.players[player].hand.length); } });
 R('Hand of Vecna|Equip—', 'Pay 1 life for each card in your hand: Attach ~ to target creature you control. Activate only as a sorcery.');
 K('Kolodin, Triumph Caster|Whenever a Mount', { h: 'Whenever a Mount you control enters' }, (c) => { if (c.subP) c.subP.obj.saddled = true; });
 K('Trench Behemoth|Landfall', T('creature an opponent controls', (c) => wait(c, 'attaccaPoi', { o: c.t!.obj.id, p: c.t!.controller }, 'ever'), 'theirs'));

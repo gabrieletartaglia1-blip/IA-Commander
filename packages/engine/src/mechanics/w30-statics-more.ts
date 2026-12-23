@@ -10,7 +10,7 @@ import { noExile31 } from './w31-statics1-lib.ts';
 import { cond18, grantOk19, type Keyword, KNOWN_KEYWORDS, parseEffects, scriptFor, X_N } from '../abilities.ts';
 import type { CardScript, EquipBonus } from '../abilities.ts';
 import {
-  askOpt10, bag, castSpec16, cmcOf, colorsOf, evalFor29, exiledWith25, findPerm, gate9Open, hasKw, isCreature, log, nm, permSpec18, power, st11,
+  askOpt10, bag, castSpec16, cmcOf, colorsOf, evalFor29, exiledWith25, findPerm, gate9Open, hasKw, isCreature, isLand, log, nm, permSpec18, power, st11,
 } from '../game.ts';
 import type { CardObject, GameState, Permanent, PlayerId } from '../types.ts';
 import { c9, defineEffect, defineFirst29, defineFirstLine, defineRewrite, defineSentence29 } from './w30-reg-statics.ts';
@@ -123,14 +123,18 @@ export function zoneAdd30(state: GameState, p: PlayerId, o: CardObject, z: strin
 export const zonesOn30 = (state: GameState): boolean => rules30<Add30>(state, 'add30').some(([, r]) => !!r.out);
 /** Colori di tutto (Mycosynth Lattice, Painter's Servant). */
 function colors30(state: GameState) {
-  const rs = rules30<{ c?: string; ch?: boolean }>(state, 'col30');
+  const rs = rules30<{ c?: string; ch?: boolean; own?: boolean }>(state, 'col30');
   const s = st11(state);
   if (!rs.length && !s.col30) return;
   s.col30 = rs.length > 0 || undefined;
   const all = [...state.battlefield.map((x) => x.obj), ...state.stack.filter((i) => i.kind === 'spell').map((i) => i.source), ...state.players.flatMap((p) => [...p.hand, ...p.graveyard, ...p.exile, ...p.commandZone, ...p.library])];
+  // Celestial Dawn (`own`): i permanenti non terra che controlli, le tue magie, le tue carte non terra altrove.
+  const who = new Map<number, PlayerId>();
+  if (rs.some(([, r]) => r.own)) { for (const x of state.battlefield) who.set(x.obj.id, x.controller); for (const i of state.stack) if (i.kind === 'spell') who.set(i.source.id, i.controller); }
   for (const o of all) {
     if (o.x11?.colZ30) { delete o.x11.colZ30; delete o.x11.colS28; }
     for (const [w, r] of rs) {
+      if (r.own && ((who.get(o.id) ?? o.owner) !== w.controller || isLand(o))) continue;
       const c = r.ch ? (w.chosenColor ? [...new Set([...colorsOf(o), w.chosenColor])].join('') : undefined) : r.c;
       if (c !== undefined) { bag(o).colS28 = c; bag(o).colZ30 = true; }
     }

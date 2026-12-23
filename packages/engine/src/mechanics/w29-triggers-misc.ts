@@ -1,4 +1,5 @@
 /** Ondata 29: condizioni, conteggi, effetti su più bersagli scelti insieme, ritorni rimandati, danno e mazzi degli altri. */
+import { MANA32 } from './registry.ts';
 import { filterFrom, filterSpec, spec16Ok } from '../abilities.ts';
 import type { Effect, Keyword } from '../abilities.ts';
 import {
@@ -123,7 +124,7 @@ interface Many { f: string; v: string; min: number; max: number; maxC?: string; 
 export function pool29(state: GameState, player: PlayerId, source: CardObject, item: StackItem | undefined, f: string): Permanent[] {
   const that = / that player controls$/.test(f);
   const g = that ? f.replace(/ that player controls$/, '') : f;
-  return state.battlefield.filter((x) => (!that || x.controller === (item?.subjectPlayer ?? target28())) && ok29(state, player, source, x, g) && !hasKw(x.obj, 'shroud') && !(hasKw(x.obj, 'hexproof') && x.controller !== player) && !protectedFrom(x.obj, source));
+  return state.battlefield.filter((x) => (!that || x.controller === (item?.subjectPlayer ?? target28())) && ok29(state, player, source, x, g) && !(hasKw(x.obj, 'shroud') && !MANA32.open?.(state, player, x)) && !(hasKw(x.obj, 'hexproof') && x.controller !== player) && !protectedFrom(x.obj, source));
 }
 export function act29(state: GameState, player: PlayerId, source: CardObject, item: StackItem | undefined, x: Permanent, d: { v: string; ctr?: string; n?: number }) {
   const me = findPerm(state, source.id);

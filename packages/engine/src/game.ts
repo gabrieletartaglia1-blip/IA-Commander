@@ -10,7 +10,7 @@ import { wantX29 } from './mechanics/w29-activated-fx.ts';
 import { shields29 } from './mechanics/w29-activated-prevent.ts';
 import { apply29, bonus29, endTurn29, leave29, lost29, startTurn29 } from './mechanics/w29-activated-become.ts';
 import { enter29, notePaid29, paidWith29, riderUncounter29, riders29, spendPool29, tagPool29 } from './mechanics/w29-activated-mana.ts';
-import { costOk29, costPay29, evalCount29, legal29, castCopies29, openCond29, effectDef, withTaken29, HOOKS29, filterOk29, ACT30, ACT31, taken31, tick30, zoneGo30, zoneOk30, zoneOthers30, costPick30, costXs30 } from './mechanics/registry.ts';
+import { vita32, costOk29, costPay29, evalCount29, legal29, castCopies29, openCond29, effectDef, withTaken29, HOOKS29, filterOk29, ACT30, ACT31, MANA32, taken31, tick30, zoneGo30, zoneOk30, zoneOthers30, costPick30, costXs30 } from './mechanics/registry.ts';
 import { takeControl } from './mechanics/control.ts';
 import { attacca31Ok, bloccaNo31, entra31, pulizia31, costi31, costi31Ok, costoMana31, lampoCosto31 } from './mechanics/w31-spells-ganci.ts';
 import { altPaga30, costo30, lampo30, lampo30No, scelte30Ok, scelte30Paga } from './mechanics/w30-spellrest-cost.ts';
@@ -451,9 +451,12 @@ function upkeepCosts(state: GameState, player: PlayerId) {
 /** Si può pagare adesso il costo di mantenimento in cima alla pila? */
 export function canPayUpkeep(state: GameState, item: StackItem): boolean {
   if (item.upkeep?.life) return state.players[item.controller].life >= item.upkeep.life;
-  return !!item.upkeep && !!planPayment(state, item.controller, parseCost(item.upkeep.cost));
+  return !!item.upkeep && !!planPayment(state, item.controller, parseCost(item.upkeep.cost), undefined, cum32(item.upkeep.what));
 }
 
+const zone32 = (state: GameState, player: PlayerId, o: CardObject, c: ManaCost): ManaCost => MANA32.zone?.(state, player, o, c) ?? c;
+/** Ondata 32: il mana "only to pay cumulative upkeep costs". */
+const cum32 = (what: string) => (/^Mantenimento cum/.test(what) ? { kind29: 'cumup' } : {});
 function resolveUpkeep(state: GameState, player: PlayerId, item: StackItem, payIt: boolean) {
   const u = item.upkeep!;
   const perm = findPerm(state, u.perm);
@@ -462,7 +465,7 @@ function resolveUpkeep(state: GameState, player: PlayerId, item: StackItem, payI
   if (u.life) {
     if (payIt && p.life < u.life) throw new IllegalAction('Punti vita insufficienti.');
     if (payIt) {
-      p.life -= u.life;
+      p.life -= u.life; vita32(state, player, u.life);
       log(state, `${p.name} paga ${u.what} (${u.life} punti vita) per ${nm(state, perm.obj)}.`, player);
       upkeepPaid31(state, perm, u.what, true);
     } else {
@@ -471,7 +474,8 @@ function resolveUpkeep(state: GameState, player: PlayerId, item: StackItem, payI
     }
     return;
   }
-  const plan = payIt ? planPayment(state, player, parseCost(u.cost)) : undefined;
+  const go32 = (c: ManaCost) => planPayment(state, player, c, undefined, cum32(u.what));
+  const plan = payIt ? MANA32.upkeep?.(state, player, perm, parseCost(u.cost), go32) ?? go32(parseCost(u.cost)) : undefined;
   if (payIt && !plan) throw new IllegalAction('Mana insufficiente: non puoi pagare.');
   if (plan) {
     pay(state, player, plan);
@@ -1496,7 +1500,7 @@ export function unearthable(state: GameState, player: PlayerId): CardObject[] {
   if (!isSorcerySpeed(state, player)) return [];
   return state.players[player].graveyard.filter((o) => {
     const u = scriptFor(o.card).unearth;
-    return !!u && unEn312(state, player, o) && !!planPayment(state, player, parseCost(u));
+    return !!u && unEn312(state, player, o) && !!planPayment(state, player, zone32(state, player, o, parseCost(u)));
   });
 }
 
@@ -1968,7 +1972,7 @@ function freeCheck29(state: GameState, obj: CardObject): boolean {
     return free29(state, obj, costValue(c), () => !!planPayment(state, obj.owner, c, undefined, { forObj: obj }));
   } finally { FREE29 = false; }
 }
-export function costOf(state: GameState, obj: CardObject, ch: CastChoices = {}, noDelve = false): ManaCost { return cost31(state, obj, costoBase31(state, obj, ch, noDelve), () => costoBase31(state, obj, ch, true), TARGETS15); }
+export function costOf(state: GameState, obj: CardObject, ch: CastChoices = {}, noDelve = false): ManaCost { const c = cost31(state, obj, costoBase31(state, obj, ch, noDelve), () => costoBase31(state, obj, ch, true), TARGETS15); MANA32.cast?.(state, obj, c, ch); return c; }
 function costoBase31(state: GameState, obj: CardObject, ch: CastChoices = {}, noDelve = false): ManaCost {
   ch = ways312(state, obj, ch);
   const card = obj.card;
@@ -2084,7 +2088,7 @@ export function planCast(state: GameState, player: PlayerId, obj: CardObject, ch
   if (!scelte30Ok(state, player, obj, ch.kicks11 ?? 0)) return undefined;
   if (!costi31Ok(state, player, obj, ch)) return undefined;
   if (!extrasOk28(state, player, obj, spellExtras28(obj, ch, isFlashbackCast(state, obj), state))) return undefined;
-  return hide31(state, player, obj, !!ch.alt10, () => hideRestrictedC26(state, player, obj, () => lifePlan29(state, player, c29, obj, { convoke: s.convoke || s.wb23 || spellHas28(state, player, obj, 'convoke'), improvise: s.improvise || s.wb23 || spellHas28(state, player, obj, 'improvise') || (!isType(obj, 'Artifact') && x11Perms(state, 'statuary', player).length > 0), forObj: obj })));
+  return hide31(state, player, obj, !!ch.alt10, () => hideRestrictedC26(state, player, obj, () => lifePlan29(state, player, c29, obj, { convoke: s.convoke || s.wb23 || spellHas28(state, player, obj, 'convoke'), improvise: s.improvise || s.wb23 || spellHas28(state, player, obj, 'improvise') || (!isType(obj, 'Artifact') && x11Perms(state, 'statuary', player).length > 0), forObj: obj, alt32: !!(ch.faceDown || ch.alt10 || ch.bestow || ch.warp || ch.blitz || ch.dash || ch.evoke || altCast(state, obj)) })));
 }
 /** Ondata 29: il pagamento, con 2 punti vita al posto di alcuni simboli colorati solo se il mana non basta (K'rrik, i Defiler). */
 function lifePlan29(state: GameState, player: PlayerId, cost: ManaCost, obj: CardObject | undefined, opts: Parameters<typeof planPayment>[4], exclude?: Permanent): PaymentPlan | undefined {
@@ -2392,7 +2396,7 @@ function legalTargets0(state: GameState, player: PlayerId, e: Effect, source?: C
   const nh29 = st11(state).noHex29 as { p: PlayerId; t: number } | undefined;
   const noHex29 = nh29?.p === player && nh29.t === state.turn;
   const targetablePerm = (p: Permanent) =>
-    NO_TARGETING || !(isCreature(p.obj) && source && !findPerm(state, source.id) && veil30(state, p.controller, source)) && !(p.tempBonus?.prot10 && source && colorsOf(source).some((c) => p.tempBonus!.prot10!.includes(c))) && !hasKw(p.obj, 'shroud') && !(hasKw(p.obj, 'hexproof') && p.controller !== player && !noHex29 && !noHex30(state, player, p)) && !protectedFrom(p.obj, source) && !(p.controller !== player && hexFrom23(p, source)) && targetOk30(state, player, p, source);
+    NO_TARGETING || !(isCreature(p.obj) && source && !findPerm(state, source.id) && veil30(state, p.controller, source)) && !(p.tempBonus?.prot10 && source && colorsOf(source).some((c) => p.tempBonus!.prot10!.includes(c))) && !(hasKw(p.obj, 'shroud') && !MANA32.open?.(state, player, p)) && !(hasKw(p.obj, 'hexproof') && p.controller !== player && !noHex29 && !noHex30(state, player, p)) && !protectedFrom(p.obj, source) && !(p.controller !== player && hexFrom23(p, source)) && targetOk30(state, player, p, source);
   if (e.kind === 'damage') {
     if (e.target === 'any' || e.target === 'player') for (const p of alivePlayers(state)) out.push({ kind: 'player', id: p.id });
     if (e.target === 'opponent') for (const p of opponents(state, player)) out.push({ kind: 'player', id: p.id });
@@ -2610,7 +2614,7 @@ export function perform(state: GameState, player: PlayerId, action: Action): voi
     }
     case 'activateMana': {
       const perm = findPerm(state, action.perm);
-      if (!perm || perm.controller !== player) throw new IllegalAction('Non controlli questo permanente.');
+      if (!perm || (perm.controller !== player && !MANA32.foreign?.(state, player, perm, undefined, true))) throw new IllegalAction('Non controlli questo permanente.');
       const n31 = p.manaPool.length;
       { const n30 = p.manaPool.length; tapForMana(state, player, perm, action.choice, action.combo); if (isType(perm.obj, 'Snow')) bag(p).sn30 = Number(p.x11?.sn30 ?? 0) + p.manaPool.length - n30; manaDi31(state, perm, p.manaPool.length - n30); }
       tapped31(state, player, perm, p.manaPool.length - n31);
@@ -2800,7 +2804,7 @@ export function perform(state: GameState, player: PlayerId, action: Action): voi
       const obj = unearthable(state, player).find((o) => o.id === action.card);
       if (!obj) throw new IllegalAction('Non puoi dissotterrare questa carta adesso.');
       notePerm(state, 'actGy30', { obj, controller: player });
-      pay(state, player, planPayment(state, player, parseCost(scriptFor(obj.card).unearth!))!);
+      pay(state, player, planPayment(state, player, zone32(state, player, obj, parseCost(scriptFor(obj.card).unearth!)))!);
       unEn312(state, player, obj, true);
       p.graveyard.splice(p.graveyard.indexOf(obj), 1);
       log(state, `${p.name} dissotterra ${obj.card.name}.`, player);
@@ -3076,7 +3080,7 @@ export function enterBattlefield(state: GameState, obj: CardObject, controller: 
     if (n !== 0) perm.counters = (perm.counters ?? 0) + n;
   }
   if (!obj.token && s.echo) perm.echoDue = true;
-  if (!obj.token && obj.kicked && s.statics.kickedCounters) perm.counters = (perm.counters ?? 0) + s.statics.kickedCounters;
+  if (!obj.token && obj.kicked && s.statics.kickedCounters) perm.counters = (perm.counters ?? 0) + (s.statics.kickedCounters < 0 ? obj.xPaid ?? 0 : s.statics.kickedCounters);
   if (!obj.token && obj.kicked && s.statics.kickedKw21) perm.permKw = [...(perm.permKw ?? []), s.statics.kickedKw21];
   if (!obj.token && s.statics.ewc20) {
     const [per, c] = String(s.statics.ewc20).split('|c19:');
@@ -3380,7 +3384,7 @@ function castSpell(state: GameState, player: PlayerId, obj: CardObject, targets:
   if (alt10) { altPaga30(state, player, obj); if (s0.x11?.shoal30) x = Number(bag(obj).shoal30 ?? 0); }
   if (alt10 && s0.x11?.mtmte30) flipObj(obj);
   if (alt === 'flashback' && s0.fbLife20) {
-    p.life -= s0.fbLife20;
+    p.life -= s0.fbLife20; vita32(state, player, s0.fbLife20);
     log(state, `${p.name} paga ${s0.fbLife20} punti vita (flashback).`, player);
   }
   if (s0.xLife && x) {
@@ -3461,7 +3465,7 @@ function castSpell(state: GameState, player: PlayerId, obj: CardObject, targets:
     zone.splice(zone.indexOf(obj), 1);
     state.impulse10 = (state.impulse10 ?? []).filter((x) => x.obj !== obj.id);
     if (top10Cast && scriptFor(top10Cast.card).statics.w9?.castFromTop === 'citadel') {
-      loseLife(state, p.id, obj.card.cmc);
+      loseLife(state, p.id, obj.card.cmc); vita32(state, p.id, obj.card.cmc);
       log(state, `${p.name} paga ${obj.card.cmc} punti vita (${top10Cast.card.name}).`, player);
     }
   } else if (obj.x11?.adventure15 && p.exile.includes(obj)) {
@@ -3699,10 +3703,11 @@ export function lock31(state: GameState, player: PlayerId, perm: Permanent, face
 
 /** Paga: usa la riserva e TAPpa le fonti scelte (le terre dolorose fanno 1 danno). */
 export function pay(state: GameState, player: PlayerId, plan: PaymentPlan) {
-  if (plan.life29) { loseLife(state, player, plan.life29); log(state, `${state.players[player].name} paga ${plan.life29} punti vita al posto del mana.`, player); }
+  if (plan.life29) { loseLife(state, player, plan.life29); vita32(state, player, plan.life29); log(state, `${state.players[player].name} paga ${plan.life29} punti vita al posto del mana.`, player); }
   const p = state.players[player];
   if (plan.spent) expend20(state, player, plan.spent);
   spendPool29(state, player, plan);
+  MANA32.paid?.(state, player, plan, true);
   p.manaPool = p.manaPool.filter((_, i) => !plan.pool.includes(i));
   // Le terre dolorose fanno danno solo se serve il loro mana colorato; altrimenti danno {C}.
   const hurtPain = plan.pips ? new Set(painLandsHurt(state, player, plan.tap, plan.pips, (x) => !!scriptFor(x.obj.card).painLand)) : undefined;
@@ -3726,6 +3731,7 @@ export function pay(state: GameState, player: PlayerId, plan: PaymentPlan) {
       log(state, `${nm(state, perm.obj)} infligge 1 danno a ${p.name}.`, player);
     }
   }
+  MANA32.paid?.(state, player, plan);
 }
 
 /** Ondata 20: mana speso in questo turno ("Whenever you expend N"). */
@@ -3745,7 +3751,7 @@ function expend20(state: GameState, player: PlayerId, n: number) {
 
 /** Le scelte di mana di un permanente adesso: un'opzione per ogni colore ottenibile. */
 export function manaChoices(state: GameState, player: PlayerId, perm: Permanent): ManaSymbol[] {
-  if (perm.controller !== player || !canTapForMana(state, perm)) return [];
+  if ((perm.controller !== player && !MANA32.foreign?.(state, player, perm, undefined, true)) || !canTapForMana(state, perm)) return [];
   const out = new Set<ManaSymbol>();
   for (const a of manaAbilitiesOf(state, perm).filter((x) => gateOpen(perm.obj, x.gate) && !x.spendOnly)) {
     if (a.genericCost > 0 && !planPayment(state, player, manaAbilityCost(a), perm)) continue;
@@ -3802,6 +3808,7 @@ export function tapForMana(state: GameState, player: PlayerId, perm: Permanent, 
   const made = combo && comboFits(pick.prod, combo) ? [...combo] : pick.prod.map((o, i) => (i === 0 && choice && o.includes(choice) ? choice : choice && o.includes(choice) ? choice : o[0]));
   p.manaPool.push(...made);
   tagPool29(state, player, perm, pick.a, made);
+  MANA32.tapped?.(state, player, perm, pick.a, made);
   if (pick.a.selfDamage) {
     p.life -= pick.a.selfDamage;
     log(state, `${p.name} perde ${pick.a.selfDamage} punti vita (${nm(state, perm.obj)}).`, player);
@@ -3872,7 +3879,8 @@ function actCost29(state: GameState, perm: Permanent, ab: ActivatedAbility, targ
   if (scriptFor(perm.obj.card).x11?.blueAny31) cost = { ...cost, pips: cost.pips.map((p) => (p.length && p.every((c) => 'WUBRG'.includes(c)) && !p.includes('U') ? [...p, 'U'] : p)) };
   const legal30 = () => costTargets29(state, perm, ab);
   ACT30.cost?.(state, perm, ab, cost as never, targets, legal30);
-  return abilityCost30(state, perm, ab, abilityCost29(state, perm, ab, abilityDiscount(state, perm, ab, cost), targets, legal30), targets, legal30);
+  const out = abilityCost30(state, perm, ab, abilityCost29(state, perm, ab, abilityDiscount(state, perm, ab, cost), targets, legal30), targets, legal30);
+  return MANA32.act ? MANA32.act(state, perm, ab, out) : out;
 }
 let COST_T29 = false;
 /**
@@ -5268,6 +5276,7 @@ export function counterItem(state: GameState, it: StackItem) {
 const srcCtl28 = (state: GameState, source: CardObject): PlayerId => findPerm(state, source.id)?.controller ?? state.stack.find((x) => x.source.id === source.id)?.controller ?? source.owner;
 export function dealDamage(state: GameState, source: CardObject, target: TargetRef, n: number, deathtouch = false, lifelinkController?: PlayerId) {
   if (n <= 0) return;
+  if (MANA32.grey?.(state, source, () => dealDamage(state, source, target, n, deathtouch, lifelinkController))) return;
   if (ACT31.prevent?.(state, source, target)) return;
   if (target.kind === 'perm') {
     const tobj = findPerm(state, target.id)?.obj;
@@ -6322,7 +6331,7 @@ export function transmutableCards(state: GameState, player: PlayerId): CardObjec
   if (!isSorcerySpeed(state, player)) return [];
   return state.players[player].hand.filter((o) => {
     const t = scriptFor(o.card).transmute;
-    return !!t && !!planPayment(state, player, parseCost(t));
+    return !!t && !!planPayment(state, player, zone32(state, player, o, parseCost(t)));
   });
 }
 
@@ -6330,7 +6339,7 @@ function transmute(state: GameState, player: PlayerId, id: number) {
   const p = state.players[player];
   const obj = transmutableCards(state, player).find((o) => o.id === id);
   if (!obj) throw new IllegalAction('Non puoi trasmutare questa carta adesso.');
-  pay(state, player, planPayment(state, player, parseCost(scriptFor(obj.card).transmute!))!);
+  pay(state, player, planPayment(state, player, zone32(state, player, obj, parseCost(scriptFor(obj.card).transmute!)))!);
   discardObj(state, player, obj);
   log(state, `${p.name} trasmuta ${obj.card.name}.`, player);
   const cands = lib30(state, player).filter((o) => o.card.cmc === obj.card.cmc);
@@ -7208,7 +7217,7 @@ export function channelCost(state: GameState, player: PlayerId, o: CardObject): 
   if (!ch) return undefined;
   const cost = parseCost(ch.cost);
   if (ch.legendDiscount) cost.generic = Math.max(0, cost.generic - creaturesOf(state, player).filter((x) => isType(x.obj, 'Legendary')).length);
-  return cost;
+  return zone32(state, player, o, cost);
 }
 
 /** Carte in mano con un'abilità attivabile dalla mano (Canalizzare) che si può usare adesso. */
@@ -7371,7 +7380,9 @@ function alt10Pay(state: GameState, player: PlayerId, obj: CardObject, ch: CastC
     }
   }
   if (a.kind === 'overload') log(state, `${p.name} usa il Sovraccarico.`, player);
+  const bf32 = a.emerge21 ? [...state.battlefield] : [];
   if (a.cost20) payCost17(state, player, alt20Perm(obj, player), { cost17: a.cost20 } as ActivatedAbility, ch.cost20);
+  for (const x of bf32) if (!state.battlefield.includes(x)) MANA32.emerge?.(state, player, x);
   if (a.cond === 'sacWhite') {
     const cands = creaturesOf(state, player).filter((x) => !x.obj.token && !x.obj.isToken && colorsOf(x.obj).includes('W'));
     const v = (ch.sacrifice !== undefined ? cands.find((x) => x.obj.id === ch.sacrifice) : undefined) ?? cheapest(state, cands);
@@ -9268,7 +9279,7 @@ function resolveOpt11(state: GameState, player: PlayerId, item: StackItem, c: Ch
       }
       const pay4 = Math.max(0, 2 - back.length);
       if (pay4) {
-        loseLife(state, p.id, 4 * pay4);
+        loseLife(state, p.id, 4 * pay4); vita32(state, p.id, 4 * pay4);
         log(state, `${p.name} paga ${4 * pay4} punti vita per tenere ${pay4} carte (Sylvan Library).`, player);
       }
       if (back.length) log(state, `${p.name} rimette ${back.length} carte in cima al grimorio.`, player);
@@ -10383,7 +10394,7 @@ function targeted11(state: GameState, targets: TargetRef[], caster: PlayerId, sp
       pushStack(state, { id: state.nextId++, kind: 'trigger', source: x.obj, controller: x.controller, effects: [{ kind: 'treasure', n: 1 } as Effect], text: `${x.obj.card.name} è bersaglio di una magia: crea un Tesoro.` });
     }
     if (spell && f.terror && caster !== x.controller) {
-      loseLife(state, caster, 3);
+      loseLife(state, caster, 3); vita32(state, caster, 3);
       log(state, `${state.players[caster].name} paga 3 punti vita in più (${x.obj.card.name}).`, caster);
     }
   }
@@ -10489,13 +10500,13 @@ function addCostPay11(state: GameState, player: PlayerId, obj: CardObject, kind:
       return;
     }
     case 'life4':
-      loseLife(state, p.id, 4);
+      loseLife(state, p.id, 4); vita32(state, player, 4);
       lifeLost(state, player);
       log(state, `${p.name} paga 4 punti vita (costo aggiuntivo).`, player);
       return;
     case 'life5':
     case 'life3':
-      loseLife(state, p.id, kind === 'life5' ? 5 : 3);
+      loseLife(state, p.id, kind === 'life5' ? 5 : 3); vita32(state, player, kind === 'life5' ? 5 : 3);
       lifeLost(state, player);
       log(state, `${p.name} paga ${kind === 'life5' ? 5 : 3} punti vita (costo aggiuntivo).`, player);
       return;
@@ -14008,7 +14019,7 @@ function mayOk17(state: GameState, player: PlayerId, source: CardObject, mc: May
 function payMay17(state: GameState, player: PlayerId, source: CardObject, mc: MayCost17, picks?: number[][]) {
   const p = state.players[player];
   if (mc.mana) pay(state, player, planPayment(state, player, parseCost(mc.mana))!);
-  if (mc.life) p.life -= mc.life;
+  if (mc.life) { p.life -= mc.life; vita32(state, player, mc.life); }
   if (mc.energy) p.energy = (p.energy ?? 0) - mc.energy;
   if (mc.cost17) payCost17(state, player, costHost17(state, player, source), { ...NOAB17, cost17: mc.cost17 }, picks);
   log(state, `${p.name} paga il costo di ${source.card.name}.`, player);
@@ -14076,7 +14087,7 @@ export function ward21Do(state: GameState, it: StackItem, payIt: boolean, n: num
     }
   }
   if (payIt && n < 0 && q.life >= -n) {
-    q.life += n;
+    q.life += n; vita32(state, q.id, -n);
     log(state, `${q.name} paga ${-n} punti vita per Ward.`, it.controller);
     return;
   }

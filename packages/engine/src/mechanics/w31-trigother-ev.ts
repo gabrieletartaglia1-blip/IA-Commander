@@ -8,7 +8,7 @@
 import { bag, findPerm, isCreature, isType, manaChoices, st11 } from '../game.ts';
 import { scriptFor } from '../abilities.ts';
 import type { CardObject, GameState, Permanent, PlayerId, StackItem } from '../types.ts';
-import { ACT30, TRIG31 } from './registry.ts';
+import { ACT30, MANA32, TRIG31 } from './registry.ts';
 import { type Ev, log28, matches31, note, notePerm } from './turn-log.ts';
 import { allCtr29 } from './w29-triggers-text.ts';
 import './w31-trigother-lib.ts';
@@ -106,7 +106,7 @@ export function paid31(s: GameState, p: PlayerId, plan: { tap: Permanent[]; pool
 /** Mana fatto a mano da una creatura, finché resta nella riserva. */
 export function manaDi31(s: GameState, x: Permanent, n: number, p: PlayerId = x.controller) { if (!isCreature(x.obj) || n <= 0) return; const b = bag(s.players[p]), at = `${s.turn}:${s.step}`, c = b.cr31 as { at: string; n: number } | undefined; b.cr31 = { at, n: (c?.at === at ? c.n : 0) + n }; }
 /** Punti vita pagati (costi): `payLife31`. */
-export function paga31(s: GameState, p: PlayerId, n: number) { if (n > 0) note(s, { e: 'payLife31', p, n }); }
+export function paga31(s: GameState, p: PlayerId, n: number) { if (n > 0 && !MANA32.life?.(s, p, n)) note(s, { e: 'payLife31', p, n }); }
 /** Gli eventi del costo dell'abilità appena attivata (`act30`): sacrifici, punti vita… */
 export function costoDi(s: GameState, ev: Ev): Ev[] {
   const l = log28(s).ev, i = l.lastIndexOf(ev), out: Ev[] = [];

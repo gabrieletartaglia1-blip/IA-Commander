@@ -2,6 +2,7 @@
  * Ondata 29: abilità attivate. Qui ci sono i filtri di bersaglio, le restrizioni ("Activate only …"),
  * i conteggi, i costi e le riscritture; gli effetti nuovi stanno nei moduli `w29-activated-*.ts`.
  */
+import { vita32 } from './registry.ts';
 import { cond18, filterFrom, filterSpec, parseEffects, spec16Ok, sub16 } from '../abilities.ts';
 import type { Effect } from '../abilities.ts';
 import {
@@ -379,7 +380,7 @@ defineCost<object>({
   id: 'halfLife',
   read: (p) => (/^Pay half your life(?: rounded up)?$/.test(p) ? {} : undefined),
   ok: ({ state, player }) => state.players[player].life > 0,
-  pay: ({ state, player }) => { const p = state.players[player]; const n = Math.ceil(p.life / 2); p.life -= n; log(state, `${p.name} paga ${n} punti vita.`, player); },
+  pay: ({ state, player }) => { const p = state.players[player]; const n = Math.ceil(p.life / 2); p.life -= n; vita32(state, player, n); log(state, `${p.name} paga ${n} punti vita.`, player); },
 });
 defineCost<{ sp: string }>({
   id: 'sacAttached',
