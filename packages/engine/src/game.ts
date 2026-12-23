@@ -29,6 +29,7 @@ import { startTurn30 } from './mechanics/w30-statics-lib.ts';
 import { statics30 } from './mechanics/w30-statics.ts';
 import { badHost31, bands31, casc31, cost31, crewX31, cycDraw31, flash31, floor31, hand31, must31, noCycle31, noFace31, noLethal31, noMon31, noPhase31, noVenture31, saved31, search31, damage31, die31, eggs31, endure31, enter31, essence31, eqAny31, extra31, goad31, gySneak31, hide31, keepMyr31, leave31, markS31, noExile31, noLoss31, prev31, radGain31, rooms31, sba31, statics31, tap31, tokFor31, walk31, whip31, wind31, withIt31 } from './mechanics/w31-statics1-lib.ts';
 import { anyAct30, dmgToLib30, infect30, keepDamage30, lockLife30, noHex30, noHexPl30, noLose30, noWard30, playerCounters30, targetOk30, unspent30, untapCap30, wither30, wouldDie30 } from './mechanics/w30-statics-rules.ts';
+import { GANCI32F } from './mechanics/w32-f-canale.ts';
 import { abilityCost30, activated30, boast2_30, castable30, flash30, foretellAny30, kwCost30, kwUsed30, lib30, loyMax30, loyPlus30, loyUse30, loyUsed30, noGyAct30, noLand30, prot30, protPl30, pwStay30, spellCost30 } from './mechanics/w30-statics-cast.ts';
 import { energy30, hydra30, maxHand30, misc30 } from './mechanics/w30-statics-misc.ts';
 import { suspendX30, timeOff30 } from './mechanics/w30-statics-heads.ts';
@@ -529,6 +530,7 @@ export function cheapest(state: GameState, perms: Permanent[]): Permanent | unde
 }
 
 export function nextTurn(state: GameState) {
+  if (GANCI32F.domanda?.(state)) return; // Ondata 32: Time Vault
   pulizia31(state);
   if (state.emblems?.some((e) => e.eot23)) state.emblems = state.emblems.filter((e) => !e.eot23);
   if (state.emblems?.some((e) => e.nt24 !== undefined)) state.emblems = state.emblems.filter((e) => !(e.nt24 !== undefined && e.player === state.active && state.turn > e.nt24));
@@ -579,6 +581,7 @@ export function nextTurn(state: GameState) {
       log(state, `${state.players[next].name} salta il turno.`, next);
       continue;
     }
+    if (GANCI32F.salta?.(state, next)) continue;
     break;
   }
   while (state.extraTurns?.length && (state.players[state.extraTurns[0]].lost || skipExtra11(state, state.extraTurns[0]))) state.extraTurns.shift();
@@ -2598,6 +2601,10 @@ export function perform(state: GameState, player: PlayerId, action: Action): voi
       tapped31(state, player, perm, p.manaPool.length - n31);
       return; // nessun cambio di fase
     }
+    case 'life32':
+      if (!GANCI32F.paga?.(state, player)) throw new IllegalAction('Non puoi pagare punti vita per il mana adesso.');
+      if (p.life > 0) return;
+      break;
     case 'activate': {
       COST13 = { discard: [...(action.discard13 ?? [])] };
       const ap23 = findPerm(state, action.perm);
@@ -2945,8 +2952,10 @@ export function perform(state: GameState, player: PlayerId, action: Action): voi
       break;
     }
   }
+  GANCI32F.inizia?.(state); // Ondata 32: Shahrazad
   checkStateBased(state);
   settle(state);
+  while (GANCI32F.finita?.(state)) { checkStateBased(state); settle(state); }
 }
 
 /** Mulligan: il primo è gratuito, poi una carta in fondo per ciascuno. */
@@ -3854,7 +3863,7 @@ function costTargets29(state: GameState, perm: Permanent, ab: ActivatedAbility):
     return ab.effects.filter(effectNeedsTarget).flatMap((e) => legalTargets(state, perm.controller, e, perm.obj));
   } finally { COST_T29 = false; }
 }
-function activateAbility(state: GameState, player: PlayerId, permId: number, index: number, targets: TargetRef[], choose?: number[], xIn?: number, cost17?: number[][]) {
+export function activateAbility(state: GameState, player: PlayerId, permId: number, index: number, targets: TargetRef[], choose?: number[], xIn?: number, cost17?: number[][]) {
   const perm = findPerm(state, permId);
   if (!perm) throw new IllegalAction('Permanente non trovato.');
   const opt = activatableAbilities(state, player, perm).find((x) => x.index === index);

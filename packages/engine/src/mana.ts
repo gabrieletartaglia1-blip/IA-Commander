@@ -1,4 +1,5 @@
 import { HOOKS29, HOOKS30 } from './mechanics/registry.ts';
+import { pianoCanale32 } from './mechanics/w32-f-canale.ts';
 import type { Color } from '@iac/cards';
 import type { ManaAbility, ManaSymbol } from './abilities.ts';
 import { gateOpenFor, scriptFor } from './abilities.ts';
@@ -266,6 +267,8 @@ export function planPayment(state: GameState, player: PlayerId, cost: ManaCost, 
   FOR_KIND29 = opts.kind29;
   try {
     const plan = tryPlan(state, player, rest, false, exclude, opts) ?? tryPlan(state, player, rest, true, exclude, opts);
+    const vita32 = plan ? undefined : pianoCanale32(state, player, rest, opts.forObj, (c) => tryPlan(state, player, c, false, exclude, opts) ?? tryPlan(state, player, c, true, exclude, opts));
+    if (vita32) return { tap: vita32.tap, pool: used, spent: costValue(cost), pips: rest.pips, life29: vita32.vita };
     return plan && { tap: plan.tap, pool: used, spent: costValue(cost), pips: rest.pips };
   } finally {
     FOR_OBJ = prev;

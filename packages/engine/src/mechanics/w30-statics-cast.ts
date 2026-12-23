@@ -31,7 +31,7 @@ const CNAME: Record<string, string> = { white: 'W', blue: 'U', black: 'B', red: 
 // Protezione
 // ---------------------------------------------------------------------------------------------
 
-interface Q30 { k: 'sp' | 'mvLe' | 'mvGe' | 'own' | 'mine' | 'pl' | 'opps' | 'col' | 'type' | 'ct' | 'ex' | 'par' | 'mvNot' | 'mvAmong' | 'ctr' | 'now' | 'ring' | 'name' | 'spellInst'; sp?: string; n?: number }
+interface Q30 { k: 'sp' | 'mvLe' | 'mvGe' | 'own' | 'mine' | 'pl' | 'opps' | 'col' | 'type' | 'ct' | 'ex' | 'par' | 'mvNot' | 'mvAmong' | 'ctr' | 'now' | 'ring' | 'name' | 'spellInst' | 'spCol32'; sp?: string; n?: number }
 interface Prot30 { w?: G30[]; you?: boolean; q: Q30[]; c?: string }
 function protWhat(s0: string): Q30[] | undefined {
   const s = s0.replace(/^from /, '').trim();
@@ -104,6 +104,8 @@ function qOk(state: GameState, w: Permanent, x: Permanent | undefined, src: Card
     case 'now': return !onBf || src.x11?.castOn30 === state.turn;
     case 'ring': return Object.values((st11(state).ring ?? {}) as Record<number, { bearer?: number }>).some((r) => r?.bearer === src.id);
     case 'name': return !!w.obj.x11?.name21 && (src.card.faces?.[0]?.name ?? src.card.name) === w.obj.x11.name21;
+    // Ondata 32: "spells that are one or more colors": una magia (in pila o mentre la si lancia), non un permanente né un'abilità.
+    case 'spCol32': return !onBf && colorsOf(src).length > 0 && (isType(src, 'Instant') || isType(src, 'Sorcery') || isType(src, 'Aura') || state.stack.some((i) => i.kind === 'spell' && i.source.id === src.id));
     case 'spellInst': return false;
   }
 }
