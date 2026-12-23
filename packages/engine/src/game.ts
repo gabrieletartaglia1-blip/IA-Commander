@@ -55,6 +55,7 @@ import { discardCards, discardObj, discardValue, drawCards } from './mechanics/d
 import { cardTokens, createArtifactToken, createTreasure, makeToken, tokenCard, tokenCopy } from './mechanics/tokens.ts';
 export { drawCards } from './mechanics/draw.ts';
 import type { Action, Attack, Bag11, Block, CardObject, Choice, GameState, Permanent, PlayerId, PlayerState, StackItem, StopStep, TargetRef } from './types.ts';
+import { B32 } from './mechanics/w32-b-hook.ts';
 
 export const STARTING_LIFE = 40;
 export const COMMANDER_DAMAGE_TO_LOSE = 21;
@@ -1771,6 +1772,7 @@ function settle(state: GameState) {
         if (state.combatWindow && windowNext(state)) return;
         while (state.pendingBlockers.length && state.players[state.pendingBlockers[0]].lost) state.pendingBlockers.shift();
         if (state.pendingBlockers.length) {
+          if (B32.blocchi(state, (p, b) => declareBlockers(state, p, b))) { checkStateBased(state); continue; }
           state.waitingFor = state.pendingBlockers[0];
           return;
         }
@@ -1781,6 +1783,7 @@ function settle(state: GameState) {
           state.combatWindow = { stage: 'blockers', passed: [] };
           if (windowNext(state)) return;
         }
+        if (B32.danni(state)) continue;
         state.step = 'main2';
     main2_21(state);
         resolveCombat(state);
@@ -1807,6 +1810,7 @@ function settle(state: GameState) {
         continue;
       case 'attack':
         if (!state.attacks.length && stepWindow(state, ['main1', 'combat'], 'combat')) return;
+        if (B32.attacchi(state)) continue;
         state.waitingFor = state.active;
         return;
       default: {
@@ -2089,7 +2093,7 @@ export function maxX(state: GameState, player: PlayerId, obj: CardObject, kicked
   if (!s.xCount) return 0;
   let x = 0;
   while (x < 40 && planCast(state, player, obj, { x: x + 1, kicked, ...(kicks11 && { kicks11 }) })) x++;
-  return x;
+  return B32.tettoX(state, player, obj, x);
 }
 
 export function isSorcerySpeed(state: GameState, player: PlayerId): boolean {
@@ -2351,6 +2355,7 @@ export function legalTargets(state: GameState, player: PlayerId, e: Effect, sour
   let r = legalTargets0(state, player, e, source);
   if (ACT31.target && (e as { id?: string }).id?.startsWith('k30')) r = ACT31.target(state, player, e, source, r, taken31());
   if (ACT31.hex) r = r.filter((t) => { const x = t.kind === 'perm' ? findPerm(state, t.id) : undefined; return !x || NO_TARGETING || !ACT31.hex!(state, player, x); });
+  if (!NO_TARGETING) r = B32.bersagli(state, source, r);
   const pf = st11(state).pf23 as Record<number, PlayerId[]> | undefined;
   return flag312(state, player, source, pf ? r.filter((t) => t.kind !== 'player' || !pf[t.id]?.includes(player)) : r);
 }
@@ -2881,7 +2886,7 @@ export function perform(state: GameState, player: PlayerId, action: Action): voi
       tick30(state, 'combat');
       note(state, { e: 'combat31', p: state.active });
       fireTriggers(state, 'oppCombat21', state.battlefield.filter((x) => x.controller !== player), undefined, player);
-      if (possibleAttackers(state, player).length === 0) {
+      if (possibleAttackers(state, player).length === 0 && !B32.torna(state, player)) {
         state.step = 'main2';
     main2_21(state);
       }
@@ -2903,6 +2908,7 @@ export function perform(state: GameState, player: PlayerId, action: Action): voi
         throw new IllegalAction('Non puoi finire il turno adesso.');
       }
       if (state.stack.length) throw new IllegalAction('Prima risolvi la pila.');
+      B32.saltare(state, player);
       if (state.step !== 'main2' && serveMain2_31(state)) { state.step = 'main2'; state.attacks = []; main2_21(state); if (state.stack.length) break; }
       if (primaDellaFine31(state, player)) break;
       emptyPools(state);
@@ -4604,7 +4610,7 @@ function resolveEffects0(state: GameState, player: PlayerId, source: CardObject,
           owner.graveyard.splice(gi, 1);
           owner.hand.push(source);
           log(state, `${source.card.name} torna in mano a ${owner.name}.`, player);
-        }
+        } else { const x = findPerm(state, source.id); if (x) removePermanent(state, x, 'hand'); } // "{1}{U}: Return ~ to its owner's hand" (Volrath's Curse).
         break;
       }
       case 'playerDraw': {
@@ -5540,7 +5546,7 @@ function declareAttackers(state: GameState, player: PlayerId, attacks: Attack[])
   state.attacks = attacks;
   refreshAttachments(state);
   emptyPools(state);
-  if (!attacks.length) {
+  if (!attacks.length && !B32.torna(state, player)) {
     state.step = 'main2';
     main2_21(state);
     return;
@@ -5612,10 +5618,11 @@ function declareAttackers(state: GameState, player: PlayerId, attacks: Attack[])
     attackPlayer28(state, player, d, xs);
   }
   for (const d of new Set(attacks.map((a) => a.defender))) fireTriggers(state, 'enchantedAttacked', state.battlefield.filter((e) => e.enchantedPlayer === d), undefined, d);
+  B32.dichiarati(state, player);
 }
 
 function declareBlockers(state: GameState, player: PlayerId, blocks0: Block[]) {
-  let blocks = blockSet30(state, player, blockReqs15(state, player, blockReqs14(state, player, blocks0)));
+  let blocks = B32.obblighi(state, player, blocks0, () => blockSet30(state, player, blockReqs15(state, player, blockReqs14(state, player, blocks0))));
   blocks = TSELF31.blocks?.(state, player, blocks) ?? blocks;
   {
     const keep = alone15(state, player, [...new Set(blocks.map((b) => b.blocker))], 'block');
@@ -5641,6 +5648,7 @@ function declareBlockers(state: GameState, player: PlayerId, blocks0: Block[]) {
     const maxB = statics(atk).maxBlockers;
     if (maxB && n > maxB) throw new IllegalAction(`${nm(state, atk.obj)} non può essere bloccata da più di una creatura.`);
   }
+  blocks = B32.bande(state, blocks);
   ACT31.payBlk?.(state, player, blocks);
   state.blocks.push(...blocks);
   blocked30(state, blocks);
@@ -5712,7 +5720,7 @@ function combatDamageStep(state: GameState, strikes: (p: Permanent) => boolean) 
 function askDmgOrder21(state: GameState): boolean {
   for (const a of state.attacks) {
     const atk = findPerm(state, a.attacker);
-    if (!atk || !state.players[atk.controller].isHuman || atk.x11?.dmgOrd21T === state.turn) continue;
+    if (!atk || !state.players[atk.controller].isHuman || atk.x11?.dmgOrd21T === state.turn || B32.altri(state, a)) continue;
     const bl = state.blocks.filter((b) => b.attacker === a.attacker).map((b) => findPerm(state, b.blocker)).filter((x): x is Permanent => !!x);
     if (bl.length < 2 || power(atk) <= 0) continue;
     bag(atk).dmgOrd21T = state.turn;
@@ -5726,6 +5734,8 @@ function combatDamageStep0(state: GameState, strikes: (p: Permanent) => boolean)
   // Chi blocca più creature divide il suo danno tra loro (letale al primo, poi al successivo).
   const left = new Map<number, number>();
   const blockDmg = (bl: Permanent, atk: Permanent): number => {
+    const div32 = B32.daBlo(state, bl, atk, cdPow21(state, bl));
+    if (div32 !== undefined) return div32;
     if (state.blocks.filter((b) => b.blocker === bl.obj.id).length < 2) return cdPow21(state, bl);
     const have = left.get(bl.obj.id) ?? cdPow21(state, bl);
     const rest = state.blocks.filter((b) => b.blocker === bl.obj.id).map((b) => b.attacker);
@@ -5753,6 +5763,8 @@ function combatDamageStep0(state: GameState, strikes: (p: Permanent) => boolean)
     const ll = hasKw(atk.obj, 'lifelink') ? atk.controller : undefined;
     // Attacco a un planeswalker: il danno va a lui (se c'è ancora).
     const pw = a.planeswalker !== undefined ? findPerm(state, a.planeswalker) : undefined;
+    const div32 = B32.daAtt(state, atk, dmg);
+    if (div32) { for (const [k, n] of div32) if (k < 0) dealCombatToPlayer(state, atk, -1 - k, n, ll); else dealDamage(state, atk.obj, { kind: 'perm', id: k }, n, dt, ll); continue; }
     if (!wasBlocked || atk.x11?.unblockedDmg15 === state.turn) {
       const over312 = pw ? overPw312(atk, pw, dmg, dt) : 0;
       if (over312) { dmg -= over312; dealCombatToPlayer(state, atk, a.defender, over312, ll); }
@@ -14074,7 +14086,8 @@ function castOnly21(state: GameState, player: PlayerId, co: string): boolean {
   const combat = state.step === 'attack' || state.step === 'block';
   switch (co) {
     case 'combat': return combat;
-    case 'preBlk': return state.step === 'attack';
+    // Dichiarati gli attaccanti lo step è già 'block': fino ai blocchi è ancora la sottofase degli attaccanti.
+    case 'preBlk': return state.step === 'attack' || state.combatWindow?.stage === 'attackers';
     case 'atk': return state.step === 'attack' && state.attacks.length > 0;
     case 'blk': return state.step === 'block' && !!state.blockersWindowDone;
     case 'oppCombat': return combat && state.active !== player;

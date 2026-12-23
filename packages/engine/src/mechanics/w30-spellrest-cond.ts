@@ -61,7 +61,7 @@ const FIX: [string, RegExp, Test][] = [
   ['q_prima', /^$^/, (s) => (s.step === 'main1' || s.step === 'upkeep') || (s.step === 'attack' && !s.attacks.length)],
   ['q_primaopp', /^$^/, (s, p) => s.active !== p && (s.step === 'main1' || s.step === 'upkeep')],
   ['q_mant', /^$^/, (s, p) => s.active !== p && s.step === 'upkeep'],
-  ['q_primablk', /^$^/, (s) => s.step === 'main1' || s.step === 'upkeep' || s.step === 'attack'],
+  ['q_primablk', /^$^/, (s) => s.step === 'main1' || s.step === 'upkeep' || s.step === 'attack' || s.combatWindow?.stage === 'attackers'],
   ['fightwin', /^a creature is attacking and a creature is blocking$/, (s) => s.attacks.length > 0 && s.blocks.length > 0],
 ];
 defineCond<{ k: string }>({

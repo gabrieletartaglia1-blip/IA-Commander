@@ -1984,7 +1984,10 @@ function chargeTotal(p: Permanent): number {
 }
 /** Gli altri segnalini con nome (missione, olio, scudo…), in breve. */
 function namedCounters(p: Permanent): string {
-  return Object.entries(p.named ?? {}).filter(([k, n]) => k !== 'charge' && Number(n) > 0).map(([k, n]) => `${n} ${k}`).join(' · ');
+  const l = Object.entries(p.named ?? {}).filter(([k, n]) => k !== 'charge' && Number(n) > 0).map(([k, n]) => `${n} ${k}`);
+  // Space Beleren: il settore della creatura.
+  if (p.x11?.sett32 !== undefined) l.push(`settore ${['alfa', 'beta', 'gamma'][Number(p.x11.sett32)]}`);
+  return l.join(' · ');
 }
 
 /** Una carta ovunque sia (zone dei giocatori o campo), per mostrarne l'immagine nelle scelte. */
