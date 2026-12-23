@@ -435,10 +435,12 @@ export function Table({ game, index, onExit, onQuit }: { game: GameState; index?
   const [seenReveal, setSeenReveal] = useState(lastReveal);
   const revealed = (s.reveals ?? []).filter((r) => r.id > seenReveal);
   const revealOpen = revealed.length > 0;
+  // Partita appena creata: prima delle mani si sorteggia chi inizia.
+  const [drawing, setDrawing] = useState(() => s.step === 'mulligan' && s.turn === 1 && s.players.every((p) => !p.kept && !p.mulligans));
 
   // L'IA gioca un'azione alla volta, così si vede cosa succede.
   useEffect(() => {
-    if (revealOpen || s.step === 'gameOver' || s.players[s.waitingFor].isHuman) return;
+    if (drawing || revealOpen || s.step === 'gameOver' || s.players[s.waitingFor].isHuman) return;
     const t = setTimeout(() => {
       try {
         runAI(s, fast ? 2000 : 1);
@@ -984,7 +986,8 @@ export function Table({ game, index, onExit, onQuit }: { game: GameState; index?
           <Controls s={s} mode={mode} myTurn={myTurnToAct} act={act} setMode={setMode} skipTarget={skipTarget} resolveTop={resolveTop} resolveWithMode={resolveWithMode} activate={activate} castWith={castWith} chosen={choiceIds} setChosen={setChoiceIds} />
         </div>
       </div>
-      {revealOpen && <RevealWindow s={s} reveals={revealed} onClose={() => { setHoverObj(undefined); setSeenReveal(Math.max(...revealed.map((r) => r.id))); }} />}
+      {drawing && <StarterDraw s={s} seatOf={seatOf} muted={muted} onDone={() => setDrawing(false)} />}
+      {revealOpen && !drawing && <RevealWindow s={s} reveals={revealed} onClose={() => { setHoverObj(undefined); setSeenReveal(Math.max(...revealed.map((r) => r.id))); }} />}
       {hover && (
         <div className={`pg-preview ${previewSide}`}>
           <CardPreview card={hover.card} image={imageOf(hover)} withText />
@@ -1045,6 +1048,53 @@ function graveBadge(s: GameState, o: CardObject): string {
 const HoverCtx = createContext<(o: CardObject | undefined) => void>(() => {});
 
 /** Elenco di carte da scegliere (cimitero, grimorio, mano). */
+/** Quanti giri di nomi fa il sorteggio, e i tempi (ms) del primo e dell'ultimo passo e della pausa sul nome scelto. */
+const DRAW = { laps: 4, fast: 70, slow: 420, hold: 1800 };
+/** Il giro del tavolo in senso orario, a partire da te. */
+const DRAW_ORDER: Seat[] = ['bl', 'tl', 'tr', 'br'];
+
+/** Sorteggio di chi inizia: i nomi si accendono a turno, sempre più piano, fino a quello scelto dal motore. */
+function StarterDraw({ s, seatOf, muted, onDone }: { s: GameState; seatOf: Map<PlayerId, Seat>; muted: boolean; onDone: () => void }) {
+  const ring = DRAW_ORDER.flatMap((seat) => s.players.filter((p) => seatOf.get(p.id) === seat));
+  const last = DRAW.laps * ring.length + ring.findIndex((p) => p.id === s.active);
+  const [at, setAt] = useState(() => (window.matchMedia('(prefers-reduced-motion: reduce)').matches ? last : 0));
+  const over = at >= last;
+  const done = useRef(onDone);
+  done.current = onDone;
+  useEffect(() => {
+    if (!muted) playSound(over ? 'cast' : 'tick');
+    const t = setTimeout(() => (over ? done.current() : setAt(at + 1)), over ? DRAW.hold : DRAW.fast + (DRAW.slow - DRAW.fast) * (at / last) ** 2);
+    return () => clearTimeout(t);
+  }, [at]);
+  // Un clic o Esc salta al risultato; un altro chiude.
+  const skip = () => (over ? onDone() : setAt(last));
+  const skipNow = useRef(skip);
+  skipNow.current = skip;
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') skipNow.current(); };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, []);
+  const lit = ring[at % ring.length].id;
+  return (
+    <div className={`starter${over ? ' over' : ''}`} onClick={skip}>
+      <h2 aria-live="polite">{!over ? 'Chi inizia?' : s.active === ME ? 'Inizi tu!' : `Inizia ${s.players[s.active].name}!`}</h2>
+      <div className="starter-names">
+        {ring.map((p) => {
+          const art = commanderArt(s, p.id);
+          return (
+            <div key={p.id} className={`starter-name at-${seatOf.get(p.id)}${p.id === lit ? ' lit' : ''}`} style={art ? ({ '--art': `url("${art}")` } as React.CSSProperties) : undefined}>
+              <b>{p.name}</b>
+              <span>{p.commandZone.filter((o) => o.isCommander).map((o) => o.card.name).join(' · ')}</span>
+            </div>
+          );
+        })}
+      </div>
+      <span className="muted small">{over ? 'Clicca per continuare' : 'Clicca per saltare'}</span>
+    </div>
+  );
+}
+
 /** Finestra con le carte appena rivelate: una sezione per ogni effetto, divisa per giocatore. */
 function RevealWindow({ s, reveals, onClose }: { s: GameState; reveals: NonNullable<GameState['reveals']>; onClose: () => void }) {
   const onHover = useContext(HoverCtx);
