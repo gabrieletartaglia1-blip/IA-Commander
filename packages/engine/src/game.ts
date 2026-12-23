@@ -21,7 +21,7 @@ import { combatOk31, fineExtra31, main31, primaDellaFine31, regolaCombat31, serv
 import { EV31, investiga31, paga31, manaDi31, paid31 as paidT31, resolved31, saga31, shuffled31, trig31, upkeepPaid31 } from './mechanics/w31-trigother-ev.ts';
 import { backCards30, lifeCast30, playable30, skipCombat30 } from './mechanics/w30-trigself-zone.ts';
 import { TSELF31, paid31 as paidPlan31, tapped31 } from './mechanics/w31-trigself-hook.ts';
-import { adv32, agent32, altCost32, beam32, beamers32, blood32, bloodPay32, extra32, guile32, landZone32, lend32, lentFrom32, maskCombat32, maskDamage32, noAct32, start32, via32, waterbend32 } from './mechanics/w32-a2.ts';
+import { adv32, agent32, altCost32, beam32, beamers32, blood32, bloodPay32, cloaked32, extra32, guile32, landZone32, lend32, lentFrom32, maskCombat32, maskDamage32, noAct32, start32, via32, waterbend32 } from './mechanics/w32-a2.ts';
 import { exileUntilEnd, phaseOut } from './mechanics/blink.ts';
 import { exileToPlay } from './mechanics/impulse.ts';
 import { copyStackItem, copyTargetOk } from './mechanics/copies.ts';
@@ -4197,6 +4197,8 @@ type G19 = { base: Card; card: Card; key: string };
 /** La carta del permanente con le abilità concesse aggiunte al testo (si ricalcola a ogni aggiornamento). */
 export function grant19Apply(o: CardObject, grants: string[], add?: string, mods?: Mod29[]) {
   // Ondata 29: una pedina senza testo che riceve un'abilità diventa una pedina con il testo scritto (altrimenti non la userebbe).
+  // Ondata 32: una carta a faccia in giù non è una pedina: la sua carta non si tocca (altrimenti andrebbe persa).
+  if (o.token && o.faceDown && !o.isToken) return;
   if (o.token && (grants.length || mods?.length)) {
     const t = o.token;
     const c0: Card = { ...o.card, typeLine: typeLine(o), oracleText: t.keywords.join(', '), power: String(t.power), toughness: String(t.toughness), colors: t.colors, colorIdentity: t.colors, id: `${o.card.id}-${t.power}/${t.toughness}-${t.colors.join('')}` };
@@ -15265,13 +15267,14 @@ export function faceUpCost18(perm: Permanent): { mana: string; mega?: boolean; r
 
 /** Ward di un permanente: la sua, quella concessa da un'aura/equipaggiamento o da un gruppo. */
 function wardOf21(state: GameState, y: Permanent): { n: number; life?: boolean } | undefined {
+  if (y.obj.faceDown) return cloaked32(y) ? { n: 2 } : undefined;
   return wardX312(state, y) ?? ward21(y.obj) ?? state.battlefield.filter((a) => a.attachedTo === y.obj.id).map((a) => /has ward \{(\d+)\}/.exec(a.obj.card.oracleText ?? '')).filter(Boolean).map((m) => ({ n: Number(m![1]) }) as { n: number; life?: boolean })[0] ?? wardG22(state, y);
 }
 /** Qualche bersaglio ha ward contro il controllore di `item`? */
 function wardHit21(state: GameState, item: StackItem, targets: TargetRef[]): boolean {
   return targets.some((x) => {
     const y = x.kind === 'perm' ? findPerm(state, x.id) : undefined;
-    return !!y && y.controller !== item.controller && !y.obj.faceDown && !noWard30(state, y) && (!!wardOf21(state, y) || !!ward29(y.obj));
+    return !!y && y.controller !== item.controller && (!y.obj.faceDown || cloaked32(y)) && !noWard30(state, y) && (!!wardOf21(state, y) || !!ward29(y.obj));
   });
 }
 
@@ -15281,7 +15284,7 @@ function targeted18(state: GameState, item: StackItem, targets: TargetRef[]) {
   for (const x of targets) {
     if (x.kind !== 'perm') continue;
     const y = findPerm(state, x.id);
-    if (!y || y.controller === item.controller || y.obj.faceDown || noWard30(state, y)) continue;
+    if (!y || y.controller === item.controller || (y.obj.faceDown && !cloaked32(y)) || noWard30(state, y)) continue;
     const w = wardOf21(state, y);
     const w29 = w ? undefined : ward29(y.obj);
     if (w29) {

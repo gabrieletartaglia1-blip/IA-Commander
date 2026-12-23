@@ -263,6 +263,15 @@ export function maskDamage32(state: GameState, src: CardObject, id: number | und
   if (id !== undefined) unmask32(state, findPerm(state, id));
 }
 
+// ————— carte coperte (cloak) —————
+
+/** Una carta coperta ha egida {2} finché resta a faccia in giù. */
+export const cloaked32 = (x: Permanent): boolean => !!x.obj.faceDown && !!(x.permKw as string[] | undefined)?.includes('g19:Ward {2}');
+/** Scoperta, l'egida se ne va. */
+export function uncloak32(state: GameState): void {
+  for (const x of state.battlefield) if (!x.obj.faceDown && x.obj.x11?.manifest18 && (x.permKw as string[] | undefined)?.includes('g19:Ward {2}')) { x.permKw = x.permKw!.filter((k) => (k as string) !== 'g19:Ward {2}'); refreshAttachments(state); }
+}
+
 // ————— Karn Liberated: la partita ricomincia —————
 
 /** Ricomincia la partita: ognuno riprende le sue carte, tranne `keep` (che restano in esilio ed entreranno dopo i mulligan sotto `p`). */

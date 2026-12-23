@@ -4,7 +4,7 @@
  */
 import { type ActivatedAbility, cond18, list27, scriptFor } from '../abilities.ts';
 import {
-  alivePlayers, askOpt10, bag, castFreeAsAbility, castSpell, castSpec16, cmcOf, colorsOf, costOf, findPerm, isCreature, isLand, isType, landsAllowed, legalTargets, log, maxX, modeCount, modeLabel, nm, pay, power, pushStack, refreshAttachments, removePermanent, shuffle16, st11, targetedEffects, enterBattlefield, x11Perms,
+  alivePlayers, askOpt10, bag, castableCards, castFreeAsAbility, castSpell, castSpec16, cmcOf, colorsOf, costOf, findPerm, isCreature, isInstantSpeed, isLand, isType, landsAllowed, legalTargets, log, maxX, modeCount, modeLabel, nm, pay, power, pushStack, refreshAttachments, removePermanent, shuffle16, st11, targetedEffects, enterBattlefield, x11Perms,
 } from '../game.ts';
 import { manaAbilitiesOf, parseCost, planPayment } from '../mana.ts';
 import type { CardObject, GameState, Permanent, PlayerId, TargetRef } from '../types.ts';
@@ -17,7 +17,7 @@ import { defineCleared31, defineEffect, defineFirstLine } from './w31-reg-static
 import { S31 } from './w31-statics1-lib.ts';
 import { K, L, T, hook, x30 } from './w31-statics2-lib.ts';
 import { manaPer } from './w31-trigother-lib.ts';
-import { agent32, gyOnly32, mute32, noCast32, permit32, restart32, turn32, unmask32 } from './w32-a2.ts';
+import { agent32, gyOnly32, mute32, noCast32, permit32, restart32, turn32, uncloak32, unmask32 } from './w32-a2.ts';
 
 onda31();
 void agent32;
@@ -38,6 +38,7 @@ ACT30.event = (state, ev) => {
   if (state.battlefield.some((x) => x.obj.faceDown && x.obj.x11?.mask32)) for (const x of [...state.battlefield]) if (x.tapped) unmask32(state, x);
   voluteGone(state);
   qGone(state);
+  uncloak32(state);
 };
 /** Una riga che accende una regola fissa del copione. */
 const flag = (k: string, name: string) => L(k, (script) => { (script.x11 ??= {})[name] = true; });
@@ -246,7 +247,13 @@ function onlyLands<T>(s: GameState, q: PlayerId, fn: () => T): T {
   s.waitingFor = q;
   try { return fn(); } finally { for (const x of xs) if (s.battlefield.includes(x)) x.tapped = false; s.waitingFor = w; }
 }
-/** Una magia di `q` scelta dall'IA: prima quelle che gli fanno perdere qualcosa di buono, comunque la più cara. */
+/** `q` potrebbe lanciare questa carta adesso, se il momento fosse quello giusto? (divieti, bersagli, mana delle sole terre) */
+function able(s: GameState, q: PlayerId, o: CardObject): boolean {
+  const { active, step, stack } = s;
+  if (!stack.length || !isInstantSpeed(o)) { s.active = q; s.step = 'main1'; s.stack = []; }
+  try { return onlyLands(s, q, () => castableCards(s, q).includes(o)); } finally { s.active = active; s.step = step; s.stack = stack; }
+}
+/** I passi dopo la scelta della carta: modo, X, bersagli, lancio. */
 const WORD: ((c: Ctx) => void)[] = [
   (c) => {
     const o = wordCard(c);
@@ -291,7 +298,7 @@ const WORD: ((c: Ctx) => void)[] = [
   (c) => {
     const o = wordCard(c)!, q = c.v.q as PlayerId;
     try {
-      if (noCast32(c.s, q, o) || ACT31.noCast?.(c.s, q, o)) throw new Error('vietata');
+      if (!able(c.s, q, o)) throw new Error('vietata');
       onlyLands(c.s, q, () => castSpell(c.s, q, o, c.v.ts, c.v.m, { x: c.v.x }));
     } catch { c.log(`${c.name(q)} non può lanciare ${o.card.name}.`); }
   },
@@ -429,5 +436,6 @@ vale({ 'Illusionary Mask|{X}': (s, me) => (masked(s, me).length && s.battlefield
 // ————— Karn Liberated —————
 
 A('Karn Liberated|−14', (c) => restart32(c.s, c.me, c.exiledWith().filter((o) => !IS(o) && !/\bAura\b/.test(o.card.faces?.[0]?.typeLine ?? o.card.typeLine))));
-vale({ 'Karn Liberated|−14': (s, me) => { const l = alivePlayers(s); return l.every((q) => q.id === me || q.life >= s.players[me].life) ? 8 : 2; } });
+// Conviene a chi è indietro nei punti vita (14 di lealtà in meno pesano molto nel conto dell'IA).
+vale({ 'Karn Liberated|−14': (s, me) => (alivePlayers(s).every((q) => q.id === me || q.life >= s.players[me].life) ? 40 : 4) });
 void defineCleared31; void castSpec16; void refreshAttachments; void X; void scriptFor;

@@ -12,7 +12,7 @@ const leg = (name: string, sub: string, manaCost: string, cmc: number, p: number
 const two = (name: string, typeLine: string, manaCost: string, cmc: number, oracleText: string, p: string, t: string, b: { name: string; typeLine: string; manaCost: string; oracleText: string }): C =>
   ({ ...card({ name: `${name} // ${b.name}`, typeLine: `${typeLine} // ${b.typeLine}`, oracleText: `${oracleText}\n${b.oracleText}`, manaCost, cmc, power: p, toughness: t, layout: 'adventure' } as never), faces: [{ name, typeLine, manaCost, oracleText, power: p, toughness: t }, b] }) as never;
 
-const K: Record<string, C> = {
+export const CARDS: Record<string, C> = {
   agent: creature('Opposition Agent', 3, 2, "Flash\nYou control your opponents while they're searching their libraries.\nWhile an opponent is searching their library, they exile each card they find. You may play those cards for as long as they remain exiled, and you may spend mana as though it were mana of any color to cast them.", { typeLine: 'Creature — Human Rogue', manaCost: '{2}{B}', cmc: 3, colors: ['B'] }),
   xan: leg('Xanathar, Guild Kingpin', 'Beholder', '{4}{U}{B}', 6, 5, 6, "At the beginning of your upkeep, choose target opponent. Until end of turn, that player can't cast spells, you may look at the top card of their library any time, you may play the top card of their library, and you may spend mana as though it were mana of any color to cast spells this way."),
   sen: { ...leg('Sen Triplets', 'Human Wizard', '{2}{W}{U}{B}', 5, 3, 3, "At the beginning of your upkeep, choose target opponent. This turn, that player can't cast spells or activate abilities and plays with their hand revealed. You may play lands and cast spells from that player's hand this turn."), typeLine: 'Legendary Artifact Creature — Human Wizard' } as C,
@@ -40,6 +40,7 @@ const K: Record<string, C> = {
   riku: leg('Riku of Many Paths', 'Human Wizard', '{1}{G}{U}{R}', 4, 3, 3, 'Whenever you cast a modal spell, choose up to X, where X is the number of times you chose a mode for that spell —\n• Exile the top card of your library. Until the end of your next turn, you may play it.\n• Put a +1/+1 counter on Riku of Many Paths. It gains trample until end of turn.\n• Create a 1/1 blue Bird creature token with flying.'),
 };
 
+const K = CARDS;
 const land = (name: string, m: string) => card({ name, typeLine: 'Land', oracleText: `{T}: Add {${m}}.` });
 const rainbow = card({ name: 'Arcobaleno', typeLine: 'Land', oracleText: '{T}: Add one mana of any color.' });
 const bear = creature('Orso', 2, 2, '', { manaCost: '{1}{G}', colors: ['G'] });
@@ -409,6 +410,21 @@ describe('ondata 32 a: regole che cambiano le magie', () => {
     mana(t, 1); t.cast(bolt, { targets: [perm(fat)] });
     expect(t.perm(fat).obj.faceDown).toBeFalsy(); expect(t.perm(fat).damage).toBe(3);
   }, { human: true });
+  cardTest('Etrata, Deadly Fugitive', 'copre la carta in cima del grimorio di chi colpisce (egida {2}), poi la scopre', (t) => {
+    quiet(t); const e = put(t, K.etrata); mana(t, 4); mana(t, 2, 1); const g = t.top(big, 1);
+    t.g.step = 'attack';
+    perform(t.g, 0, { type: 'declareAttackers', attacks: [{ attacker: e.id, defender: 1 }] });
+    for (let i = 0; i < 20 && !t.onField(g); i++) step(t);
+    const x = t.perm(g); expect([x.controller, x.obj.faceDown, power(x), x.obj.card.name]).toEqual([0, true, 2, 'Gigante']);
+    // Egida {2}: il Fulmine da solo viene neutralizzato.
+    t.g.active = t.g.waitingFor = 1; t.g.step = 'main1'; t.g.stack = []; for (const y of t.g.battlefield) if (y.controller === 1) y.tapped = false;
+    t.cast(bolt, { by: 1, targets: [perm(g)], noResolve: true }); settle(t);
+    expect(t.perm(g).damage).toBe(0); expect(t.graveNames(1)).toEqual(['Fulmine']);
+    t.g.active = t.g.waitingFor = 0; for (const y of t.g.battlefield) y.tapped = false;
+    t.activate(e, 0, { noResolve: true }); settle(t);
+    expect([power(t.perm(g)), t.perm(g).obj.card.name, t.perm(g).obj.isToken]).toEqual([5, 'Gigante', undefined]);
+    expect(t.perm(g).permKw ?? []).toEqual([]);
+  });
   cardTest('Etrata, Deadly Fugitive', 'scopre una creatura coperta, o la esilia e la lancia se è una magia', (t) => {
     quiet(t); const e = put(t, K.etrata); mana(t, 8);
     const down = (c: C, owner: number) => { const o = t.field(c, owner, { controller: 0 }); o.faceDown = true; o.token = { power: 2, toughness: 2, colors: [], keywords: [] }; return o; };
