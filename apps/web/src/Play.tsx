@@ -7,6 +7,7 @@ import {
   castableCards,
   commanderTax,
   createGame,
+  deckSupport,
   findPerm,
   isCreature,
   colorsOf,
@@ -112,6 +113,16 @@ function Setup({ decks, index, onStart, onBack }: { decks: Deck[]; index: CardIn
   const legal = decks.filter((d) => d.commanders.length > 0);
   const [mine, setMine] = useState<string>(legal[0]?.id ?? RANDOM);
   const [opps, setOpps] = useState<string[]>([RANDOM, RANDOM, RANDOM]);
+  const [query, setQuery] = useState('');
+  /** Ricerca per nome del mazzo o del comandante; il mazzo già scelto resta sempre nella lista. */
+  const shown = (keep: string) => legal.filter((d) => d.id === keep || deckMatches(d, query));
+  const searchDecks = (q: string) => {
+    setQuery(q);
+    // Il tuo mazzo passa al primo trovato, se quello scelto non corrisponde.
+    const found = legal.filter((d) => deckMatches(d, q));
+    const cur = legal.find((d) => d.id === mine);
+    if (found.length && (!cur || !deckMatches(cur, q))) setMine(found[0].id);
+  };
 
   const setupFor = (id: string, i: number, name: string, human: boolean, seed: number): PlayerSetup => {
     const d = decks.find((x) => x.id === id);
@@ -121,6 +132,7 @@ function Setup({ decks, index, onStart, onBack }: { decks: Deck[]; index: CardIn
   };
 
   const mySetup = useMemo(() => setupFor(mine, 0, 'Tu', true, 1), [mine, decks]);
+  const support = deckSupport(mySetup);
   const myDeck = decks.find((d) => d.id === mine);
   const v = myDeck ? validateDeck(myDeck, index) : undefined;
 
@@ -140,14 +152,30 @@ function Setup({ decks, index, onStart, onBack }: { decks: Deck[]; index: CardIn
         <button onClick={onBack}>← Mazzi</button>
         <h2>Nuova partita</h2>
       </div>
+      <input className="deck-search" type="search" placeholder="🔍 Cerca un mazzo per nome o comandante" value={query} onChange={(e) => searchDecks(e.target.value)} />
+      {query.trim() && <span className="muted small"> {((n) => (n === 1 ? '1 mazzo trovato' : `${n} mazzi trovati`))(legal.filter((d) => deckMatches(d, query)).length)}</span>}
       <div className="setup-grid">
         <div className="col">
           <h3>Il tuo mazzo</h3>
           <select value={mine} onChange={(e) => setMine(e.target.value)}>
-            {legal.map((d) => <option key={d.id} value={d.id}>{d.name} ({d.commanders.join(' + ')})</option>)}
+            {shown(mine).map((d) => <option key={d.id} value={d.id}>{d.name} ({d.commanders.join(' + ')})</option>)}
             <option value={RANDOM}>Mazzo casuale</option>
           </select>
-          {mine !== RANDOM && v && !v.legal && <p className="warn">Il mazzo ha {v.issues.length} problemi di regolamento: puoi giocarlo lo stesso.</p>}
+          {mine !== RANDOM && (
+            <div className="support">
+              {v && !v.legal && <p className="warn">Il mazzo ha {v.issues.length} problemi di regolamento: puoi giocarlo lo stesso.</p>}
+              <p>
+                Il motore gestisce per intero <b>{support.full}</b> carte su {support.total}. Delle altre gioca il corpo
+                (creature, artefatti, terre) ma non tutte le abilità.
+              </p>
+              {support.partial.length > 0 && (
+                <details>
+                  <summary className="muted">Carte con abilità non ancora gestite ({support.partial.length})</summary>
+                  <p className="muted small">{support.partial.join(', ')}</p>
+                </details>
+              )}
+            </div>
+          )}
         </div>
         <div className="col">
           <h3>Avversari (IA)</h3>
@@ -156,7 +184,7 @@ function Setup({ decks, index, onStart, onBack }: { decks: Deck[]; index: CardIn
               <span className="opp-name">{AI_NAMES[i]}</span>
               <select value={id} onChange={(e) => setOpps((o) => o.map((x, j) => (j === i ? e.target.value : x)))}>
                 <option value={RANDOM}>Mazzo casuale</option>
-                {legal.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+                {shown(id).map((d) => <option key={d.id} value={d.id}>{d.name} ({d.commanders.join(' + ')})</option>)}
               </select>
             </label>
           ))}
@@ -1975,4 +2003,12 @@ function basePT(p: Permanent): { p: number; t: number } {
 /** Verde se più alta di quella stampata, rossa se più bassa. */
 function statCls(now: number, base: number): string {
   return now > base ? 'stat-up' : now < base ? 'stat-down' : '';
+}
+
+/** Il mazzo corrisponde alla ricerca (nome o comandante, senza badare a maiuscole e accenti). */
+export function deckMatches(d: Deck, q: string): boolean {
+  const norm = (x: string) => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const words = norm(q).split(/\s+/).filter(Boolean);
+  const hay = norm([d.name, ...d.commanders].join(' '));
+  return words.every((w) => hay.includes(w));
 }
