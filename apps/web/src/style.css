@@ -455,3 +455,14 @@ body:has(.pg) .report.floating { display: none; }
 .starter.over .starter-name.lit { animation: starter-win .5s ease-out; }
 @keyframes starter-win { 0% { transform: scale(1); } 45% { transform: scale(1.07); } 100% { transform: scale(1); } }
 @media (prefers-reduced-motion: reduce) { .starter.over .starter-name.lit { animation: none; } }
+.pg-preview .preview-counters { margin-top: 6px; background: rgba(20, 22, 28, .95); border: 1px solid var(--accent); border-radius: 8px; padding: 6px 10px; font-size: 13px; }
+/* Gruppo di pedine uguali: una tessera con il numero. */
+.pg .perm-group { position: relative; display: inline-flex; }
+.pg .perm-group::before, .pg .perm-group::after { content: ''; position: absolute; inset: 0; border-radius: 6px; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.18); transform: translate(4px, -4px); z-index: -1; }
+.pg .perm-group::after { transform: translate(8px, -8px); z-index: -2; }
+.pg .perm-group .group-count { position: absolute; top: -6px; right: -6px; z-index: 4; background: var(--accent); color: #1a1406; font-weight: 800; font-size: 13px; border-radius: 999px; padding: 1px 7px; box-shadow: 0 2px 6px rgba(0,0,0,.6); pointer-events: none; }
+/* Frecce verso i bersagli delle magie in pila. */
+.target-arrows { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 24; }
+.target-arrows path { fill: none; stroke: #ff5a4f; stroke-width: 3; stroke-linecap: round; opacity: .55; filter: drop-shadow(0 0 4px rgba(255, 90, 79, .7)); }
+.target-arrows path.top { opacity: .95; stroke-width: 4; stroke-dasharray: 10 6; animation: arrow-march 0.8s linear infinite; }
+@keyframes arrow-march { to { stroke-dashoffset: -16; } }
