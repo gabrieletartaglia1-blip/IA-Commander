@@ -32,8 +32,7 @@ export function App() {
   useEffect(() => {
     if (playing || muted) return;
     const onClick = (e: MouseEvent) => {
-      const b = (e.target as Element | null)?.closest?.('button');
-      if (b && !b.disabled) playSound('click');
+      if (clickable(e.target as Element | null)) playSound('click');
     };
     document.addEventListener('click', onClick, true);
     return () => document.removeEventListener('click', onClick, true);
@@ -111,4 +110,16 @@ export function App() {
       </footer>
     </div>
   );
+}
+
+/** Fuori dalla partita suona tutto ciò che si può cliccare: bottoni, mazzi, carte, illustrazioni, selezioni, caselle. */
+function clickable(el: Element | null): boolean {
+  for (let x = el; x && x !== document.body; x = x.parentElement) {
+    if (x instanceof HTMLButtonElement) return !x.disabled;
+    if (x instanceof HTMLInputElement) return x.type === 'checkbox' || x.type === 'radio';
+    if (x instanceof HTMLTextAreaElement) return false;
+    if (x instanceof HTMLSelectElement || x.tagName === 'A' || x.tagName === 'SUMMARY' || x.tagName === 'LABEL') return true;
+    if (x.matches('.card-row, .deck-tile, .art-tile, .card-tile, img') || getComputedStyle(x).cursor === 'pointer') return true;
+  }
+  return false;
 }
