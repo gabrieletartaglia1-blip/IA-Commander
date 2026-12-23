@@ -425,3 +425,5 @@ body:has(.pg) .report.floating { display: none; }
 .stat-up { color: #5fd47a; font-weight: 800; }
 .stat-down { color: #ff6b6b; font-weight: 800; }
 .pg button:not(.primary) { background: var(--panel2); }
+.deck-search { min-width: 280px; max-width: 420px; margin: 0 0 12px; }
+.toolbar .deck-search { margin: 0; }
