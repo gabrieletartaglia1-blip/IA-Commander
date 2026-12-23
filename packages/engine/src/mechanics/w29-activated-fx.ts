@@ -286,7 +286,7 @@ defineSentence29((s) => {
 });
 defineEffect({
   id: 'two29',
-  resolve: ({ state, player, source, e }) => { const p = state.players[player]; const cs = p.library.filter((o) => castSpec16(o, String(e.s))).filter((o, i, a) => a.filter((c, j) => j < i && c.card.name === o.card.name).length < 2); bag(source).two29 = 0; pickCards11(state, player, source, 'two29', cs, 'quali terre prendi (la prima entra sul campo TAPpata, la seconda va in mano)?', 0, 2, cs.length > 1 ? [0, cs.findIndex((c) => c.card.name !== cs[0].card.name) > 0 ? cs.findIndex((c) => c.card.name !== cs[0].card.name) : 1] : cs.length ? [0] : []); return true; },
+  resolve: ({ state, player, source, e }) => { const p = state.players[player]; const cs = p.library.filter((o) => castSpec16(o, String(e.s))).filter((o, i, a) => a.filter((c, j) => j < i && c.card.name === o.card.name).length < 2); if (agent32(state, player, source, cs, 2)) return true; bag(source).two29 = 0; pickCards11(state, player, source, 'two29', cs, 'quali terre prendi (la prima entra sul campo TAPpata, la seconda va in mano)?', 0, 2, cs.length > 1 ? [0, cs.findIndex((c) => c.card.name !== cs[0].card.name) > 0 ? cs.findIndex((c) => c.card.name !== cs[0].card.name) : 1] : cs.length ? [0] : []); return true; },
   pick: ({ state, player, picks, ids }) => {
     const p = state.players[player];
     picks.map((i) => p.library.find((o) => o.id === ids[i])).forEach((o, k) => { if (!o) return; p.library.splice(p.library.indexOf(o), 1); if (k === 0) { enterBattlefield(state, o, player).tapped = true; log(state, `${p.name} mette ${o.card.name} sul campo TAPpata.`, player); } else { p.hand.push(o); log(state, `${p.name} prende in mano ${o.card.name}.`, player); } });

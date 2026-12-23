@@ -21,7 +21,7 @@ import { combatOk31, fineExtra31, main31, primaDellaFine31, regolaCombat31, serv
 import { EV31, investiga31, paga31, manaDi31, paid31 as paidT31, resolved31, saga31, shuffled31, trig31, upkeepPaid31 } from './mechanics/w31-trigother-ev.ts';
 import { backCards30, lifeCast30, playable30, skipCombat30 } from './mechanics/w30-trigself-zone.ts';
 import { TSELF31, paid31 as paidPlan31, tapped31 } from './mechanics/w31-trigself-hook.ts';
-import { adv32, agent32, altCost32, beam32, beamers32, blood32, bloodPay32, cloaked32, extra32, guile32, landZone32, lend32, lentFrom32, maskCombat32, maskDamage32, noAct32, start32, via32, waterbend32 } from './mechanics/w32-a2.ts';
+import { adv32, agent32, agentOf32, altCost32, beam32, beamers32, blood32, bloodPay32, cloaked32, extra32, guile32, landZone32, lend32, lentFrom32, maskCombat32, maskDamage32, noAct32, start32, via32, waterbend32 } from './mechanics/w32-a2.ts';
 import { exileUntilEnd, phaseOut } from './mechanics/blink.ts';
 import { exileToPlay } from './mechanics/impulse.ts';
 import { copyStackItem, copyTargetOk } from './mechanics/copies.ts';
@@ -8187,6 +8187,7 @@ function resolveC11(state: GameState, player: PlayerId, source: CardObject, e: E
     }
     case 'archdruid11': {
       const cs = p.library.filter((o) => isCreature(o) || isLand(o));
+      if (agent32(state, player, source, cs, 1)) return true;
       if (!cs.length) return true;
       pickCards11(state, player, source, 'archdruid', bestFirst(cs), 'quale carta creatura o terra cerchi?', 1, 1);
       return true;
@@ -8355,7 +8356,10 @@ function resolveC11(state: GameState, player: PlayerId, source: CardObject, e: E
     }
     case 'finale11': {
       const xv = item?.x ?? source.xPaid ?? 0;
-      const cs = [...p.library, ...p.graveyard].filter((o) => isCreature(o) && cmcOf(o) <= xv);
+      // Con Opposition Agent di fronte si prende dal cimitero, se c'è qualcosa; altrimenti la ricerca la guida lui.
+      const gy32 = agentOf32(state, player) ? p.graveyard.filter((o) => isCreature(o) && cmcOf(o) <= xv) : [];
+      if (!gy32.length && agent32(state, player, source, p.library.filter((o) => isCreature(o) && cmcOf(o) <= xv), 1)) { if (xv >= 10) finaleBoost11(state, player, xv); return true; }
+      const cs = gy32.length ? gy32 : [...p.library, ...p.graveyard].filter((o) => isCreature(o) && cmcOf(o) <= xv);
       if (cs.length) pickCards11(state, player, source, 'finale', bestFirst(cs), `quale creatura metti sul campo (valore di mana ${xv} o meno)?`, 0, 1, [0], xv);
       else if (xv >= 10) finaleBoost11(state, player, xv);
       return true;
@@ -8699,6 +8703,7 @@ function resolveC11(state: GameState, player: PlayerId, source: CardObject, e: E
     case 'eldritch11': {
       const mv = st11(state).lastSacMv ?? 0;
       const cs = p.library.filter((o) => isCreature(o) && cmcOf(o) <= mv + 2);
+      if (agent32(state, player, source, cs, 1)) return true;
       if (cs.length) pickCards11(state, player, source, 'toField', bestFirst(cs), `quale creatura (valore di mana ${mv + 2} o meno) metti sul campo?`, 0, 1, [0]);
       return true;
     }
@@ -8853,7 +8858,8 @@ function resolveC11(state: GameState, player: PlayerId, source: CardObject, e: E
     case 'temptDiscovery11': {
       const lands = p.library.filter(isLand);
       st11(state).temptQ = { opps: opponents(state, player).map((q) => q.id), accepted: 0 };
-      if (lands.length) pickCards11(state, player, source, 'temptSelf', bestFirst(lands), 'quale terra metti sul campo?', 1, 1);
+      if (agent32(state, player, source, lands, 1)) temptNext11(state, player, source);
+      else if (lands.length) pickCards11(state, player, source, 'temptSelf', bestFirst(lands), 'quale terra metti sul campo?', 1, 1);
       else temptNext11(state, player, source);
       return true;
     }
@@ -9154,6 +9160,7 @@ function temptNext11(state: GameState, player: PlayerId, source: CardObject) {
   if (t && t.accepted > 0) {
     t.accepted--;
     const lands = state.players[player].library.filter(isLand);
+    if (agent32(state, player, source, lands, 1)) return temptNext11(state, player, source);
     if (lands.length) {
       pickCards11(state, player, source, 'temptMore', bestFirst(lands), 'quale terra in più metti sul campo?', 1, 1);
       return;
@@ -9407,6 +9414,7 @@ function resolveOpt11(state: GameState, player: PlayerId, item: StackItem, c: Ch
         p.exile.splice(p.exile.indexOf(back), 1);
         enterBattlefield(state, back, player);
       }
+      if (agent32(state, player, src, lands, 1)) return;
       if (p.isHuman && lands.length) {
         pickCards11(state, player, src, 'toField', bestFirst(lands), 'quale terra base metti sul campo?', 0, 1, [0]);
         return;
@@ -9617,6 +9625,7 @@ function resolveOpt11(state: GameState, player: PlayerId, item: StackItem, c: Ch
     }
     case 'temptOpp': {
       const owner = c.n ?? 0;
+      if (picks[0] === 0 && agent32(state, player, src, p.library.filter(isLand), 1)) { st11(state).temptQ.accepted++; temptNext11(state, owner, src); return; }
       if (picks[0] === 0 && p.isHuman && p.library.some(isLand)) {
         pickCards11(state, player, src, 'temptLand13', bestFirst(p.library.filter(isLand)), 'quale terra metti sul campo?', 0, 1, [0], owner);
         return;
@@ -10716,6 +10725,7 @@ function enterRoom12(state: GameState, pid: PlayerId, src: CardObject, room: num
   switch (room) {
     case 0: {
       const ls = p.library.filter((o) => isLand(o) && /\bBasic\b/.test(frontTypeLine(o.card)));
+      if (agent32(state, pid, src, ls, 1)) return;
       if (ls.length) pickCards11(state, pid, src, 'libToHand', ls, 'quale terra base metti in mano?', 0, 1);
       return;
     }
@@ -16924,6 +16934,7 @@ const cp27 = !x && EXW22.length ? e.inner?.find((q) => q.kind === 'c9' && q.id =
     case 'stackTop22': {
       const q = state.players[player];
       const cs = lib30(state, q.id).filter((o) => hasSubtype(o, String(e.s)));
+      if (agent32(state, player, source, cs, cs.length)) return true;
       if (!cs.length) { shuffle16(state, q.library); return true; }
       pickCards11(state, player, source, 'stackTop22', bestFirst(cs), `quali carte ${e.s} metti in cima al grimorio (nell'ordine scelto)?`, 0, cs.length, cs.map((_, i) => i));
       return true;
@@ -17640,7 +17651,8 @@ const cp27 = !x && EXW22.length ? e.inner?.find((q) => q.kind === 'c9' && q.id =
       return true;
     case 'srchLG20': {
       const p = state.players[player];
-      const cs = [...p.library, ...p.graveyard].filter((o) => o.card.name === e.s);
+      const cs = (agentOf32(state, player) && p.graveyard.some((o) => o.card.name === e.s) ? p.graveyard : [...p.library, ...p.graveyard]).filter((o) => o.card.name === e.s);
+      if (!cs.some((o) => p.graveyard.includes(o)) && agent32(state, player, source, cs, 1)) return true;
       if (!cs.length) {
         shuffle16(state, p.library);
         return true;

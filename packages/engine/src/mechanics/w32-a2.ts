@@ -180,12 +180,14 @@ export function beamers32(state: GameState, p: PlayerId): Permanent[] { const s 
 
 // ————— Opposition Agent —————
 
+/** L'Opposition Agent di un altro giocatore che controlla le ricerche di `p`. */
+export const agentOf32 = (state: GameState, p: PlayerId): Permanent | undefined => x11Perms(state, 'agent32').filter((x) => x.controller !== p && !state.players[x.controller].lost).at(-1);
 /**
  * `p` cerca nel proprio grimorio: se un altro giocatore controlla Opposition Agent sceglie lui, e le carte trovate vanno in esilio (le potrà giocare).
  * Vero se la ricerca è stata presa in mano da lui: l'effetto non trova niente.
  */
 export function agent32(state: GameState, p: PlayerId, src: CardObject, cs: CardObject[], max: number): boolean {
-  const w = x11Perms(state, 'agent32').filter((x) => x.controller !== p && !state.players[x.controller].lost).at(-1);
+  const w = agentOf32(state, p);
   if (!w) return false;
   const q = state.players[p];
   const l = [...cs].filter((o) => q.library.includes(o)).sort((a, b) => cmcOf(b) - cmcOf(a));
