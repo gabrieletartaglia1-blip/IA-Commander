@@ -9,6 +9,7 @@
  * `refreshAttachments` (game.ts). Le altre famiglie sono nei file `w29-statics-*.ts`.
  */
 
+import { share32 } from './w32-d-hook.ts';
 import type { Card } from '@iac/cards';
 import { cnt19, cond18, count17, grantOk19, KNOWN_KEYWORDS, type Keyword, list27, scriptFor, spec16Ok } from '../abilities.ts';
 import type { CardScript, EquipBonus } from '../abilities.ts';
@@ -546,7 +547,7 @@ function ownCount(state: GameState, w: Permanent, x: Permanent, k: string): numb
   switch (a) {
     case 'colors': return colorsOf(x.obj).length;
     case 'share': return state.battlefield.filter((y) => y !== x && isCreature(y.obj) && (b === 'any' || y.controller === w.controller) && (hasKw(x.obj, 'changeling') ? subs(y).length > 0 || hasKw(y.obj, 'changeling') : subs(x).some((s) => hasSubtype(y.obj, s)))).length;
-    case 'name': return state.battlefield.filter((y) => y !== x && isCreature(y.obj) && y.controller === w.controller && y.obj.card.name === x.obj.card.name).length;
+    case 'name': return state.battlefield.filter((y) => y !== x && isCreature(y.obj) && y.controller === w.controller && share32(y, x)).length;
     case 'ctr': return ctrs29(x, b);
     case 'sym': return (x.obj.card.manaCost.match(/\{[^}]+\}/g) ?? []).filter((s) => s.includes(b)).length;
     case 'ctypes': return hasKw(x.obj, 'changeling') ? 10 : Math.min(10, subs(x).length);

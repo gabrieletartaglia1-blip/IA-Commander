@@ -1875,7 +1875,7 @@ export function hasInstantAction(state: GameState, pid: PlayerId): boolean {
   const saved = state.waitingFor;
   state.waitingFor = pid;
   try {
-    if (castableCards(state, pid).length || ninjutsuOptions(state, pid).length) return true;
+    if (castableCards(state, pid).length || ninjutsuOptions(state, pid).length || (state.stack.length && state.players[pid].hand.some((o) => D32.storm?.(state, pid, o)))) return true;
     return (state.emblems?.length ? [...state.battlefield, ...emblemPerms(state)] : state.battlefield).some((p) => p.controller === pid && activatableAbilities(state, pid, p).some((a) => !a.ability.sorcery));
   } finally {
     state.waitingFor = saved;
@@ -3035,7 +3035,7 @@ function entersTapped(state: GameState, obj: CardObject, controller: PlayerId, p
 }
 
 export function enterBattlefield(state: GameState, obj: CardObject, controller: PlayerId, payLife?: boolean): Permanent {
-  D32.unwrap?.(obj);
+  D32.unwrap?.(state, obj);
   { const e31 = entra31(state, obj, controller, RES28); if (typeof e31 === 'number') controller = e31; else if (e31) return e31; }
   { const st30 = stopped30(state, obj, controller); if (st30) return st30; }
   st11(state).ent29 = { id: obj.id, r: RES28 };
@@ -3263,7 +3263,7 @@ export function cyclableCards(state: GameState, player: PlayerId): CardObject[] 
 }
 
 function castSpell(state: GameState, player: PlayerId, obj: CardObject, targets: TargetRef[], mode?: number, ch: CastChoices = {}) {
-  D32.unwrap?.(obj);
+  D32.unwrap?.(state, obj);
   ch = ways312(state, obj, ch);
   const p = state.players[player];
   COST13 = { discard: [...(ch.discard13 ?? [])], delve: ch.delve13, sacrifice: ch.sacrifice };
@@ -16906,7 +16906,7 @@ const cp27 = !x && EXW22.length ? e.inner?.find((q) => q.kind === 'c9' && q.id =
       return true;
     }
     case 'named22': {
-      for (const x of state.battlefield) if (x.controller === player && isCreature(x.obj) && x.obj.card.name === source.card.name) addTemp(x, e.n ?? 0, e.m ?? 0, []);
+      for (const x of state.battlefield) if (x.controller === player && isCreature(x.obj) && named32(x.obj, source.card.name)) addTemp(x, e.n ?? 0, e.m ?? 0, []);
       return true;
     }
     case 'discUnl22': {

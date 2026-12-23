@@ -3,6 +3,7 @@
  * valore di mana contato, copie con eccezioni, segnalini di ogni tipo, attaccare Equipaggiamenti,
  * scambi di punti vita, "la prossima magia che lanci", distruzioni di gruppo.
  */
+import { named32 } from './w32-d-hook.ts';
 import { lib30 } from './w30-statics-cast.ts';
 import { cnt19, effectNeedsTarget, filterFrom, filterSpec, grantOk19, parseEffects, scriptFor, spec16Ok } from '../abilities.ts';
 import type { ActivatedAbility, Effect } from '../abilities.ts';
@@ -874,7 +875,7 @@ defineSentence29((s) => {
   return undefined;
 });
 defineEffect({ id: 'prolX29', resolve: ({ state, player, source, e, item }) => { const n = evalCountOf29(state, player, String(e.s), source); const one = parseEffects('Proliferate.'); for (let i = 0; i < Math.min(n, 30); i++) if (one) resolveEffects(state, player, source, structuredClone(one), [], item); return true; } });
-defineEffect({ id: 'named29', resolve: ({ state, player, source, e }) => { for (const x of state.battlefield) if (isCreature(x.obj) && x.obj.card.name === source.card.name && (e.s !== 'you' || x.controller === player)) { addTemp(x, e.n ?? 0, e.m ?? 0); if (e.s === 'unb') resolveEffects(state, player, source, [c9('unblockable', { target: 'creature' } as never)], [{ kind: 'perm', id: x.obj.id }]); } refreshAttachments(state); return true; } });
+defineEffect({ id: 'named29', resolve: ({ state, player, source, e }) => { for (const x of state.battlefield) if (isCreature(x.obj) && named32(x.obj, source.card.name) && (e.s !== 'you' || x.controller === player)) { addTemp(x, e.n ?? 0, e.m ?? 0); if (e.s === 'unb') resolveEffects(state, player, source, [c9('unblockable', { target: 'creature' } as never)], [{ kind: 'perm', id: x.obj.id }]); } refreshAttachments(state); return true; } });
 
 // Due soggetti in una frase: "Return ~ and target creature you control to their owner's hand".
 defineFirst29((s) => {

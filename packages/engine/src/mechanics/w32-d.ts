@@ -17,6 +17,7 @@ import { trig } from './w31-statics2-lib.ts';
 import { D, W, createdBy, linesOf, pushTo, watch } from './w31-trigself-lib.ts';
 import { distruggiNR } from './w31-trigother-lib.ts';
 import { D32 } from './w32-d-hook.ts';
+import './w32-d2.ts';
 
 // I filtri delle vecchie letture ("this turn", "copy"…) non devono scartare queste carte.
 defineCleared31("Toralf, God of Fury // Toralf's Hammer", "Toralf's Hammer", 'Psychic Paper', 'Vesuvan Shapeshifter', 'The Valeyard', 'Ob Nixilis, the Adversary', 'The Revelations of Ezio', "Wren's Run Hydra", 'Ob Nixilis of the Black Oath', 'Emerald Dragon // Dissonant Wave', 'Dissonant Wave', 'Monitor Monitor', "Aurelia's Vindicator", 'Bamboozling Beeble', 'Serum Powder', 'Kang the Conqueror', 'Infinite Reflection', 'Swirl the Mists', 'Lightning Storm', 'Spy Kit', 'Done for the Day', "Volrath's Shapeshifter", 'Yixlid Jailer', 'Balduvian Shaman', 'City in a Bottle', 'Barbarian Guides', 'Balloon Stand', 'Pick-a-Beeble', 'Ferris Wheel');

@@ -6,7 +6,7 @@ export const D32: {
   before?: (state: GameState) => void;
   refresh?: (state: GameState) => void;
   /** Una carta torna quella vera (entra sul campo, si lancia). */
-  unwrap?: (o: CardObject) => void;
+  unwrap?: (state: GameState, o: CardObject) => void;
   /** "Nontoken creatures you control enter as a copy of enchanted creature." */
   copyIn?: (state: GameState, o: CardObject, p: PlayerId) => boolean;
   /** Le abilità power-up non si possono attivare in questo turno. */

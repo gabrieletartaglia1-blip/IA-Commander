@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Card } from '@iac/cards';
 import { activatableAbilities, decide, canBlock, hasKw, isCreature, perform, power, scriptFor, toughness, type CardObject } from '../src/index.ts';
-import { refreshAttachments } from '../src/game.ts';
+import { createGame, refreshAttachments } from '../src/game.ts';
+import { D32 } from '../src/mechanics/w32-d-hook.ts';
 import { card, cardTest, creature, LAND, spell, type Table, table } from './harness.ts';
 import { CARTE, K } from './cards32-d.data.ts';
 
@@ -403,4 +404,234 @@ describe('Ondata 32, gruppo d', () => {
     t.castText('Roll a six-sided die. You gain life equal to the result.');
     expect(log32(t).filter((x) => x.includes('un dado in più'))).toHaveLength(1);
   }, { human: true });
+
+  // ————— testi e nomi cambiati —————
+
+  cardTest('Swirl the Mists', 'tutte le parole di colore diventano quella scelta; tolta lei tornano com\'erano', (t) => {
+    const crociato = card({ name: 'Crociato', typeLine: 'Enchantment', oracleText: 'White creatures get +1/+1.' });
+    const c = t.field(crociato), blu = t.field(creature('Blu', 2, 2, '', { colors: ['U'] })), bianca = t.field(creature('Bianca', 2, 2, '', { colors: ['W'] }));
+    refreshAttachments(t.g);
+    expect([PT(t, blu), PT(t, bianca)]).toEqual(['2/2', '3/3']);
+    mana(t, 'UUUU');
+    const w = t.cast(K('Swirl the Mists'));
+    if (t.choice()) t.pick([idxOpt(t, 'blu')]);
+    expect([PT(t, blu), PT(t, bianca)]).toEqual(['3/3', '2/2']);
+    // Anche le magie: "distruggi una creatura nera" ne vuole una blu.
+    const m = t.hand(spell('Destroy target black creature.', 'Morte', true));
+    refreshAttachments(t.g);
+    t.cast(m, { targets: [bersaglio(blu)] });
+    expect(t.onField(blu)).toBe(false);
+    t.castText('Destroy target enchantment.', [bersaglio(w)]);
+    expect(PT(t, bianca)).toBe('3/3');
+    expect(t.perm(c).obj.card).toBe(crociato);
+  }, { human: true });
+
+  cardTest('Yixlid Jailer', 'niente flashback e niente abilità dal cimitero; gli inneschi di morte restano', (t) => {
+    const f = t.grave(spell('You gain 3 life.\nFlashback {0}', 'Ritorno', false, { keywords: ['Flashback'] }));
+    expect(scriptFor(f.card).flashback).toBeTruthy();
+    const j = t.field(K('Yixlid Jailer'));
+    const x = t.field(creature('Martire', 1, 1, 'When this creature dies, you gain 2 life.'));
+    refreshAttachments(t.g);
+    expect(scriptFor(f.card).flashback).toBeFalsy();
+    t.castText('Destroy target creature.', [bersaglio(x)]);
+    expect(t.life()).toBe(42);
+    expect(x.card.oracleText).toBe('');
+    // Fuori dal cimitero riprende il suo testo.
+    t.castText('Return target creature card from your graveyard to your hand.', [], { noResolve: true });
+    finoA(t, () => !t.g.stack.length, 10);
+    refreshAttachments(t.g);
+    expect(t.g.players[0].hand.find((o) => o.id === x.id)?.card.oracleText).toMatch(/dies/);
+    t.castText('Destroy target creature.', [bersaglio(j)]);
+    expect(scriptFor(f.card).flashback).toBeTruthy();
+  });
+
+  cardTest("Volrath's Shapeshifter", 'è la creatura in cima al cimitero, e può sempre scartare', (t) => {
+    const v = t.field(K("Volrath's Shapeshifter"));
+    refreshAttachments(t.g);
+    expect(PT(t, v)).toBe('0/1');
+    t.hand(creature('Drago', 5, 5, 'Flying', { keywords: ['Flying'] }));
+    mana(t, 'UU');
+    t.activate(v, idx(t, v, 'Discard a card'));
+    expect(t.perm(v).obj.card.name).toBe('Drago');
+    expect(PT(t, v)).toBe('5/5');
+    expect(hasKw(t.perm(v).obj, 'flying')).toBe(true);
+    // Un'altra carta sopra: torna se stesso.
+    t.hand(LAND);
+    mana(t, 'UU');
+    t.activate(v, idx(t, v, 'Discard a card'));
+    expect(t.graveNames()).toEqual(['Drago', 'Terra']);
+    expect(PT(t, v)).toBe('0/1');
+    t.g.players[0].graveyard.pop();
+    refreshAttachments(t.g);
+    expect(PT(t, v)).toBe('5/5');
+    t.castText('Destroy target creature.', [bersaglio(v)]);
+    expect(t.graveNames().slice(0, 2)).toEqual(['Drago', "Volrath's Shapeshifter"]);
+  });
+
+  cardTest('Psychic Paper', "l'equipaggiata prende nome e tipo scelti, sorvegliare {1} e non si blocca", (t) => {
+    const p = t.field(K('Psychic Paper')), x = t.field(creature('Orso', 2, 2)), y = t.field(creature('Lupo', 3, 3));
+    mana(t, 'UU');
+    t.activate(p, idx(t, p, 'Equip'), { targets: [bersaglio(x)] });
+    const nome = (t.choice() as { options: string[] }).options[idxOpt(t, 'Lupo')];
+    t.pick([idxOpt(t, 'Lupo')]);
+    t.pick([idxOpt(t, 'Elf')]);
+    const o = t.perm(x).obj;
+    expect([o.card.name, nome]).toEqual(['Lupo', 'Lupo']);
+    expect(o.card.typeLine).toMatch(/^Creature — (Elf|.*Elf.*)$/);
+    expect(o.card.typeLine).not.toContain('Bear');
+    const b = t.field(creature('Muro', 0, 5), 1);
+    expect(canBlock(t.perm(b), t.perm(x), t.g)).toBe(false);
+    // Spostata: la prima torna se stessa e si sceglie di nuovo.
+    mana(t, 'UU');
+    t.activate(p, idx(t, p, 'Equip'), { targets: [bersaglio(y)] });
+    expect(t.perm(x).obj.card.name).toBe('Orso');
+    t.pick([idxOpt(t, 'Orso')]);
+    t.pick([0]);
+    expect(t.perm(y).obj.card.name).toBe('Orso');
+  }, { human: true });
+
+  cardTest('Spy Kit', '+1/+1 e tutti i nomi delle creature non leggendarie', (t) => {
+    const k = t.field(K('Spy Kit')), x = t.field(creature('Orso', 2, 2)), y = t.field(creature('Lupo', 3, 3));
+    attach(t, k, x);
+    expect(PT(t, x)).toBe('3/3');
+    t.castText('Destroy target creature and all other creatures with the same name as that creature.', [bersaglio(y)]);
+    expect(t.onField(x)).toBe(false);
+  });
+  cardTest('Spy Kit', 'ha anche il nome "Lupo" per chi lo cerca', (t) => {
+    t.field(creature('Lupo', 3, 3));
+    const k = t.field(K('Spy Kit')), x = t.field(creature('Orso', 2, 2));
+    t.field(card({ name: 'Branco', typeLine: 'Enchantment', oracleText: 'Creatures you control named Lupo get +2/+2.' }));
+    refreshAttachments(t.g);
+    expect(PT(t, x)).toBe('2/2');
+    attach(t, k, x);
+    expect(PT(t, x)).toBe('5/5');
+    t.castText('Destroy target artifact.', [bersaglio(k)]);
+    expect(PT(t, x)).toBe('2/2');
+  });
+
+  cardTest('Balduvian Shaman', "cambia una parola di colore e dà mantenimento cumulativo", (t) => {
+    const s = t.field(K('Balduvian Shaman')), nera = t.field(creature('Nera', 2, 2, '', { colors: ['B'] })), rossa = t.field(creature('Rossa', 2, 2, '', { colors: ['R'] }));
+    const e = t.field(card({ name: 'Stendardo', typeLine: 'Enchantment', oracleText: 'Black creatures get +1/+1.', colors: ['W'] }));
+    refreshAttachments(t.g);
+    expect([PT(t, nera), PT(t, rossa)]).toEqual(['3/3', '2/2']);
+    perform(t.g, 0, { type: 'activate', perm: s.id, ability: 0, targets: [bersaglio(e)] });
+    for (let i = 0; i < 4 && t.g.stack.length; i++) { const c = t.choice() as { options?: string[] } | undefined; if (c) t.pick([c.options!.includes('rosso') ? c.options!.indexOf('rosso') : 0]); else t.resolve(); }
+    expect([PT(t, nera), PT(t, rossa)]).toEqual(['2/2', '3/3']);
+    expect(t.perm(e).obj.card.oracleText).toContain('Cumulative upkeep {1}');
+    // Non può più essere bersaglio: ha già il mantenimento cumulativo.
+    t.perm(s).tapped = false;
+    expect(() => { perform(t.g, 0, { type: 'activate', perm: s.id, ability: 0, targets: [bersaglio(e)] }); }).toThrow();
+    // Senza pagare, al mantenimento si sacrifica.
+    t.g.players[0].isHuman = false;
+    turnoDi(t, 0);
+    expect(t.onField(e)).toBe(false);
+  }, { human: true });
+
+  cardTest('City in a Bottle', 'i permanenti di Arabian Nights si sacrificano e le carte non si giocano', (t) => {
+    const a = t.field(card({ name: 'Juzám Djinn', typeLine: 'Creature — Djinn', oracleText: '', power: '5', toughness: '5' }), 1), b = t.field(creature('Orso'), 1);
+    const c = t.field(card({ name: 'City of Brass', typeLine: 'Land', oracleText: '' }));
+    const orco = t.hand(creature('Kird Ape', 1, 1)), des = t.hand(card({ name: 'Desert', typeLine: 'Land — Desert', oracleText: '' }));
+    mana(t, 'RR');
+    t.cast(K('City in a Bottle'));
+    t.resolve();
+    expect([a, b, c].map((o) => t.onField(o))).toEqual([false, true, false]);
+    expect(t.fieldNames()).toContain('City in a Bottle');
+    expect(() => t.cast(orco)).toThrow();
+    expect(() => t.act({ type: 'playLand', card: des.id })).toThrow();
+  });
+
+  cardTest('Lightning Storm', 'ogni terra scartata aggiunge due danni e può cambiare bersaglio', (t) => {
+    mana(t, 'RRR');
+    const l = t.hand(LAND);
+    t.cast(K('Lightning Storm'), { targets: [bersaglio(1)], noResolve: true });
+    t.act({ type: 'channel', card: l.id }, 0);
+    expect(t.graveNames()).toEqual(['Terra']);
+    perform(t.g, 0, { type: 'resolve' });
+    t.pick([idxOpt(t, 'G2')]);
+    if (t.g.stack.length) t.resolve();
+    expect([t.life(1), t.life(2)]).toEqual([40, 35]);
+  }, { human: true });
+  cardTest('Lightning Storm', "l'IA colpita scarta una terra e la rimanda indietro", (t) => {
+    mana(t, 'RRR');
+    t.hand(LAND, 1);
+    t.cast(K('Lightning Storm'), { targets: [bersaglio(1)], noResolve: true });
+    finoA(t, () => !t.g.stack.length, 40);
+    expect(t.graveNames(1)).toEqual(['Terra']);
+    expect([t.life(0), t.life(1)]).toEqual([35, 40]);
+  });
+  cardTest('Lightning Storm', 'senza la magia sulla pila la terra non si scarta', (t) => {
+    const l = t.hand(LAND);
+    t.field(K('Yixlid Jailer'));
+    expect(() => t.act({ type: 'channel', card: l.id }, 0)).toThrow();
+  });
+
+  // ————— Attrazioni —————
+
+  const visita = (t: Table, n: number, p = 0) => { D32.visit!(t.g, p, n); refreshAttachments(t.g); if (t.g.stack.length === 0) return; t.resolve(); };
+
+  cardTest('Balloon Stand', 'il mazzo Attrazioni è a parte; si apre e si visita', (t) => {
+    const att = [K('Balloon Stand'), K('Ferris Wheel')];
+    const forest = t.g.players[0].library[0].card;
+    const g = createGame([0, 1, 2, 3].map((i) => ({ name: `G${i}`, isHuman: false, commanders: [t.g.players[i].commandZone[0].card], cards: [...Array.from({ length: 40 }, () => forest), ...(i ? [] : att)] })), 7);
+    const tutte = () => [...g.players[0].library, ...g.players[0].hand].map((o) => o.card.name);
+    expect(tutte().filter((n) => n !== 'Forest')).toEqual([]);
+    g.active = g.waitingFor = 0; g.step = 'main1'; g.players[0].hand = [];
+    t = Object.assign(Object.create(Object.getPrototypeOf(t)), { g }) as Table;
+    t.castText('Open an Attraction.');
+    t.castText('Open an Attraction.');
+    expect(t.fieldNames(0).sort()).toEqual(['Balloon Stand', 'Ferris Wheel']);
+    t.castText('Open an Attraction.');
+    expect(t.fieldNames(0)).toHaveLength(2);
+    t.castText('Destroy target artifact.', [bersaglio(g.battlefield.find((x) => x.obj.card.name === 'Balloon Stand')!.obj)]);
+    expect(t.graveNames()).not.toContain('Balloon Stand');
+  });
+  cardTest('Balloon Stand', 'crea un Palloncino, o lo sacrifica per dare volare', (t) => {
+    t.field(K('Balloon Stand'));
+    const x = t.field(creature('Orso'));
+    const passi = (...n: ((t: Table) => number)[]) => { visita(t, 6); for (const f of n) { expect(t.choice()).toBeTruthy(); t.pick([f(t)]); } };
+    visita(t, 1);
+    expect(t.g.stack).toHaveLength(0);
+    passi(() => 0);
+    expect(t.tokens()).toHaveLength(1);
+    expect(hasKw(t.tokens()[0].obj, 'flying')).toBe(true);
+    passi((u) => idxOpt(u, 'Sacrifica'));
+    for (let i = 0; i < 3 && t.choice(); i++) { const c = t.choice() as { ids?: number[] }; t.pick([Math.max(0, c.ids?.indexOf(x.id) ?? 0)]); }
+    expect(t.tokens()).toHaveLength(0);
+    expect(hasKw(t.perm(x).obj, 'flying')).toBe(true);
+  }, { human: true });
+  cardTest('Balloon Stand', "a inizio prima fase principale si tira per visitare", (t) => {
+    t.field(K('Balloon Stand'));
+    for (let i = 0; i < 30 && !t.tokens().length; i++) { t.g.active = 3; t.g.step = 'main2'; t.g.waitingFor = 3; t.act({ type: 'endTurn' }); finoA(t, () => t.g.step === 'main1' && t.g.active === 0 && !t.g.stack.length); }
+    expect(t.tokens().length).toBeGreaterThan(0);
+    expect(log32(t).some((x) => x.includes('visita Balloon Stand'))).toBe(true);
+  });
+
+  cardTest('Pick-a-Beeble', 'segnalini fortuna, Tesori e premio a sei', (t) => {
+    const b = t.field(K('Pick-a-Beeble'));
+    const tesori = () => t.fieldNames(0).filter((n) => n.startsWith('Tesoro')).length;
+    t.g.players[0].x11 = { attr32: [t.obj(K('Ferris Wheel'))] } as never;
+    for (let i = 1; i <= 6; i++) {
+      visita(t, 6);
+      if (!t.onField(b)) { expect(tesori()).toBe(i + 2); expect(t.fieldNames(0)).toContain('Ferris Wheel'); expect(t.graveNames()).not.toContain('Pick-a-Beeble'); return; }
+      expect(tesori()).toBe(i);
+    }
+    throw new Error('premio mai vinto');
+  });
+
+  cardTest('Ferris Wheel', 'la creatura resta fuori fase finché non tiri 3 o meno; poi non risale', (t) => {
+    const w = t.field(K('Ferris Wheel')), x = t.field(creature('Mostro', 6, 6), 1);
+    visita(t, 6);
+    expect(t.onField(x)).toBe(false);
+    turnoDi(t, 1);
+    expect(t.onField(x)).toBe(false);
+    D32.visit!(t.g, 1, 2);
+    expect(t.onField(x)).toBe(false);
+    t.castText('Destroy target artifact.', [bersaglio(w)], { by: t.g.waitingFor });
+    D32.visit!(t.g, 0, 3);
+    expect(t.onField(x)).toBe(true);
+    // La stessa ruota non la può più prendere.
+    t.g.battlefield.push({ obj: w, controller: 0, tapped: false, enteredTurn: 0, damage: 0, deathtouched: false });
+    visita(t, 5);
+    expect(t.onField(x)).toBe(true);
+  });
 });

@@ -48,7 +48,8 @@ export function legendRule(state: GameState): void {
   for (const p of state.battlefield) {
     if (p.obj.faceDown || !p.obj.card || !/\bLegendary\b/.test(typeLine(p.obj))) continue;
     if ((p.obj.isToken || p.obj.token) && /isn't legendary if it's a token/.test(textOf(p.obj))) continue;
-    const k = `${p.controller}|${nameOf(p.obj)}`;
+    // Spy Kit: ha anche i nomi di tutte le creature non leggendarie, quindi ne condivide con chiunque altro li abbia.
+    const k = `${p.controller}|${p.obj.x11?.spy32 ? 'Spy Kit' : nameOf(p.obj)}`;
     const g = groups.get(k);
     if (g) g.push(p); else groups.set(k, [p]);
   }
