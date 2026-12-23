@@ -154,7 +154,8 @@ export function danni32(state: GameState): boolean {
     }
     if (x.x11?.unblockedDmg15 === state.turn || (P?.m ?? piano0(state)?.m)?.[a.attacker] !== undefined) continue;
     if (bs.length && difende(state, a, bs)) {
-      if (bs.length < 2) continue;
+      // Un bloccante solo: non c'è niente da dividere, ma con travolgere il difensore non è tenuto a far passare il resto.
+      if (bs.length < 2) { if (hasKw(x.obj, 'trample')) (P ??= piano(state)).m[a.attacker] = { to: [bs[0].obj.id], n: [n], tot: n, by: a.defender }; continue; }
       P ??= piano(state);
       if (state.players[a.defender].isHuman) return chiedi(x, a.defender, bs.map((b) => b.obj.id), 1, bs.length, `scegli tu come divide i suoi ${n} danni tra i bloccanti: a chi?`);
       P.m[a.attacker] = { to: [sulleMie(bs, n, dt)], n: [n], tot: n, by: a.defender };

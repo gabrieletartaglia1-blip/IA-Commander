@@ -285,6 +285,10 @@ describe('ondata 32 b: bande e danno diviso', () => {
     expect(t.g.waitingFor).toBe(0);
     di(t, y.id, x.id); di(t, '5');
     expect(t.onField(x)).toBe(true); expect(t.onField(y)).toBe(false);
+    // Con travolgere il difensore può lasciare tutto il danno sul bloccante.
+    const u = table(); u.field(vera('Defensive Formation'), 1); const b = u.field(orso('B', 1, 1), 1), k = u.field(orso('K', 6, 6, 'Trample', { keywords: ['Trample'] }));
+    attack(u, [k.id]); u.act({ type: 'declareBlockers', blocks: [{ blocker: b.id, attacker: k.id }] });
+    expect(u.life(1)).toBe(40); expect(u.onField(b)).toBe(false);
   }, H);
   cardTest('Defensive Formation', "contro l'umano, l'ordine dei bloccanti non si chiede: decide l'IA in difesa", (t) => {
     t.field(vera('Defensive Formation'), 1);
