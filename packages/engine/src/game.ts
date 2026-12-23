@@ -1407,7 +1407,7 @@ export function modalEffects(m: Modal, mode: number): Effect[] {
 
 /** Bersagli che l'abilità in cima alla pila richiede, nell'ordine. */
 export function stackTargetsNeeded(item: StackItem, mode?: number): Effect[] {
-  if (item.kind !== 'trigger') return [];
+  if (item.kind !== 'trigger' || item.ward21Set) return [];
   return (item.modal ? modalEffects(item.modal, mode ?? 0) : item.effects).filter(effectNeedsTarget);
 }
 
@@ -1428,13 +1428,33 @@ function resolveTop(state: GameState, player: PlayerId, targets: TargetRef[] | u
     EXW22 = [];
     RES28 = item.id;
   }
+  // Un innesco che bersaglia un permanente con ward: qui i bersagli si scelgono alla risoluzione, quindi
+  // ward si risolve prima (l'innesco torna in pila con i bersagli fissati) e può neutralizzarlo.
+  if (item.kind === 'trigger' && item.ward21Set && !targets?.length) targets = item.targets;
+  else if (item.kind === 'trigger' && targets?.length && !item.ward21Set && wardHit21(state, item, targets)) {
+    item.targets = targets;
+    item.ward21Set = true;
+    state.stack.push(item);
+    crime18(state, player, targets);
+    targeted18(state, item, targets);
+    return;
+  }
   ITEM21 = item.kind === 'trigger' && targets?.length ? { ...item, targets } : item;
-  if (item.kind === 'trigger' && targets?.length) {
+  if (item.kind === 'trigger' && targets?.length && !item.ward21Set) {
     crime18(state, player, targets);
     targeted18(state, item, targets);
   }
   if (item.kind === 'trigger' && item.subject !== undefined) bag(obj).subj18 = item.subject;
   if (item.kind === 'spell') {
+    // Ascendere su istantanei e stregonerie: la benedizione si ottiene quando la magia si risolve.
+    if (!p.blessing && /(?:^|\n)Ascend\b/.test(obj.card.oracleText ?? '') && state.battlefield.filter((x) => x.controller === player).length >= 10) {
+      p.blessing = true;
+      log(state, `${p.name} ottiene la benedizione della città.`, player);
+    }
+    if (obj.x11?.sac21) {
+      LAST_SAC17 = JSON.parse(String(obj.x11.sac21));
+      LAST_SAC10 = LAST_SAC17.p;
+    }
     if (isType(obj, 'Instant') || isType(obj, 'Sorcery')) {
       log(state, `Si risolve ${nm(state, obj)}.`, player);
       giveGift14(state, player, obj);
@@ -1623,6 +1643,8 @@ function settle(state: GameState) {
           state.waitingFor = state.pendingBlockers[0];
           return;
         }
+        // Attaccante umano bloccato da più creature: sceglie lui l'ordine in cui assegnare il danno.
+        if (askDmgOrder21(state)) continue;
         if (!state.blockersWindowDone) {
           state.blockersWindowDone = true;
           state.combatWindow = { stage: 'blockers', passed: [] };
@@ -1636,6 +1658,8 @@ function settle(state: GameState) {
           log(state, `${nm(state, t.obj)} (decomposta) viene sacrificata.`, t.controller);
           sacrifice(state, t);
         }
+        // Le creature muoiono mentre sono ancora in combattimento ("as long as it's not blocking": The Muckslinger Gang).
+        checkStateBased(state);
         state.attacks = [];
         state.blocks = [];
         checkStateBased(state);
@@ -2371,8 +2395,10 @@ export function perform(state: GameState, player: PlayerId, action: Action): voi
   if (state.step === 'gameOver') throw new IllegalAction('La partita è finita.');
   if (state.waitingFor !== player) throw new IllegalAction('Non è il tuo momento di agire.');
   const p = state.players[player];
+  REV21 = undefined;
   switch (action.type) {
     case 'playLand': {
+      REV21 = action.reveal;
       if (action.face15 !== undefined) {
         playFace15(state, player, action.card, action.face15, action.payLife);
         break;
@@ -2749,6 +2775,15 @@ export function payLifeToEnterUntapped(obj: CardObject): number {
   return u?.kind === 'payLife' ? u.n : 0;
 }
 
+/** La carta da rivelare scelta giocando la terra (undefined = decide il motore). */
+let REV21: number | undefined;
+/** Le carte in mano che si possono rivelare per far entrare stappata una terra come Furycalm Snarl. */
+export function revealCandidates(state: GameState, player: PlayerId, obj: CardObject): CardObject[] {
+  const u = scriptFor(obj.card).entersTappedUnless;
+  if (u?.kind !== 'revealType') return [];
+  return state.players[player].hand.filter((o) => o !== obj && u.types.some((t) => new RegExp(`\\b${t}\\b`).test(o.card.typeLine)));
+}
+
 function entersTapped(state: GameState, obj: CardObject, controller: PlayerId, payLife?: boolean): boolean {
   const s = scriptFor(obj.card);
   if (s.entersTapped) return true;
@@ -2781,7 +2816,9 @@ function entersTapped(state: GameState, obj: CardObject, controller: PlayerId, p
     case 'oppLands15':
       return !oppLands15(state, controller, u.n);
     case 'revealType': {
-      const card = state.players[controller].hand.find((o) => u.types.some((t) => new RegExp(`\\b${t}\\b`).test(o.card.typeLine)));
+      // Chi gioca la terra a mano sceglie se e quale carta rivelare (REV21: id della carta, -1 = nessuna).
+      const cands = revealCandidates(state, controller, obj);
+      const card = REV21 === undefined ? cands[0] : cands.find((o) => o.id === REV21);
       if (card) log(state, `${state.players[controller].name} rivela ${card.card.name}: ${nm(state, obj)} entra stappata.`, controller);
       return !card;
     }
@@ -3131,6 +3168,9 @@ function castSpell(state: GameState, player: PlayerId, obj: CardObject, targets:
     const victim = ch.sacrifice !== undefined ? cands.find((c) => c.obj.id === ch.sacrifice) : cheapest(state, cands);
     if (!victim) throw new IllegalAction('Scegli una tua creatura da sacrificare.');
     log(state, `${p.name} sacrifica ${nm(state, victim.obj)} per lanciare ${nm(state, obj)}.`, player);
+    // Forza/costituzione com'erano sul campo (con i potenziamenti), ricordate sulla magia fino alla risoluzione (Life's Legacy).
+    noteSac24(victim);
+    bag(obj).sac21 = JSON.stringify(LAST_SAC17);
     sacrifice(state, victim);
   }
   for (const v of [casualtyVictim, bargainVictim]) {
@@ -5171,6 +5211,7 @@ function declareAttackers(state: GameState, player: PlayerId, attacks: Attack[])
   attacks = attackTax9(state, player, lim27.ok);
   attacksCheck11(state, player, attacks);
   state.attacks = attacks;
+  refreshAttachments(state);
   emptyPools(state);
   if (!attacks.length) {
     state.step = 'main2';
@@ -5270,6 +5311,8 @@ function declareBlockers(state: GameState, player: PlayerId, blocks0: Block[]) {
     if (maxB && n > maxB) throw new IllegalAction(`${nm(state, atk.obj)} non può essere bloccata da più di una creatura.`);
   }
   state.blocks.push(...blocks);
+  // "As long as it's not blocking" (The Muckslinger Gang): i bonus si ricalcolano subito, prima del danno.
+  refreshAttachments(state);
   // Fiancheggiare: chi blocca una creatura con fiancheggiare (senza averlo) prende -1/-1.
   for (const b of blocks) {
     const atk = findPerm(state, b.attacker)!;
@@ -5332,6 +5375,20 @@ function combatDamageStep(state: GameState, strikes: (p: Permanent) => boolean) 
   }
 }
 
+/** Chiede al giocatore umano l'ordine dei bloccanti per ogni sua creatura bloccata da due o più creature. */
+function askDmgOrder21(state: GameState): boolean {
+  for (const a of state.attacks) {
+    const atk = findPerm(state, a.attacker);
+    if (!atk || !state.players[atk.controller].isHuman || atk.x11?.dmgOrd21T === state.turn) continue;
+    const bl = state.blocks.filter((b) => b.attacker === a.attacker).map((b) => findPerm(state, b.blocker)).filter((x): x is Permanent => !!x);
+    if (bl.length < 2 || power(atk) <= 0) continue;
+    bag(atk).dmgOrd21T = state.turn;
+    askOpt10(state, atk.controller, atk.obj, { why: 'dmgOrd21', options: bl.map((x) => nm(state, x.obj)), min: bl.length, max: bl.length, ai: bl.map((_, i) => i), ids: bl.map((x) => x.obj.id) }, `scegli in che ordine assegnare il danno ai bloccanti (la prima riceve danno letale per prima, il resto passa alla successiva).`);
+    return true;
+  }
+  return false;
+}
+
 function combatDamageStep0(state: GameState, strikes: (p: Permanent) => boolean) {
   // Chi blocca più creature divide il suo danno tra loro (letale al primo, poi al successivo).
   const left = new Map<number, number>();
@@ -5348,6 +5405,9 @@ function combatDamageStep0(state: GameState, strikes: (p: Permanent) => boolean)
   for (const a of state.attacks) {
     const atk = findPerm(state, a.attacker);
     const blockers = state.blocks.filter((b) => b.attacker === a.attacker).map((b) => findPerm(state, b.blocker)).filter((x): x is Permanent => !!x);
+    // Ordine scelto dal giocatore (askDmgOrder21).
+    const ord = atk?.x11?.dmgOrd21T === state.turn ? String(atk.x11.dmgOrd21 ?? '').split(',').map(Number) : [];
+    if (ord.length) blockers.sort((x, y) => (ord.indexOf(x.obj.id) + 1 || 99) - (ord.indexOf(y.obj.id) + 1 || 99));
     const wasBlocked = state.blocks.some((b) => b.attacker === a.attacker);
     // I bloccanti colpiscono l'attaccante.
     if (atk) {
@@ -5992,7 +6052,8 @@ function resolve9(state: GameState, player: PlayerId, source: CardObject, e: Eff
   const human = p.isHuman;
   switch (e.kind) {
     case 'search': {
-      const x = item?.x ?? 0;
+      // X della magia (Green Sun's Zenith): le magie si risolvono senza `item`, X è sulla carta.
+      const x = item?.x ?? source.xPaid ?? Number(source.x11?.monX23 ?? 0);
       const cands0 = p.library.filter((o) => searchMatch(o, e.filter, x));
       // Ondata 23: "with different names": un solo candidato per nome.
       const cands = e.s === 'diff23' ? cands0.filter((o, i) => cands0.findIndex((q) => q.card.name === o.card.name) === i) : cands0;
@@ -10782,6 +10843,11 @@ function resolveOpt13(state: GameState, player: PlayerId, c: Choice & { kind: 'o
     return;
   }
   switch (c.why) {
+    case 'dmgOrd21': {
+      const sp = findPerm(state, src.id);
+      if (sp) bag(sp).dmgOrd21 = [...pickedIds, ...ids.filter((id) => !pickedIds.includes(id))].join(',');
+      return;
+    }
     case 'scry13':
     case 'surveil13': {
       const top = ids.map((id) => p.library.find((o) => o.id === id)).filter((o): o is CardObject => !!o);
@@ -14694,6 +14760,18 @@ export function faceUpCost18(perm: Permanent): { mana: string; mega?: boolean; r
   return undefined;
 }
 
+/** Ward di un permanente: la sua, quella concessa da un'aura/equipaggiamento o da un gruppo. */
+function wardOf21(state: GameState, y: Permanent): { n: number; life?: boolean } | undefined {
+  return ward21(y.obj) ?? state.battlefield.filter((a) => a.attachedTo === y.obj.id).map((a) => /has ward \{(\d+)\}/.exec(a.obj.card.oracleText ?? '')).filter(Boolean).map((m) => ({ n: Number(m![1]) }) as { n: number; life?: boolean })[0] ?? wardG22(state, y);
+}
+/** Qualche bersaglio ha ward contro il controllore di `item`? */
+function wardHit21(state: GameState, item: StackItem, targets: TargetRef[]): boolean {
+  return targets.some((x) => {
+    const y = x.kind === 'perm' ? findPerm(state, x.id) : undefined;
+    return !!y && y.controller !== item.controller && !y.obj.faceDown && (!!wardOf21(state, y) || !!ward29(y.obj));
+  });
+}
+
 /** Ondata 18: "whenever ~ becomes the target of a spell or ability …". */
 function targeted18(state: GameState, item: StackItem, targets: TargetRef[]) {
   // Ondata 21: Ward {N} / Ward—Pay N life.
@@ -14701,7 +14779,7 @@ function targeted18(state: GameState, item: StackItem, targets: TargetRef[]) {
     if (x.kind !== 'perm') continue;
     const y = findPerm(state, x.id);
     if (!y || y.controller === item.controller || y.obj.faceDown) continue;
-    const w = ward21(y.obj) ?? state.battlefield.filter((a) => a.attachedTo === y.obj.id).map((a) => /has ward \{(\d+)\}/.exec(a.obj.card.oracleText ?? '')).filter(Boolean).map((m) => ({ n: Number(m![1]) }) as { n: number; life?: boolean })[0] ?? wardG22(state, y);
+    const w = wardOf21(state, y);
     const w29 = w ? undefined : ward29(y.obj);
     if (w29) {
       state.stack.push({ id: state.nextId++, kind: 'trigger', source: y.obj, controller: y.controller, effects: [{ kind: 'c9', id: 'ward29', s: JSON.stringify(w29) } as Effect], text: 'Ward', subject: y.obj.id, subjectPlayer: item.controller, tgtItem21: item.id });

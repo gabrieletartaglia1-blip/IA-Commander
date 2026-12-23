@@ -400,3 +400,161 @@ describe('segnalazioni del 23 dicembre', () => {
     expect(g.battlefield.includes(bears)).toBe(false);
   });
 });
+
+describe('punti da sistemare del 23 dicembre', () => {
+  const start = () => {
+    const g = emptyGame();
+    g.active = 0;
+    g.waitingFor = 0;
+    return g;
+  };
+  const hand = (g: GameState, cd: Card, owner = 0) => {
+    const o = { id: g.nextId++, card: cd, owner, isCommander: false };
+    g.players[owner].hand.push(o);
+    return o;
+  };
+  const shock = card({ name: 'Scossa', typeLine: 'Instant', manaCost: '{R}', cmc: 1, colors: ['R'], oracleText: 'Scossa deals 2 damage to target creature.' });
+  const wardy = card({ name: 'Wardy', typeLine: 'Creature — Bird', manaCost: '{1}{U}', keywords: ['Ward'], power: '1', toughness: '1', oracleText: 'Ward {2} (Whenever this creature becomes the target of a spell or ability an opponent controls, counter it unless that player pays {2}.)' });
+  const etber = card({ name: 'Etber', typeLine: 'Creature — Elf', manaCost: '{R}', cmc: 1, power: '1', toughness: '1', oracleText: 'When this creature enters, it deals 1 damage to target creature.' });
+
+  it('Ward: un\'abilità innescata che bersaglia la creatura aspetta la Ward (che chiede il pagamento)', () => {
+    const g = start();
+    for (let i = 0; i < 3; i++) put(g, 0, c('Mountain'));
+    const w = put(g, 1, wardy);
+    perform(g, 0, { type: 'cast', card: hand(g, etber).id });
+    perform(g, 0, { type: 'resolve' });
+    expect(g.stack.at(-1)?.kind).toBe('trigger');
+    perform(g, 0, { type: 'resolve', targets: [{ kind: 'perm', id: w.obj.id }] });
+    // Il danno non c'è ancora: prima si risolve la Ward.
+    expect(w.damage).toBe(0);
+    expect(g.battlefield.includes(w)).toBe(true);
+    expect(g.stack.at(-1)?.source.id).toBe(w.obj.id);
+    for (let i = 0; i < 10 && g.stack.length; i++) {
+      const top = g.stack.at(-1)!;
+      const wf = g.waitingFor;
+      if (top.choice?.kind === 'opt' && top.choice.why === 'ward21') perform(g, wf, { type: 'resolve', pick: [1] });
+      else perform(g, wf, top.controller === wf ? { type: 'resolve' } : { type: 'pass' });
+    }
+    expect(g.battlefield.includes(w)).toBe(false);
+    expect(g.battlefield.filter((x) => x.controller === 0 && x.tapped).length).toBe(3);
+  });
+
+  it('Repercussion: il danno alla creatura colpisce anche chi la controlla', () => {
+    const g = start();
+    put(g, 0, card({ name: 'Repercussion', typeLine: 'Enchantment', manaCost: '{1}{R}{R}', oracleText: "Whenever a creature is dealt damage, Repercussion deals that much damage to that creature's controller." }));
+    put(g, 0, c('Mountain'));
+    const bears = put(g, 1, c('Grizzly Bears'));
+    perform(g, 0, { type: 'cast', card: hand(g, shock).id, targets: [{ kind: 'perm', id: bears.obj.id }] });
+    for (let i = 0; i < 10 && g.stack.length; i++) perform(g, g.waitingFor, g.stack.at(-1)!.controller === g.waitingFor ? { type: 'resolve' } : { type: 'pass' });
+    expect(g.players[1].life).toBe(38);
+    expect(g.players[0].life).toBe(40);
+  });
+
+  it('Furycalm Snarl: il giocatore sceglie se e quale carta rivelare', () => {
+    const snarl = card({ name: 'Furycalm Snarl', typeLine: 'Land', colorIdentity: ['R', 'W'], oracleText: 'As this land enters, you may reveal a Mountain or Plains card from your hand. If you don\'t, this land enters tapped.\n{T}: Add {R} or {W}.' });
+    const g = start();
+    const m = hand(g, c('Mountain'));
+    const s1 = hand(g, snarl);
+    perform(g, 0, { type: 'playLand', card: s1.id, reveal: -1 });
+    expect(g.battlefield.find((x) => x.obj.id === s1.id)?.tapped).toBe(true);
+    const g2 = start();
+    const m2 = hand(g2, c('Mountain'));
+    const s2 = hand(g2, snarl);
+    perform(g2, 0, { type: 'playLand', card: s2.id, reveal: m2.id });
+    expect(g2.battlefield.find((x) => x.obj.id === s2.id)?.tapped).toBe(false);
+    void m;
+  });
+
+  it("Life's Legacy: pesca quanto la forza della creatura sacrificata, potenziamenti compresi", () => {
+    const legacy = card({ name: "Life's Legacy", typeLine: 'Sorcery', manaCost: '{1}{G}', cmc: 2, colors: ['G'], oracleText: "As an additional cost to cast this spell, sacrifice a creature.\nDraw cards equal to the sacrificed creature's power." });
+    const g = start();
+    put(g, 0, c('Forest'));
+    put(g, 0, c('Forest'));
+    const bears = put(g, 0, c('Grizzly Bears'));
+    bears.counters = 2;
+    perform(g, 0, { type: 'cast', card: hand(g, legacy).id, sacrifice: bears.obj.id });
+    for (let i = 0; i < 10 && g.stack.length; i++) perform(g, g.waitingFor, g.stack.at(-1)!.controller === g.waitingFor ? { type: 'resolve' } : { type: 'pass' });
+    expect(g.battlefield.includes(bears)).toBe(false);
+    expect(g.players[0].hand.length).toBe(4);
+  });
+
+  it("Ascesa su una stregoneria: con dieci permanenti si ottiene la benedizione della città", () => {
+    const secrets = card({ name: 'Secrets of the Golden City', typeLine: 'Sorcery', manaCost: '{1}{U}{U}', cmc: 3, colors: ['U'], keywords: ['Ascend'], oracleText: "Ascend (If you control ten or more permanents, you get the city's blessing for the rest of the game.)\nDraw two cards. If you have the city's blessing, draw three cards instead." });
+    const g = start();
+    for (let i = 0; i < 10; i++) put(g, 0, c('Island'));
+    perform(g, 0, { type: 'cast', card: hand(g, secrets).id });
+    for (let i = 0; i < 10 && g.stack.length; i++) perform(g, g.waitingFor, g.stack.at(-1)!.controller === g.waitingFor ? { type: 'resolve' } : { type: 'pass' });
+    expect(g.players[0].blessing).toBe(true);
+    expect(g.players[0].hand.length).toBe(3);
+  });
+
+  it('The Muckslinger Gang: la creatura che blocca perde il +3/+3 e muore', () => {
+    const g = emptyGame();
+    put(g, 0, card({ name: 'The Muckslinger Gang', typeLine: 'Legendary Creature — Goblin Lizard Beast', manaCost: '{1}{B}{R}{G}', power: '3', toughness: '3', oracleText: "Each other creature you control gets +3/+3 as long as it's not attacking or blocking." }));
+    const bears = put(g, 0, c('Grizzly Bears'));
+    const brute = put(g, 1, card({ name: 'Bruto', typeLine: 'Creature — Ogre', manaCost: '{2}{R}', power: '3', toughness: '3', oracleText: '' }));
+    g.step = 'attack' as never;
+    perform(g, 1, { type: 'declareAttackers', attacks: [{ attacker: brute.obj.id, defender: 0 }] });
+    for (let i = 0; i < 10 && g.step !== 'block'; i++) perform(g, g.waitingFor, { type: 'pass' });
+    perform(g, 0, { type: 'declareBlockers', blocks: [{ blocker: bears.obj.id, attacker: brute.obj.id }] });
+    for (let i = 0; i < 10 && g.step === 'block'; i++) perform(g, g.waitingFor, { type: 'pass' });
+    expect(g.battlefield.includes(bears)).toBe(false);
+  });
+
+  it("Green Sun's Zenith: cerca una creatura verde con valore di mana X o meno", () => {
+    const gsz = card({ name: "Green Sun's Zenith", typeLine: 'Sorcery', manaCost: '{X}{G}', cmc: 1, colors: ['G'], oracleText: "Search your library for a green creature card with mana value X or less, put it onto the battlefield, then shuffle. Shuffle Green Sun's Zenith into its owner's library." });
+    const g = start();
+    for (let i = 0; i < 3; i++) put(g, 0, c('Forest'));
+    const bears = { id: g.nextId++, card: c('Grizzly Bears'), owner: 0, isCommander: false };
+    g.players[0].library.push(bears);
+    const o = hand(g, gsz);
+    perform(g, 0, { type: 'cast', card: o.id, x: 2 });
+    for (let i = 0; i < 10 && g.stack.length; i++) {
+      const top = g.stack.at(-1)!;
+      if (top.choice?.kind === 'card') {
+        expect(top.choice.ids).toContain(bears.id);
+        perform(g, 0, { type: 'resolve', pick: [bears.id] });
+      } else perform(g, g.waitingFor, top.controller === g.waitingFor ? { type: 'resolve' } : { type: 'pass' });
+    }
+    expect(g.battlefield.some((x) => x.obj.id === bears.id)).toBe(true);
+    expect(g.players[0].library.some((x) => x.id === o.id)).toBe(true);
+  });
+
+  it('Fauna Shaman: scarta una creatura e ne cerca un\'altra', () => {
+    const g = start();
+    put(g, 0, c('Forest'));
+    const fs = put(g, 0, card({ name: 'Fauna Shaman', typeLine: 'Creature — Elf Shaman', manaCost: '{1}{G}', cmc: 2, colors: ['G'], power: '2', toughness: '2', oracleText: '{G}, {T}, Discard a creature card: Search your library for a creature card, reveal it, put it into your hand, then shuffle.' }));
+    const bears = hand(g, c('Grizzly Bears'));
+    const elves = { id: g.nextId++, card: c('Llanowar Elves'), owner: 0, isCommander: false };
+    g.players[0].library.push(elves);
+    perform(g, 0, { type: 'activate', perm: fs.obj.id, ability: 0, cost17: [[bears.id]] });
+    for (let i = 0; i < 10 && g.stack.length; i++) {
+      const top = g.stack.at(-1)!;
+      if (top.choice?.kind === 'card') perform(g, 0, { type: 'resolve', pick: [elves.id] });
+      else perform(g, g.waitingFor, top.controller === g.waitingFor ? { type: 'resolve' } : { type: 'pass' });
+    }
+    expect(g.players[0].graveyard.some((x) => x.id === bears.id)).toBe(true);
+    expect(g.players[0].hand.map((x) => x.id)).toEqual([elves.id]);
+  });
+
+  it('più bloccanti: il giocatore sceglie l\'ordine in cui assegna il danno', () => {
+    const g = start();
+    const big = put(g, 0, card({ name: 'Grosso', typeLine: 'Creature — Beast', power: '5', toughness: '5', oracleText: '' }));
+    const bears = put(g, 1, c('Grizzly Bears'));
+    const wall = put(g, 1, card({ name: 'Muro', typeLine: 'Creature — Wall', power: '0', toughness: '4', oracleText: '' }));
+    g.step = 'attack' as never;
+    perform(g, 0, { type: 'declareAttackers', attacks: [{ attacker: big.obj.id, defender: 1 }] });
+    for (let i = 0; i < 12 && g.step === 'block'; i++) {
+      const w = g.waitingFor;
+      const top = g.stack.at(-1);
+      if (top?.choice?.kind === 'opt' && top.choice.why === 'dmgOrd21') {
+        expect(top.choice.ids).toEqual([bears.obj.id, wall.obj.id]);
+        perform(g, 0, { type: 'resolve', pick: [1, 0] });
+      } else if (w === 1 && g.pendingBlockers[0] === 1) perform(g, 1, { type: 'declareBlockers', blocks: [{ blocker: bears.obj.id, attacker: big.obj.id }, { blocker: wall.obj.id, attacker: big.obj.id }] });
+      else perform(g, w, g.players[w].isHuman ? { type: 'pass' } : decide(g, w)!);
+    }
+    // Prima il muro (4 letali), poi 1 all'orso, che sopravvive.
+    expect(g.battlefield.includes(wall)).toBe(false);
+    expect(g.battlefield.includes(bears)).toBe(true);
+  });
+});
