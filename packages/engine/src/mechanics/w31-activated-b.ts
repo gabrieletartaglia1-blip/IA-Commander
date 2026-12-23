@@ -1,0 +1,88 @@
+/** Ondata 31, area activated: secondo blocco. */
+import { addTemp, bag, castSpec16, colorsOf, findPerm, hasSubtype, hasKw, doors31, lock31, refreshAttachments, st11, typeLine, unlock31 } from '../game.ts';
+import { abil, giocaCim, xc, xn } from './w31-activated-a.ts';
+import { tempo } from './w31-activated-h.ts';
+import { getPaid, paidIds } from './w31-activated-costs.ts';
+import { type Part, R31, A, C9, D, E, cloak, fx, K, anyT, dividi, emb, L, P, S, T, T2, T31, X, type Ctx, cmcOf, exileWith, hurt, isCreature, isLand, isPerm, isType, kin, pin, pinned, power, sacd, seq, share, tgIt, toughness } from './w31-activated-lib.ts';
+import { scriptFor } from '../abilities.ts';
+import { x30 } from './w30-statics-lib.ts';
+import { ACT31 } from './registry.ts';
+import { defineCount, defineLine } from './w31-reg-activated.ts';
+import { askName, castGy, controlTurn, data, forbid, gotName, gyGain, lockPhase, must, name1, phaseInNow, tax, when, whenGone } from './w31-activated-rt.ts';
+
+const IS = (o: { card: { typeLine: string } }) => isType(o as never, 'Instant') || isType(o as never, 'Sorcery');
+const COPIA = D('copiaMagia', (c) => c.copy());
+const COPIA_AB = D('copiaAbilita', (c) => c.copyAbil());
+const hasX = (o: { card: { manaCost: string; faces?: { manaCost: string }[] } } | undefined) => /\{X\}/.test(o?.card.faces?.[0]?.manaCost ?? o?.card.manaCost ?? '');
+
+A('Captain America, First Avenger|{3}, Unattach', ...dividi((c) => getPaid(c.s).n ?? 0, 3, anyT));
+A('Cryptic Gateway', (c) => { const tp = paidIds(c.s, 'tap').map((i) => c.obj(i)).filter(Boolean); c.card('h', c.hand('creature').filter((o) => tp.length > 0 && tp.every((y) => kin(o, y!))), { txt: 'quale creatura metti sul campo?' }); }, (c) => c.bf(c.gotC('h')[0], c.me));
+A('Plasma Caster|Pay {E}{E}', T31('creature', (t) => !!t.x && t.s.blocks.some((b) => b.blocker === t.x!.obj.id && b.attacker === t.self?.attachedTo), (c) => { if (c.flip()) c.exile(c.t); else c.dmg(c.t, 1); }));
+A('Jace, Reality Sculptor|0', (c) => { for (const p of c.opps) { const q = c.pl(p), l = q.library.splice(0, Math.max(0, q.library.length - 1)); q.exile.push(...l); c.log(`${q.name} esilia ${l.length} carte dal grimorio.`, p); } });
+A('Jace, Reality Sculptor|+1', (c) => { const n = c.mine('Island').length; if (c.self) { c.self.loyalty = (c.self.loyalty ?? 0) + n; c.log(`${c.src.card.name} prende ${n} segnalini fedeltà.`); } });
+A('Strago and Relm', T('opponent', (c) => { const u = c.until((o) => IS(o) || isType(o, 'Creature'), c.tp); for (const o of u.all) c.put(o, 'exile'); c.card('k', u.hit && c.castable(u.hit) ? [u.hit] : [], { txt: 'la lanci senza pagarla?' }); }), (c) => { const o = c.gotC('k')[0]; if (!o) return; if (isType(o, 'Creature')) { when(c, { e: 'enter', ids: [o.id] }, STRAGO); } c.free(o); });
+const STRAGO = D('strago', (c) => { if (c.subP) { c.mod(c.subP, { kws: ['haste'], txt: ['At the beginning of the end step, sacrifice ~'] }, 'perm'); } });
+A('Master of the Wild Hunt|{T}', T('creature', (c) => { const ws = c.mine('Wolf').filter((x) => !x.tapped && isCreature(x.obj)); for (const x of ws) c.tap(x); for (const x of ws) c.dmg(c.t, power(x), x); c.v.w = ws.map((x) => x.obj.id); c.v.n = c.t ? power(c.t) : 0; c.v.t = c.t?.obj.id; c.v.p = c.t?.controller; if (c.t && ws.length) c.opt('d0', ws.map((x) => x.obj.card.name), { p: c.v.p, txt: 'a quale Lupo infliggi il danno?', ai: ws.map((x, i) => [toughness(x) <= c.v.n ? power(x) : -1, i]).sort((a, b) => b[0] - a[0])[0][1] }); }, 'theirs'), (c) => { const l = (c.v.w ?? []) as number[]; const src = c.obj(c.v.t); if (src && c.v.n > 0) c.dmg(c.perm(l[Math.max(0, c.i('d0'))]), c.v.n, src); });
+A("Jhoira's Timebug", (c) => { const l = [...c.mine().filter((x) => (c.ctrs(x, 'time') ?? 0) > 0).map((x) => ({ n: x.obj.card.name, id: x.obj.id, t: c.ctrs(x, 'time'), s: false })), ...(c.s.suspended ?? []).filter((x) => x.player === c.me && x.time > 0).map((x) => ({ n: c.obj(x.obj)?.card.name ?? '?', id: x.obj, t: x.time, s: true }))]; c.v.l = l; if (l.length) c.opt('k', l.flatMap((y) => [`${y.n}: togli un segnalino tempo`, `${y.n}: metti un segnalino tempo`]), { ai: l[0].s ? 0 : 1, txt: 'scegli.' }); }, (c) => { const i = c.i('k'); if (i < 0) return; const y = c.v.l[i >> 1], d = i % 2 ? 1 : -1; if (y.s) tempo(c, y.id, d); else if (d > 0) c.ctr(c.perm(y.id), 'time'); else c.unctr(c.perm(y.id), 'time'); });
+A('Errant, Street Artist', T31('spell', (t) => t.it?.controller === t.me && (!!t.it?.copy || !!t.it?.source.x11?.copy), (c) => c.copy(tgIt(c))));
+A('Plagon, Lord of the Beach|{W/U}', T('creature you control', (c) => c.do('Target creature assigns combat damage equal to its toughness rather than its power.', { on: [c.t!] })));
+A('Black Panther, Wakandan King|Mine Vibranium', T('land you control', (c) => { c.v.l = c.t?.obj.id; }), T('creature', (c) => { const l = c.perm(c.v.l), n = l && l !== c.t ? c.unctr(l, '+1/+1', 999) : 0; if (n > 0 && c.t) { c.ctr(c.t, '+1/+1', n); c.gain(n); c.draw(); } }, 'mine'));
+/** "Lock or unlock a door of target Room you control". */
+const PORTA: Part[] = [T('Room you control', (c) => { const x = c.t!, d = doors31(x); c.v.r = x.obj.id; if (d.locked) { c.v.u = 1; return; } c.opt('d', d.names, { txt: 'quale porta chiudi?' }); }), (c) => { const x = c.perm(c.v.r); if (!x) return; if (c.v.u) unlock31(c.s, c.me, x); else lock31(c.s, c.me, x, Math.max(0, c.i('d'))); }];
+A('Marina Vendrell|{T}', ...PORTA);
+A('Keys to the House|{3}', ...PORTA);
+A('Niko, Light of Hope|{2}', T31('creature you control', (t) => !/\bLegendary\b/.test(typeLine(t.x!.obj)), (c) => { const x = c.t; if (!x) return; const o = x.obj, tok = c.tok(x); const l = c.mine('Shard'); for (const s of l) { c.become(s, o, 'perm'); } const ids = l.map((s) => s.obj.id); if (c.exile(x)) c.later('end', 'torna30', o.id); void tok; c.later('end', SCHEGGE, undefined); st11(c.s).niko31 = [...((st11(c.s).niko31 as number[]) ?? []), ...ids] as never; }));
+const SCHEGGE = D('schegge', (c) => { const ids = (st11(c.s).niko31 as number[] | undefined) ?? []; const l = (st11(c.s).mods29 ?? []) as { id: number; src: number; mod: { cp?: unknown } }[]; st11(c.s).mods29 = l.filter((e) => !(ids.includes(e.id) && e.src === c.src.id && e.mod.cp)) as never; st11(c.s).niko31 = [] as never; refreshAttachments(c.s); });
+A('Bonecache Overseer|{T}', 'Draw a card.');
+A('Sivitri, Dragon Master|+1', (c) => tax(c, { me: c.me, life: 2, until: 'next' }));
+A('War Tax|{X}{U}', (c) => { if (X(c) > 0) tax(c, { mana: X(c), until: 'turn' }); });
+A('Rex, Cyber-Hound|Pay {E}{E}', (c) => c.card('g', c.all.flatMap((p) => c.gy('creature', p)), { min: 1, txt: 'quale creatura esili con un segnalino cervello?' }), (c) => { const o = c.gotC('g')[0]; if (o && c.exile(o)) xc(o, 'brain'); });
+A("The Grim Captain's Locker|{T}: Until", (c) => { for (const o of c.gy('creature')) gyGain(c, o, 'Escape—{3}{B}, Exile four other cards from your graveyard.'); });
+A('Cursecloth Wrappings|{T}', (c) => c.card('g', c.gy('creature'), { min: 1, txt: 'quale creatura ottiene imbalsamare?' }), (c) => { const o = c.gotC('g')[0]; if (o) gyGain(c, o, `Embalm ${cost(o)}`); });
+A('Araumi of the Dead Tide', { head: '{T}, Paga araumi31: ' }, (c) => c.card('g', c.gy('creature'), { min: 1, txt: 'quale creatura ottiene riproporre (encore)?' }), (c) => { const o = c.gotC('g')[0]; if (o) gyGain(c, o, `Encore ${cost(o)}`); });
+A('Confession Dial|{T}', (c) => c.card('g', c.gy('creature').filter(leg), { min: 1, txt: 'quale creatura leggendaria ottiene fuga?' }), (c) => { const o = c.gotC('g')[0]; if (o) gyGain(c, o, `Escape—${cost(o)}, Exile three other cards from your graveyard.`); });
+const cost = (o: { card: { manaCost: string; faces?: { manaCost: string }[] } }) => o.card.faces?.[0]?.manaCost ?? (o.card.manaCost || '{0}');
+const leg = (o: { card: { typeLine: string } }) => /\bLegendary\b/.test(o.card.typeLine);
+A('Case of the Uneaten Feast|Sacrifice ~', (c) => castGy(c, c.gy('creature')));
+A('Kethis, the Hidden Hand|Exile two', (c) => giocaCim(c, c.gy().filter(leg)));
+A('Obeka, Brute Chronologist|{T}', (c) => c.yes('e', 'fai finire il turno?', { p: c.s.active, ai: false }), (c) => { if (c.y('e')) c.do('End the turn.'); });
+A('Narset Transcendent|−2', (c) => when(c, { e: 'cast', who: 'me', sp: 'instant or sorcery', f: 'hand' }, NARSET));
+const NARSET = D('narset', (c) => { const o = c.sub; if (o && c.spell) c.spell.rebound = true; });
+A('Myojin of Cryptic Dreams|Remove', T31('spell', (t) => t.it?.controller === t.me && !!t.it && !IS(t.it.source), (c) => { for (const _ of seq(3)) c.copy(tgIt(c)); }));
+A('Ral Zarek, Guest Lecturer|−7', T('opponent', (c) => { const n = seq(5).filter(() => c.flip()).length; const b = bag(c.pl(c.tp!)); b.skip20 = Number(b.skip20 ?? 0) + n; c.log(`${c.name(c.tp!)} salterà ${n} turni.`); }));
+A("Frodo, Sauron's Bane|{B}{B}{B}", (c) => { if (c.self && hasSubtype(c.self.obj, 'Scout')) c.mod(c.self, { subs: ['Halfling', 'Rogue'], txt: ['Whenever ~ deals combat damage to a player, that player loses the game if the Ring has tempted you four or more times this game. Otherwise, the Ring tempts you'] }, 'perm'); });
+E('That player loses the game if the Ring has tempted you four or more times this game. Otherwise, the Ring tempts you.', (c) => { if (ringN(c) >= 4) { c.pl(c.p).lost = true; c.pl(c.p).lostReason = "Frodo, Sauron's Bane"; c.log(`${c.name(c.p)} perde la partita.`); } else c.do('The Ring tempts you.'); });
+const ringN = (c: Ctx) => (st11(c.s).ring as Record<number, { n: number }> | undefined)?.[c.me]?.n ?? 0;
+A('Ebony Fly|{4}', (c) => { c.v.n = c.roll(6); c.yes('y', `diventa un Insetto ${c.v.n}/${c.v.n} volante?`); }, (c) => { if (c.y('y')) c.mod(c.self, { p: c.v.n, t: c.v.n, types: ['Artifact', 'Creature'], subs: ['Insect'], kws: ['flying'] }, 'eot'); });
+A('Urianger Augurelt|Draw Arcanum', (c) => { const [o] = c.top(); if (!o) return; c.v.o = o.id; if (c.pl().isHuman) c.log(`In cima al grimorio di ${c.name()}: ${o.card.name}.`); c.yes('y', `in cima c'è ${o.card.name}: la esili?`); }, (c) => { const o = c.obj(c.v.o); if (c.y('y') && o && c.exile(o)) pin(c, [o]); });
+A('Urianger Augurelt|Play Arcanum', (c) => { const l = pinned(c); c.play(l, { until: 'turn' }); for (const o of l) bag(o).less31 = { t: c.s.turn, n: 2 } as never; });
+A('Quicksilver Elemental|{U}', T('creature', (c) => c.mod(c.self, { txt: abil(c.t?.obj) }, 'eot')));
+L('Captain America, First Avenger|... Catch', `At the beginning of combat on your turn, ${P(T('Equipment you control', (c) => { if (c.self && c.t && c.t !== c.self) { c.t.attachedTo = c.self.obj.id; refreshAttachments(c.s); c.log(`${c.t.obj.card.name} viene assegnato a ${c.self.obj.card.name}.`); } }, 'mine', true))}`);
+defineLine((script, line) => { if (line === "Your opponents can't untap more than two permanents during their untap steps.") return x30(script, 'unt30', { n: 2, opp31: true }); if (line === '~ has all activated abilities of all cards in exile with brain counters on them.') return x30(script, 'acts30', { w: [{ k: 'self' }], z: 'brain31' }); if (line === "You may spend blue mana as though it were mana of any color to pay the activation costs of ~'s abilities.") { (script.x11 ??= {}).blueAny31 = true as never; return true; } return false; });
+/** Un emblema che vale anche se il motore non ne legge il testo: la regola la mette `f`. */
+const emblema = (c: Ctx, text: string) => { emb(c, text, 'game'); c.log(`${c.name()} ottiene un emblema: “${text}”`); };
+A('Narset Transcendent|−9', (c) => { emblema(c, "Your opponents can't cast noncreature spells."); forbid(c, { notP: c.me, sp: 'noncreature', until: 'game' }); });
+A('Teferi, Temporal Archmage|−10', (c) => { emblema(c, "You may activate loyalty abilities of planeswalkers you control on any player's turn any time you could cast an instant."); st11(c.s)[`loyAll31:${c.me}`] = true as never; });
+A('Nissa, Ascended Animist|−7', (c) => { const n = c.mine('Forest').length; for (const x of c.creatures()) c.pump(x, n, n, 'trample'); });
+A('Sorin Markov|−7', T('player', (c) => controlTurn(c, c.tp!)));
+A('Mindslaver', T('player', (c) => controlTurn(c, c.tp!)));
+const LOLTH = D('lolth', (c) => { const p = c.p; if (c.pl(p).lost) return; const n = lostLife(c, p); if (n < 8) c.lose(8 - n, p); });
+const lostLife = (c: Ctx, p: number) => c.evs('lose', (e) => e.p === p).reduce((n, e) => n + (e.n ?? 0), 0);
+A('Lolth, Spider Queen|−8', (c) => emblema(c, 'Whenever an opponent is dealt combat damage by one or more creatures you control, if that player lost less than 8 life this turn, they lose life equal to the difference.'));
+R31('Whenever an opponent is dealt combat damage by one or more creatures you control, if that player lost less than 8 life this turn, they lose life equal to the difference.', `Whenever one or more creatures you control deal combat damage to an opponent, ${LOLTH}`);
+A('Teferi, Who Slows the Sunset|−7', (c) => { emblema(c, "Untap all permanents you control during each opponent's untap step."); emblema(c, "You draw a card during each opponent's draw step."); });
+R31("You draw a card during each opponent's draw step.", "At the beginning of each opponent's draw step, you draw a card.");
+R31("Untap all permanents you control during each opponent's untap step.", "Untap all permanents you control during each other player's untap step.");
+A('Gideon of the Trials|0', (c) => { emblema(c, "As long as you control a Gideon planeswalker, you can't lose the game and your opponents can't win the game."); });
+A('Dovin Baan|−7', (c) => emblema(c, "Your opponents can't untap more than two permanents during their untap steps."));
+A('Ellywick Tumblestrum|−7', (c) => emblema(c, "Creatures you control have trample and haste and get +2/+2 for each differently named dungeon you've completed."));
+A('Sorin, Solemn Visitor|−6', (c) => emblema(c, "At the beginning of each opponent's upkeep, that player sacrifices a creature of their choice."));
+R31("Creatures you control have trample and haste and get +2/+2 for each differently named dungeon you've completed.", 'Creatures you control have trample and haste.', "Creatures you control get +2/+2 for each differently named dungeon you've completed.");
+defineCount<object>({ id: 'dungeon31', read: (c) => (/^(?:the number of )?differently named dungeons? you've completed$/.test(c) ? {} : undefined), value: ({ state, player }) => { const b = bag(state.players[player]); return ((b.dgNames31 as number[] | undefined) ?? []).length + (b.undercity === 8 ? 1 : 0); } });
+const GIDEON = "As long as you control a Gideon planeswalker, you can't lose the game and your opponents can't win the game.";
+ACT31.noLose = (state, p) => !!state.emblems?.some((e) => e.player === p && e.obj.card.oracleText === GIDEON) && state.battlefield.some((x) => x.controller === p && isType(x.obj, 'Planeswalker') && hasSubtype(x.obj, 'Gideon'));
+defineLine((script, line) => { const m = /^Your opponents can't cast spells with mana value (\d+) or less\.$/.exec(line); if (!m) return false; (script.x11 ??= {}).noMv31 = Number(m[1]) as never; return true; });
+{ const was = ACT31.noCast; ACT31.noCast = (state, p, o) => !!was?.(state, p, o) || (!isLand(o) && state.battlefield.some((x) => x.controller !== p && !x.obj.faceDown && Number(scriptFor(x.obj.card).x11?.noMv31 ?? -1) >= cmcOf(o))); }
+/** Sconto sulle magie di questo turno (lo legge ACT30.spell). */
+export const sconto = (c: Ctx, n: number, sp?: string) => { const id = c.s.nextId++; ((st11(c.s).disc30 ??= []) as object[]).push({ p: c.me, t: c.s.turn, until: 'turn', n, ...(sp && { sp }), id }); return id; };
+A('Urza, Planeswalker|+2', (c) => { sconto(c, 2, 'artifact or instant or sorcery'); c.gain(2); });

@@ -6,8 +6,10 @@
  * (permanenti, carte, magie), giocatori e numeri. Se un passo chiede una scelta a un giocatore umano, il resto
  * aspetta in pila (`pgc29`) e riprende con la risposta. Le frasi si leggono in w29-spells-read.ts.
  */
+import { gyLock312 } from './w31-statics2-lib.ts';
+import { lib30 } from './w30-statics-cast.ts';
 import type { Card, Color } from '@iac/cards';
-import { effectNeedsTarget, withX } from '../abilities.ts';
+import { effectNeedsTarget, withX, scriptFor } from '../abilities.ts';
 import type { Effect, Keyword } from '../abilities.ts';
 import {
   addTemp, alivePlayers, askOpt10, bag, cantBeCountered, castFreeAsAbility, castSpec16, cmcOf, colorsOf, counterItem, destroy, enterBattlefield, enterWithCounters25, evalCount, exc23Card,
@@ -19,6 +21,7 @@ import { X_N } from '../text.ts';
 import type { CardObject, GameState, Permanent, PlayerId, StackItem, TargetRef } from '../types.ts';
 import { becomeCard } from './become-copy.ts';
 import { copySpell } from './copies.ts';
+import { trig29 } from '../game.ts';
 import { addPlusCounters } from './counters.ts';
 import { takeControl } from './control.ts';
 import { discardObj } from './draw.ts';
@@ -26,10 +29,13 @@ import { exileToPlay } from './impulse.ts';
 import { gainLife, loseLife } from './life.ts';
 import { c9, defineEffect, defineTargets29 } from './w29-reg-spells.ts';
 import { tokenCopy } from './tokens.ts';
+import { OPS30, VOTI31 } from './registry.ts';
 
 /** Un numero calcolato quando serve. `v` = insieme di oggetti ('@' = quello in esame), `pv` = giocatori. */
 export type Num = number | {
-  k: 'x' | 'pw' | 'th' | 'mv' | 'ctr' | 'size' | 'var' | 'cnt' | 'life' | 'hand' | 'gsize' | 'sum' | 'names' | 'psize' | 'poison' | 'colors' | 'div' | 'mul';
+  k: 'x' | 'pw' | 'th' | 'mv' | 'ctr' | 'size' | 'var' | 'cnt' | 'life' | 'hand' | 'gsize' | 'sum' | 'names' | 'psize' | 'poison' | 'colors' | 'div' | 'mul' | 'x30';
+  /** Ondata 30: un conto scritto a mano (NUMFX). */
+  f?: string;
   v?: string; pv?: string; c?: string; g?: Group; a?: Num; b?: Num; mul?: number; plus?: number; half?: 'up' | 'down';
 };
 export type Q = [f: 'pw' | 'th' | 'mv' | 'pt', op: '>=' | '<=' | '=' | '<' | '>', n: Num];
@@ -56,6 +62,8 @@ export interface Group {
   /** Era in mano quando è stata scelta. */
   hand?: boolean;
   ext?: ['mv' | 'pw' | 'th', 'max' | 'min'];
+  /** Una prova scritta da un modulo dell'ondata 30 (`GROUP30`). */
+  x30?: string;
 }
 export type Cond =
   | { k: 'code'; s: string; pv?: string }
@@ -65,7 +73,9 @@ export type Cond =
   | { k: 'kicked' | 'cast' }
   | { k: 'spent'; c: string }
   | { k: 'not'; c: Cond }
-  | { k: 'and' | 'or'; a: Cond; b: Cond };
+  | { k: 'and' | 'or'; a: Cond; b: Cond }
+  /** Una prova scritta da un modulo dell'ondata 30 (`COND30`). */
+  | { k: 'x30'; id: string; v?: string; pv?: string; s?: string; n?: number };
 export type Zone = 'gy' | 'hand' | 'exile' | 'lib' | 'gyl' | 'gyhl' | 'any';
 export type Step =
   | { op: 'sel'; v: string; g: Group }
@@ -118,7 +128,7 @@ export type Step =
   | { op: 'vote'; opts: string[] }
   /** "Any player may have ~ deal N damage to them": chi accetta mette `done` a 1. */
   | { op: 'punish'; n: Num; life?: boolean; who: 'all' | 'opp' }
-  | { op: 'joinf' }
+  | { op: 'joinf'; only?: boolean }
   | { op: 'energy' }
   | { op: 'prev'; v?: string; pv?: string; n: Num }
   | { op: 'nameopt'; v: string; sp: string }
@@ -134,10 +144,15 @@ export type Step =
   | { op: 'combo'; n: Num; c: string[] }
   | { op: 'bag'; k: string }
   | { op: 'join'; v: string; from: string[] }
-  | { op: 'log'; t: string };
+  | { op: 'log'; t: string }
+  /** Ondata 30: un passo scritto in TypeScript da un modulo (`INNER.fn30`). */
+  | { op: 'fn30'; f: string }
+  /** Ondata 30: il permanente (o la carta) dell'abilità; un passo scritto in un altro modulo (`step30`). */
+  | { op: 'src'; v: string }
+  | { op: 'x30'; k: string; [arg: string]: unknown };
 
-interface Lki { p: number; t: number; m: number; c: number; ctl: PlayerId; own: PlayerId; card: Card; tok?: boolean; tap?: boolean; at?: number; hz?: boolean }
-interface Ctx {
+export interface Lki { p: number; t: number; m: number; c: number; ctl: PlayerId; own: PlayerId; card: Card; tok?: boolean; tap?: boolean; at?: number; hz?: boolean }
+export interface Ctx {
   q: Step[];
   o: Record<string, number[]>;
   p: Record<string, PlayerId[]>;
@@ -149,28 +164,58 @@ interface Ctx {
   tc?: number;
   tl?: number;
 }
-interface Run { state: GameState; player: PlayerId; source: CardObject; item: StackItem | undefined; c: Ctx }
+export interface Run { state: GameState; player: PlayerId; source: CardObject; item: StackItem | undefined; c: Ctx }
 
-const fresh = (player: PlayerId, x: number): Ctx => ({ q: [], o: {}, p: { you: [player] }, n: {}, s: {}, lk: {}, x });
-const ctxOf = (o: CardObject): Ctx | undefined => bag(o).pg29 as unknown as Ctx | undefined;
-const keep = (o: CardObject, c: Ctx) => { bag(o).pg29 = c as never; };
+export const fresh = (player: PlayerId, x: number): Ctx => ({ q: [], o: {}, p: { you: [player] }, n: {}, s: {}, lk: {}, x });
+/** Ondata 30: quello che l'innesco porta con sé: `me` (questa carta), `subj` (l'altro oggetto), `ev` (quel giocatore), `amt` (quella quantità). */
+function seed30(c: Ctx, state: GameState, source: CardObject, item: StackItem | undefined): Ctx {
+  if (item?.kind !== 'trigger' || item.source.id !== source.id) return c;
+  const was = item.effects[0] as { id?: string; s?: string } | undefined;
+  if (was?.id === 'pgctx30') recall30(c, state, JSON.parse(String(was.s)) as Snap30);
+  c.o.me = [source.id];
+  c.o.subj ??= [item.subject ?? source.id];
+  c.p.ev ??= item.subjectPlayer !== undefined ? [item.subjectPlayer] : [];
+  c.n.amt ??= item.amount ?? 0;
+  return c;
+}
+/** Quello che un innesco riflesso ("when you do") o rimandato ("at the beginning of the next end step") ricorda del programma che l'ha creato. */
+type Snap30 = Pick<Ctx, 'o' | 'p' | 'n' | 's' | 'lk' | 'x'> & { z: Record<number, string> };
+const zone30 = (state: GameState, id: number): string => { if (findPerm(state, id)) return 'bf'; for (const q of state.players) for (const k of ['library', 'hand', 'graveyard', 'exile', 'commandZone'] as const) if (q[k].some((o) => o.id === id)) return k; return ''; };
+export function snap30(r: Run): Effect {
+  const z: Record<number, string> = {};
+  for (const id of Object.values(r.c.o).flat()) z[id] = zone30(r.state, id);
+  return c9('pgctx30', { s: JSON.stringify({ o: r.c.o, p: r.c.p, n: r.c.n, s: r.c.s, lk: r.c.lk, x: r.c.x, z }) });
+}
+/** Gli oggetti che nel frattempo hanno cambiato zona sono oggetti nuovi: non si toccano più. */
+function recall30(c: Ctx, state: GameState, w: Snap30) {
+  if (c.n['ricordo'] === 1) { c.x = w.x; return; }
+  for (const [k, l] of Object.entries(w.o)) c.o[k] = l.filter((id) => zone30(state, id) === w.z[id]);
+  c.p = { ...w.p, ...c.p }; c.n = { ...w.n, ...c.n }; c.s = { ...w.s, ...c.s }; c.lk = { ...w.lk, ...c.lk };
+  c.x = w.x; c.n['ricordo'] = 1;
+}
+defineEffect({ id: 'pgctx30', resolve: () => true });
+/** Ondata 30: conti scritti a mano (campo `f` di Num) e "si può pagare il costo di un «you may …»?". */
+export const NUMFX: Record<string, (r: Run, n: Exclude<Num, number>, me?: number) => number> = {};
+export const CAN30: { f: (r: Run, by: PlayerId, can: object) => 0 | 1 | 2 } = { f: () => 2 };
+export const ctxOf = (o: CardObject): Ctx | undefined => bag(o).pg29 as unknown as Ctx | undefined;
+export const keep = (o: CardObject, c: Ctx) => { bag(o).pg29 = c as never; };
 
 // ---------------------------------------------------------------------------------------------
 // Oggetti, numeri e condizioni
 // ---------------------------------------------------------------------------------------------
 
 export const zones = (state: GameState): CardObject[] => state.players.flatMap((q) => [...q.library, ...q.hand, ...q.graveyard, ...q.exile, ...q.commandZone]);
-function objOf(r: Run, id: number): CardObject | undefined {
+export function objOf(r: Run, id: number): CardObject | undefined {
   return findPerm(r.state, id)?.obj ?? zones(r.state).find((o) => o.id === id) ?? r.state.stack.find((it) => it.source.id === id)?.source;
 }
 /** Anche un oggetto che non c'è più (una pedina): la carta che era. */
-function anyObj(r: Run, id: number): CardObject | undefined {
+export function anyObj(r: Run, id: number): CardObject | undefined {
   const o = objOf(r, id);
   if (o) return o;
   const l = r.c.lk[id];
   return l ? ({ id, card: l.card, owner: l.own, isCommander: false, ...(l.tok && { isToken: true }) } as CardObject) : undefined;
 }
-function snap(r: Run) {
+export function snap(r: Run) {
   const ids = new Set(Object.values(r.c.o).flat());
   const ev = ((st11(r.state).log28 as { ev?: { e: string; o?: number; pw?: number; th?: number }[] } | undefined)?.ev ?? []);
   for (const id of ids) {
@@ -184,10 +229,10 @@ function snap(r: Run) {
     }
   }
 }
-const ids = (r: Run, v: string | undefined): number[] => (v ? r.c.o[v] ?? [] : []);
-const pls = (r: Run, v: string | undefined): PlayerId[] => (v ? r.c.p[v] ?? [] : [r.player]).filter((p) => !r.state.players[p].lost);
+export const ids = (r: Run, v: string | undefined): number[] => (v ? r.c.o[v] ?? [] : []);
+export const pls = (r: Run, v: string | undefined): PlayerId[] => (v ? r.c.p[v] ?? [] : [r.player]).filter((p) => !r.state.players[p].lost);
 
-function stat(r: Run, id: number, k: 'pw' | 'th' | 'mv' | 'ctr'): number {
+export function stat(r: Run, id: number, k: 'pw' | 'th' | 'mv' | 'ctr'): number {
   const x = findPerm(r.state, id);
   const l = r.c.lk[id];
   if (k === 'mv') return l?.m ?? (x ? cmcOf(x.obj) : cmcOf(anyObj(r, id) ?? ({ card: { cmc: 0 } } as CardObject)));
@@ -197,9 +242,16 @@ function stat(r: Run, id: number, k: 'pw' | 'th' | 'mv' | 'ctr'): number {
   return o && k !== 'ctr' ? Number((k === 'pw' ? o.card.power : o.card.toughness) ?? 0) || 0 : 0;
 }
 
+/** Numeri, prove e filtri scritti dai moduli dell'ondata 30 (gruppo spelltarget). */
+export const NUM30: Record<string, (r: Run, n: Extract<Num, object>, me: number | undefined) => number> = {};
+export const COND30: Record<string, (r: Run, c: Extract<Cond, { k: 'x30' }>) => boolean> = {};
+export const SPELL30: Record<string, (state: GameState, player: PlayerId, it: StackItem, source: CardObject | undefined) => boolean> = {};
+export const REL30: Record<string, (state: GameState, x: Permanent, prev: Permanent[]) => boolean> = {};
+export const GROUP30: Record<string, (r: Run, o: CardObject, g: Group, me: Permanent | undefined) => boolean> = {};
 export function num(r: Run, n: Num | undefined, me?: number): number {
   if (n === undefined) return 0;
   if (typeof n === 'number') return n;
+  if (n.f) return NUMFX[n.f]?.(r, n, me) ?? 0;
   let v = 0;
   const set = n.v === '@' ? (me === undefined ? [] : [me]) : ids(r, n.v);
   switch (n.k) {
@@ -215,6 +267,7 @@ export function num(r: Run, n: Num | undefined, me?: number): number {
     case 'hand': v = pls(r, n.pv).reduce((s, p) => s + r.state.players[p].hand.length, 0); break;
     case 'gsize': v = groupOf(r, n.g!).length; break;
     case 'div': { const b = num(r, n.b, me); v = b ? Math.floor(num(r, n.a, me) / b) : 0; break; }
+    case 'x30': v = NUM30[n.c!]?.(r, n, me) ?? 0; break;
     case 'mul': v = num(r, n.a, me) * num(r, n.b, me); break;
     case 'cnt': v = evalCount(r.state, n.pv ? pls(r, n.pv)[0] ?? r.player : r.player, n.c!); break;
     case 'sum': v = num(r, n.a, me) + num(r, n.b, me); break;
@@ -233,6 +286,7 @@ const creatureSubs = (o: CardObject) => (isType(o, 'Creature') || isType(o, 'Kin
 function qOk(r: Run, o: CardObject, g: Group, me?: Permanent): boolean {
   if (g.ex && ids(r, g.ex).includes(o.id)) return false;
   if (g.of && !ids(r, g.of).includes(o.id)) return false;
+  if (g.x30 && !g.x30.split('&').every((k) => GROUP30[k.split(':')[0]]?.(r, o, g, me) ?? false)) return false;
   for (const [f, op, n] of g.q ?? []) {
     const val = (k: 'pw' | 'th') => (me ? (k === 'pw' ? power(me) : toughness(me)) : Number((k === 'pw' ? o.card.power : o.card.toughness) ?? 0) || 0);
     if (f !== 'mv' && !isCreature(o) && !isType(o, 'Creature')) return false;
@@ -253,7 +307,7 @@ function qOk(r: Run, o: CardObject, g: Group, me?: Permanent): boolean {
   if (g.odd && cmcOf(o) % 2 !== (r.c.n[g.odd] ?? 0)) return false;
   return true;
 }
-function inGroup(r: Run, x: Permanent, g: Group): boolean {
+export function inGroup(r: Run, x: Permanent, g: Group): boolean {
   if (g.who === 'you' && x.controller !== r.player) return false;
   if (g.who === 'opp' && x.controller === r.player) return false;
   if (g.pv && !(r.c.p[g.pv] ?? []).includes(x.controller)) return false;
@@ -263,7 +317,7 @@ function inGroup(r: Run, x: Permanent, g: Group): boolean {
   return qOk(r, x.obj, g, x);
 }
 /** I permanenti di un gruppo (con "the greatest power among …" solo quelli col valore estremo). */
-function groupOf(r: Run, g: Group): Permanent[] {
+export function groupOf(r: Run, g: Group): Permanent[] {
   const xs = r.state.battlefield.filter((x) => inGroup(r, x, g));
   if (!g.ext || !xs.length) return xs;
   const v = (x: Permanent) => (g.ext![0] === 'mv' ? cmcOf(x.obj) : g.ext![0] === 'pw' ? power(x) : toughness(x));
@@ -272,9 +326,9 @@ function groupOf(r: Run, g: Group): Permanent[] {
 }
 /** Alternative separate da "§" ("white creature§artifact"): basta una. */
 const specAlt = (x: Permanent, sp: string) => sp.split('§').some((s) => permSpec18(x, s));
-const cardOk = (r: Run, o: CardObject, g: Group) => (!g.sp || g.sp.split('§').some((s) => castSpec16(o, s))) && qOk(r, o, g);
+export const cardOk = (r: Run, o: CardObject, g: Group) => (!g.sp || g.sp.split('§').some((s) => castSpec16(o, s))) && qOk(r, o, g);
 
-function cond(r: Run, c: Cond): boolean {
+export function cond(r: Run, c: Cond): boolean {
   switch (c.k) {
     case 'code': {
       const p = c.pv ? pls(r, c.pv)[0] : r.player;
@@ -299,6 +353,7 @@ function cond(r: Run, c: Cond): boolean {
     case 'not': return !cond(r, c.c);
     case 'and': return cond(r, c.a) && cond(r, c.b);
     case 'or': return cond(r, c.a) || cond(r, c.b);
+    case 'x30': return COND30[c.id]?.(r, c) ?? false;
   }
 }
 
@@ -314,7 +369,9 @@ export interface Tgt {
   g?: Group;
   pl?: 'player' | 'opponent';
   /** Magie: descrizione; di chi; che bersagliano un tuo permanente. */
-  sp?: { sp: string; who?: 'you' | 'opp'; mv?: Q[]; ab?: boolean; hits?: string };
+  sp?: { sp: string; who?: 'you' | 'opp'; mv?: Q[]; ab?: boolean; hits?: string; x30?: string };
+  /** Ondata 30: relazione con il bersaglio scelto prima (`REL30`). */
+  rel30?: string;
   /** Diverso dai bersagli già scelti. */
   dif?: boolean;
   /** Lo controlla il giocatore scelto prima (indice del bersaglio), o chi controlla il permanente scelto prima. */
@@ -330,6 +387,7 @@ defineTargets29((state, player, e, source, ok, taken) => {
   const en = (e as { n?: number }).n;
   const c = { ...fresh(player, en !== undefined && en !== X_N ? en : source?.xPaid ?? NaN), ...(source && ctxOf(source) && { ...ctxOf(source)! }) };
   c.p = { ...c.p, you: [player] };
+  if (source) { c.o = { ...c.o }; c.n = { ...c.n }; for (const k of ['subj'] as const) delete c.o[k]; delete c.p.ev; delete c.n.amt; delete c.n.ricordo; seed30(c, state, source, trig29(state)); }
   c.x = en !== undefined && en !== X_N ? en : source?.xPaid ?? NaN;
   const r: Run = { state, player, source: src, item: undefined, c };
   const prev = t.by !== undefined ? taken?.[t.by] ?? (taken ? undefined : null) : null;
@@ -341,6 +399,7 @@ defineTargets29((state, player, e, source, ok, taken) => {
     if (t.f === 'permanent' && !/^(?:permanent|any|player|opponent|spell)$/.test(String((e as { target?: string }).target)) && !matchesFilter(x, String((e as { target?: string }).target), player)) continue;
     if (t.g && !inGroup(r, x, t.g)) continue;
     if (t.by !== undefined && ctl !== undefined && x.controller !== ctl) continue;
+    if (t.rel30 && taken && !REL30[t.rel30]?.(state, x, taken.map((y) => (y.kind === 'perm' ? findPerm(state, y.id) : undefined)).filter((y): y is Permanent => !!y))) continue;
     out.push({ kind: 'perm', id: x.obj.id });
   }
   if (t.pl) for (const q of t.pl === 'opponent' ? opponents(state, player) : alivePlayers(state)) out.push({ kind: 'player', id: q.id });
@@ -349,6 +408,7 @@ defineTargets29((state, player, e, source, ok, taken) => {
     if (it.kind !== 'spell' && !(t.sp.ab && (it.kind === 'ability' || it.kind === 'trigger'))) continue;
     if (t.sp.who && (t.sp.who === 'you') !== (it.controller === player)) continue;
     if (it.kind === 'spell' && t.sp.sp && !t.sp.sp.split('§').some((s) => castSpec16(it.source, s))) continue;
+    if (t.sp.x30 && !t.sp.x30.split('&').every((k) => SPELL30[k]?.(state, player, it, source))) continue;
     if (t.sp.mv && !t.sp.mv.every(([, op, n]) => cmp(cmcOf(it.source), op, num(r, n)))) continue;
     if (t.sp.hits && !it.targets?.some((y) => (y.kind === 'perm' ? (() => { const x = findPerm(state, y.id); return !!x && x.controller === player && (t.sp!.hits === 'permanent' || permSpec18(x, t.sp!.hits!.replace(/§you$/, ''))); })() : t.sp!.hits!.endsWith('§you') && y.id === player))) continue;
     out.push({ kind: 'stack', id: it.id });
@@ -365,6 +425,7 @@ defineEffect({
     const over = !!source.overloaded && !!bag(source).ov29;
     const c = (t.i === 0 && !over) || !ctxOf(source) ? fresh(player, x) : ctxOf(source)!;
     if (source.overloaded) bag(source).ov29 = true;
+    seed30(c, state, source, trig29(state));
     keep(source, c);
     const ts = ((bag(source).tg29 as unknown as TargetRef[] | undefined) ?? []).slice(0, t.i);
     const good = !!target && legalTargets(state, player, e as Effect, source).some((y) => sameTarget(y, target)) && !(t.dif && ts.some((y) => sameTarget(y, target)));
@@ -392,7 +453,7 @@ defineEffect({
 // ---------------------------------------------------------------------------------------------
 
 /** Chiede a un giocatore: la risposta finisce in `o[v]` (oggetti) e `n[v]` (indice). */
-function ask(r: Run, by: PlayerId, v: string, options: string[], list: number[] | undefined, min: number, max: number, ai: number[], text: string) {
+export function ask(r: Run, by: PlayerId, v: string, options: string[], list: number[] | undefined, min: number, max: number, ai: number[], text: string) {
   const lo = Math.max(0, Math.min(min, options.length));
   const hi = Math.max(lo, Math.min(max, options.length));
   if (r.state.players[by].isHuman && options.length && !(lo === options.length && list)) {
@@ -410,33 +471,33 @@ function answer(c: Ctx, v: string, picks: number[], list: number[] | undefined) 
 }
 
 /** I bersagli legali di "target permanent" per questa fonte (anti-malocchio e protezioni). */
-const targetable = (r: Run): Set<number> => new Set(legalTargets(r.state, r.player, c9('x29', { target: 'permanent' }), r.source).filter((t) => t.kind === 'perm').map((t) => t.id));
-const label = (r: Run, x: Permanent) => `${nm(r.state, x.obj)}${x.controller !== r.player ? ` (${r.state.players[x.controller].name})` : ''}`;
+export const targetable = (r: Run): Set<number> => new Set(legalTargets(r.state, r.player, c9('x29', { target: 'permanent' }), r.source).filter((t) => t.kind === 'perm').map((t) => t.id));
+export const label = (r: Run, x: Permanent) => `${nm(r.state, x.obj)}${x.controller !== r.player ? ` (${r.state.players[x.controller].name})` : ''}`;
 
-function takeOut(r: Run, o: CardObject): boolean {
+export function takeOut(r: Run, o: CardObject): boolean {
   for (const q of r.state.players) for (const z of [q.library, q.hand, q.graveyard, q.exile, q.commandZone]) if (z.includes(o)) { z.splice(z.indexOf(o), 1); return true; }
   return false;
 }
 const land = (o: CardObject) => isLand(o);
 /** Le carte dalla più utile alla meno utile per chi le prende. */
-const bestCards = (r: Run, p: PlayerId, cs: CardObject[]) => {
+export const bestCards = (r: Run, p: PlayerId, cs: CardObject[]) => {
   const lands = r.state.battlefield.filter((x) => x.controller === p && isLand(x.obj)).length;
   const v = (o: CardObject) => (land(o) ? (lands < 5 ? 4.5 : 0.5) : 1 + cmcOf(o));
   return [...cs].sort((a, b) => v(b) - v(a));
 };
 
 /** Esegue `f` una volta per ogni valore e raccoglie i permanenti nati nel frattempo. */
-function born(r: Run, f: () => void): number[] {
+export function born(r: Run, f: () => void): number[] {
   const mark = r.state.nextId;
   f();
   return r.state.battlefield.filter((x) => x.obj.id >= mark).map((x) => x.obj.id);
 }
-function nested(r: Run, pid: PlayerId, e: Effect[], t: TargetRef[]) {
+export function nested(r: Run, pid: PlayerId, e: Effect[], t: TargetRef[]) {
   resolveEffects(r.state, pid, r.source, e, t, r.item);
 }
-const prep = (e: Effect[], x: number | undefined): Effect[] => structuredClone(x === undefined ? e : withX(e, x));
+export const prep = (e: Effect[], x: number | undefined): Effect[] => structuredClone(x === undefined ? e : withX(e, x));
 
-function moveOne(r: Run, id: number, st: Step & { op: 'move' }) {
+export function moveOne(r: Run, id: number, st: Step & { op: 'move' }) {
   const { state } = r;
   let x = findPerm(state, id);
   if (x) {
@@ -489,7 +550,11 @@ function toLib(r: Run, o: CardObject, st: Step & { op: 'move' }) {
   else lib.push(o);
 }
 
-type Ops = { [K in Step['op']]: (r: Run, s: Extract<Step, { op: K }>) => void };
+type Ops = { [K in Exclude<Step['op'], 'fn30'>]: (r: Run, s: Extract<Step, { op: K }>) => void };
+/** Ondata 30: passi in più, scritti in altri moduli. */
+const STEPS30 = new Map<string, (r: Run, s: any) => void>();
+export function step30(k: string, f: (r: Run, s: any) => void): void { if (STEPS30.has(k)) throw new Error(`Passo già definito: ${k}`); STEPS30.set(k, f); }
+
 const OPS: Ops = {
   sel: (r, s) => { r.c.o[s.v] = groupOf(r, s.g).map((x) => x.obj.id); },
   filt: (r, s) => {
@@ -506,7 +571,9 @@ const OPS: Ops = {
     if (by === undefined) return;
     const tg = s.tg ? targetable(r) : undefined;
     let xs = groupOf(r, s.g).filter((x) => !tg || tg.has(x.obj.id));
-    const max = Math.min(num(r, s.max), xs.length), min = Math.min(num(r, s.min), xs.length);
+    // Sforzo (Strive): "qualsiasi numero di bersagli" vuol dire quanti ne hai pagati.
+    const paid = s.tg && s.max === 999 && scriptFor(r.source.card).x11?.strive21 ? 1 + Number(r.source.x11?.kicks ?? 0) : num(r, s.max);
+    const max = Math.min(paid, xs.length), min = Math.min(num(r, s.min), xs.length);
     if (max <= 0) return;
     const good = (x: Permanent) => (x.controller === by) !== !!s.harm;
     xs = [...xs].sort((a, b) => Number(good(b)) - Number(good(a)) || ((s.harm && by === a.controller) ? permValue0(a) - permValue0(b) : permValue0(b) - permValue0(a)));
@@ -519,6 +586,8 @@ const OPS: Ops = {
     r.c.o[s.v] = [];
     if (by === undefined) return;
     let cs = zoneCards(r, s.z, s.pv).filter((o) => o !== r.source && cardOk(r, o, s.g));
+    if (s.z === 'gy' && gyLock312(r.state, r.item?.text, true)) cs = [];
+    if (/^(?:lib|gyh?l)$/.test(s.z)) { const l30 = new Set(lib30(r.state, by)); cs = cs.filter((o) => !r.state.players[o.owner].library.includes(o) || o.owner !== by || l30.has(o)); }
     if (s.dif) cs = cs.filter((o, i) => cs.findIndex((y) => y.card.name === o.card.name) === i);
     if (s.tot !== undefined) { const t = num(r, s.tot); cs = cs.filter((o) => cmcOf(o) <= t); }
     const max = Math.min(num(r, s.max), cs.length), min = Math.min(num(r, s.min), cs.length);
@@ -771,6 +840,10 @@ const OPS: Ops = {
   may: (r, s) => {
     const by = pls(r, s.by)[0];
     if (by === undefined) return;
+    // Ondata 30: un costo che non si può pagare; 1 = si può, ma all'IA non conviene.
+    const can = (s as { can?: object }).can ? CAN30.f(r, by, (s as { can?: object }).can!) : 2;
+    if (!can) { r.c.q.unshift(...structuredClone(s.e ?? [])); return; }
+    if (can === 1) s = { ...s, no: true };
     r.c.q.unshift({ op: 'if', c: { k: 'cmp', a: { k: 'var', v: 'may' }, op: '=', b: 1 }, t: s.t, ...(s.e && { e: s.e }) });
     ask(r, by, 'may', ['No', 'Sì'], undefined, 1, 1, [s.no ? 0 : 1], s.txt);
   },
@@ -816,7 +889,9 @@ const OPS: Ops = {
     const n = r.state.players.length;
     const ps = alivePlayers(r.state).map((q) => q.id).sort((a, b) => ((a - r.player + n) % n) - ((b - r.player + n) % n));
     for (const o of s.opts) r.c.n[`voti:${o}`] = 0;
-    r.c.q.unshift(...ps.flatMap((p): Step[] => [{ op: 'bind', p: 'pc', id: p } as never, { op: 'opt', v: 'voto', by: 'pc', options: s.opts, ai: p === r.player ? 0 : s.opts.length - 1, txt: 'per cosa voti?' }, { op: 'voto' } as never]));
+    // Ondata 31: voti in più ("while voting, you may vote an additional time") e chi decide i voti degli altri.
+    r.c.p.voti31 = []; r.c.s.voti31 = '';
+    r.c.q.unshift(...ps.flatMap((p): Step[] => Array.from({ length: VOTI31.n?.(r.state, p) ?? 1 }, () => { const by = VOTI31.per?.(r.state, p) ?? p; return [{ op: 'bind', p: 'pc', id: p } as never, { op: 'bind', p: 'vota31', id: by } as never, { op: 'opt', v: 'voto', by: 'vota31', options: s.opts, ai: by === r.player ? 0 : s.opts.length - 1, txt: by === p ? 'per cosa voti?' : `per cosa vota ${r.state.players[p].name}?` }, { op: 'voto' } as never]; }).flat() as Step[]), { op: 'votoFine31' } as never);
   },
   punish: (r, s) => {
     const n = r.state.players.length, k = num(r, s.n);
@@ -825,10 +900,10 @@ const OPS: Ops = {
     r.c.q.unshift(...ps.flatMap((p): Step[] => (r.state.players[p].life <= k && s.life ? [] : [{ op: 'bind', p: 'pc', id: p } as never, { op: 'if', c: { k: 'cmp', a: { k: 'var', v: 'done' }, op: '=', b: 0 }, t: [
       { op: 'may', by: 'pc', no: p === r.player || r.state.players[p].life <= k * 3, txt: s.life ? `paghi ${k} punti vita?` : `ti fai infliggere ${k} danni?`, t: [s.life ? { op: 'effp', pv: 'pc', e: [{ kind: 'loseLife', n: k }] } : { op: 'dmg', pv: 'pc', n: k }, { op: 'let', v: 'done', n: 1 }] }] }])));
   },
-  joinf: (r) => {
+  joinf: (r, s) => {
     const n = r.state.players.length;
     r.c.n['paid'] = 0;
-    const ps = alivePlayers(r.state).map((q) => q.id).sort((a, b) => ((a - r.player + n) % n) - ((b - r.player + n) % n));
+    const ps = alivePlayers(r.state).map((q) => q.id).filter((p) => !s.only || p === r.player).sort((a, b) => ((a - r.player + n) % n) - ((b - r.player + n) % n));
     const steps: Step[] = [];
     for (const p of ps) {
       let max = 0;
@@ -906,12 +981,14 @@ const OPS: Ops = {
   bag: (r, s) => { bag(r.source)[s.k] = true; },
   join: (r, s) => { r.c.o[s.v] = [...new Set(s.from.flatMap((v) => ids(r, v)))]; },
   log: (r, s) => log(r.state, s.t, r.player),
+  src: (r, s) => { r.c.o[s.v] = [r.source.id]; },
+  x30: (r, s) => { STEPS30.get(s.k)?.(r, s); },
 };
 const scriptUnc = (it: StackItem) => /\bcan't be countered\b/.test(it.source.card.oracleText.split('\n').find((l) => /^(?:This spell|[^.]{0,60}) can't be countered/.test(l)) ?? '');
-const one = (r: Run, id: number, g: Group): boolean => { const x = findPerm(r.state, id); if (x) return inGroup(r, x, g); const o = anyObj(r, id), l = r.c.lk[id]; if (l && ((g.who === 'you' && l.ctl !== r.player) || (g.who === 'opp' && l.ctl === r.player) || (g.pv && !(r.c.p[g.pv] ?? []).includes(l.ctl)))) return false; return !!o && cardOk(r, o, g); };
+export const one = (r: Run, id: number, g: Group): boolean => { const x = findPerm(r.state, id); if (x) return inGroup(r, x, g); const o = anyObj(r, id), l = r.c.lk[id]; if (l && ((g.who === 'you' && l.ctl !== r.player) || (g.who === 'opp' && l.ctl === r.player) || (g.pv && !(r.c.p[g.pv] ?? []).includes(l.ctl)))) return false; return !!o && cardOk(r, o, g); };
 
 /** Passi interni, creati dagli altri. */
-const INNER: Record<string, (r: Run, s: any) => void> = {
+export const INNER: Record<string, (r: Run, s: any) => void> = {
   bind: (r, s) => { if (s.o) r.c.o[s.o] = [s.id]; else r.c.p[s.p] = [s.id]; },
   ppickgo: (r, s) => { r.c.p[s.out] = [...(r.c.o['ppick'] ?? [])]; },
   optgo: (r, s) => { r.c.s[s.v] = s.options[Math.max(0, r.c.n[s.v] ?? 0)] ?? ''; log(r.state, `Scelta: ${r.c.s[s.v]}.`, r.player); },
@@ -923,7 +1000,8 @@ const INNER: Record<string, (r: Run, s: any) => void> = {
     const plan = planPayment(r.state, p, s.mana ? parseCost(s.mana) : { generic: s.n, pips: [] });
     if (plan) { pay(r.state, p, plan); log(r.state, `${q.name} paga ${s.mana ?? `{${s.n}}`}.`, p); }
   },
-  voto: (r) => { const o = r.c.s['voto']; r.c.n[`voti:${o}`] = (r.c.n[`voti:${o}`] ?? 0) + 1; },
+  voto: (r) => { const o = r.c.s['voto']; r.c.n[`voti:${o}`] = (r.c.n[`voti:${o}`] ?? 0) + 1; (r.c.p[`voti:${o}`] ??= []).push(...(r.c.p['pc'] ?? [])); r.c.p.voti31.push(...(r.c.p['pc'] ?? [])); r.c.s.voti31 += `${o}|`; },
+  votoFine31: (r) => { const l = (r.c.s.voti31 ?? '').split('|'); VOTI31.fine?.(r.state, (r.c.p.voti31 ?? []).map((p, i) => [p, l[i]]), r.player); },
   paymana: (r) => { const p = pls(r, 'pc')[0], n = r.c.n['mana'] ?? 0; const plan = p !== undefined && n > 0 ? planPayment(r.state, p, { generic: n, pips: [] }) : undefined; if (p !== undefined && plan) { pay(r.state, p, plan); r.c.n['paid'] = (r.c.n['paid'] ?? 0) + n; log(r.state, `${r.state.players[p].name} paga ${n} mana.`, p); } },
   payenergy: (r) => { const q = r.state.players[r.player], n = Math.max(0, r.c.n['paid'] ?? 0); q.energy = Math.max(0, (q.energy ?? 0) - n); if (n) log(r.state, `${q.name} paga ${n} energia.`, r.player); },
   pilego: (r, s) => { const a = (r.c.n['pila'] ?? 0) === 0; r.c.o[s.out] = [...ids(r, a ? s.a : s.b)]; r.c.o[s.rest] = [...ids(r, a ? s.b : s.a)]; },
@@ -948,19 +1026,19 @@ const INNER: Record<string, (r: Run, s: any) => void> = {
   },
 };
 
-function zoneCards(r: Run, z: Zone, pv: string | undefined): CardObject[] {
+export function zoneCards(r: Run, z: Zone, pv: string | undefined): CardObject[] {
   const ps = pv === '*' ? r.state.players.map((q) => q.id) : pls(r, pv);
   return ps.flatMap((p) => { const q = r.state.players[p]; return z === 'gy' ? q.graveyard : z === 'hand' ? q.hand : z === 'exile' ? q.exile : z === 'lib' ? q.library : z === 'gyl' ? [...q.graveyard, ...q.library] : z === 'gyhl' ? [...q.graveyard, ...q.hand, ...q.library] : [...q.library, ...q.hand, ...q.graveyard, ...q.exile]; });
 }
 
-function go(r: Run) {
+export function go(r: Run) {
   for (let i = 0; r.c.q.length && i < 5000; i++) {
     if (r.state.step === 'gameOver') return;
     const st = r.c.q.shift()!;
     snap(r);
     const mark = r.state.nextId;
     const life = r.state.players.map((q) => q.life);
-    const f = (OPS as Record<string, (r: Run, s: Step) => void>)[st.op] ?? INNER[st.op];
+    const f = (OPS as Record<string, (r: Run, s: Step) => void>)[st.op] ?? INNER[st.op] ?? OPS30[st.op];
     f(r, st);
     r.c.n['lost'] = (r.c.n['lost'] ?? 0) + r.state.players.reduce((a, q, i) => a + Math.max(0, life[i] - q.life), 0);
     snap(r);
@@ -983,6 +1061,7 @@ defineEffect({
     const c = e.m === 1 && ctxOf(source) ? ctxOf(source)! : fresh(player, x);
     if (source.x11?.ov29) delete source.x11.ov29;
     if (e.m === 1) { c.x = x; c.p.you = [player]; }
+    seed30(c, state, source, item);
     // Tutti i bersagli sono diventati illegali: la magia non fa nulla.
     if (c.tc && !c.tl) { log(state, `${nm(state, source)} non ha più bersagli legali.`, player); return true; }
     c.q = JSON.parse(String(e.s)) as Step[];
@@ -1004,4 +1083,4 @@ defineEffect({
     return true;
   },
 });
-void newTokens28; void addTemp; void hasSubtype; void sacrifice; void pushStack; void rng; void saveRng;
+export const keep29 = () => [newTokens28, addTemp, hasSubtype, sacrifice, pushStack, rng, saveRng];

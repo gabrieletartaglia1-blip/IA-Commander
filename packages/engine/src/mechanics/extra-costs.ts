@@ -4,12 +4,14 @@
  *
  * Usano le parti di costo delle abilità attivate (`Cost17`), quindi le stesse regole e le stesse scelte.
  */
+import { paga31 } from './w31-trigother-ev.ts';
 import { type Cost17, scriptFor } from '../abilities.ts';
 import type { ActivatedAbility, Effect } from '../abilities.ts';
 import { askOpt10, bag, costOk28, findPerm, log, nm, payCost28, resolveEffects, sacrifice } from '../game.ts';
 import type { CardObject, GameState, Permanent, PlayerId } from '../types.ts';
 import { defineEffect } from './registry.ts';
 import { extras29 } from './w29-statics-cast.ts';
+import { extras312 } from './w31-statics2-lib.ts';
 
 export interface Extra28 {
   cost17?: Cost17[];
@@ -23,7 +25,7 @@ const asPerm = (obj: CardObject, player: PlayerId) => ({ obj, controller: player
 
 /** I costi in più della magia per come viene lanciata. */
 export function spellExtras28(obj: CardObject, ch: { kicked?: boolean; buyback?: boolean; entwine?: boolean }, flashback: boolean, state?: GameState): Extra28[] {
-  return [ch.kicked && read(obj, 'kick28'), ch.buyback && read(obj, 'buy28'), ch.entwine && read(obj, 'entw28'), flashback && read(obj, 'fb28'), ...(state && !flashback ? extras29(state, obj) : [])].filter((x): x is Extra28 => !!x);
+  return [ch.kicked && read(obj, 'kick28'), ch.buyback && read(obj, 'buy28'), ch.entwine && read(obj, 'entw28'), flashback && read(obj, 'fb28'), ...(state && !flashback ? extras29(state, obj) : []), ...(state ? extras312(state, obj, ch) : [])].filter((x): x is Extra28 => !!x);
 }
 export function extrasOk28(state: GameState, player: PlayerId, obj: CardObject, xs: Extra28[]): boolean {
   return xs.every((x) => (!x.life || state.players[player].life > x.life) && costOk28(state, player, asPerm(obj, player), { cost17: (x.cost17 ?? []).map((c) => (c.k === 'discard' || c.k === 'exileGrave' ? { ...c, n: c.n + (inZone(state, player, obj, c) ? 1 : 0) } : c)) } as ActivatedAbility));
@@ -35,7 +37,7 @@ function inZone(state: GameState, player: PlayerId, obj: CardObject, c: Cost17):
 export function payExtras28(state: GameState, player: PlayerId, obj: CardObject, xs: Extra28[]) {
   for (const x of xs) {
     if (x.life) {
-      state.players[player].life -= x.life;
+      state.players[player].life -= x.life; paga31(state, player, x.life);
       log(state, `${state.players[player].name} paga ${x.life} punti vita.`, player);
     }
     if (x.cost17?.length) payCost28(state, player, asPerm(obj, player), { cost17: x.cost17 } as ActivatedAbility);
@@ -55,7 +57,7 @@ defineEffect({
     const c = JSON.parse(String(e.s)) as Extra28;
     const ab = { cost17: (c.cost17 ?? []).map((y) => ({ ...y, n: y.n * k })) } as ActivatedAbility;
     const pay = () => {
-      if (c.life) state.players[player].life -= c.life * k;
+      if (c.life) { state.players[player].life -= c.life * k; paga31(state, player, c.life * k); }
       payCost28(state, player, x, ab);
       for (let i = 0; i < k; i++) if (e.inner?.length) resolveEffects(state, player, source, e.inner, []);
       log(state, `${state.players[player].name} paga il mantenimento di ${nm(state, x.obj)}.`, player);
@@ -74,7 +76,7 @@ defineEffect({
     if (picks[0]) { sacrifice(state, x); return true; }
     const d = JSON.parse(String(bag(src).upk28)) as { k: number; e: { s: string; inner?: Effect[] } };
     const c = JSON.parse(d.e.s) as Extra28;
-    if (c.life) state.players[player].life -= c.life * d.k;
+    if (c.life) { state.players[player].life -= c.life * d.k; paga31(state, player, c.life * d.k); }
     payCost28(state, player, x, { cost17: (c.cost17 ?? []).map((y) => ({ ...y, n: y.n * d.k })) } as ActivatedAbility);
     for (let i = 0; i < d.k; i++) if (d.e.inner?.length) resolveEffects(state, player, src, d.e.inner, []);
     return true;

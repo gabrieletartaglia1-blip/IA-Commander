@@ -3,6 +3,7 @@
  * valore di mana contato, copie con eccezioni, segnalini di ogni tipo, attaccare Equipaggiamenti,
  * scambi di punti vita, "la prossima magia che lanci", distruzioni di gruppo.
  */
+import { lib30 } from './w30-statics-cast.ts';
 import { cnt19, effectNeedsTarget, filterFrom, filterSpec, grantOk19, parseEffects, scriptFor, spec16Ok } from '../abilities.ts';
 import type { ActivatedAbility, Effect } from '../abilities.ts';
 import {
@@ -237,7 +238,7 @@ defineEffect({
     const d = JSON.parse(String(e.s)) as Srch;
     const v = (c: string) => evalCountOf29(state, player, c, source);
     const p = state.players[player];
-    const cs = bestFirst(p.library.filter((o) => (!d.sp || castSpec16(o, d.sp)) && (d.eq === undefined || cmcOf(o) === v(d.eq)) && (d.le === undefined || cmcOf(o) <= v(d.le)) && (d.lt === undefined || cmcOf(o) < v(d.lt)))).filter((o, i, a) => a.findIndex((c) => c.card.name === o.card.name) === i);
+    const cs = bestFirst(lib30(state, player).filter((o) => (!d.sp || castSpec16(o, d.sp)) && (d.eq === undefined || cmcOf(o) === v(d.eq)) && (d.le === undefined || cmcOf(o) <= v(d.le)) && (d.lt === undefined || cmcOf(o) < v(d.lt)))).filter((o, i, a) => a.findIndex((c) => c.card.name === o.card.name) === i);
     bag(source).srch29 = JSON.stringify(d);
     if (!cs.length) { shuffle16(state, p.library); log(state, `${p.name} cerca nel grimorio ma non trova nulla.`, player); return true; }
     pickCards11(state, player, source, 'srch29', cs, 'quale carta prendi dal grimorio?', 0, 1, [0]);

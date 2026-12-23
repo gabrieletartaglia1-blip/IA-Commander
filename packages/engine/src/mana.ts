@@ -1,4 +1,4 @@
-import { HOOKS29 } from './mechanics/registry.ts';
+import { HOOKS29, HOOKS30 } from './mechanics/registry.ts';
 import type { Color } from '@iac/cards';
 import type { ManaAbility, ManaSymbol } from './abilities.ts';
 import { gateOpenFor, scriptFor } from './abilities.ts';
@@ -53,7 +53,8 @@ function landColors(state: GameState, players: PlayerId[]): ManaSymbol[] {
 
 /** Cosa produce davvero un'abilità di mana adesso (identità del comandante, terre degli avversari…). */
 export function abilityProduces(state: GameState, player: PlayerId, a: ManaAbility, perm?: Permanent): ManaSymbol[][] {
-  const r = produces11(state, player, a, perm) ?? produces0(state, player, a, perm);
+  const r0 = produces11(state, player, a, perm) ?? produces0(state, player, a, perm);
+  const r = perm && r0.length && HOOKS30.produce ? (HOOKS30.produce(state, player, perm, r0) as ManaSymbol[][]) : r0;
   // Ondata 24: Nyxbloom Ancient / Mana Reflection: il mana prodotto TAPpando si moltiplica.
   if (!perm || !r.length) return r;
   let k = 1;
@@ -390,7 +391,7 @@ const powerOf = (p: Permanent) => (p.obj.token ? p.obj.token.power : parseInt(p.
 const w9Of = (p: Permanent) => (p.obj.token ? undefined : scriptFor(p.obj.card).statics.w9);
 /** I permanenti con regole dell'ondata 9 (calcolati una volta per manaSources). */
 let W9S: Permanent[] | undefined;
-const w9List = (state: GameState) => W9S ?? state.battlefield.filter((w) => w9Of(w));
+const w9List = (state: GameState) => W9S ?? (state.emblems?.length ? [...state.battlefield, ...state.emblems.map((e) => ({ obj: e.obj, controller: e.player, tapped: false, enteredTurn: 0, damage: 0, deathtouched: false }) as Permanent)] : state.battlefield).filter((w) => w9Of(w));
 
 /** "Activate only if you control …". */
 function requires9(state: GameState, player: PlayerId, req: string): boolean {

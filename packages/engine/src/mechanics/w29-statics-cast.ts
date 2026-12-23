@@ -7,6 +7,8 @@
  * - `free29`  una magia gratis per turno; `any29` mana come se fosse di qualsiasi colore; `life29` {B} pagati con la vita;
  * - `zone29`  abilità date alle carte in mano, nel cimitero o alle magie ("Each creature card in your graveyard has unearth {2}{B}").
  */
+import { needE31 } from './w31-statics1-lib.ts';
+import { fromOk30, type Pay30, used30 } from './w30-statics-from.ts';
 import { cond18, extraCost29, grantOk19, list27, scriptFor, spec16Ok, sub16 } from '../abilities.ts';
 import type { ActivatedAbility } from '../abilities.ts';
 import { type ManaCost, parseCost } from '../mana.ts';
@@ -15,6 +17,7 @@ import type { CardObject, GameState, Permanent, PlayerId, TargetRef } from '../t
 import type { Extra28 } from './extra-costs.ts';
 import { defineCond, defineLine, defineRewrite } from './w29-reg-statics.ts';
 import { rules28 } from './restrict.ts';
+import { zoneAdd30, zonesOn30 } from './w30-statics-more.ts';
 import { type Cnt29, count29, desc29, crossColors, type G29, group29, inGroup29 } from './w29-statics.ts';
 
 const NUM: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
@@ -287,7 +290,9 @@ export function lifePips29(state: GameState, player: PlayerId, cost: ManaCost, o
 // Dalla cima del grimorio, dal cimitero, dall'esilio; una magia gratis
 // ---------------------------------------------------------------------------------------------
 
-interface From29 { land?: string; sp?: string; once?: 'turn' | 'mine'; mine?: boolean; c?: string; life?: 'mv'; cost?: Extra28; free?: boolean; hand?: boolean; top?: boolean; mv?: Cnt29; ex?: boolean; fin?: boolean; exile?: boolean; haste?: boolean; ctr?: boolean; surv?: boolean; keepCost?: boolean }
+/** Il permesso di giocare una carta in esilio, per chiunque valga. */
+export const ex30 = (state: GameState, o: CardObject): [Permanent, From29] | undefined => { for (const p of state.players) { const f = find29(state, p.id, o, 'exw29'); if (f) return f; } return undefined; };
+export interface From29 { land?: string; sp?: string; once?: 'turn' | 'mine'; mine?: boolean; c?: string; life?: 'mv'; cost?: Extra28; free?: boolean; hand?: boolean; top?: boolean; mv?: Cnt29; ex?: boolean; fin?: boolean; exile?: boolean; haste?: boolean; ctr?: boolean; surv?: boolean; keepCost?: boolean; q30?: string; any30?: boolean; gr30?: string; types30?: boolean; pay30?: Pay30; all30?: boolean; fx31?: string; tag31?: string; mk31?: boolean }
 defineLine((script, line, isSpell) => {
   if (isSpell || !/\b(?:play|cast)\b/.test(line)) return false;
   let l = line.replace(/\.$/, '');
@@ -357,10 +362,10 @@ function pay29(t: string): (Extra28 & { mana?: string }) | undefined {
   if (!e) return undefined;
   return { ...e, ...(life && { life }), ...(mana && { mana }) };
 }
-const open29 = (state: GameState, w: Permanent, r: From29, k: string, p: PlayerId) => w.controller === p && (!r.once || !usedUp(state, w, k)) && (!(r.mine || r.once === 'mine') || state.active === p) && (!r.c || gate9Open(state, p, r.c, w));
+const open29 = (state: GameState, w: Permanent, r: From29, k: string, p: PlayerId) => w.controller === p && (!r.once || !usedUp(state, w, k + (r.tag31 ?? ''))) && (!(r.mine || r.once === 'mine') || state.active === p) && (!r.c || gate9Open(state, p, r.c, w));
 const fits = (o: CardObject, r: From29) => (isLand(o) ? r.land !== undefined && (!r.land || castSpec16(o, r.land)) : r.sp !== undefined && (!r.sp || castSpec16(o, r.sp)));
 function find29(state: GameState, player: PlayerId, o: CardObject, key: string): [Permanent, From29] | undefined {
-  for (const w of x11Perms(state, key, player)) for (const r of rules28<From29>(w, key)) if (open29(state, w, r, key, player) && fits(o, r) && (r.life !== 'mv' || state.players[player].life > cmcOf(o)) && (key !== 'exw29' || exiledWith25(state, w).includes(o))) return [w, r];
+  for (const w of x11Perms(state, key, player)) for (const r of rules28<From29>(w, key)) if (open29(state, w, r, key, player) && fits(o, r) && (r.life !== 'mv' || state.players[player].life > cmcOf(o)) && (key !== 'exw29' || exiledWith25(state, w).includes(o)) && fromOk30(state, w, r, o, player, key)) return [w, r];
   return undefined;
 }
 export const topRule29 = (state: GameState, player: PlayerId, o: CardObject): CardObject | undefined => (state.players[player].library[0] === o ? (find29(state, player, o, 'top29') ?? (isLand(o) ? undefined : freeFor(state, player, o, true)))?.[0].obj : undefined);
@@ -371,7 +376,7 @@ export function lands29(state: GameState, player: PlayerId): CardObject[] {
 }
 /** Le carte esiliate con un permanente che si possono giocare. */
 export function exiled29(state: GameState, player: PlayerId): CardObject[] {
-  return x11Perms(state, 'exw29', player).flatMap((w) => rules28<From29>(w, 'exw29').flatMap((r) => (open29(state, w, r, 'exw29', player) ? exiledWith25(state, w).filter((o) => fits(o, r)) : [])));
+  return x11Perms(state, 'exw29', player).flatMap((w) => rules28<From29>(w, 'exw29').flatMap((r) => (open29(state, w, r, 'exw29', player) ? exiledWith25(state, w).filter((o) => fits(o, r) && fromOk30(state, w, r, o, player, 'exw29')) : [])));
 }
 interface Self29 { c?: string; cost?: Extra28; mana?: string; ctr?: string; fin?: boolean; exile?: boolean }
 const selfGy = (state: GameState, o: CardObject): Self29 | undefined => { const s = scriptFor(o.card).x11?.selfGy29; if (!s) return undefined; const r = JSON.parse(String(s)) as Self29; return !r.c || gate9Open(state, o.owner, r.c, { obj: o, controller: o.owner }) ? r : undefined; };
@@ -381,11 +386,13 @@ export function altMana29(state: GameState, o: CardObject): string | undefined {
   const z = zoneOf(state, o);
   if (z === 'gy') { const s = selfGy(state, o); if (s?.mana) return s.mana; }
   const r = z === 'gy' ? find29(state, o.owner, o, 'gyx29') : z === 'lib' ? find29(state, o.owner, o, 'top29') : undefined;
+  if (z === 'exile') { const f = ex30(state, o)?.[1]; if (f?.free || f?.life) return '{0}'; }
   return r?.[1].life ? '{0}' : undefined;
 }
 /** I costi in più (non di mana) per lanciarla da lì. */
 export function extras29(state: GameState, o: CardObject): Extra28[] {
   const z = zoneOf(state, o);
+  if (z === 'exile') { const e = ex30(state, o)?.[1]; if (e?.cost) return [e.cost]; }
   if (z !== 'gy' && z !== 'lib') { const f = freeNow.get(o.id); return f?.[1].life ? [{ life: cmcOf(o) }] : []; }
   const s = z === 'gy' ? selfGy(state, o) : undefined;
   if (s) return s.cost ? [s.cost] : [];
@@ -396,8 +403,8 @@ const freeNow = new Map<number, [Permanent, From29]>();
 function freeFor(state: GameState, player: PlayerId, o: CardObject, top = false): [Permanent, From29] | undefined {
   if (scriptFor(o.card).xCount) return undefined;
   const z = zoneOf(state, o);
-  for (const w of x11Perms(state, 'free29', player)) for (const r of rules28<From29>(w, 'free29')) {
-    if (!open29(state, w, r, 'free29', player) || (r.sp && !castSpec16(o, r.sp))) continue;
+  for (const w of x11Perms(state, 'free29')) for (const r of rules28<From29>(w, 'free29')) {
+    if (!open29(state, w, r, 'free29', r.all30 ? w.controller : player) || !fromOk30(state, w, r, o, player, 'free29') || (r.sp && !castSpec16(o, r.sp))) continue;
     if (z === 'lib' ? !r.top : r.hand ? z !== 'hand' : r.ex ? z !== 'exile' : false) continue;
     if (top && !r.top) continue;
     if (r.mv && cmcOf(o) > evalFor29(state, player, r.mv, w.obj)) continue;
@@ -410,7 +417,7 @@ function freeFor(state: GameState, player: PlayerId, o: CardObject, top = false)
 export function free29(state: GameState, o: CardObject, value: number, payable: () => boolean): boolean {
   freeNow.delete(o.id);
   const f = freeFor(state, o.owner, o);
-  if (!f || (f[1].once && value < 3 && payable()) || (f[1].life && payable())) return false;
+  if (!f || (f[1].once && value < 3 && payable()) || ((f[1].life || f[1].pay30) && !needE31(state, o.owner, o) && payable())) return false;
   freeNow.set(o.id, f);
   return true;
 }
@@ -420,7 +427,8 @@ export function castNote29(state: GameState, player: PlayerId, o: CardObject) {
   const use = (key: string, x: [Permanent, From29] | undefined) => {
     if (!x) return;
     const [w, r] = x;
-    if (r.once) st11(state)[usedKey(w, key)] = state.turn;
+    if (r.once) st11(state)[usedKey(w, key + (r.tag31 ?? ''))] = state.turn;
+    used30(state, w, r, o, player);
     if (r.fin) bag(o).fin25 = true;
     if (r.exile) bag(o).exG29 = true;
     if (r.haste && isCreature(o)) bag(o).has29 = true;
@@ -430,7 +438,7 @@ export function castNote29(state: GameState, player: PlayerId, o: CardObject) {
   if (z === 'gy') {
     const s = selfGy(state, o);
     if (s) { if (s.fin) bag(o).fin25 = true; if (s.ctr) bag(o).ctr29 = Number(s.ctr); if (s.exile) bag(o).exG29 = true; } else use('gyx29', find29(state, player, o, 'gyx29'));
-  } else if (z === 'lib') use('top29', find29(state, player, o, 'top29'));
+  } else if (z === 'lib') use('top29', find29(state, player, o, 'top29')); else if (z === 'exile') use('exw29', ex30(state, o));
   use('free29', freeNow.get(o.id));
   freeNow.delete(o.id);
 }
@@ -439,7 +447,8 @@ export function landNote29(state: GameState, player: PlayerId, o: CardObject) {
   const z = zoneOf(state, o);
   const key = z === 'gy' ? 'gyx29' : z === 'lib' ? 'top29' : undefined;
   const x = key && find29(state, player, o, key);
-  if (x && x[1].once) st11(state)[usedKey(x[0], key!)] = state.turn;
+  if (x && x[1].once) st11(state)[usedKey(x[0], key! + (x[1].tag31 ?? ''))] = state.turn;
+  if (x) used30(state, x[0], x[1], o, player);
 }
 /** Appena entrata: segnalini e rapidità dati dal modo in cui è stata lanciata. */
 export function entered29(x: Permanent, add: (n: number) => void, haste: () => void) {
@@ -511,7 +520,7 @@ export const flash29 = (state: GameState, player: PlayerId, o: CardObject) => x1
 // Abilità date alle carte fuori dal campo e alle magie
 // ---------------------------------------------------------------------------------------------
 
-interface Zone29 { z: 'gy' | 'hand' | 'cast'; sp: string; two?: boolean; mvx?: number; g: string; first?: boolean; c?: string; ex?: boolean }
+interface Zone29 { z: 'gy' | 'hand' | 'cast'; sp: string; two?: boolean; mvx?: number; g: string; first?: boolean; c?: string; ex?: boolean; all30?: boolean; col30?: number }
 const KWZ = /^(?:unearth|scavenge|encore|flashback|jump-start|mayhem|retrace|miracle|madness|warp|foretell|casualty|demonstrate|conspire|replicate|rebound|delve|ripple|prowl|affinity|cascade|storm|improvise|convoke|lifelink|devour|kicker|cycling|slivercycling|evoke|dash|blitz|escape|bargain|web-slinging)\b/;
 defineLine((script, line, isSpell) => {
   if (isSpell || !/\b(?:has|have)\b/.test(line)) return false;
@@ -550,10 +559,11 @@ const lessCost = (mc: string, n: number) => { let k = n; const out = mc.replace(
 /** Dà e toglie il testo alle carte fuori dal campo (chiamata da `refreshAttachments`). */
 export function zones29(state: GameState) {
   const ws = x11Perms(state, 'zone29');
-  if (!ws.length && !st11(state).z29) return;
-  st11(state).z29 = ws.length > 0 || undefined;
+  const on30 = zonesOn30(state);
+  if (!ws.length && !on30 && !st11(state).z29) return;
+  st11(state).z29 = ws.length > 0 || on30 || undefined;
   for (const p of state.players) {
-    const rs = ws.filter((w) => w.controller === p.id).flatMap((w) => rules28<Zone29>(w, 'zone29').filter((r) => !r.c || gate9Open(state, p.id, r.c, w)));
+    const rs = ws.flatMap((w) => rules28<Zone29>(w, 'zone29').filter((r) => (w.controller === p.id || !!r.all30) && (!r.c || gate9Open(state, p.id, r.c, w))));
     const zones: [string, CardObject[]][] = [['gy', p.graveyard], ['hand', p.hand], ['cmd', p.commandZone], ['exile', p.exile], ['lib', p.library.slice(0, 1)]];
     for (const [z, cards] of zones) for (const o of cards) {
       const mc = o.card.faces?.[0]?.manaCost ?? o.card.manaCost;
@@ -564,10 +574,12 @@ export function zones29(state: GameState) {
         if (isLand(o) && !(r.sp && castSpec16(o, r.sp))) return false;
         if (r.sp && !castSpec16(o, r.sp)) return false;
         if (r.two && colorsOf(o).length !== 2) return false;
+        if (r.col30 && !(r.col30 === 1 ? colorsOf(o).length > 0 : colorsOf(o).length === r.col30)) return false;
         if (r.first && castCount(state, p.id, (x) => !r.sp || castSpec16(x, r.sp)) > 0) return false;
         return true;
       }).map((r) => r.g.replace('{COST}', lessCost(mc, r.mvx ?? 0)).replace('{MV}', `{${cmcOf(o)}}`));
-      if (gs.length || o.x11?.g19) grant19Apply(o, gs);
+      const ad30 = on30 ? zoneAdd30(state, p.id, o, z) : undefined;
+      if (gs.length || ad30 || o.x11?.g19) grant19Apply(o, gs, ad30);
     }
   }
 }

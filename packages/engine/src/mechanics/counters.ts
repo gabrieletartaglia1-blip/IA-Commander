@@ -7,6 +7,7 @@
  * Valgono anche per i segnalini con cui un permanente entra, per proliferare e per i
  * segnalini spostati da un permanente all'altro.
  */
+import { prolif30 } from './w30-statics-more.ts';
 import type { Keyword, PermanentFilter } from '../abilities.ts';
 import { filterFrom, filterSpec, spec16Ok } from '../abilities.ts';
 import { actor28, minus28,
@@ -273,7 +274,9 @@ defineSentence((s) => {
 });
 
 /** Proliferare: un segnalino in più di ogni tipo sui permanenti scelti (`only`) o su tutti quelli adatti. */
+let P30 = false;
 export function proliferate(state: GameState, player: PlayerId, only?: Permanent[]) {
+  if (!P30) { const k = prolif30(state, player); if (k) { P30 = true; try { for (let i = 0; i < k; i++) proliferate(state, player, only); } finally { P30 = false; } } }
   for (const x of only ?? state.battlefield) {
     const mine = x.controller === player;
     if (mine && (x.counters ?? 0) > 0) addPlusCounters(state, x, 1);

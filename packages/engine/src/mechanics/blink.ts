@@ -8,13 +8,17 @@
 import type { PermanentFilter } from '../abilities.ts';
 import { askChoice, bag, creaturesOf, enterBattlefield, findPerm, hasSubtype, isLand, log, nm, pickPerms11, removePermanent, w9st } from '../game.ts';
 import type { GameState, Permanent, PlayerId } from '../types.ts';
+import { notePerm } from './turn-log.ts';
 import { addPlusCounters } from './counters.ts';
 import { c9, defineEffect, defineSentence, defineTypedEffect } from './registry.ts';
 
 /** Manda `x` fuori fase, con quello che gli è attaccato. `mark`: segna il turno (fasatura). */
 export function phaseOut(state: GameState, x: Permanent, mark = false) {
   const i = state.battlefield.indexOf(x);
-  if (i < 0) return;
+  if (i < 0 || x.x11?.fermo31) return;
+  // Ondata 31: Spatial Binding (fino al mantenimento di chi l'ha usata).
+  { const n31 = x.x11?.noPhOut31 as { p: PlayerId; t: number } | undefined; if (n31 && !(state.active === n31.p && state.turn > n31.t)) return; }
+  notePerm(state, 'phase30', x);
   state.battlefield.splice(i, 1);
   for (const a of state.battlefield.filter((b) => b.attachedTo === x.obj.id)) {
     state.battlefield.splice(state.battlefield.indexOf(a), 1);

@@ -9,6 +9,7 @@ import type { Effect } from '../abilities.ts';
 import { askOpt10, bag, castSpec16, dealDamage, destroy, findPerm, host16, isCreature, log, nm, power, specMatches, st11 } from '../game.ts';
 import type { CardObject, GameState, PlayerId, TargetRef } from '../types.ts';
 import { X_N } from '../text.ts';
+import { prev31 } from './w31-statics1-lib.ts';
 import { c9, defineEffect, defineSentence29 } from './w29-reg-activated.ts';
 
 /** Ricorda un bersaglio per gli effetti che seguono (n = 0: comincia una lista nuova). */
@@ -32,23 +33,31 @@ export function tgt29(fs: string[]): Effect[] | undefined {
   return out;
 }
 
-type By = { k: 'any' } | { k: 'id'; id: number } | { k: 't'; i: number } | { k: 'spec'; sp: string } | { k: 'self' } | { k: 'choose'; sp?: string; w?: string } | { k: 'none' };
-type To = { k: 'any' } | { k: 'you' } | { k: 'self' } | { k: 'youSelf' } | { k: 'host' } | { k: 't'; i: number } | { k: 'spec'; sp: string } | { k: 'opp' } | { k: 'allCr' };
-interface Shield {
+export type By = { k: 'any' } | { k: 'id'; id: number } | { k: 't'; i: number } | { k: 'spec'; sp: string } | { k: 'self' } | { k: 'choose'; sp?: string; w?: string } | { k: 'none' } | { k: 'f30'; f: string };
+export type To = { k: 'any' } | { k: 'you' } | { k: 'self' } | { k: 'youSelf' } | { k: 'host' } | { k: 't'; i: number } | { k: 'spec'; sp: string } | { k: 'opp' } | { k: 'allCr' } | { k: 'mine30' };
+export interface Shield {
   by: By; to: To; combat?: boolean;
   /** Quanto resta da fermare (assente = tutto). */
   n?: number;
   once?: boolean;
   act: 'prevent' | 'half' | 'but1' | 'redir' | 'srcCtl' | 'srcSelf' | 'destroy';
   dest?: 'self' | 'you' | { t: number };
+  /** Ondata 30: cosa succede quando previene (un effetto `ctx30`): riceve la quantità e la fonte. */
+  then30?: string;
 }
-type Live = Shield & { turn: number; ctl: PlayerId; self: number; ts: (TargetRef | null)[]; ch?: string };
+/** Ondata 30: `nt` = vale fino al prossimo turno di chi l'ha creato; `then30` = cosa succede col danno fermato (`AFTER30`). */
+export const AFTER30: ((state: GameState, s: Live, n: number, source: CardObject) => void)[] = [];
+export type Live = Shield & { nt?: boolean; then30?: string; turn: number; ctl: PlayerId; self: number; ts: (TargetRef | null)[]; ch?: string };
 
+/** Ondata 30: fonti descritte da una funzione. */
+export const FONTI30 = new Map<string, (state: GameState, source: CardObject, ctl: PlayerId) => boolean>();
+let THEN30: ((state: GameState, code: string, ctl: PlayerId, source: CardObject, n: number) => void) | undefined;
+export const onPrevent30 = (f: typeof THEN30): void => { THEN30 = f; };
 /** Applica gli scudi al danno `n`: ritorna quanto ne resta da infliggere al bersaglio di partenza. */
 export function shields29(state: GameState, source: CardObject, target: TargetRef, n: number, combat: boolean, np: boolean, deathtouch: boolean): number {
   const all = st11(state).sh29 as Live[] | undefined;
   if (!all?.length) return n;
-  const live = all.filter((s) => s.turn === state.turn && (s.n === undefined || s.n > 0));
+  const live = all.filter((s) => (s.turn === state.turn || (s.nt && state.active !== s.ctl)) && (s.n === undefined || s.n > 0));
   st11(state).sh29 = live;
   for (const s of [...live]) {
     if (n <= 0) return 0;
@@ -59,16 +68,19 @@ export function shields29(state: GameState, source: CardObject, target: TargetRe
     const to = s.to;
     const okTo = to.k === 'any' ? true : to.k === 'you' ? target.kind === 'player' && target.id === s.ctl : to.k === 'self' ? id === s.self : to.k === 'youSelf' ? id === s.self || (target.kind === 'player' && target.id === s.ctl)
       : to.k === 'host' ? id === findPerm(state, s.self)?.attachedTo : to.k === 't' ? !!s.ts[to.i] && s.ts[to.i]!.kind === target.kind && s.ts[to.i]!.id === target.id : to.k === 'opp' ? target.kind === 'player' && target.id !== s.ctl
+        : to.k === 'mine30' ? (target.kind === 'player' ? target.id === s.ctl : tp?.controller === s.ctl)
         : to.k === 'allCr' ? target.kind === 'player' || (!!tp && isCreature(tp.obj)) : !!tp && specMatches(tp, filterSpec(to.sp), s.ctl, findPerm(state, s.self)?.obj);
     if (!okTo) continue;
     const by = s.by;
-    const okBy = by.k === 'any' ? true : by.k === 'id' ? source.id === by.id : by.k === 'self' ? source.id === s.self : by.k === 't' ? tgtSrc(state, s.ts[by.i]) === source.id : by.k === 'spec' ? castSpec16(source, by.sp) : false;
+    const okBy = by.k === 'any' ? true : by.k === 'id' ? source.id === by.id : by.k === 'self' ? source.id === s.self : by.k === 't' ? tgtSrc(state, s.ts[by.i]) === source.id : by.k === 'spec' ? castSpec16(source, by.sp) : by.k === 'f30' ? !!FONTI30.get(by.f)?.(state, source, s.ctl) : false;
     if (!okBy) continue;
     const k = Math.min(n, s.n ?? n);
     if (s.n !== undefined) s.n -= k;
     if (s.once) s.n = 0;
     st11(state).prevN29 = { t: state.turn, n: k };
-    if (s.act === 'prevent') { log(state, `Vengono prevenuti ${k} danni di ${nm(state, source)}.`); n -= k; continue; }
+    if (s.then30) for (const f of AFTER30) f(state, s, k, source);
+    if (s.act === 'prevent' || s.act === 'half' || s.act === 'but1') prev31(state, source, target, s.act === 'prevent' ? k : s.act === 'half' ? Math.floor(n / 2) : n - 1);
+    if (s.act === 'prevent') { log(state, `Vengono prevenuti ${k} danni di ${nm(state, source)}.`); n -= k; if (s.then30) THEN30?.(state, s.then30, s.ctl, source, k); continue; }
     if (s.act === 'half') { const h = Math.floor(n / 2); log(state, `Vengono prevenuti ${h} danni di ${nm(state, source)}.`); n -= h; continue; }
     if (s.act === 'but1') { log(state, `Vengono prevenuti ${n - 1} danni di ${nm(state, source)}.`); n = 1; continue; }
     if (s.act === 'destroy') { if (tp) { log(state, `${nm(state, tp.obj)} viene distrutta al posto del danno.`); destroy(state, tp); } return 0; }

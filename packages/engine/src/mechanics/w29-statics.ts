@@ -45,6 +45,8 @@ export interface Mod29 {
   subs?: string[];
   types?: string[];
   noct?: boolean;
+  /** Un soprattipo che non ha più (Melting). */
+  rm312?: string;
   nm?: string;
 }
 interface S29 {
@@ -534,8 +536,8 @@ export function inGroup29(state: GameState, w: Permanent, x: Permanent, g: G29):
   if (g.nm && x.obj.card.name !== w.obj.card.name) return false;
   if (g.noab && (x.obj.token ? x.obj.token.keywords.length > 0 || !!x.obj.card.oracleText : !!((x.obj.card.faces?.[0]?.oracleText ?? x.obj.card.oracleText) || '').replace(/\([^)]*\)/g, '').trim())) return false;
   if (g.myAura && !state.battlefield.some((a) => a.attachedTo === x.obj.id && a.controller === w.controller && hasSubtype(a.obj, 'Aura'))) return false;
-  if (g.sp && !g.sp.split(' or ').some((s) => permSpec18(x, s))) return false;
-  if (g.sp2 && !g.sp2.split(' or ').some((s) => permSpec18(x, s))) return false;
+  if (g.sp && !g.sp.split(/ or (?!greater\b|less\b)/).some((s) => permSpec18(x, s))) return false;
+  if (g.sp2 && !g.sp2.split(/ or (?!greater\b|less\b)/).some((s) => permSpec18(x, s))) return false;
   return true;
 }
 function ownCount(state: GameState, w: Permanent, x: Permanent, k: string): number {
@@ -579,7 +581,7 @@ export function statics29(state: GameState, add: (id: number, b: EquipBonus) => 
         const now0 = x.obj.card;
         const g0 = x.obj.x11?.g19 as { base: Card; card: Card } | undefined;
         if (r.b0 && g0 && g0.card === now0) x.obj.card = g0.base;
-        const hit = r.w.some((g) => inGroup29(state, w, x, g)) && !(r.hs && !r.hs.split(' or ').some((s) => permSpec18(x, s))) && !(r.nhs && r.nhs.split(' or ').some((s) => permSpec18(x, s)));
+        const hit = r.w.some((g) => inGroup29(state, w, x, g)) && !(r.hs && !r.hs.split(/ or (?!greater\b|less\b)/).some((s) => permSpec18(x, s))) && !(r.nhs && r.nhs.split(/ or (?!greater\b|less\b)/).some((s) => permSpec18(x, s)));
         x.obj.card = now0;
         if (!hit) continue;
         const k = r.own ? ownCount(state, w, x, r.own) : each ? evalFor29(state, w.controller, r.n!, x.obj) : n;
@@ -611,6 +613,7 @@ export function typeMod29(tl: string, m: Mod29): string {
   const TY = TYPES.map(cap);
   if (m.types) { left = [...left.filter((w) => !TY.includes(w) && w !== 'Battle'), ...m.types.map(cap)]; subs = [...(m.subs ?? [])]; } else if (m.subs) subs = [...subs.filter((s) => NOCRE.has(s)), ...m.subs];
   if (m.noct) subs = subs.filter((s) => NOCRE.has(s));
+  if (m.rm312) left = left.filter((w) => w !== m.rm312);
   for (const w of m.add ?? []) {
     if (/^[A-Z]/.test(w)) { if (!subs.includes(w)) subs.push(w); } else if (!left.includes(cap(w))) { if (SUPER.includes(w)) left.unshift(cap(w)); else left.push(cap(w)); }
   }

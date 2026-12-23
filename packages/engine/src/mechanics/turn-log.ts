@@ -9,10 +9,12 @@ import type { Card } from '@iac/cards';
 import { scriptFor, spec16Ok } from '../abilities.ts';
 import type { ManaSymbol } from '../abilities.ts';
 import {
-  bag, castSpec16, emblemPerms, eventSubject28, chargeOf, cmcOf, colorsOf, exiledWith25, findPerm, frontTl28, gate9Open, hasKw, hasSubtype, isCreature, isLand, item28, lastSubject28,
+  bag, castSpec16, gateOpen, emblemPerms, eventSubject28, chargeOf, cmcOf, colorsOf, exiledWith25, findPerm, frontTl28, gate9Open, hasKw, hasSubtype, isCreature, isLand, item28, lastSubject28,
   graveOnly17, graveWatchers17, opponents, permSpec18, power, pushStack, setAmount28, st11, target28, thp28, toughness,
 } from '../game.ts';
+import { ACT30, TRIG31, ZN31 } from './registry.ts';
 import { headOk29 } from './w29-triggers-lib.ts';
+import { extra31 } from './w31-statics1-lib.ts';
 import type { CardObject, GameState, Permanent, PlayerId } from '../types.ts';
 import { NUM } from '../text.ts';
 
@@ -115,6 +117,8 @@ export interface K28 {
   x29?: Record<string, unknown>;
   /** Di chi parla "that creature" quando non è l'oggetto dell'evento ('to' = quello che subisce). */
   subj29?: 'to' | 'o';
+  /** Ondata 31: l'abilità funziona da un'altra zona ('ex' esilio, 'gy' cimitero, 'cmd' zona di comando, 'gone' = lasciando il campo lei stessa). */
+  z31?: 'ex' | 'gy' | 'cmd' | 'gone';
   /** "That many": simboli di questo colore nel costo. */
   amtSym29?: string;
 }
@@ -156,18 +160,36 @@ function matches(state: GameState, w: { obj: CardObject; controller: PlayerId },
   return true;
 }
 
+let GONE31: { obj: CardObject; controller: PlayerId } | undefined;
+function zone31(state: GameState, ev: Ev): Permanent[] {
+  const out: object[] = [];
+  for (const q of state.players) for (const [z, l] of [['gy', q.graveyard], ['ex', q.exile], ['cmd', q.commandZone]] as const) for (const o of l) if (ZN31.has(o.card.name) && !o.isToken) out.push({ obj: o, controller: q.id, tapped: false, enteredTurn: 0, damage: 0, deathtouched: false, z31: z });
+  if (GONE31 && ev.e === 'leave' && ev.o === GONE31.obj.id && ZN31.has(GONE31.obj.card.name)) out.push({ ...GONE31, z31: 'gone' });
+  return out as Permanent[];
+}
+
+/** Ondata 31: la prova di un innesco di stato. */
+export const matches31 = matches;
+
 /** Annota un evento e fa scattare gli inneschi generali che lo guardano. */
+/** Ondata 30: chi altro ascolta gli eventi del turno (inneschi rimandati creati da una magia). */
+export const LISTEN30: ((state: GameState, ev: Ev) => void)[] = [];
 export function note(state: GameState, ev: Ev) {
   const l = log28(state);
   const it = item28();
   if (it !== undefined) ev.i = it;
   l.ev.push(ev);
+  ACT30.event?.(state, ev);
   if (l.ev.length > 3000) l.ev.splice(0, 1000);
-  for (const w of [...state.battlefield, ...emblemPerms(state), ...graveWatchers17(state)]) {
+  for (const f of LISTEN30) f(state, ev);
+  for (const w of [...state.battlefield, ...emblemPerms(state), ...graveWatchers17(state), ...zone31(state, ev)]) {
     if (w.obj.token || w.obj.faceDown) continue;
     for (const t of scriptFor(w.obj.card).triggers) {
       const k = t.event === 'log28' ? t.filter?.k28 : undefined;
+      if (k?.z31 !== (w as { z31?: string }).z31) continue;
       if (!k || !matches(state, w, k, ev) || !graveOnly17(state, w.obj, t)) continue;
+      // Ondata 31: le abilità di un livello non ancora raggiunto (Classi) non scattano.
+      if (t.gate && !gateOpen(w.obj, t.gate)) continue;
       const key = `k28:${t.text}`;
       const batch = k.batch || !!t.filter?.batch23;
       if (batch || t.filter?.once) {
@@ -176,6 +198,7 @@ export function note(state: GameState, ev: Ev) {
           // "that many": gli eventi dello stesso gruppo si sommano nell'innesco già in pila.
           const same = batch ? state.stack.find((x) => x.id === bag(w.obj)[`${key}:id`]) : undefined;
           if (same) same.amount = (same.amount ?? 0) + (ev.n ?? 1);
+          if (same) (same.l31 ??= []).push(ev);
           continue;
         }
         bag(w.obj)[key] = now;
@@ -186,8 +209,11 @@ export function note(state: GameState, ev: Ev) {
       pushStack(state, {
         id: state.nextId++, kind: 'trigger', source: w.obj, controller: w.controller, effects: t.effects, text: t.text, ...(t.modal && { modal: t.modal }),
         subjectPlayer: k.e === 'unblk' || ev.e === 'dmg' || ev.e === 'attackP' || ev.e === 'attack' ? (ev.q ?? ev.p) : ev.p,
+        ...(batch && { l31: [ev] }),
         ...(subject !== undefined && { subject }), ...((ev.n !== undefined || batch) && { amount: ev.n ?? 1 }), ...(k.amtSym29 && { amount: ((ev.c?.faces?.[0]?.manaCost ?? ev.c?.manaCost ?? '').match(/\{[^}]+\}/g) ?? []).filter((x) => x.includes(k.amtSym29!)).length }),
       });
+      if (ev.e === 'enter' || ev.e === 'attack') TRIG31.f?.(state, state.stack[state.stack.length - 1], ev);
+      { const it31 = state.stack[state.stack.length - 1]; for (let i31 = extra31(state, it31, 'log28', undefined); i31 > 0; i31--) state.stack.push({ ...it31, id: state.nextId++ }); }
     }
   }
 }
@@ -195,6 +221,9 @@ export function note(state: GameState, ev: Ev) {
 /** Un evento su un permanente. */
 export function notePerm(state: GameState, e: string, x: { obj: CardObject; controller: PlayerId }, extra: Partial<Ev> = {}) {
   const y = x as Partial<Permanent>;
+  GONE31 = e === 'leave' ? x : undefined;
+  // Ondata 31: "cards exiled with ~" resta noto anche quando ~ non è più sul campo.
+  if (e === 'leave' && y.x11?.exw25) bag(x.obj).exw31 = y.x11.exw25;
   const cs = e === 'die' || e === 'leave' ? { ...y.named, ...((y.counters ?? 0) > 0 && { '+1/+1': y.counters! }), ...((y.counters ?? 0) < 0 && { '-1/-1': -y.counters! }) } : undefined;
   const fl = y.damage !== undefined && ['die', 'leave', 'sac', 'attack', 'dmg'].includes(e) ? STATE28.filter((w) => castSpec16(x.obj, w)) : [];
   note(state, { ...(fl.length > 0 && { fl }), ...(cs && Object.keys(cs).length > 0 && { cs }), ...((e === 'sac' || e === 'leave' || e === 'die') && y.damage !== undefined && isCreature(x.obj) && { pw: power(x as Permanent), th: toughness(x as Permanent) }), ...(y.enteredTurn === state.turn && { now: true }), ...(x.obj.isCommander && { cmd: true }), ...(x.obj.owner !== x.controller && { ow: x.obj.owner }), e, p: x.controller, o: x.obj.id, c: x.obj.card, ...((x.obj.token || x.obj.isToken) && { token: true }), ...extra });
@@ -210,6 +239,7 @@ const num28 = (s: string) => N[s] ?? Number(s);
 function singular28(w: string): string {
   if (/^(?:Zombies|Faeries|Pixies|Brownies|Kelpies|Yetis|Eldrazis)$/.test(w) || /(?:ss|us)$/.test(w)) return /(?:ss|us)$/.test(w) ? w : w.slice(0, -1);
   if (w === 'Heroes') return 'Hero';
+  if (/(?:x|ch|sh)es$/.test(w)) return w.slice(0, -2);
   if (/ies$/.test(w)) return `${w.slice(0, -3)}y`;
   if (/^(?:Elves|Dwarves|Wolves|Werewolves)$/.test(w)) return w.replace(/ves$/, 'f');
   return w.slice(0, -1);

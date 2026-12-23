@@ -7,7 +7,7 @@ import type { Card, Color } from '@iac/cards';
 import { COLORS, frontTypeLine } from '@iac/cards';
 import { X_N, NUM, NUM_RE, NUMW, num } from './text.ts';
 import { type K28, cond28, head28, number28 } from './mechanics/turn-log.ts';
-import { area29, areaOn29, setArea29, type Area29, busy29, cardRules29, whole29, parseSentence29, costRule29, head29, lineRules29, readRule29, rewrites29, defineLastSentence, parseLastSentence, parseMechanicSentence, firstLines29, parseFirst29, pre29, readFilter29, type F29 } from './mechanics/registry.ts';
+import { wave31, type Group30, groupOn30, groupOn31, mano30, cleared30, key30, setWave30, wave30, area29, areaOn29, setArea29, type Area29, busy29, cardRules29, whole29, parseSentence29, costRule29, head29, lineRules29, readRule29, rewrites29, defineLastSentence, parseLastSentence, parseMechanicSentence, firstLines29, parseFirst29, pre29, readFilter29, type F29, ZONES30 } from './mechanics/registry.ts';
 import { REJECT30, itIsThat29, readTarget29 } from './mechanics/w29-triggers-lib.ts';
 
 export { X_N };
@@ -144,6 +144,8 @@ export interface ActivatedAbility {
   x2?: boolean;
   /** Ondata 24: il costo è "Sacrifice X <tipo>" (X = quanti ne sacrifichi). */
   xSac24?: boolean;
+  /** Ondata 30: "{X}{X}{X}". */
+  x3?: boolean;
   /** Ondata 11: Equipaggiare solo un comandante / una creatura leggendaria. */
   equipOnly11?: string;
   /** Ondata 17: altri costi (sacrifica/TAPpa/fai tornare/esilia/scarta N cose, togli segnalini…). */
@@ -515,7 +517,7 @@ export type Effect =
   | { kind: 'draw'; n: number; count?: string }
   | { kind: 'gainLife'; n: number; count?: string }
   /** Emblema: il testo tra virgolette diventa un'abilità permanente del giocatore. */
-  | { kind: 'emblem'; text: string; who: 'you' | 'opponent'; eot23?: boolean; nt24?: boolean }
+  | { kind: 'emblem'; text: string; who: 'you' | 'opponent'; eot23?: boolean; nt24?: boolean; unt30?: boolean }
   /** "Each player sacrifices two creatures": ognuno sceglie i propri. */
   | { kind: 'edict'; who: 'each' | 'target' | 'eachOpponent'; n: number; filter: string }
   /** Segnalini fedeltà su ~. */
@@ -972,13 +974,13 @@ export interface CardScript {
   /** Costo aggiuntivo: scarta N carte. */
   discardCost?: number;
   /** "{…}: Return ~ from your graveyard to your hand." */
-  graveReturn?: { cost: string; sorcery: boolean; battlefield?: boolean; req23?: string; untapped23?: boolean; disc22?: number; eternalize11?: boolean; encore12?: boolean; sac24?: string[]; embalm14?: boolean; scavenge15?: boolean; effects15?: Effect[]; /** Ondata 28: costi non di mana (tappa, esilia dal cimitero, sacrificane due). */ pay28?: Cost17[] };
+  graveReturn?: { cost: string; sorcery: boolean; battlefield?: boolean; req23?: string; untapped23?: boolean; disc22?: number; eternalize11?: boolean; encore12?: boolean; sac24?: string[]; embalm14?: boolean; scavenge15?: boolean; effects15?: Effect[]; /** Ondata 28: costi non di mana (tappa, esilia dal cimitero, sacrificane due). */ pay28?: Cost17[]; /** Ondata 30: le abilità dalla mano o dal cimitero stanno in `x11.zone30`. */ z30?: boolean };
   /** Ondata 9: costo ridotto della carta stessa ("costs {1} less for each creature on the battlefield"). */
   selfCost?: string;
   /** "If you control a commander, you may cast ~ without paying its mana cost". */
   freeCommander?: boolean;
   /** Canalizzare (e simili): si attiva dalla mano scartando/mettendo la carta. */
-  channel?: { cost: string; effects: Effect[]; legendDiscount?: boolean; exile11?: boolean; sorcery17?: boolean; /** Ondata 28, Previsione: si rivela soltanto, una volta per turno, nel tuo mantenimento. */ forecast28?: boolean; pay28?: Cost17[] };
+  channel?: { cost: string; effects: Effect[]; legendDiscount?: boolean; exile11?: boolean; sorcery17?: boolean; /** Ondata 28, Previsione: si rivela soltanto, una volta per turno, nel tuo mantenimento. */ forecast28?: boolean; pay28?: Cost17[]; /** Ondata 30: le abilità dalla mano o dal cimitero stanno in `x11.zone30`. */ z30?: boolean };
   dash?: string;
   retrace?: boolean;
   /** "Start your engines!" (velocità). */
@@ -1170,7 +1172,7 @@ const PERM_TYPES = ['creature', 'artifact', 'enchantment', 'planeswalker', 'land
 /** "artifact, enchantment, or creature with flying", "creature an opponent controls with mana value 3 or greater", "non-Zombie creature"… */
 export function filterSpec(f: string): FilterSpec | undefined {
   if (f.startsWith('28|')) return filterSpec28(f);
-  if (f.startsWith('29|')) return filterSpec29(f);
+  if (f.startsWith('29|') || f.startsWith('31|') || f.startsWith('32|')) return filterSpec29(f);
   if (f.startsWith('30|')) return { types: ['permanent'], notTypes: [], fn29: f };
   const hit = SPEC_CACHE.get(f);
   if (hit !== undefined) return hit ?? undefined;
@@ -1290,13 +1292,15 @@ export function filterFrom(s: string): PermanentFilter | undefined {
   if (filterSpec28(`28|${s}`)) return `28|${s}` as PermanentFilter;
   if (!W29) return undefined;
   if (areaOn29('activated') && filterSpec29(`29|${s}`)) return `29|${s}` as PermanentFilter;
-  return areaOn29('triggers') ? (readTarget29(s, filterFrom) as PermanentFilter | undefined) : undefined;
+  const t = areaOn29('triggers') ? (readTarget29(s, filterFrom) as PermanentFilter | undefined) : undefined;
+  // Ondata 30: il prefisso `31|` usa anche le regole di filtro dei moduli `w30-*`.
+  return t ?? (wave30() && filterSpec29(`31|${s}`) ? (`31|${s}` as PermanentFilter) : wave31() && filterSpec29(`32|${s}`) ? (`32|${s}` as PermanentFilter) : undefined);
 }
 const SPEC29 = new Map<string, FilterSpec | null>();
 function filterSpec29(f: string): FilterSpec | undefined {
   const hit = SPEC29.get(f);
   if (hit !== undefined) return hit ?? undefined;
-  const x = readFilter29(f.slice(3));
+  const x = readFilter29(f.slice(3), /^3[12]\|/.test(f), f.startsWith('32|'));
   const base = x && filterSpec(x.rest);
   const r = x && base ? { ...base, f29: x.f29 } : undefined;
   SPEC29.set(f, r ?? null);
@@ -2128,7 +2132,7 @@ export function parseKeywordList(s: string): Keyword[] | undefined {
 }
 
 /** "{2}, {T}, Sacrifice ~: Draw a card." e "Equip {2}". */
-function parseActivated(line: string): ActivatedAbility | undefined {
+export function parseActivated(line: string): ActivatedAbility | undefined {
   const crew = /^Crew (\d+)$/.exec(line.replace(/\.$/, ''));
   if (crew) return { text: line, mana: '', tap: false, sacrifice: false, payLife: 0, discard: 0, sorcery: false, crew: Number(crew[1]), effects: [{ kind: 'crew' }] };
   const saddle = /^Saddle (\d+)$/.exec(line.replace(/\.$/, ''));
@@ -2165,9 +2169,11 @@ function parseActivated(line: string): ActivatedAbility | undefined {
     let pt = part.trim();
     // Ondata 20: {X} nel costo di un'abilità attivata.
     const xs20 = (pt.match(/\{X\}/g) ?? []).length;
-    if (xs20 && xs20 <= 2 && !ab.x11) {
+    if (xs20 && xs20 <= (groupOn30('activated') ? 3 : 2) && !ab.x11) {
+      if (pt === 'Waterbend {X}') { ab.wb21 = true; pt = '{X}'; }
       pt = pt.replace(/\{X\}/g, '');
       ab.x11 = true;
+      if (xs20 === 3) ab.x3 = true;
       if (xs20 === 2) ab.x2 = true;
       if (!pt) continue;
     }
@@ -2186,7 +2192,7 @@ function parseActivated(line: string): ActivatedAbility | undefined {
     else if (!cost17p(ab, pt)) return undefined;
   }
   let body = m[2];
-  if (ab.cost17 && /~ from your graveyard/.test(body) && !ab.cost17.every((c) => c.k === 'sac' && c.n === 1 && !c.x24 && !c.other) && !(W28 && /^Return ~ from your graveyard/.test(body) && ab.cost17.every((c) => ['sac', 'tap', 'exileGrave', 'discard', 'evid28', 'forage28', ...(W29 ? ['blight21', 'mill'] : [])].includes(c.k) && !c.x24))) return undefined;
+  if (ab.cost17 && /~ from your graveyard/.test(body) && !ab.cost17.every((c) => c.k === 'sac' && c.n === 1 && !c.x24 && !c.other) && !(W28 && /^Return ~ from your graveyard/.test(body) && ab.cost17.every((c) => ['sac', 'tap', 'exileGrave', 'discard', 'evid28', 'forage28', ...(W29 ? ['blight21', 'mill'] : []), ...(groupOn30('activated') ? ['bounce', 'c29'] : [])].includes(c.k) && !c.x24))) return undefined;
   if (/ Activate only if seven or more cards are in your graveyard\.?$/.test(body)) {
     ab.threshold = true;
     body = body.replace(/ Activate only if seven or more cards are in your graveyard\.?$/, '');
@@ -2729,11 +2735,21 @@ const cache = new WeakMap<Card, CardScript>();
 let W28 = false;
 /** Ondata 29: terza lettura, con le regole registrate dai moduli `mechanics/w29-*.ts` (vedi registry.ts). */
 let W29 = false;
-const pass28 = () => (W29 ? `29${area29()}` : W28 ? '28' : '');
+const pass28 = () => (W29 ? `29${area29()}${key30()}` : W28 ? '28' : '');
 export const third29 = () => W29;
 /** Ondata 29: la carta che si sta leggendo. */
 let CUR29: Card | undefined;
 export const cur29 = (): Card | undefined => CUR29;
+/** Ondata 30: legge un testo d'effetto (o altro) con tutte le regole registrate, anche a partita in corso. */
+export function with30<T>(f: () => T, w31 = wave31()): T {
+  const was = [W28, W29] as const, area = area29(), k = key30();
+  W28 = W29 = true;
+  setArea29(undefined);
+  setWave30(true, undefined, w31);
+  try { return f(); } finally { [W28, W29] = was; setArea29((area || undefined) as Area29 | undefined); setWave30(k !== '', (k.slice(2) || undefined) as Group30 | undefined, k.startsWith('31')); }
+}
+/** Come `with30`, ma sempre con anche le regole dei moduli `w31-*` (per i testi letti durante la partita). */
+export const with31 = <T>(f: () => T): T => with30(f, true);
 const key29 = () => (W29 ? `${busy29()}${/\b(?:Instant|Sorcery)\b/.test(CUR29?.typeLine ?? '') ? 's' : ''}${/\{X\}/.test(`${CUR29?.manaCost}${CUR29?.oracleText}`) ? 'x' : ''}` : '');
 let DEPTH28 = 0;
 /** Letture da scartare: un filtro che ha inghiottito altre frasi, o un ritorno dal cimitero attivabile solo dal campo. */
@@ -2756,8 +2772,16 @@ const REJECT29 = /evidence was collected, it has base power|instead choose targe
  */
 const DOUBT29 = new Set(['Sivriss, Nightmare Speaker', 'Silent Assassin', "Dragon's Approach", "Sphinx's Approach", 'Earthshape', 'Reap', "Tsabo's Decree", 'Brenard, Ginger Sculptor', 'Awakened Awareness', 'Axis of Mortality', 'Delaying Shield', 'Fear of Abduction', 'Homer, the Hermit', 'Kain, Traitorous Dragoon', 'Parallax Dementia', 'The Revelations of Ezio', 'Mindlink Mech']);
 function odd29(s: CardScript, card: Card): boolean {
+  if (cleared30(card.name)) return false;
   if (DOUBT29.has(card.name)) return true;
   return /\buntil (?:end of turn|your next)/i.test(card.faces?.[0]?.oracleText ?? card.oracleText) && /"pump\\*":\[[^\]]*\](?:(?!"until).)*"until\\*":\\*"perm/.test(JSON.stringify(s));
+}
+/** Il gruppo della quarta lettura (ondata 30). */
+export function groupOf30(card: Card, line: string): Group30 {
+  const a = areaOf29(card, line);
+  if (a === 'spells') return /\btarget\b/.test(line) ? 'spelltarget' : 'spellrest';
+  if (a === 'triggers') return /^(?:When|Whenever) (?:~|this )/.test(line.replace(/^[A-Z][^—\n]{1,40} — /, '')) ? 'trigself' : 'trigother';
+  return a;
 }
 /** L'area della terza lettura: dal tipo della carta e dalla prima riga rimasta scoperta. */
 function areaOf29(card: Card, line: string): Area29 {
@@ -2765,6 +2789,38 @@ function areaOf29(card: Card, line: string): Area29 {
   const l = line.replace(/^[A-Z][^—\n]{1,40} — /, '');
   if (/^(?:When|Whenever|At the|At end)/.test(l)) return 'triggers';
   return /^[^".]*\{[^}]*\}[^".]*:|^[+−0]|^[^".]{3,80}: /.test(l) ? 'activated' : 'statics';
+}
+/** Ondata 30: la quarta lettura, con le regole dei moduli `mechanics/w30-*.ts` (vedi registry.ts). */
+function fourth30(card: Card, before: CardScript): CardScript {
+  const txt = card.faces?.[0]?.oracleText ?? card.oracleText;
+  const was = [W28, W29];
+  let best = before;
+  const g = groupOf30(card, best.unsupported[0]);
+  W28 = W29 = true;
+  try {
+    for (const [group, w31] of [[g, false], [undefined, false], [g, true], [undefined, true]] as const) {
+      setArea29(group && areaOf29(card, before.unsupported[0]));
+      setWave30(true, group, w31);
+      if (!cleared30(card.name) && (REJECT28.test(txt) || REJECT29.test(txt) || REJECT30.test(txt) || REJECT30.test(txt.replaceAll(card.faces?.[0]?.name ?? card.name, '~')))) continue;
+      cache.delete(card);
+      if (DEPTH28 === 1 && (mano30(card.name) || mano30(card.faces?.[0]?.name ?? ''))) {
+        const r = cardRules29(card, (c) => { CUR29 = c; try { return scriptFor(c); } finally { CUR29 = card; } });
+        if (r) { best = r; break; }
+      }
+      const s = scriptFor0(card);
+      if (s.unsupported.length < best.unsupported.length && !odd28(s) && !odd29(s, card)) best = s;
+      if (best.unsupported.length && DEPTH28 === 1) {
+        const r = cardRules29(card, (c) => { CUR29 = c; try { return scriptFor(c); } finally { CUR29 = card; } });
+        if (r && !odd28(r) && !odd29(r, card)) best = r;
+      }
+      if (!best.unsupported.length) break;
+    }
+  } finally {
+    setWave30(false);
+    setArea29(undefined);
+    [W28, W29] = was;
+  }
+  return best;
 }
 export function scriptFor(card: Card): CardScript {
   const hit = cache.get(card);
@@ -2774,7 +2830,8 @@ export function scriptFor(card: Card): CardScript {
   CUR29 = card;
   try {
     const first = scriptFor0(card);
-    if (DEPTH28 > 1 || W28 || !first.unsupported.length || REJECT28.test(card.faces?.[0]?.oracleText ?? card.oracleText)) return first;
+    if (DEPTH28 > 1 || W28 || !first.unsupported.length) return first;
+    if (REJECT28.test(card.faces?.[0]?.oracleText ?? card.oracleText)) { const b = fourth30(card, first); cache.set(card, b); return b; }
     cache.delete(card);
     W28 = true;
     const second = scriptFor0(card);
@@ -2794,6 +2851,7 @@ export function scriptFor(card: Card): CardScript {
         if (!best.unsupported.length) break;
       }
     }
+    if (best.unsupported.length) best = fourth30(card, best);
     cache.set(card, best);
     return best;
   } finally {
@@ -2959,7 +3017,8 @@ function scriptFor0(card: Card): CardScript {
   const handleLine = (raw: string): void => {
     const line = raw.replace(/\s+/g, ' ');
     // Ondata 23: righe di un Assedio ("• Khans — <abilità>"): inneschi validi solo con la scelta fatta.
-    { const sg = /^• ([A-Z][a-z]+) — (.+)$/.exec(line);
+    { const sg = /^• ([A-Z][A-Za-z]+) — (.+)$/.exec(line);
+      if (sg && groupOn31('statics') && firstLines29(script, line, isSpell)) return;
       if (sg && script.siege23?.includes(sg[1])) {
         const kw0 = [...script.keywords];
         const snap = JSON.stringify({ ...script, triggers: undefined });
@@ -3528,6 +3587,8 @@ function scriptFor0(card: Card): CardScript {
   // Ondata 18: "that many/that much" solo dopo un innesco che porta una quantità (danno).
   if (script.triggers.some((t) => t.effects.some((e) => e.kind === 'c9' && e.id === 'amt17') && !['enchDmg20', 'enchCDmg20', 'enchDmgP22', 'crDealt22', 'dealt16', 'dmgAny16', 'dmgCombat16', 'dmgPlayer16', 'dmgOpp16', 'combatDamagePlayer', 'creatureCombatDamage', 'gainLife', 'loseLife', 'plDealt21', 'eqDealt21', 'dealtC21', 'ctrOn21', 'energy21'].includes(t.event)) || script.spellEffects.concat(script.activated.flatMap((a) => a.effects)).some((e) => e.kind === 'c9' && e.id === 'amt17')) script.unsupported.push('Quantità senza innesco');
   if (!script.hasX && !/\{X\}/.test(script.cycling?.mana ?? '') && !script.xLife && !script.xDisc23 && (usesX(allEffects) || script.statics.entersWithCounters === X_N)) script.unsupported.push('X non pagata');
+  // Ondata 30: la stessa cosa con altri effetti ("with a finality counter on it", "You lose 1 life"…).
+  if (!script.graveReturn) ZONES30.fix?.(script);
   // Ondata 23: "{…}: Return ~ from your graveyard to the battlefield/your hand. [Activate only …]": si attiva dal cimitero.
   if (!script.graveReturn) {
     // "Sacrifice a land: Return ~ from your graveyard…": il sacrificio semplice è un costo come gli altri.
@@ -3540,7 +3601,7 @@ function scriptFor0(card: Card): CardScript {
       script.activated.splice(i, 1);
     }
   }
-  if (script.hasX && script.flashback) script.unsupported.push('Costo con X e costo alternativo');
+  if (script.hasX && script.flashback && !script.x11?.xfb31 && !/\{X\}/.test(script.flashback)) script.unsupported.push('Costo con X e costo alternativo');
   script.fullySupported = script.unsupported.length === 0;
   cache.set(card, script);
   return script;
@@ -5229,7 +5290,7 @@ function handleLine14(script: CardScript, l0: string, isSpell: boolean): boolean
     script.dayChange14 = inner;
     return true;
   }
-  if ((m = /^Gift (?:a|an) (card|extra card|Food|tapped Fish|Treasure|Octopus)$/.exec(l0))) return F('gift14', m[1]);
+  if ((m = /^Gift (?:a|an) (card|extra card|extra turn|Food|tapped Fish|Treasure|Octopus)$/.exec(l0))) return F('gift14', m[1]);
   if (script.x11?.gift14) {
     const gift = (s: string, not: boolean): Effect[] | undefined => {
       const inner = parseEffects(s) ?? parseEffects(s.charAt(0).toUpperCase() + s.slice(1));
@@ -5251,7 +5312,7 @@ function handleLine14(script: CardScript, l0: string, isSpell: boolean): boolean
       return inner ? T(trig11('etb', [C9('ifGift14', { inner })], l0)) : false;
     }
   }
-  if ((m = re(`^Sneak ${COST14}$`).exec(l0)) && !isSpell && !script.ninjutsu) return F('sneak14', m[1]);
+  if ((m = re(`^Sneak ${COST14}$`).exec(l0)) && (!isSpell || groupOn30('spellrest')) && !script.ninjutsu) return F('sneak14', m[1]);
   return false;
 }
 
@@ -5796,7 +5857,7 @@ function alt20(txt: string): Alt10 | undefined {
 export function sub16(text: string, isSpell: boolean): CardScript | undefined {
   const c = CUR16;
   const typeLine = isSpell ? 'Instant' : c ? frontTypeLine(c) : 'Creature';
-  const card = { id: `sub16:${typeLine}:${text}`, name: c?.name ?? 'X', manaCost: c?.manaCost ?? '', cmc: c?.cmc ?? 0, colors: [], colorIdentity: [], keywords: [], layout: 'normal', legality: 'legal', firstReleased: '', typeLine, oracleText: text, power: c?.power, toughness: c?.toughness } as Card;
+  const card = { id: `sub16:${typeLine}:${text}`, name: c?.name ?? (wave30() ? 'Zzq' : 'X'), manaCost: c?.manaCost ?? '', cmc: c?.cmc ?? 0, colors: [], colorIdentity: [], keywords: [], layout: 'normal', legality: 'legal', firstReleased: '', typeLine, oracleText: text, power: c?.power, toughness: c?.toughness } as Card;
   const s = scriptFor(card);
   return s.unsupported.length ? undefined : s;
 }
@@ -6095,7 +6156,7 @@ function tail16(script: CardScript, line: string, isSpell: boolean): boolean {
     if (!(m = re.exec(line)) || isSpell) continue;
     const s = sub16(m[1], false);
     // Ondata 23: "{…}: Return ~ from your graveyard …" con una restrizione: si attiva dal cimitero.
-    if (s && !s.activated.length && s.graveReturn && !s.triggers.length && !script.graveReturn && !/once|twice|thrice/i.test(req) && !s.graveReturn.req23) {
+    if (s && !s.activated.length && s.graveReturn && !s.graveReturn.z30 && !s.triggers.length && !script.graveReturn && !/once|twice|thrice/i.test(req) && !s.graveReturn.req23) {
       let r: string | undefined = req;
       if (req === 'ctrl16') r = filterSpec(m[2]) ? `ctrl16:${m[2]}` : undefined;
       else if (req === 'cond23' || req === 'upCond23' || req === 'ytCond23') { const g = cond18(m[2]); r = g ? (req === 'cond23' ? `g18:${g}` : req === 'upCond23' ? `upk23:${g}` : `g18:and21:${g}`) : undefined; }
@@ -6802,6 +6863,7 @@ function specSing17(s: string): string | undefined {
 /** Legge una parte di costo nuova; true se l'ha aggiunta all'abilità. */
 function cost17p(ab: ActivatedAbility, pt: string): boolean {
   const add = (c: Cost17) => ((ab.cost17 ??= []).push(c), true);
+  if (groupOn30('activated')) { const c = costRule29(pt) as Cost17 | undefined; if (c) { if (!c.x24) return add(c); if (ab.xSac24) return false; ab.xSac24 = true; return add(c); } }
   if (W28) {
     if (/^Sacrifice another .+ or an? /.test(pt)) pt = pt.replace(/ or an? /, ' or ');
     pt = pt.replace(/^(Sacrifice (?:~ and )?an? [a-z]+) you control$/, '$1').replace(/^(Exile (?:two|three|four|five|seven) )other cards from your graveyard$/, '$1cards from your graveyard');
@@ -6859,13 +6921,13 @@ function cost17p(ab: ActivatedAbility, pt: string): boolean {
   if (W29) {
     // Ondata 29: costi con X (la X si sceglie attivando) e costi registrati.
     let x: RegExpExecArray | null;
-    const xc = (c: Cost17) => { if (ab.xSac24 || ab.x11) return false; ab.xSac24 = true; return add(c); };
+    const xc = (c: Cost17) => { if (ab.xSac24 || (ab.x11 && !groupOn30('activated'))) return false; ab.xSac24 = true; return add(c); };
     if ((x = /^Remove X (\+1\/\+1|-1\/-1|[a-z]+) counters from ~$/.exec(pt)) && x[1] !== 'loyalty') return xc({ k: 'ctrSelf', n: 0, ctr: x[1], x24: true });
     if ((x = /^Remove X (\+1\/\+1|-1\/-1|[a-z]+) counters from among (.+?) you control$/.exec(pt))) { const sp = specSing17(x[2]); return sp !== undefined && xc({ k: 'rmAmong', n: 0, ctr: x[1], spec: sp, x24: true }); }
     if ((x = /^Tap X untapped (.+?) you control$/.exec(pt))) { const sp = specSing17(x[1]); return sp !== undefined && xc({ k: 'tap', n: 0, spec: sp, x24: true }); }
     if ((x = /^Exile X (.*?)cards from your graveyard$/.exec(pt))) { const sp = specSing17(x[1]); return sp !== undefined && xc({ k: 'exileGrave', n: 0, spec: sp, x24: true }); }
     if ((x = /^Sacrifice X other (.+)$/.exec(pt))) { const sp = specSing17(x[1]); return !!sp && xc({ k: 'sac', n: 0, spec: sp, other: true, x24: true }); }
-    const c = costRule29(pt); if (c) return add(c as unknown as Cost17);
+    const c = costRule29(pt); if (c) return (c as Cost17).x24 ? xc(c as unknown as Cost17) : add(c as unknown as Cost17);
   }
   if (!W28) return false;
   // Ondata 28.
@@ -7652,6 +7714,11 @@ function parse19b(s: string): Effect[] | undefined {
   if ((m = /^~ deals damage to (each player|each opponent) equal to (.+)$/.exec(s)) && /\b(?:they|their)\b/.test(m[2])) {
     const inner = parseEffectSentence(`~ deals damage to target player equal to ${m[2]}`);
     if (inner?.length === 1 && effectNeedsTarget(inner[0])) return [C9('eachP19', { s: m[1] === 'each player' ? 'all' : 'opp', inner })];
+  }
+  // Ondata 30: "Each opponent loses 3 life, you gain 3 life, and you draw three cards": dal secondo pezzo in poi riguarda te.
+  if ((m = /^(Each opponent [^,]+), (you [^,]+), and (you [^,]+)$/.exec(s))) {
+    const ps = [m[1], m[2], m[3]].map((x) => parseEffectSentence(x[0].toUpperCase() + x.slice(1)));
+    return ps.every(Boolean) ? ps.flatMap((x) => x!) : undefined;
   }
   // "Each opponent <fa qualcosa>" = per ogni avversario, "Target player <…>".
   if ((m = /^(Each opponent|Each player|Each other player) (.+)$/.exec(s)) && !/\b(?:target|that player|of them|who|each|their choice)\b/.test(m[2])) {
@@ -9183,7 +9250,7 @@ function fallback28(script: CardScript, line: string, isSpell: boolean): boolean
   if (l0 === "Damage can't be prevented") return x('noPrev28', 'all');
   if (l0 === "Combat damage can't be prevented") return x('noPrev28', 'combat');
   if (l0 === "Damage that would be dealt by ~ can't be prevented") return x('noPrev28', 'self');
-  // La regola delle leggende qui non fa sacrificare nulla: chi la spegne non cambia niente.
+  // Chi spegne la regola delle leggende si legge dal testo in mechanics/legend-rule.ts.
   if (/^The "legend rule" doesn't apply(?: to (?:permanents|creatures|tokens) you control)?$/.test(l0)) return true;
   // Chi non può attaccare o bloccare.
   if ((m = /^(.+?) can't (attack or block|attack|block)( you(?: or planeswalkers you control)?)?$/.exec(l0)) && !/^(?:~|Enchanted|Equipped)\b|\bunless\b|\bas long as\b/.test(m[1])) {

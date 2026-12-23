@@ -6,6 +6,7 @@
  * quanto danno a chi; `fight` è l'unica strada per "lottare".
  */
 import { filterSpec } from '../abilities.ts';
+import { notePerm } from './turn-log.ts';
 import {
   CTL16,
   LAST16,
@@ -33,6 +34,7 @@ import { c9, defineCountEffect, defineEffect, defineSentence, defineTypedEffect 
 export function fight(state: GameState, player: PlayerId, a: Permanent, b: Permanent) {
   if (a === b || !isCreature(a.obj) || !isCreature(b.obj)) return;
   log(state, `${nm(state, a.obj)} lotta con ${nm(state, b.obj)}.`, player);
+  for (const [x, y] of [[a, b], [b, a]]) notePerm(state, 'fight31', x, { to: y.obj.id, toC: y.obj.card });
   dealDamage(state, a.obj, { kind: 'perm', id: b.obj.id }, power(a), hasKw(a.obj, 'deathtouch'));
   dealDamage(state, b.obj, { kind: 'perm', id: a.obj.id }, power(b), hasKw(b.obj, 'deathtouch'));
 }

@@ -150,6 +150,9 @@ export interface Permanent {
 
 /** Un oggetto in pila: una magia o un'abilità innescata. */
 export interface StackItem {
+  /** Ondata 31: gli eventi raccolti da un innesco "one or more"; i dati di un innesco rimandato. */
+  l31?: import('./mechanics/turn-log.ts').Ev[];
+  d31?: Record<string, any>;
   id: number;
   /** Ondata 21: la magia o abilità che ha bersagliato (Ward e simili). */
   tgtItem21?: number;
@@ -255,6 +258,7 @@ export interface PlayerState {
   speed?: number;
   speedTurn?: number;
   /** Benedizione della città (Ascendere). */
+  legendOff?: number;
   blessing?: boolean;
 }
 
@@ -397,7 +401,7 @@ export interface W9State {
   draws?: Record<number, number>;
   drawsTurn?: number;
   /** "Puoi lanciare magie come se avessero lampo" per un turno. */
-  flash?: { player: PlayerId; turn: number; sp22?: string }[];
+  flash?: { player: PlayerId; turn: number; sp22?: string; una30?: boolean }[];
   /** "Gli avversari non possono lanciare magie in questo turno". */
   silence?: { player: PlayerId; turn: number; noncreature?: boolean }[];
   /** "Non hai limite massimo di carte in mano per il resto della partita". */
@@ -438,7 +442,7 @@ export interface GameState {
   /** Pescate rimandate al prossimo mantenimento. */
   delayedDraws?: { player: PlayerId; n: number }[];
   /** Emblemi dei giocatori. */
-  emblems?: { player: PlayerId; obj: CardObject; eot23?: boolean; nt24?: number }[];
+  emblems?: { player: PlayerId; obj: CardObject; eot23?: boolean; nt24?: number; unt30?: boolean; nt30?: PlayerId }[];
   /** Turni extra da giocare (in ordine). */
   extraTurns?: PlayerId[];
   /** Le magie creatura di questo giocatore non possono essere neutralizzate in questo turno. */
@@ -459,7 +463,7 @@ export interface GameState {
   /** Ondata 10: mana incolore da aggiungere alla prossima fase principale (Mana Drain). */
   manaDrain10?: { player: PlayerId; n: number }[];
   /** Ondata 10: la prossima magia del giocatore in questo turno non può essere neutralizzata. */
-  uncounterNext10?: { player: PlayerId; turn: number }[];
+  uncounterNext10?: { player: PlayerId; turn: number; sp30?: string }[];
   /** Turno in cui tutto il danno da combattimento è prevenuto. */
   preventCombatTurn?: number;
   /** Magie con Ripresa in esilio, da rilanciare al prossimo mantenimento di chi le ha lanciate. */

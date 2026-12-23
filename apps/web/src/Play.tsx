@@ -255,7 +255,7 @@ const PITCH20: Record<string, string> = { W: 'bianca', U: 'blu', B: 'nera', R: '
 const COST20: Record<string, string> = { sac: 'sacrifica', tap: 'TAPpa', bounce: 'fai tornare in mano', exileGrave: 'esilia dal cimitero', discard: 'scarta', exileYou: 'esilia' };
 const ALT14: Record<string, string> = { freerun: 'Corsa libera', prowl: 'Aggirarsi', proto: 'Prototipo', awaken: 'Risveglio', surge15: 'Impeto', mutate15: 'Mutare' };
 const UNDERCITY = ['Entrata segreta', 'Forgia', 'Pozzo perduto', 'Trappola!', 'Arena', 'Nascondiglio', 'Archivi', 'Catacombe', 'Trono dei Tre Morti'];
-const ADD_COST11: Record<string, string> = { sacCreature: 'sacrificando una creatura', sacArtifact: 'sacrificando un artefatto', discard: 'scartando una carta', life5: 'pagando 5 punti vita', life3: 'pagando 3 punti vita', mana2: 'pagando {2} in più' };
+const ADD_COST11: Record<string, string> = { sacCreature: 'sacrificando una creatura', sacArtifact: 'sacrificando un artefatto', discard: 'scartando una carta', sacPerm: 'sacrificando un permanente', life4: 'pagando 4 punti vita', life5: 'pagando 5 punti vita', life3: 'pagando 3 punti vita', mana2: 'pagando {2} in più' };
 
 /** Le scelte del lancio come campi dell'azione 'cast'. */
 function castFields(castMode: number | undefined, o: CastOpts) {

@@ -107,6 +107,20 @@ non cambia le carte già gestite. `REJECT28` e `odd28` scartano le letture che s
 legge prima con le regole della sua area, poi con tutte. `DOUBT29` in abilities.ts elenca le carte che si
 leggerebbero solo in parte: restano scoperte apposta.
 
+**Quarta lettura (ondata 30).** Solo per le carte che le prime tre lasciano scoperte, quindi non cambia quelle già
+gestite. I moduli `w30-<gruppo>*.ts` importano le stesse funzioni `define…` da `w30-reg-<gruppo>.ts` (gruppi: `trigself`,
+`trigother`, `spelltarget`, `spellrest`, `statics`, `activated`; `groupOf30` in abilities.ts dice il gruppo di una carta).
+Le loro regole si provano PRIMA delle vecchie, dapprima con il solo gruppo della carta e poi con tutti. In abilities.ts i
+rami nuovi vanno sotto `groupOn30('…')`. `defineCleared30('Nome')` riapre una carta esclusa apposta (`DOUBT29`, `REJECT…`):
+va usato solo dopo aver controllato la lettura. Molte carte dell'ondata 30 sono scritte per nome.
+
+**Quinta lettura (ondata 31).** Come la quarta, ma con in più, e per prime, le regole dei moduli `w31-*.ts`, che importano
+le `define…` da `w31-reg-<gruppo>.ts`. Vale solo per le carte che le prime quattro lasciano scoperte. In codice comune i
+rami di lettura nuovi vanno sotto `groupOn31('…')`/`wave31()`; i testi letti a partita in corso si leggono con `with31`.
+Quasi tutte le carte sono scritte per nome con le librerie a passi (`K`, `S`, `R` in `w30-trigother-lib.ts`).
+
+**Regola delle leggende.** `legend-rule.ts`, chiamata da `checkStateBased`: resta il permanente più "carico".
+
 Le regole generali come quelle di `group.ts` si registrano con `defineLastSentence`: si provano
 solo quando nessun'altra ha riconosciuto la frase, così le carte già lette non cambiano.
 Se una riga dice con altre parole qualcosa che il motore sa già fare, basta una riscrittura in

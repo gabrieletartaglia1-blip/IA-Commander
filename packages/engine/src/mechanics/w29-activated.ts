@@ -156,7 +156,7 @@ defineSentence29((s) => {
 // Restrizioni di attivazione
 // ---------------------------------------------------------------------------------------------
 
-interface Req { k: string; n?: number; c?: string; sp?: string }
+export interface Req { k: string; n?: number; c?: string; sp?: string }
 defineCond<{ all: Req[] }>({
   id: 'req',
   read: () => undefined,
@@ -184,7 +184,7 @@ function reqOk(state: GameState, player: PlayerId, q: Req, perm: Permanent | und
   }
 }
 /** Legge una restrizione ("only as a sorcery", "only if you control an Island", "only during your turn"). */
-function readReq(p: string): { req?: Req[]; once?: 'turn' | 'game'; sorcery?: boolean; who?: 'opp' | 'any' } | undefined {
+export function readReq(p: string): { req?: Req[]; once?: 'turn' | 'game'; sorcery?: boolean; who?: 'opp' | 'any' } | undefined {
   const R = (k: string, n?: number): { req: Req[] } => ({ req: [{ k, ...(n !== undefined && { n }) }] });
   let m: RegExpExecArray | null;
   switch (p) {
@@ -243,7 +243,7 @@ defineLine((script, line, isSpell) => {
   if (!s || s.triggers.length || s.channel) return false;
   const code = req.length ? (req.length === 1 && req[0].k === 'c' ? req[0].c! : `k29:req:${JSON.stringify({ all: req })}`) : undefined;
   if (s.graveReturn && !s.activated.length && !s.manaAbilities.length) {
-    if (script.graveReturn || s.graveReturn.req23 || once || any) return false;
+    if (script.graveReturn || s.graveReturn.z30 || s.graveReturn.req23 || once || any) return false;
     script.graveReturn = { ...s.graveReturn, ...(code && { req23: `g18:${code}` }) };
     return true;
   }

@@ -10,7 +10,7 @@ import { type ManaCost, costValue, planPayment, parseCost } from '../mana.ts';
 import { bag, castSpec16, findPerm, isCreature, log, nm, power, sacrifice, st11, toughness, x11Perms } from '../game.ts';
 import type { Attack, CardObject, GameState, Permanent, PlayerId, TargetRef } from '../types.ts';
 import { addPlusCounters } from './counters.ts';
-import { c9, defineEffect, defineLastSentence } from './registry.ts';
+import { c9, defineEffect, defineLastSentence, ACT30 } from './registry.ts';
 
 const CACHE = new Map<string, unknown[]>();
 /** La lista di regole `key` di un permanente. */
@@ -88,7 +88,7 @@ const count = (state: GameState, player: PlayerId, sp: string) => {
 /** Quanto costa in meno (di generico) la magia `obj` per queste regole. */
 export function spellDiscount(state: GameState, obj: CardObject): number {
   const p = obj.owner;
-  let n = 0;
+  let n = ACT30.spell?.(state, obj) ?? 0;
   for (const w of x11Perms(state, 'less27')) {
     for (const r of rules<{ sp: string; n: number; first?: boolean; notHand?: boolean; all?: boolean }>(w, 'less27')) {
       if (!r.all && w.controller !== p) continue;

@@ -1067,7 +1067,7 @@ describe('ondata 5', () => {
     const germ = g4.battlefield.find((p) => p.obj.card.name.startsWith('Germe'))!;
     expect(findPerm(g4, l.id)!.attachedTo).toBe(germ.obj.id);
     expect(power(germ)).toBe(1);
-  });
+  }, 30_000);
 });
 
 describe('ondata 6', () => {

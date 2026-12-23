@@ -4,6 +4,7 @@
  * Una copia di magia è un nuovo oggetto in pila (`copy: true`, lanciata gratis) con gli stessi
  * bersagli: chi la controlla può sceglierne di nuovi (`newTargets13` in game.ts).
  */
+import { copyPlus30 } from './w30-statics-more.ts';
 import { notePerm } from './turn-log.ts';
 import type { TargetRef } from '../types.ts';
 import { effectNeedsTarget, isPlayable, spec16Ok } from '../abilities.ts';
@@ -27,6 +28,7 @@ import {
   pickCards11,
   pushStack,
   sameTarget,
+  scriptX29,
 } from '../game.ts';
 import type { CardObject, GameState, PlayerId, StackItem } from '../types.ts';
 import { loseLife } from './life.ts';
@@ -37,6 +39,7 @@ const stackTarget = (state: GameState, target: TargetRef | undefined) => (target
 
 /** Copia la magia `it` per `player` (stesso oggetto carta, lanciata gratis), poi nuovi bersagli. */
 export function copySpell(state: GameState, player: PlayerId, source: CardObject, it: StackItem) {
+  if (scriptX29(it.source, 'nocopy30')) { log(state, `${it.source.card.name} non si può copiare.`, player); return; }
   const cp: StackItem = { ...it, id: state.nextId++, controller: player, copy: true, castFree: true, text: `Copia di ${it.source.card.name}`, ...(it.targets && { targets: [...it.targets] }) };
   pushStack(state, cp);
   log(state, `${state.players[player].name} copia ${it.source.card.name}.`, player);
@@ -45,6 +48,7 @@ export function copySpell(state: GameState, player: PlayerId, source: CardObject
 }
 
 /** Copia la magia `it` per `player` con un nuovo oggetto carta (una pedina, se è un permanente). */
+let CP30 = false;
 export function copyStackItem(state: GameState, player: PlayerId, it: StackItem) {
   const copy: CardObject = { ...it.source, id: state.nextId++, owner: player, isCommander: false, x11: { ...(it.source.x11 ?? {}), copy: true } };
   if (!isInstantOrSorcery(it.source)) copy.isToken = true;
@@ -53,6 +57,7 @@ export function copyStackItem(state: GameState, player: PlayerId, it: StackItem)
   log(state, `${state.players[player].name} copia ${it.source.card.name}.`, player);
   notePerm(state, 'copy', { obj: copy, controller: player });
   newTargets13(state, player, it.source, cp);
+  if (!CP30) { CP30 = true; try { for (let k = copyPlus30(state, player); k > 0; k--) copyStackItem(state, player, it); } finally { CP30 = false; } }
 }
 
 /** Copia un'abilità in pila per `player`, poi nuovi bersagli. */
