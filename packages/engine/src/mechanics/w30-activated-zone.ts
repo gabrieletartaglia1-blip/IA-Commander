@@ -3,6 +3,8 @@
  * con X, più d'una sulla stessa carta e con costi non di mana. Stanno in `script.x11.zone30`; `channel` e
  * `graveReturn` portano solo il segno `z30`, così l'interfaccia e l'IA le trovano dove le cercavano già.
  */
+import { MANA32 } from './registry.ts';
+import { paga31 } from './w31-trigother-ev.ts';
 import { cnt19, cond18, effectNeedsTarget, filterFrom, parseActivated, parseEffects, scriptFor, withX } from '../abilities.ts';
 import type { CardScript, Cost17, Effect } from '../abilities.ts';
 import { askOpt10, bag, canRespond, enterBattlefield, evalCountOf29, findPerm, gate9Open, hasSubtype, isCreature, isSorcerySpeed, isType, log, pay, pushStack, refreshAttachments, removePermanent, st11 } from '../game.ts';
@@ -29,7 +31,7 @@ const where = (state: GameState, player: PlayerId, o: CardObject): Zone | undefi
 const pile = (state: GameState, player: PlayerId, z: Zone) => { const p = state.players[player]; return z === 'hand' ? p.hand : z === 'gy' ? p.graveyard : z === 'exile' ? p.exile : p.commandZone; };
 /** Le carte in esilio e nella zona di comando con un'abilità che si attiva da lì. */
 const zoneOthers30 = (state: GameState, player: PlayerId): CardObject[] => [...state.players[player].exile, ...state.players[player].commandZone].filter((o) => o.owner === player && !!scriptFor(o.card).x11?.zone30);
-const costFor = (state: GameState, player: PlayerId, o: CardObject, a: Z30, x: number) => { const c = parseCost(a.mana); c.generic += x * (a.x ?? 0); if (a.less) c.generic = Math.max(0, c.generic - evalCountOf29(state, player, a.less, o)); if (a.lessIf && gate9Open(state, player, a.lessIf[1])) c.generic = Math.max(0, c.generic - a.lessIf[0]); return c; };
+const costFor = (state: GameState, player: PlayerId, o: CardObject, a: Z30, x: number) => { const c = parseCost(a.mana); c.generic += x * (a.x ?? 0); if (a.less) c.generic = Math.max(0, c.generic - evalCountOf29(state, player, a.less, o)); if (a.lessIf && gate9Open(state, player, a.lessIf[1])) c.generic = Math.max(0, c.generic - a.lessIf[0]); return MANA32.zone?.(state, player, o, c) ?? c; };
 function usable(state: GameState, player: PlayerId, o: CardObject): { i: number; x: number }[] {
   const z = where(state, player, o);
   if (!z) return [];
@@ -62,7 +64,7 @@ function go(state: GameState, player: PlayerId, o: CardObject, i: number, x: num
   const z = where(state, player, o);
   if (!plan || !z) return;
   pay(state, player, plan);
-  if (a.life) p.life -= a.life;
+  if (a.life) { p.life -= a.life; paga31(state, player, a.life); }
   const from = pile(state, player, z);
   const at = from.indexOf(o);
   // La carta non può pagare il proprio costo.

@@ -1,4 +1,5 @@
 /** Ondata 31, spells: i ganci chiamati da game.ts (costi, sconti, obblighi di attacco). Non dipende dai programmi, che si registrano da w31-spells-costi.ts. */
+import { vita32 } from './registry.ts';
 import { scriptFor } from '../abilities.ts';
 import type { Effect } from '../abilities.ts';
 import { altCast, bag, cmcOf, findPerm, isCreature, isType, log, nm, refreshAttachments, resolveEffects, st11 } from '../game.ts';
@@ -46,7 +47,7 @@ export function costi31(state: GameState, player: PlayerId, obj: CardObject, ch:
   if (obj.x11?.pg31) delete obj.x11.pg31;
   LANCIO31.get(obj.card.name)?.(state, player, obj);
   if (obj.x11?.vita31 !== undefined) {
-    if (obj.x11.vita31 === state.turn && cmcOf(obj) > 0) { loseLife(state, player, cmcOf(obj)); log(state, `${state.players[player].name} paga ${cmcOf(obj)} punti vita per ${obj.card.name}.`, player); }
+    if (obj.x11.vita31 === state.turn && cmcOf(obj) > 0) { loseLife(state, player, cmcOf(obj)); vita32(state, player, cmcOf(obj)); log(state, `${state.players[player].name} paga ${cmcOf(obj)} punti vita per ${obj.card.name}.`, player); }
     delete obj.x11.vita31;
   }
   if (scriptFor(obj.card).x11?.costo31 === undefined) return;

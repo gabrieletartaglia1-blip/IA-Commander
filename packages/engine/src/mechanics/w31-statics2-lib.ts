@@ -7,6 +7,7 @@
  * - `ask312` una domanda con la risposta data a una funzione;
  * - le funzioni `…312` sono chiamate da game.ts.
  */
+import { MANA32, vita32 } from './registry.ts';
 import { cond18, cur29, with31, type CardScript, type EquipBonus, scriptFor } from '../abilities.ts';
 import { askOpt10, cheapest, cmcOf, evalFor29, exiledWith25, findPerm, flash9, gate9Open, hasKw, hasSubtype, isCreature, isInstantSpeed, isLand, isType, log, pay, permSpec18, permValue0, power, resolving30, scriptX29, st11, toughness } from '../game.ts';
 import { manaAbilitiesOf, type ManaCost, parseCost, type PaymentPlan, planPayment } from '../mana.ts';
@@ -174,7 +175,7 @@ export function extras312(state: GameState, o: CardObject, ch: object): Extra28[
 }
 /** Follia con punti vita. L'IA li paga solo se gliene restano abbastanza. */
 export const mad312 = (state: GameState, p: PlayerId, o: CardObject): boolean => { const n = wayOf(o).madness?.life ?? 0; return !n || state.players[p].life > n + (state.players[p].isHuman ? 0 : 8); };
-export function madPay312(state: GameState, p: PlayerId, o: CardObject): void { const n = wayOf(o).madness?.life ?? 0; if (n) { state.players[p].life -= n; log(state, `${state.players[p].name} paga ${n} punti vita.`, p); } }
+export function madPay312(state: GameState, p: PlayerId, o: CardObject): void { const n = wayOf(o).madness?.life ?? 0; if (n) { state.players[p].life -= n; vita32(state, p, n); log(state, `${state.players[p].name} paga ${n} punti vita.`, p); } }
 
 // ————— domande —————
 
@@ -272,7 +273,7 @@ export const modular312 = (state: GameState, p: PlayerId): number => { let n = 0
 export const free312 = (state: GameState, o: CardObject): boolean => state.active === o.owner && !(state.castsThisTurn?.[o.owner] ?? 0) && any(state, 'freeFirst');
 /** Carte in esilio che un permanente fa lanciare per una sua regola. */
 export function exCast312(state: GameState, p: PlayerId): CardObject[] { const out: CardObject[] = []; for (const [w, h] of live(state, 'exCast', p)) { const c = hc(state, w); for (const q of state.players) for (const o of q.exile) if (!out.includes(o) && (h.exCast as (h: HC, o: CardObject) => boolean)(c, o)) out.push(o); } return out; }
-export function gyCost312(state: GameState, p: PlayerId, o: CardObject, c: ManaCost): ManaCost { let n = 0; if (state.players[p].graveyard.includes(o) && isCreature(o)) for (const x of live(state, 'gyLess', p)) { void x; n++; } return n ? { ...c, generic: Math.max(0, c.generic - n) } : c; }
+export function gyCost312(state: GameState, p: PlayerId, o: CardObject, c: ManaCost): ManaCost { let n = 0; if (state.players[p].graveyard.includes(o) && isCreature(o)) for (const x of live(state, 'gyLess', p)) { void x; n++; } if (n) c = { ...c, generic: Math.max(0, c.generic - n) }; return MANA32.zone?.(state, p, o, c) ?? c; }
 const GYT = /\btarget (?!player|opponent)(?:[^.]{0,80} )?cards?\b[^.]{0,70}\bgraveyards?\b/;
 /** "Cards in graveyards can't be the targets": `opt` = anche i bersagli facoltativi ("up to one"), che allora restano vuoti. */
 export function gyLock312(state: GameState, text: string | undefined, opt = false): boolean {

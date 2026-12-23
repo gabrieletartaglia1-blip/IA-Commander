@@ -7,7 +7,7 @@ import { parseCost, planPayment } from '../mana.ts';
 import type { CardObject, GameState, Permanent, PlayerId } from '../types.ts';
 import { discardObj } from './draw.ts';
 import { loseLife } from './life.ts';
-import { ACT30 } from './registry.ts';
+import { vita32, ACT30 } from './registry.ts';
 import { log28 } from './turn-log.ts';
 import { give30, kinds30 } from './w30-activated-costs.ts';
 import { defineCond, defineCost, defineHead } from './w31-reg-activated.ts';
@@ -33,7 +33,7 @@ simple('tek31', 'Remove three counters from among other artifacts, creatures, an
   for (let i = 0; i < 3; i++) { const b = tek(c).flatMap((x) => Object.keys(kinds30(x)).map((k) => ({ x, k, v: val[k] ?? 1 }))).sort((a, d) => a.v - d.v)[0]; if (b) give30(b.x, b.k, -1); }
   refreshAttachments(c.state); log(c.state, `${c.state.players[c.player].name} toglie tre segnalini.`, c.player);
 });
-simple('lifeX31', 'Pay X life', () => true, (c) => { if (c.x) loseLife(c.state, c.player, c.x); }, { xs: (c) => rng(0, Math.max(0, Math.min(40, c.state.players[c.player].life))) });
+simple('lifeX31', 'Pay X life', () => true, (c) => { if (c.x) { loseLife(c.state, c.player, c.x); vita32(c.state, c.player, c.x); } }, { xs: (c) => rng(0, Math.max(0, Math.min(40, c.state.players[c.player].life))) });
 const equip = (c: Ctx) => c.state.battlefield.filter((x) => x.attachedTo === c.perm.obj.id && hasSubtype(x.obj, 'Equipment'));
 simple('unattA31', 'Unattach an Equipment from ~', (c) => equip(c).length > 0, (c) => { const x = equip(c).find((y) => c.ids?.includes(y.obj.id)) ?? equip(c).sort((a, b) => cmcOf(b.obj) - cmcOf(a.obj))[0]; if (!x) return; x.attachedTo = undefined; setPaid(c.state, { ids: [x.obj.id], n: cmcOf(x.obj) }); refreshAttachments(c.state); log(c.state, `${nm(c.state, x.obj)} si stacca da ${nm(c.state, c.perm.obj)}.`, c.player); }, { pick: (c) => ({ perms: equip(c).map((x) => x.obj.id), n: 1 }) });
 const arts = (c: Ctx) => mine(c.state, c.player).filter((x) => x !== c.perm && isType(x.obj, 'Artifact')).sort((a, b) => permValue0(a) - permValue0(b));
@@ -54,7 +54,7 @@ simple('exSpell31', 'Exile a spell you control', (c) => spells(c).length > 0, (c
 const named = (c: Ctx, n: string) => mine(c.state, c.player).filter((x) => isType(x.obj, 'Artifact') && x.obj.card.name === n);
 simple('vecna31', 'Exile ~ and artifacts you control named Eye of Vecna and Hand of Vecna', (c) => named(c, 'Eye of Vecna').length > 0 && named(c, 'Hand of Vecna').length > 0, (c) => { const l = [c.perm, named(c, 'Eye of Vecna')[0], named(c, 'Hand of Vecna')[0]].filter(Boolean); setPaid(c.state, { cards: l.map((x) => x.obj) }); for (const x of l) removePermanent(c.state, x, 'exile'); });
 simple('splicer31', 'Choose flying, first strike, trample, or shadow', () => true, () => {});
-simple('life2or31', 'Pay 2 life or {2}', (c) => c.state.players[c.player].life >= 2 || !!planPayment(c.state, c.player, parseCost('{2}')), (c) => { const pl = planPayment(c.state, c.player, parseCost('{2}')); if (pl) pay(c.state, c.player, pl); else loseLife(c.state, c.player, 2); });
+simple('life2or31', 'Pay 2 life or {2}', (c) => c.state.players[c.player].life >= 2 || !!planPayment(c.state, c.player, parseCost('{2}')), (c) => { const pl = planPayment(c.state, c.player, parseCost('{2}')); if (pl) pay(c.state, c.player, pl); else { loseLife(c.state, c.player, 2); vita32(c.state, c.player, 2); } });
 const scav = (c: Ctx) => parseCost(`{${Math.max(0, c.perm.counters ?? 0)}}`);
 simple('scav31', 'Pay {1} for each +1/+1 counter on ~', (c) => !!planPayment(c.state, c.player, scav(c)), (c) => { const pl = planPayment(c.state, c.player, scav(c)); if (pl) pay(c.state, c.player, pl); });
 /** Bargaining Table: X è il numero di carte in mano a un avversario (il più comodo). */
@@ -63,7 +63,7 @@ simple('tavolo31', 'Pay the table', (c) => !!planPayment(c.state, c.player, tav(
 /** Reflecting Mirror: la X si paga quando l'abilità si risolve. */
 simple('specchio31', 'Pay the mirror', () => true, () => {});
 const vel = (c: Ctx) => 3 * (c.perm.named?.velocity ?? 0);
-simple('velocity31', 'Pay 3 life for each velocity counter on ~', (c) => c.state.players[c.player].life >= vel(c), (c) => { const n = vel(c); if (n) loseLife(c.state, c.player, n); });
+simple('velocity31', 'Pay 3 life for each velocity counter on ~', (c) => c.state.players[c.player].life >= vel(c), (c) => { const n = vel(c); if (n) { loseLife(c.state, c.player, n); vita32(c.state, c.player, n); } });
 const lastDrawn = (c: Ctx) => { const e = log28(c.state).ev.filter((x) => x.e === 'draw' && x.p === c.player).at(-1); return e && c.state.players[c.player].hand.find((o) => o.id === e.o); };
 simple('jandor31', 'Discard the last card you drew this turn', (c) => !!lastDrawn(c), (c) => { const o = lastDrawn(c); if (o) { log(c.state, `${c.state.players[c.player].name} scarta ${o.card.name}.`, c.player); discardObj(c.state, c.player, o); } });
 const swords = (c: Ctx) => mine(c.state, c.player).filter((x) => x !== c.perm && isCreature(x.obj)).sort((a, b) => power(a) - power(b));

@@ -6,6 +6,7 @@
  * - `set30`  regole sull'insieme degli attaccanti o dei bloccanti (da sola, almeno altre due, al massimo N…);
  * - `tax30`  attaccare o bloccare costa mana, punti vita, sacrifici.
  */
+import { vita32 } from './registry.ts';
 import { attack31 } from './w31-statics1-lib.ts';
 import { cond18 } from '../abilities.ts';
 import type { CardScript, Cost17 } from '../abilities.ts';
@@ -409,7 +410,7 @@ function settleTax(state: GameState, player: PlayerId, items: { x: Permanent; t:
     const ab = { cost17: c17.flatMap((q) => q.c) } as ActivatedAbility;
     if ((plan || !(c.generic || c.pips.length)) && state.players[player].life > life && (!c17.length || costOk28(state, player, on[0].x, ab))) {
       if (plan) { pay(state, player, plan); log(state, `${state.players[player].name} paga per ${on.map((i) => nm(state, i.x.obj)).join(', ')}.`, player); }
-      if (life) { state.players[player].life -= life; log(state, `${state.players[player].name} paga ${life} punti vita.`, player); }
+      if (life) { state.players[player].life -= life; vita32(state, player, life); log(state, `${state.players[player].name} paga ${life} punti vita.`, player); }
       for (const q of c17) payCost28(state, player, q.w, { cost17: q.c } as ActivatedAbility);
       return cut;
     }

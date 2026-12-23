@@ -6,6 +6,7 @@
  * - `open30` carte da rivelare nella mano iniziale.
  * Il giocatore scelto è `enchantedPlayer` (come le Maledizioni): "the chosen player" si legge come "enchanted player".
  */
+import { vita32 } from './registry.ts';
 import { effectNeedsTarget, parseEffects, scriptFor, withX } from '../abilities.ts';
 import type { CardScript, Effect } from '../abilities.ts';
 import {
@@ -139,7 +140,7 @@ defineEffect({
       case 'ct': b.cardType = cap(r.opts![k]); break;
       case 'type': x.chosenType = r.opts![k]; break;
       case 'lt': b.lt30 = r.opts![k]; x.chosenType = r.opts![k]; break;
-      case 'life': b.num30 = v; if (v) { state.players[player].life -= v; } break;
+      case 'life': b.num30 = v; if (v) { state.players[player].life -= v; vita32(state, player, v); } break;
       case 'cr': b.cr30 = v; break;
     }
     log(state, `${nm(state, x.obj)}: ${r.k === 'life' ? `${state.players[player].name} paga ${v} punti vita` : `scelta: ${choice.options[k]}`}.`, player);

@@ -1,4 +1,5 @@
 /** Ondata 30, inneschi su sé stesse: i passi scritti a mano dell'interprete (`fx:…`) e i conti in più. */
+import { vita32 } from './registry.ts';
 import { withX } from '../abilities.ts';
 import type { Effect, Keyword } from '../abilities.ts';
 import {
@@ -178,7 +179,7 @@ defineFx('chooseX', (r, s) => {
 });
 defineFx('setX', (r, s) => { r.c.x = (s.lo ?? 0) + Math.max(0, r.c.n.px ?? 0); if (s.m && r.c.x > 0) r.c.q.unshift(fx('payMana', { m: s.m.repeat(r.c.x), pv: s.pv })); });
 defineFx('payE', (r, s) => { const q = r.state.players[pls(r, s.pv)[0] ?? r.player]; const n = num(r, s.n as Num); q.energy = Math.max(0, (q.energy ?? 0) - n); log(r.state, `${q.name} paga ${n} energia.`, q.id); });
-defineFx('payLife', (r, s) => { const p = pls(r, s.pv)[0]; const n = num(r, s.n as Num); if (p !== undefined && n > 0) { r.state.players[p].life -= n; lifeLost(r.state, p); log(r.state, `${r.state.players[p].name} paga ${n} punti vita.`, p); } });
+defineFx('payLife', (r, s) => { const p = pls(r, s.pv)[0]; const n = num(r, s.n as Num); if (p !== undefined && n > 0) { r.state.players[p].life -= n; vita32(r.state, p, n); lifeLost(r.state, p); log(r.state, `${r.state.players[p].name} paga ${n} punti vita.`, p); } });
 defineFx('getE', (r, s) => { const n = num(r, s.n as Num); if (n > 0) resolveEffects(r.state, r.player, r.source, [{ kind: 'energy', n } as Effect], [], r.item); });
 defineFx('discHand', (r, s) => { for (const p of pls(r, s.pv)) { const cs = [...r.state.players[p].hand]; r.c.o[s.out ?? 'disc'] = cs.map((o) => o.id); for (const o of cs) discardObj(r.state, p, o); log(r.state, `${r.state.players[p].name} scarta la mano (${cs.length} carte).`, p); } });
 const evid = (r: Run, p: PlayerId, n: number): CardObject[] | undefined => { const out: CardObject[] = []; let t = 0; for (const o of r.state.players[p].graveyard.filter((c) => c !== r.source).sort((a, b) => cmcOf(b) - cmcOf(a))) { if (t >= n) break; out.push(o); t += cmcOf(o); } return t >= n ? out : undefined; };

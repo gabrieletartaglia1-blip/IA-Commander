@@ -39,6 +39,8 @@ export interface Tier extends Gate {
 export type Keyword = (typeof KNOWN_KEYWORDS)[number];
 
 export interface ManaAbility {
+  /** Ondata 32: "This mana can't be spent to pay generic mana costs". */
+  noGen32?: boolean;
   /** Mana generico da pagare per attivarla (es. i Sigilli: {1}, {T}). */
   genericCost: number;
   /** Una voce per ogni mana prodotto: i colori tra cui scegliere. */

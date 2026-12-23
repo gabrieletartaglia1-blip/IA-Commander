@@ -10,7 +10,7 @@ import type { CardObject, GameState, Permanent, PlayerId, StackItem } from '../t
 import { planPayment } from '../mana.ts';
 import { loseLife } from './life.ts';
 import './w30-activated-lib.ts';
-import { ACT30, ACT31 } from './registry.ts';
+import { vita32, ACT30, ACT31 } from './registry.ts';
 import { type Ctx, eff30 } from './w30-trigother-lib.ts';
 import { type Ev, LISTEN30 } from './turn-log.ts';
 import { defineEffect } from './w31-reg-activated.ts';
@@ -157,7 +157,7 @@ ACT31.pay = (state, player, as) => {
   const can = (xs: typeof as) => { const n = need(xs); return n.life <= (q.isHuman ? q.life : Math.max(0, q.life - 10)) && (!n.mana || !!planPayment(state, player, { generic: n.mana, pips: [] })); };
   if (!can(ok)) { if (q.isHuman) throw new IllegalAction(`Per attaccare così servono ${need(ok).life} punti vita e {${need(ok).mana}}.`); ok = [...as]; while (ok.length && !can(ok)) ok = ok.slice(0, -1); }
   const n = need(ok);
-  if (n.life) { loseLife(state, player, n.life); log(state, `${q.name} paga ${n.life} punti vita per attaccare.`, player); }
+  if (n.life) { loseLife(state, player, n.life); vita32(state, player, n.life); log(state, `${q.name} paga ${n.life} punti vita per attaccare.`, player); }
   if (n.mana) { pay(state, player, planPayment(state, player, { generic: n.mana, pips: [] })!); log(state, `${q.name} paga {${n.mana}} per attaccare.`, player); }
   return ok;
 };

@@ -13,7 +13,7 @@ import type { CardObject, GameState, PlayerId } from '../types.ts';
 import { alivePlayers, fireWatchers, lifeLost, lifePlus15, log, noGain14, oppNoGain21, st11, w9Perms, w9st } from '../game.ts';
 import { NUMW, num } from '../text.ts';
 import { gainBecomesLoss } from './rules.ts';
-import { type Count, c9, defineCountEffect, defineEffect, defineSentence, defineTypedEffect } from './registry.ts';
+import { vita32, type Count, c9, defineCountEffect, defineEffect, defineSentence, defineTypedEffect } from './registry.ts';
 
 /** `player` guadagna `n` punti vita (con tutte le regole che cambiano il guadagno). */
 export function gainLife(state: GameState, player: PlayerId, n: number) {
@@ -127,7 +127,7 @@ defineEffect({
   resolve: ({ state, player }) => {
     const p = state.players[player];
     const n = p.colorIdentity.length;
-    loseLife(state, player, n);
+    loseLife(state, player, n); vita32(state, player, n);
     log(state, `${p.name} paga ${n} punti vita.`, player);
     return true;
   },

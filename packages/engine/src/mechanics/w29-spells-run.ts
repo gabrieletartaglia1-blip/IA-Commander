@@ -29,7 +29,7 @@ import { exileToPlay } from './impulse.ts';
 import { gainLife, loseLife } from './life.ts';
 import { c9, defineEffect, defineTargets29 } from './w29-reg-spells.ts';
 import { tokenCopy } from './tokens.ts';
-import { OPS30, VOTI31 } from './registry.ts';
+import { vita32, OPS30, VOTI31 } from './registry.ts';
 
 /** Un numero calcolato quando serve. `v` = insieme di oggetti ('@' = quello in esame), `pv` = giocatori. */
 export type Num = number | {
@@ -996,7 +996,7 @@ export const INNER: Record<string, (r: Run, s: any) => void> = {
     const p = pls(r, s.pv)[0];
     if (p === undefined) return;
     const q = r.state.players[p];
-    if (s.life !== undefined) { q.life -= s.life; lifeLost(r.state, p); log(r.state, `${q.name} paga ${s.life} punti vita.`, p); return; }
+    if (s.life !== undefined) { q.life -= s.life; vita32(r.state, p, s.life); lifeLost(r.state, p); log(r.state, `${q.name} paga ${s.life} punti vita.`, p); return; }
     const plan = planPayment(r.state, p, s.mana ? parseCost(s.mana) : { generic: s.n, pips: [] });
     if (plan) { pay(r.state, p, plan); log(r.state, `${q.name} paga ${s.mana ?? `{${s.n}}`}.`, p); }
   },
