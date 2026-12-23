@@ -8,3 +8,5 @@ export { Rng } from './rng.ts';
 export * from './coverage.ts';
 export { infoCongiura32 } from './mechanics/w32-e.ts';
 import './mechanics/index.ts';
+export { ante32, livello32 } from './mechanics/w32-f2.ts';
+export { canale32 } from './mechanics/w32-f-canale.ts';

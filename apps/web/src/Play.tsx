@@ -86,6 +86,9 @@ import {
   crewPow21,
   canSeeTop,
   hasAllTargets,
+  ante32,
+  canale32,
+  livello32,
 } from '@iac/engine';
 import { ReportButton, setReportGame } from './Report.tsx';
 import type { ActivatedAbility, Attack, Block, CardObject, Choice, Effect, GameState, ManaSymbol, Permanent, PlayerId, PlayerSetup, StackItem, StopStep, TargetRef } from '@iac/engine';
@@ -890,6 +893,13 @@ export function Table({ game, index, onExit, onQuit }: { game: GameState; index?
               })}
             </div>
             {lastLog && s.step !== 'gameOver' && <div className="pg-ticker" title="Ultima azione">{lastLog}</div>}
+            {(livello32(s) > 0 || ante32(s).length > 0 || canale32(s, ME)) && s.step !== 'gameOver' && (
+              <span className="row">
+                {livello32(s) > 0 && <span className="hud-badge warn" title="La partita principale riprende quando questa finisce: chi non la vince perde metà dei punti vita">Sotto-partita (Shahrazad)</span>}
+                {ante32(s).length > 0 && <span className="hud-badge" title={ante32(s).map((o) => `${o.card.name} (${s.players[o.owner].name})`).join('\n')}>Ante: {ante32(s).length}</span>}
+                {canale32(s, ME) && s.waitingFor === ME && <button onClick={() => act({ type: 'life32' })} title="Channel: paga 1 punto vita e aggiungi {C} alla riserva">Paga 1 vita: {'{C}'}</button>}
+              </span>
+            )}
             {s.stack.length > 0 && <StackPanel s={s} onHover={setHover} isTarget={(id) => isTarget({ kind: 'stack', id })} onPick={(id) => pickTarget({ kind: 'stack', id })} />}
             {s.step === 'gameOver' && (
               <div className="pg-over">
