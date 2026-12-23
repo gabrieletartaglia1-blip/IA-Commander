@@ -9,6 +9,7 @@ import {
   extraCombats11, alt10Usable, additionalSacrifice, pitchCards10, canBlock, castView, casualtyCandidates, bargainCandidates, creatureTypesFor, ninjutsuOptions, canPayUpkeep, canTurnFaceUp, sacrificeCandidates, unearthable, suspendable, graveReturnable, castableCards, colorsOf, costOf, creaturesOf, crewPick, morphCastable, stationCrew, findPerm, hasKw, isCreature, isLand, isType, legalTargets,
   forcedAttacks30, MAX_HAND, maxHand20, faceOptions15, withFace15, activatableAbilities, maxX, modalEffects, modeCount, mulliganBottom, mustAttack, opponents, perform, planCast, playableLands,
   possibleAttackers, chargeOf, bothOk21, power, spellEffectsOf, stackTargetsNeeded, toughness,
+  emblemPerms,
 } from './game.ts';
 import { ACT31, withTaken29 } from './mechanics/registry.ts';
 import { parseCost, planPayment } from './mana.ts';
@@ -499,6 +500,8 @@ function chooseDiscard(state: GameState, me: PlayerId): number[] {
 function chooseMulligan(state: GameState, me: PlayerId): Action {
   const p = state.players[me];
   const lands = p.hand.filter(isLand).length;
+  const powder = lands < 2 || lands > 5 ? p.hand.find((o) => scriptFor(o.card).x11?.powder32) : undefined;
+  if (powder) return { type: 'mulligan', powder32: powder.id };
   if (p.mulligans < 2 && (lands < 2 || lands > 5)) return { type: 'mulligan' };
   const n = mulliganBottom(p);
   // In fondo: terre in eccesso se ne ha tante, altrimenti le magie più care.
@@ -513,7 +516,7 @@ function keepValue(o: CardObject, lands: number): number {
 /** Abilità attivate che vale la pena usare (equipaggiare, pescare…). */
 function activationOptions(state: GameState, me: PlayerId): Option[] {
   const out: Option[] = [];
-  for (const perm of state.battlefield) {
+  for (const perm of state.emblems?.length ? [...state.battlefield, ...emblemPerms(state)] : state.battlefield) {
     if (perm.controller !== me) continue;
     for (const { index, ability } of activatableAbilities(state, me, perm)) {
       let score = -1 - (ability.sacrifice ? permValue(perm) : 0) - ability.payLife * 0.3 - ability.discard * 2 - (ability.sacCost ? sacCostValue(state, me, ability.sacCost, perm) : 0);

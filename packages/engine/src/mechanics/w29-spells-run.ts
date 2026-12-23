@@ -7,6 +7,7 @@
  * aspetta in pila (`pgc29`) e riprende con la risposta. Le frasi si leggono in w29-spells-read.ts.
  */
 import { gyLock312 } from './w31-statics2-lib.ts';
+import { D32 } from './w32-d-hook.ts';
 import { lib30 } from './w30-statics-cast.ts';
 import type { Card, Color } from '@iac/cards';
 import { effectNeedsTarget, withX, scriptFor } from '../abilities.ts';
@@ -827,6 +828,8 @@ const OPS: Ops = {
     let ai = s.ai;
     if (col) { const cnt = (c: string) => r.state.battlefield.filter((x) => (s.ai < 0 ? x.controller !== r.player : x.controller === r.player) && colorsOf(x.obj).includes(c as Color)).length; ai = [0, 1, 2, 3, 4].sort((a, b) => cnt('WUBRG'[b]) - cnt('WUBRG'[a]))[0]; }
     r.c.q.unshift({ op: 'optgo', v: s.v, options: col ? [...'WUBRG'] : s.options } as never);
+    // Ondata 32: The Valeyard fa affrontare la scelta malvagia una volta in più (la scelta e le sue conseguenze).
+    if (/^scelta (?:malvagia|crudele)/.test(s.txt) && !(s as { v32?: boolean }).v32) for (let i = D32.vill?.(r.state, by) ?? 0; i > 0; i--) r.c.q.splice(2, 0, ...structuredClone([{ ...s, v32: true }, r.c.q[1]]) as never[]);
     ask(r, by, s.v, s.options, undefined, 1, 1, [Math.max(0, ai)], s.txt);
   },
   numopt: (r, s) => {

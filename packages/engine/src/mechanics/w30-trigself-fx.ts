@@ -18,6 +18,7 @@ import { takeControl } from './control.ts';
 import { discardObj } from './draw.ts';
 import { exileToPlay } from './impulse.ts';
 import { phaseOut } from './blink.ts';
+import { D32 } from './w32-d-hook.ts';
 import { defineFx, fx } from './w30-trigself-read.ts';
 
 const perm = (r: Run, id: number | undefined): Permanent | undefined => (id === undefined ? undefined : findPerm(r.state, id));
@@ -191,7 +192,7 @@ defineFx('forage', (r) => {
 });
 /** "Una carta a caso": un sottoinsieme casuale. */
 defineFx('rand', (r, s) => { const cs = ids(r, s.from).map((id) => ({ id }) as CardObject); shuffle16(r.state, cs); r.c.o[s.v] = cs.slice(0, num(r, (s.n ?? 1) as Num)).map((o) => o.id); });
-export const roll = (r: Run, sides: number): number => { const g = rng(r.state); const v = 1 + Math.floor(g.next() * sides); saveRng(r.state, g); return v; };
+export const roll = (r: Run, sides: number): number => { const g = rng(r.state); const v = 1 + Math.floor(g.next() * sides); saveRng(r.state, g); return D32.die?.(r.state, r.player, v, sides) ?? v; };
 /** Un dado: il risultato decide la riga; `x`: il risultato è X. */
 defineFx('die', (r, s) => {
   const v = roll(r, s.n);

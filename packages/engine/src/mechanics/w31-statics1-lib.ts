@@ -14,6 +14,7 @@ import { effectNeedsTarget, parseEffects, withX } from '../abilities.ts';
 import { askOpt10, bag, cmcOf, hasKw, costOf, enterBattlefield, findPerm, hasSubtype, isCreature, isLand, isType, permSpec18, scriptX29, inRes31, lifeLost, log, nm, pay, pushStack, refreshAttachments, resolveEffects, st11, toughness } from '../game.ts';
 import { type ManaCost, parseCost, planPayment } from '../mana.ts';
 import type { Card } from '@iac/cards';
+import { D32, named32 } from './w32-d-hook.ts';
 import { gainLife, loseLife } from './life.ts';
 import { rules28 } from './restrict.ts';
 import { tokenCard } from './tokens.ts';
@@ -175,7 +176,7 @@ export function extra31(state: GameState, item: StackItem, event: string, cause:
   return rules30<Rule31>(state, 'extra31', item.controller).reduce((n, [w, r]) => n + Number(EXTRA.get(r.id)?.({ state, w, item, src: item.source, event, cause, d: r.d }) ?? 0), 0);
 }
 /** "Other creatures with the same name as ~ are goaded." */
-export const goad31 = (state: GameState, p: Permanent): PlayerId | undefined => rules30<object>(state, 'goad31').find(([w]) => w !== p && w.obj.card.name === p.obj.card.name)?.[0].controller;
+export const goad31 = (state: GameState, p: Permanent): PlayerId | undefined => rules30<object>(state, 'goad31').find(([w]) => w !== p && named32(p.obj, w.obj.card.name))?.[0].controller;
 /** Trinisphere: niente costa meno di tre mana. */
 export const COST31: ((state: GameState, obj: CardObject, c: ManaCost, targets: TargetRef[] | undefined) => ManaCost)[] = [];
 export function cost31(state: GameState, obj: CardObject, c: ManaCost, noDelve: () => ManaCost, targets?: TargetRef[]): ManaCost {
@@ -345,6 +346,7 @@ export function markS31(state: GameState, os: CardObject[]) { for (const o of os
 export const surv31 = (state: GameState, o: CardObject): boolean => o.x11?.surv31 === state.turn;
 /** "After you roll a die, you may pay … If you do, increase or decrease the result by 1": l'umano segue la preferenza scelta, l'IA alza quando serve. */
 export function die31(state: GameState, p: PlayerId, v: number, sides: number): number {
+  v = D32.die?.(state, p, v, sides) ?? v;
   // Vedalken Squirrel-Whacker: il risultato si scambia con la forza o la costituzione base.
   if (sides === 6) for (const [w] of rules30<object>(state, 'dieX31', p)) {
     const b = w.x11?.whack31 as [number, number] | undefined;
@@ -457,7 +459,7 @@ export function noLethal31(state: GameState, x: Permanent): boolean {
 export const whip31 = (state: GameState, t: TargetRef): boolean => t.kind === 'perm' && findPerm(state, t.id)?.x11?.whip31 === state.turn;
 /** Essence of the Wild: le creature di quel giocatore entrano come sue copie. */
 export function essence31(state: GameState, o: CardObject, p: PlayerId) {
-  if (o.faceDown || !isCreature(o)) return;
+  if (o.faceDown || !isCreature(o) || D32.copyIn?.(state, o, p)) return;
   const w = rules30<object>(state, 'essen31', p).find(([x]) => x.obj !== o)?.[0];
   if (!w) return;
   const c = w.obj.front ?? w.obj.orig10 ?? w.obj.card;

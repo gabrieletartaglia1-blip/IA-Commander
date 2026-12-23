@@ -9,6 +9,7 @@ import {
 import type { GameState, PlayerId } from '../types.ts';
 import { takeControl } from './control.ts';
 import { defineEffect } from './registry.ts';
+import { note } from './turn-log.ts';
 
 defineEffect({
   id: 'alt28',
@@ -50,7 +51,7 @@ defineEffect({
   id: 'airbend28',
   resolve: ({ state, player, target }) => {
     const x = target?.kind === 'perm' ? findPerm(state, target.id) : undefined;
-    if (x) airbend(state, player, x.obj.id);
+    if (x) { airbend(state, player, x.obj.id); note(state, { e: 'bend32', p: player, f: 'aria' }); }
     return true;
   },
 });

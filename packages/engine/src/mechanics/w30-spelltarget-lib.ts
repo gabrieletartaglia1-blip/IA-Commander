@@ -25,6 +25,7 @@ import { discardObj } from './draw.ts';
 import { exileToPlay } from './impulse.ts';
 import { LISTEN30, log28, note } from './turn-log.ts';
 import { tira31 } from './w31-spells-fuori.ts';
+import { D32 } from './w32-d-hook.ts';
 import type { Ev } from './turn-log.ts';
 import { AFTER30 } from './w29-activated-prevent.ts';
 import type { By, Live, To } from './w29-activated-prevent.ts';
@@ -214,8 +215,9 @@ defineOp('forst', (r, s) => { for (const id of [...ids(r, s.v)].reverse()) first
 
 defineOp('roll', (r, s) => {
   const g = rng(r.state);
-  const k = 1 + Math.floor(g.next() * s.sides);
+  let k = 1 + Math.floor(g.next() * s.sides);
   saveRng(r.state, g);
+  k = D32.die?.(r.state, r.player, k, s.sides) ?? k;
   const plus = s.plus === undefined ? 0 : num(r, s.plus);
   r.c.n.roll = k + plus;
   log(r.state, `${r.state.players[r.player].name} lancia un d${s.sides}: ${k}${plus ? ` + ${plus} = ${k + plus}` : ''}.`, r.player);
@@ -224,8 +226,9 @@ defineOp('roll', (r, s) => {
 defineOp('dice', (r, s) => {
   const g = rng(r.state);
   const n = Math.min(100, num(r, s.n));
-  const xs = Array.from({ length: n }, () => 1 + Math.floor(g.next() * 6));
+  let xs = Array.from({ length: n }, () => 1 + Math.floor(g.next() * 6));
   saveRng(r.state, g);
+  xs = xs.map((v) => D32.die?.(r.state, r.player, v, 6) ?? v);
   r.c.n.even = xs.filter((x) => x % 2 === 0).length;
   r.c.n.oddr = n - r.c.n.even;
   log(r.state, `Dadi: ${xs.join(', ') || 'nessuno'}.`, r.player);
@@ -536,7 +539,7 @@ defineOp('nonep', (r, s) => { r.c.p[s.v] = []; });
 
 defineOp('first', (r, s) => { r.c.o[s.v] = ids(r, s.v).slice(0, 1); });
 defineOp('selfbot', (r) => { bag(r.source).bot30 = r.state.turn; });
-defineOp('airbend', (r, s) => { for (const id of [...ids(r, s.v)]) airbend(r.state, r.player, id); });
+defineOp('airbend', (r, s) => { for (const id of [...ids(r, s.v)]) airbend(r.state, r.player, id); note(r.state, { e: 'bend32', p: r.player, f: 'aria' }); });
 defineOp('clash', (r) => {
   const opps = opponents(r.state, r.player);
   if (!opps.length) { r.c.n.clash = 0; return; }

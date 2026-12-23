@@ -383,7 +383,7 @@ askType(tag: string, x: Permanent | undefined = this.subP, p = this.me) {
   ungoad(x: Permanent) { if (x.x11) delete x.x11.goad; }
   phase(x: Permanent) { phaseOut(this.s, x); }
   kin(a: CardObject, b: CardObject) { return kin(a, b); }
-  roll(sides: number, p = this.me): number { const r = rng(this.s); const v = die31(this.s, p, r.int(sides) + 1, sides); saveRng(this.s, r); log(this.s, `${this.name(p)} tira un d${sides}: ${v}.`, p); note(this.s, { e: 'roll', p, n: v, f: String(sides) }); return v; }
+  roll(sides: number, p = this.me): number { const r = rng(this.s); const v0 = r.int(sides) + 1; saveRng(this.s, r); const v = die31(this.s, p, v0, sides); log(this.s, `${this.name(p)} tira un d${sides}: ${v}.`, p); note(this.s, { e: 'roll', p, n: v, f: String(sides) }); return v; }
   /** Lancia una moneta: vero = vinto. */
   flip(p = this.me): boolean { const r = rng(this.s); const v = r.int(2) === 0; saveRng(this.s, r); log(this.s, `${this.name(p)} lancia una moneta e ${v ? 'vince' : 'perde'} il lancio.`, p); note(this.s, { e: 'coin', p, f: v ? 'win' : 'lose' }); return v; }
   noAttackPw(p: PlayerId) { this.noAttackMe(p); }

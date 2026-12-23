@@ -36,6 +36,7 @@ import {
   manaChoices,
   manaCombos,
   mulliganBottom,
+  emblemPerms,
   payLifeToEnterUntapped,
   revealCandidates,
   targetedEffects,
@@ -1251,6 +1252,7 @@ function Controls({
           {p.mulligans === 0 ? 'Il primo mulligan è gratuito.' : need === 0 ? 'Questa mano la tieni intera; un altro mulligan ti costa una carta.' : `Se tieni metti ${need} ${need === 1 ? 'carta' : 'carte'} in fondo.`}
         </span>
         <button onClick={() => act({ type: 'mulligan' })}>Mulligan</button>
+        {p.hand.filter((o) => scriptFor(o.card).x11?.powder32).map((o) => <button key={o.id} onClick={() => act({ type: 'mulligan', powder32: o.id })} title="Esilia tutta la mano e pesca altrettante carte: non conta come mulligan">{o.card.name}</button>)}
         <button className="primary" onClick={() => (need ? setMode({ kind: 'bottom', cards: [] }) : act({ type: 'keep', bottom: [] }))}>Tieni</button>
       </>
     );
@@ -1764,7 +1766,7 @@ function PlayerArea({
         {(p.energy ?? 0) > 0 && <span className="hud-badge" title="Segnalini energia">⚡ {p.energy}</span>}
         {(p.speed ?? 0) > 0 && <span className="hud-badge" title="Velocità (massima 4)">🏁 {p.speed}/4</span>}
         {(s.emblems ?? []).some((e) => e.player === id) && (
-          <span className="hud-badge" title={(s.emblems ?? []).filter((e) => e.player === id).map((e) => e.obj.card.oracleText).join('\n')}>
+          <span className="hud-badge" title={(s.emblems ?? []).filter((e) => e.player === id).map((e) => e.obj.card.oracleText).join('\n')} onClick={(e) => { const x = emblemPerms(s).find((y) => y.controller === id && activatableAbilities(s, ME, y).length > 0); if (x) { e.stopPropagation(); onPerm(x); } }}>
             ✦ {(s.emblems ?? []).filter((e) => e.player === id).length === 1 ? 'Emblema' : `${(s.emblems ?? []).filter((e) => e.player === id).length} emblemi`}
           </span>
         )}
