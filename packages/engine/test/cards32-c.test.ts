@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { activatableAbilities, dealDamage, castableCards, colorsOf, decide, manaChoices, parseCost, perform, planCast, planPayment, refreshAttachments, scriptFor, type CardObject } from '../src/index.ts';
+import { Ctx } from '../src/mechanics/w30-trigother-lib.ts';
 import { card, cardTest as ct, creature, type Table, type TableOptions } from './harness.ts';
 
 const c = (name: string, typeLine: string, manaCost: string, oracleText: string, x: object = {}) => card({ name, typeLine, manaCost, oracleText, colors: [...new Set(manaCost.match(/[WUBRG]/g) ?? [])] as never, cmc: [...manaCost.matchAll(/\{([^}]+)\}/g)].reduce((n, m) => n + (m[1] === 'X' ? 0 : Number(m[1]) || 1), 0), ...x });
 const cr = (name: string, typeLine: string, manaCost: string, p: number, t: number, text: string) => c(name, typeLine, manaCost, text, { power: String(p), toughness: String(t) });
-export const CARDS = [
+const CARDS = [
   cr('Jegantha, the Wellspring', 'Legendary Creature — Elemental Elk', '{4}{R/G}', 5, 5, "Companion — No card in your starting deck has more than one of the same mana symbol in its mana cost. (If this card is your chosen companion, you may put it into your hand from outside the game for {3} as a sorcery.)\n{T}: Add {W}{U}{B}{R}{G}. This mana can't be spent to pay generic mana costs."),
   c('Celestial Dawn', 'Enchantment', '{1}{W}{W}', "Lands you control are Plains.\nNonland permanents you control are white. The same is true for spells you control and nonland cards you own that aren't on the battlefield.\nYou may spend white mana as though it were mana of any color. You may spend other mana only as though it were colorless mana."),
   c('False Dawn', 'Sorcery', '{1}{W}', 'Until end of turn, spells and abilities you control that would add colored mana instead add that much white mana. Until end of turn, you may spend white mana as though it were mana of any color.\nDraw a card.'),
@@ -282,6 +283,14 @@ describe('ondata 32, gruppo c', () => {
     t.castText('You lose 2 life.');
     expect(t.life()).toBe(35);
   }, { human: true });
+  cardTest('Ashiok, Wicked Manipulator', 'vale anche per i pagamenti proposti da un innesco', (t) => {
+    const a = ashiok(t);
+    const c = new Ctx(t.g, 0, a, { id: 1, kind: 'trigger', source: a, controller: 0, effects: [], text: '' }, { k: 'prova', v: {}, a: {} }, undefined);
+    c.yes('y', 'paghi 3 punti vita per pescare?'); c.lose(3);
+    expect([t.life(), t.exileNames().length]).toEqual([40, 3]);
+    c.lose(1);
+    expect(t.life()).toBe(39);
+  });
   cardTest('Ashiok, Wicked Manipulator', '+1, −2 e −7', (t) => {
     const a = ashiok(t); const p = t.perm(a);
     const y = t.top(creature('Due')), x = t.top(creature('Uno'));
