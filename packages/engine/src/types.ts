@@ -302,7 +302,7 @@ export type Action =
       /** Ondata 17: le scelte per i costi (una lista per ogni passo di costSteps17). */
       cost17?: number[][];
     }
-  | { type: 'mulligan' }
+  | { type: 'mulligan'; /** Ondata 32, Serum Powder: esilia la mano con questa carta e ne pesca altrettante (non è un mulligan). */ powder32?: number }
   /** Tiene la mano mettendo in fondo le carte indicate (una per ogni mulligan dopo il primo). */
   | { type: 'keep'; bottom: number[] }
   | {

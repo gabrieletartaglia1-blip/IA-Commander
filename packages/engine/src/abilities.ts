@@ -2822,9 +2822,16 @@ function fourth30(card: Card, before: CardScript): CardScript {
   }
   return best;
 }
+/** Ondata 32: una carta che ha preso un altro nome (Psychic Paper) si legge col suo nome vero, che è quello scritto nelle regole. */
+function vero32(card: Card): Card {
+  const n = String((card as { nm32?: string }).nm32), f = (t: string) => t.replaceAll(card.faces?.[0]?.name ?? card.name, n);
+  const { nm32: _n, ...c } = card as Card & { nm32?: string };
+  return { ...c, id: `${c.id}:vero32`, name: n, oracleText: f(c.oracleText), ...(c.faces?.length && { faces: [{ ...c.faces[0], name: n, oracleText: f(c.faces[0].oracleText) }, ...c.faces.slice(1)] }) };
+}
 export function scriptFor(card: Card): CardScript {
   const hit = cache.get(card);
   if (hit) return hit;
+  if ((card as { nm32?: string }).nm32) { const s = scriptFor(vero32(card)); cache.set(card, s); return s; }
   DEPTH28++;
   const prev29 = CUR29;
   CUR29 = card;

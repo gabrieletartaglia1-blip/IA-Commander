@@ -158,7 +158,7 @@ now('rientro31', (h) => h.ev.e === 'leave' && h.ev.o === h.d.src, (c) => phaseIn
 export function phaseIn(s: GameState, ok: (x: Permanent) => boolean): void {
   for (const x of (s.phased ?? []).filter(ok)) {
     s.phased = s.phased!.filter((y) => y !== x);
-    if (x.x11) delete x.x11.ph31;
+    if (x.x11) { delete x.x11.ph31; delete x.x11.ruota32; }
     s.battlefield.push(x);
     log(s, `${nm(s, x.obj)} torna in fase.`, x.controller);
     fireTriggers(s, 'phaseIn23' as never, [x]);

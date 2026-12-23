@@ -14,8 +14,9 @@ import { ownCard } from './become-copy.ts';
 import { c9, defineCond, defineEffect, defineFirstLine, defineSentence29 } from './w31-reg-statics.ts';
 import { any30, x30 } from './w30-statics-lib.ts';
 import { actLines30 } from './w30-statics-rules.ts';
-import { type Ctx, IS, K, T, types } from './w30-trigother-lib.ts';
+import { type Ctx, IS, K, type Part, T, types } from './w30-trigother-lib.ts';
 import { C31, CAST31, COST31, D31, E31, ENDURE31, L, N31, P31, Q31, S31 as S, SBA31, W, X31, Z, castOne31, ctx31, end31, eff31, noDraw31, read31, rule31, time31 } from './w31-statics1-lib.ts';
+import { D32 } from './w32-d-hook.ts';
 
 const act = (x: Partial<ActivatedAbility>): ActivatedAbility => ({ mana: '', tap: false, sacrifice: false, payLife: 0, discard: 0, sorcery: false, ...x }) as ActivatedAbility;
 const GY = 'grp';
@@ -184,7 +185,11 @@ S("Put all creature cards exiled with ~ onto the battlefield face down under you
 defineSentence29((s) => (/^Time travel$/.test(s) ? [c9('pg29', { s: JSON.stringify([{ op: 'tempo30' }]) })] : undefined));
 S('Time travel, then time travel.', (c) => c.do('Time travel.'), (c) => c.do('Time travel.'));
 S("Exile the top five cards of your library. For each nonland card exiled this way, put a number of time counters on that card equal to its mana value. If it doesn't have suspend, it gains suspend.", (c) => { for (const o of c.top(5)) if (isLand(o) || cmcOf(o) <= 0) c.exile(o); else c.suspend(o, cmcOf(o)); });
-S("Target opponent faces a villainous choice — Destroy all Dalek creatures and each of your opponents loses life equal to the total power of Daleks that died this turn, or destroy all non-Dalek creatures.", T('opponent', (c) => { c.v.p = c.tp; const v = (p: PlayerId, d: boolean) => c.creatures(p).filter((x) => c.is(x, 'Dalek') === d).reduce((n, x) => n + permValue0(x), 0); c.opt('o', ['Distruggi tutti i Dalek: ogni avversario di chi controlla la Saga perde vita pari alla forza dei Dalek morti in questo turno', 'Distruggi tutte le creature non Dalek'], { p: c.tp, txt: 'quale scelta malvagia?', ai: c.perms('Dalek creature').reduce((n, x) => n + power(x), 0) >= c.pl(c.tp!).life || v(c.tp!, false) < 3 ? 1 : 0 }); }), (c) => { const d = c.i('o') === 0; for (const x of c.perms('creature').filter((y) => c.is(y, 'Dalek') === d)) c.destroy(x); if (d) c.v.go = true; }, (c) => { if (!c.v.go) return; const n = c.evs('die', (e) => !!e.c && /\bDalek\b/.test(e.c.typeLine)).reduce((k, e) => k + Math.max(0, e.pw ?? 0), 0); for (const p of c.opps) c.lose(n, p); });
+/** The Valeyard: la scelta si affronta altre volte (al massimo tre: gli altri giocatori). */
+const dalekQ = (c: Ctx) => { const v = (p: PlayerId, d: boolean) => c.creatures(p).filter((x) => c.is(x, 'Dalek') === d).reduce((n, x) => n + permValue0(x), 0); c.opt('o', ['Distruggi tutti i Dalek: ogni avversario di chi controlla la Saga perde vita pari alla forza dei Dalek morti in questo turno', 'Distruggi tutte le creature non Dalek'], { p: c.v.p, txt: 'quale scelta malvagia?', ai: c.perms('Dalek creature').reduce((n, x) => n + power(x), 0) >= c.pl(c.v.p).life || v(c.v.p, false) < 3 ? 1 : 0 }); };
+const dalekF: Part[] = [(c) => { const d = c.i('o') === 0; for (const x of c.perms('creature').filter((y) => c.is(y, 'Dalek') === d)) c.destroy(x); if (d) c.v.go = true; }, (c) => { if (!c.v.go) return; const n = c.evs('die', (e) => !!e.c && /\bDalek\b/.test(e.c.typeLine)).reduce((k, e) => k + Math.max(0, e.pw ?? 0), 0); for (const p of c.opps) c.lose(n, p); }];
+const dalekR = (c: Ctx) => { c.v.k = Number(c.v.k ?? 0) + 1; c.v.go = false; if (c.v.k > (D32.vill?.(c.s, c.v.p) ?? 0)) c.stop(); else dalekQ(c); };
+S("Target opponent faces a villainous choice — Destroy all Dalek creatures and each of your opponents loses life equal to the total power of Daleks that died this turn, or destroy all non-Dalek creatures.", T('opponent', (c) => { c.v.p = c.tp; dalekQ(c); }), ...dalekF, dalekR, ...dalekF, dalekR, ...dalekF, dalekR, ...dalekF);
 
 // ————— danno —————
 /** Il danno a `me` (e/o ai suoi permanenti) passa a un permanente. */

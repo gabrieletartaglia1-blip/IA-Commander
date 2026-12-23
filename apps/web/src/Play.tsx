@@ -36,6 +36,7 @@ import {
   manaChoices,
   manaCombos,
   mulliganBottom,
+  emblemPerms,
   payLifeToEnterUntapped,
   revealCandidates,
   targetedEffects,
@@ -1271,6 +1272,7 @@ function Controls({
           {p.mulligans === 0 ? 'Il primo mulligan è gratuito.' : need === 0 ? 'Questa mano la tieni intera; un altro mulligan ti costa una carta.' : `Se tieni metti ${need} ${need === 1 ? 'carta' : 'carte'} in fondo.`}
         </span>
         <button onClick={() => act({ type: 'mulligan' })}>Mulligan</button>
+        {p.hand.filter((o) => scriptFor(o.card).x11?.powder32).map((o) => <button key={o.id} onClick={() => act({ type: 'mulligan', powder32: o.id })} title="Esilia tutta la mano e pesca altrettante carte: non conta come mulligan">{o.card.name}</button>)}
         <button className="primary" onClick={() => (need ? setMode({ kind: 'bottom', cards: [] }) : act({ type: 'keep', bottom: [] }))}>Tieni</button>
       </>
     );
@@ -1384,6 +1386,7 @@ function Controls({
         {mode.castable && inHand && sc.warp && !!planCast(s, ME, mode.obj, { warp: true }) && <button onClick={() => castWith(mode.obj, undefined, { ...opts, warp: true })} title="A fine turno va in esilio; da un prossimo turno la puoi rilanciare">Curvatura {sc.warp}</button>}
         {mode.castable && inHand && sc.blitz && !!planCast(s, ME, mode.obj, { blitz: true }) && <button onClick={() => castWith(mode.obj, undefined, { ...opts, blitz: true })} title="Rapidità e pesca quando muore; si sacrifica a fine turno">Lampo di guerra {sc.blitz}</button>}
         {inHand && isLand(mode.obj) && playableLands(s, ME).some((o) => o.id === mode.obj.id) && <button className="primary" onClick={() => act({ type: 'playLand', card: mode.obj.id })}>Gioca la terra</button>}
+        {!sc.channel && isLand(mode.obj) && channelableCards(s, ME).some((o) => o.id === mode.obj.id) && <button onClick={() => act({ type: 'channel', card: mode.obj.id })} title="Due segnalini carica sulla magia in pila, e puoi cambiarle bersaglio">Scarta per Lightning Storm</button>}
         {sc.channel && channelableCards(s, ME).some((o) => o.id === mode.obj.id) && <button onClick={() => act({ type: 'channel', card: mode.obj.id })} title="Abilità dalla mano">{sc.channel.effects.some((e) => e.kind === 'c9' && e.id === 'selfToBattlefield') ? 'Metti sul campo' : sc.channel.forecast28 ? 'Previsione' : 'Canalizza'} {sc.channel.cost}</button>}
         {sc.transmute && transmutableCards(s, ME).some((o) => o.id === mode.obj.id) && <button onClick={() => act({ type: 'transmute', card: mode.obj.id })} title="Scartala e cerca una carta con lo stesso valore di mana">Trasmuta {sc.transmute}</button>}
         {mode.castable && sc.dash && !!planCast(s, ME, mode.obj, { dash: true }) && <button onClick={() => castWith(mode.obj, undefined, { dash: true })}>Scatto {sc.dash}</button>}
@@ -1786,7 +1789,7 @@ function PlayerArea({
         {(p.energy ?? 0) > 0 && <span className="hud-badge" title="Segnalini energia">⚡ {p.energy}</span>}
         {(p.speed ?? 0) > 0 && <span className="hud-badge" title="Velocità (massima 4)">🏁 {p.speed}/4</span>}
         {emblems.some((e) => e.player === id) && (
-          <span className="hud-badge" title={emblems.filter((e) => e.player === id).map((e) => e.obj.card.oracleText).join('\n')}>
+          <span className="hud-badge" title={emblems.filter((e) => e.player === id).map((e) => e.obj.card.oracleText).join('\n')} onClick={(e) => { const x = emblemPerms(s).find((y) => y.controller === id && activatableAbilities(s, ME, y).length > 0); if (x) { e.stopPropagation(); onPerm(x); } }}>
             ✦ {emblems.filter((e) => e.player === id).length === 1 ? 'Emblema' : `${emblems.filter((e) => e.player === id).length} emblemi`}
           </span>
         )}

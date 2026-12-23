@@ -5,6 +5,7 @@
  * vitale, segnalini -1/-1 dell'infettare…). Qui stanno gli effetti che decidono chi infligge
  * quanto danno a chi; `fight` è l'unica strada per "lottare".
  */
+import { share32 } from './w32-d-hook.ts';
 import { filterSpec } from '../abilities.ts';
 import { notePerm } from './turn-log.ts';
 import {
@@ -222,7 +223,7 @@ export const damageSharing = defineTypedEffect<{ amount: number; sharing: 'name'
     const t = LAST16?.kind === 'perm' ? findPerm(state, LAST16.id) : undefined;
     if (!t) return true;
     const cols = new Set(t.obj.card.colors);
-    for (const x of state.battlefield.filter((y) => y !== t && isCreature(y.obj) && (p.sharing === 'name' ? y.obj.card.name === t.obj.card.name : y.obj.card.colors.some((c) => cols.has(c))))) dealDamage(state, source, perm(x), p.amount);
+    for (const x of state.battlefield.filter((y) => y !== t && isCreature(y.obj) && (p.sharing === 'name' ? share32(y, t) : y.obj.card.colors.some((c) => cols.has(c))))) dealDamage(state, source, perm(x), p.amount);
     return true;
   },
 });

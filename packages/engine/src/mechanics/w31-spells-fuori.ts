@@ -6,6 +6,7 @@
  */
 import { bag, fireTriggers, log, rng, saveRng } from '../game.ts';
 import type { Effect } from '../abilities.ts';
+import { D32 } from './w32-d-hook.ts';
 import type { GameState, PlayerId } from '../types.ts';
 import { note } from './turn-log.ts';
 import { groupOn31 } from './registry.ts';
@@ -16,7 +17,7 @@ export function tira31(state: GameState, player: PlayerId, n: number, facce: num
   fireTriggers(state, 'roll22', state.battlefield.filter((x) => x.controller === player));
   note(state, { e: 'roll', p: player, n, f: String(facce) });
 }
-defineEffect({ id: 'nulla31', resolve: ({ state, player, e }) => { log(state, String(e.s), player); return true; } });
+defineEffect({ id: 'nulla31', resolve: ({ state, player, e, item }) => { if (/Attrazioni/.test(String(e.s)) && D32.open?.(state, player)) { if (/open two Attractions/i.test(item?.text ?? '')) D32.open(state, player); return true; } log(state, String(e.s), player); return true; } });
 defineEffect({
   id: 'tk31',
   resolve: ({ state, player, e }) => {
@@ -32,11 +33,13 @@ defineEffect({
   id: 'visita31',
   resolve: ({ state, player }) => {
     const g = rng(state);
-    const n = 1 + g.int(6);
+    let n = 1 + g.int(6);
     saveRng(state, g);
+    n = D32.die?.(state, player, n, 6) ?? n;
     log(state, `${state.players[player].name} lancia un d6 per visitare le Attrazioni: ${n}.`, player);
     tira31(state, player, n, 6);
     note(state, { e: 'visita31', p: player, n });
+    D32.visit?.(state, player, n);
     return true;
   },
 });

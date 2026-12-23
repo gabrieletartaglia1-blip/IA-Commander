@@ -6,6 +6,7 @@
  * - `temp30`: una regola statica che vale "fino a fine turno" o "fino al tuo prossimo turno" (un emblema a tempo);
  * - `turns30`: quando Ã¨ stato l'ultimo turno di ciascun giocatore.
  */
+import { named32 } from './w32-d-hook.ts';
 import { grantOk19, list27 } from '../abilities.ts';
 import type { CardScript, Effect } from '../abilities.ts';
 import { castSpec16, cmcOf, colorsOf, findPerm, log, power, refreshAttachments, st11, x11Perms } from '../game.ts';
@@ -82,7 +83,7 @@ const types30 = (o: CardObject) => ((o.card.typeLine.split(' // ')[0].split(' â€
 export function in30(state: GameState, w: Permanent, x: Permanent, g: G30): boolean {
   if (!inGroup29(state, w, x, g)) return false;
   if (g.k !== 'grp') return true;
-  if (g.nx && x.obj.card.name !== g.nx) return false;
+  if (g.nx && !named32(x.obj, g.nx)) return false;
   if (g.mon && state.monarch !== x.controller) return false;
   if (g.noname && !(x.obj.faceDown || !x.obj.card.name)) return false;
   if (g.stolen && x.obj.owner === x.controller) return false;

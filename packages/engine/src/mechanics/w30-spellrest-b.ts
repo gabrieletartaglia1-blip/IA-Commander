@@ -4,13 +4,14 @@ import type { CardObject, PlayerId } from '../types.ts';
 import { anyObj, ids, pls } from './w29-spells-run.ts';
 import { altrui, askCards, askPerms, askType, campo, cardVal, inOrdine, obj, suo, turno, typesIn, uno } from './w30-spellrest-ops.ts';
 import { tira31 } from './w31-spells-fuori.ts';
+import { D32 } from './w32-d-hook.ts';
 import { P, PL, PM, all, among, as, bounceSelf, cmp, ef, emb, embP, exself, filt, fore, forp, iff, join, later, let_, may, mv, next, no, opp, pick, run, say, sel, shuf, some, to, top, tuck, zp, zs } from './w30-spellrest-lib.ts';
 
 const x = 'x';
 export const sac = (v: string) => ({ op: 'sac', v });
 export const dmg = (n: unknown, o: object) => ({ op: 'dmg', n, ...o });
 export const kill = (v: string, out = 'way', o: object = {}) => ({ op: 'kill', v, out, ...o });
-export const dado = (v: string, f: number) => run((r) => { const g = rng(r.state); r.c.n[v] = 1 + g.int(f); saveRng(r.state, g); log(r.state, `Dado da ${f}: ${r.c.n[v]}.`, r.player); tira31(r.state, r.player, r.c.n[v], f); });
+export const dado = (v: string, f: number) => run((r) => { const g = rng(r.state); r.c.n[v] = 1 + g.int(f); saveRng(r.state, g); r.c.n[v] = D32.die?.(r.state, r.player, r.c.n[v], f) ?? r.c.n[v]; log(r.state, `Dado da ${f}: ${r.c.n[v]}.`, r.player); tira31(r.state, r.player, r.c.n[v], f); });
 /** "Roll two dN and choose one result": il risultato scelto è `a`, l'altro `b`. */
 export const dueDadi = (f: number, txt: string, ai: 'alto' | 'basso' = 'alto') => [dado('d1', f), dado('d2', f), run((r) => next(r, { op: 'opt', v: 'q', options: [String(r.c.n.d1), String(r.c.n.d2)], ai: (r.c.n.d1 >= r.c.n.d2) === (ai === 'alto') ? 0 : 1, txt })), run((r) => { const p = (r.c.n.q ?? 0) <= 0; r.c.n.a = p ? r.c.n.d1 : r.c.n.d2; r.c.n.b = p ? r.c.n.d2 : r.c.n.d1; })];
 export const resto = (v = 'r') => mv(v, 'bottom', { rand: true });

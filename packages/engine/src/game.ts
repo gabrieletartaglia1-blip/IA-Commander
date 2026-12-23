@@ -27,6 +27,7 @@ import { copyStackItem, copyTargetOk } from './mechanics/copies.ts';
 import { asHaste30, asNoDef30, asReach30, attacked30, attackOk30, attackPay30, attackSet30, blocked30, blockExtra30, blockOk30, blockSet30, canAttack30, lureFor30, noWalk30, setCanBlock30, tapBlock30 } from './mechanics/w30-statics-combat.ts';
 import { startTurn30 } from './mechanics/w30-statics-lib.ts';
 import { statics30 } from './mechanics/w30-statics.ts';
+import { D32, named32 } from './mechanics/w32-d-hook.ts';
 import { badHost31, bands31, casc31, cost31, crewX31, cycDraw31, flash31, floor31, hand31, must31, noCycle31, noFace31, noLethal31, noMon31, noPhase31, noVenture31, saved31, search31, damage31, die31, eggs31, endure31, enter31, essence31, eqAny31, extra31, goad31, gySneak31, hide31, keepMyr31, leave31, markS31, noExile31, noLoss31, prev31, radGain31, rooms31, sba31, statics31, tap31, tokFor31, walk31, whip31, wind31, withIt31 } from './mechanics/w31-statics1-lib.ts';
 import { anyAct30, dmgToLib30, infect30, keepDamage30, lockLife30, noHex30, noHexPl30, noLose30, noWard30, playerCounters30, targetOk30, unspent30, untapCap30, wither30, wouldDie30 } from './mechanics/w30-statics-rules.ts';
 import { GANCI32F } from './mechanics/w32-f-canale.ts';
@@ -172,7 +173,8 @@ export function colorsOf(o: CardObject): Color[] {
 }
 
 export function findPerm(state: GameState, id: number): Permanent | undefined {
-  return state.battlefield.find((p) => p.obj.id === id);
+  // Ondata 32: un emblema con un'abilità attivata si usa come un permanente.
+  return state.battlefield.find((p) => p.obj.id === id) ?? (state.emblems?.length ? emblemPerms(state).find((p) => p.obj.id === id && scriptFor(p.obj.card).activated.length > 0) : undefined);
 }
 export function alivePlayers(state: GameState): PlayerState[] {
   return state.players.filter((p) => !p.lost);
@@ -213,7 +215,10 @@ export function createGame(setups: PlayerSetup[], seed = Date.now()): GameState 
       const image = imageOf(card);
       return { id: nextId++, card, owner: i, isCommander, ...(image && { image }) };
     };
-    const library = r.shuffle(s.cards.filter((c) => !congiura32(c)).map((c) => mk(c, false)));
+    // Ondata 32: le Attrazioni stanno in un mazzo a parte, le congiure nella zona di comando.
+    const attr32 = s.cards.filter((c) => /\bAttraction\b/.test(c.typeLine));
+    const library = r.shuffle(s.cards.filter((c) => !congiura32(c) && !attr32.includes(c)).map((c) => mk(c, false)));
+    const attrDeck32 = attr32.length ? r.shuffle(attr32.map((c) => mk(c, false))) : undefined;
     const commandZone = [...s.commanders.map((c) => mk(c, true)), ...s.cards.filter(congiura32).map((c) => mk(c, false))];
     const identity = COLORS.filter((c) => s.commanders.some((k) => k.colorIdentity.includes(c)));
     return {
@@ -236,6 +241,7 @@ export function createGame(setups: PlayerSetup[], seed = Date.now()): GameState 
       mulligans: 0,
       kept: false,
       poison: 0,
+      ...(attrDeck32 && { x11: { attr32: attrDeck32 } }),
     };
   });
   const first = r.int(players.length);
@@ -1570,6 +1576,7 @@ function resolveTop(state: GameState, player: PlayerId, targets: TargetRef[] | u
     return;
   }
   ITEM21 = item.kind === 'trigger' && targets?.length ? { ...item, targets } : item;
+  D32.item?.(state, item, targets ?? item.targets);
   if (item.kind === 'trigger' && targets?.length && !item.ward21Set) {
     crime18(state, player, targets);
     targeted18(state, item, targets);
@@ -1769,6 +1776,7 @@ function settle(state: GameState) {
         rad22(state, state.active);
         manaDrain10(state);
         tick29(state, 'main1');
+        tick30(state, 'main1');
         // Saghe: dopo la pescata, un segnalino sapere e il capitolo corrispondente.
         for (const sg of state.battlefield.filter((x) => x.controller === state.active && x.lore !== undefined)) addLore(state, sg);
         checkStateBased(state);
@@ -1876,8 +1884,8 @@ export function hasInstantAction(state: GameState, pid: PlayerId): boolean {
   const saved = state.waitingFor;
   state.waitingFor = pid;
   try {
-    if (castableCards(state, pid).length || ninjutsuOptions(state, pid).length || rivelabile32(state, pid)) return true;
-    return state.battlefield.some((p) => p.controller === pid && activatableAbilities(state, pid, p).some((a) => !a.ability.sorcery));
+    if (castableCards(state, pid).length || ninjutsuOptions(state, pid).length || rivelabile32(state, pid) || (state.stack.length && state.players[pid].hand.some((o) => D32.storm?.(state, pid, o)))) return true;
+    return (state.emblems?.length ? [...state.battlefield, ...emblemPerms(state)] : state.battlefield).some((p) => p.controller === pid && activatableAbilities(state, pid, p).some((a) => !a.ability.sorcery));
   } finally {
     state.waitingFor = saved;
   }
@@ -2632,6 +2640,7 @@ export function perform(state: GameState, player: PlayerId, action: Action): voi
     }
     case 'mulligan': {
       if (state.step !== 'mulligan' || p.kept) throw new IllegalAction('Non puoi fare mulligan adesso.');
+      if (action.powder32 !== undefined) { if (!D32.powder?.(state, player, action.powder32)) throw new IllegalAction('Questa carta non è nella tua mano.'); break; }
       const r = rng(state);
       p.library.push(...p.hand);
       p.hand = [];
@@ -3043,6 +3052,7 @@ function entersTapped(state: GameState, obj: CardObject, controller: PlayerId, p
 }
 
 export function enterBattlefield(state: GameState, obj: CardObject, controller: PlayerId, payLife?: boolean): Permanent {
+  D32.unwrap?.(state, obj);
   { const e31 = entra31(state, obj, controller, RES28); if (typeof e31 === 'number') controller = e31; else if (e31) return e31; }
   { const st30 = stopped30(state, obj, controller); if (st30) return st30; }
   st11(state).ent29 = { id: obj.id, r: RES28 };
@@ -3270,6 +3280,7 @@ export function cyclableCards(state: GameState, player: PlayerId): CardObject[] 
 }
 
 function castSpell(state: GameState, player: PlayerId, obj: CardObject, targets: TargetRef[], mode?: number, ch: CastChoices = {}) {
+  D32.unwrap?.(state, obj);
   ch = ways312(state, obj, ch);
   const p = state.players[player];
   COST13 = { discard: [...(ch.discard13 ?? [])], delve: ch.delve13, sacrifice: ch.sacrifice };
@@ -3547,7 +3558,7 @@ function castSpell(state: GameState, player: PlayerId, obj: CardObject, targets:
     const modal = s0.modes && s0.modeChoices ? { modes: s0.modes, choices: s0.modeChoices } : undefined;
     for (let i = 0; i < n; i++) pushStack(state, { id: state.nextId++, kind: 'trigger', source: obj, controller: player, effects: modal ? [] : withX(spellEffectsOf(obj, mode, kicked, entwine), x), text: `Copia di ${obj.card.name} (${why})`, copy: true, castFree: true, ...(modal && { modal }) });
   });
-  if (casualtyVictim) {
+  if (casualtyVictim && !D32.casual?.(state, player, obj, power(casualtyVictim))) {
     const modal = s0.modes && s0.modeChoices ? { modes: s0.modes, choices: s0.modeChoices } : undefined;
     pushStack(state, { id: state.nextId++, kind: 'trigger', source: obj, controller: player, effects: modal ? [] : withX(spellEffectsOf(obj, mode, kicked, entwine), x), text: `Copia di ${obj.card.name} (vittima)`, copy: true, castFree: true, ...(modal && { modal }) });
   }
@@ -3570,6 +3581,7 @@ function castSpell(state: GameState, player: PlayerId, obj: CardObject, targets:
   bag(obj).tr29 = !!state.players[player].x11?.tr29;
   delete bag(state.players[player]).tr29;
   cast312(state, player, obj, plan, paid29);
+  if (s0.wb23 && (s0.wbAdd23 || x || obj.kicked)) note(state, { e: 'bend32', p: player, f: 'acqua' });
   if (nModes > 1) note(state, { e: 'dilemma', p: player });
   fireWatchers(state, 'cast', { obj, controller: player });
   extortTriggers(state, player, obj);
@@ -3625,6 +3637,7 @@ export function turnFaceUp(state: GameState, player: PlayerId, id: number, x31?:
     unlock20(state, player, perm, rm);
     return;
   }
+  if (D32.upAsk?.(state, player, perm, false)) return;
   const m = faceUpCost18(perm)!;
   // Ondata 31: Morph {X}: prima si sceglie X.
   if (/\{X\}/.test(m.mana)) { if (x31 === undefined) { ACT31.morphX?.(state, player, perm, m.mana); return; } bag(perm.obj).morphX31 = x31; }
@@ -3636,6 +3649,7 @@ export function turnFaceUp(state: GameState, player: PlayerId, id: number, x31?:
   perm.obj.token = undefined;
   if (m.mega) addPlusCounters(state, perm, 1);
   log(state, `${state.players[player].name} gira a faccia in su ${nm(state, perm.obj)}.`, player);
+  D32.up?.(state, perm);
   refreshAttachments(state);
   fireTriggers(state, 'faceUp16', [perm]);
   fireWatchers(state, 'anyFaceUp18', perm);
@@ -3837,8 +3851,9 @@ export function activatableAbilities(state: GameState, player: PlayerId, perm: P
       if (ability.cost17 && !cost17Ok(state, player, perm, ability)) return false;
       if (ability.exhaust17 && perm.x11?.exh17?.[index] && !again312(state, perm, ability, index)) return false;
       if (ability.boast17 && perm.x11?.att17 !== state.turn) return false;
+      if (ability.powerUp17 && D32.noPower?.(state)) return false;
       if (ability.threshold && state.players[player].graveyard.length < 7) return false;
-      if (ability.removeCounters && (ability.removeCounters.name === '+1/+1' ? perm.counters ?? 0 : perm.named?.[ability.removeCounters.name] ?? 0) < ability.removeCounters.n) return false;
+      if (ability.removeCounters && (ability.removeCounters.name === '+1/+1' ? perm.counters ?? 0 : ability.removeCounters.name === 'fade' && perm.fade !== undefined ? perm.fade : perm.named?.[ability.removeCounters.name] ?? 0) < ability.removeCounters.n) return false;
       if (ability.unattach && perm.attachedTo === undefined) return false;
       if (ability.tap && !canTapForMana(state, perm)) return false;
       if (ability.untap21 && (!perm.tapped || (isCreature(perm.obj) && perm.enteredTurn === state.turn && !hasKw(perm.obj, 'haste')))) return false;
@@ -3915,6 +3930,7 @@ export function activateAbility(state: GameState, player: PlayerId, permId: numb
     notePaid29(state, player, perm, plan);
     bag(perm.obj).col31 = spentColors23(state, player, plan, parseCost(ab.mana));
     pay(state, player, plan);
+    if (ab.wb21 && !(ab as { conv31?: boolean }).conv31) note(state, { e: 'bend32', p: player, f: 'acqua' });
   }
   if (ab.equipOnly11 && targets[0]?.kind === 'perm') {
     const host = findPerm(state, targets[0].id);
@@ -3923,6 +3939,7 @@ export function activateAbility(state: GameState, player: PlayerId, permId: numb
   if (ab.tap) perm.tapped = true;
   if (ab.untap21) perm.tapped = false;
   if (ab.removeCounters?.name === '+1/+1') perm.counters = (perm.counters ?? 0) - ab.removeCounters.n;
+  else if (ab.removeCounters?.name === 'fade' && perm.fade !== undefined) perm.fade -= ab.removeCounters.n;
   else if (ab.removeCounters) (perm.named ??= {})[ab.removeCounters.name] -= ab.removeCounters.n;
   if (ab.exileSelf10) {
     removePermanent(state, perm, 'exile');
@@ -3937,6 +3954,7 @@ export function activateAbility(state: GameState, player: PlayerId, permId: numb
     if (!plan) throw new IllegalAction('Mana insufficiente per questa X.');
     bag(perm.obj).col31 = spentColors23(state, player, plan, xc);
     pay(state, player, plan);
+    if (ab.wb21 && !(ab as { conv31?: boolean }).conv31) note(state, { e: 'bend32', p: player, f: 'acqua' });
   }
   if (ab.loyaltyX || ab.loyalty !== undefined) { loyUse30(state, perm); perm.loyalty = (perm.loyalty ?? 0) + loyPlus30(state, player); }
   if (ab.loyaltyX) {
@@ -4032,7 +4050,9 @@ export function stationCrew(state: GameState, ship: Permanent): Permanent | unde
 /** Ricalcola Equipaggiamenti, Aure, effetti statici e bonus fino a fine turno. */
 export function refreshAttachments(state: GameState) {
   const had29 = hasSt29(state);
+  D32.before?.(state);
   apply29(state);
+  D32.refresh?.(state);
   // Aure che rubano una creatura ("You control enchanted creature").
   for (const perm of state.battlefield) {
     const thief = state.battlefield.find((a) => a.attachedTo === perm.obj.id && !a.obj.token && scriptFor(a.obj.card).equipBonus?.control);
@@ -4509,6 +4529,7 @@ function resolveEffects0(state: GameState, player: PlayerId, source: CardObject,
       case 'addMana':
         for (let i = 0; i < e.n; i++) p.manaPool.push(e.color);
         log(state, `${p.name} aggiunge ${e.n} mana ${e.color}.`, player);
+        if (/^Firebending\b/i.test(item?.text ?? '')) note(state, { e: 'bend32', p: player, f: 'fuoco' });
         break;
       case 'explore': {
         const me = findPerm(state, source.id);
@@ -6025,6 +6046,7 @@ function loses(state: GameState, p: PlayerState, reason: string) {
   p.lost = true;
   p.lostReason = reason;
   log(state, `${p.name} perde la partita (${reason}).`, p.id);
+  D32.lost?.(state, p.id);
   // I suoi permanenti lasciano la partita.
   state.battlefield = state.battlefield.filter((perm) => perm.controller !== p.id && perm.obj.owner !== p.id);
   // Le battaglie che proteggeva passano a un altro avversario.
@@ -6361,7 +6383,7 @@ function noteTarget(state: GameState, t: TargetRef | undefined) {
 /** Filtro di carta con limite di valore di mana o forza ("creature card with mana value X or less"). */
 function searchMatch(o: CardObject, filter: string, x: number): boolean {
   if (filter === 'any') return true;
-  if (filter.startsWith('named ')) return filter.slice(6).split(/,? or |, /).includes(o.card.name);
+  if (filter.startsWith('named ')) return filter.slice(6).split(/,? or |, /).some((n) => named32(o, n));
   const m = / with (mana value|power|toughness) (X|\d+)( or less| or greater)?$/.exec(filter);
   const base = m ? filter.slice(0, m.index) : filter;
   if (m) {
@@ -7193,6 +7215,7 @@ export function channelCost(state: GameState, player: PlayerId, o: CardObject): 
 export function channelableCards(state: GameState, player: PlayerId): CardObject[] {
   if (!isSorcerySpeed(state, player) && !canRespond(state, player)) return [];
   return state.players[player].hand.filter((o) => {
+    if (D32.storm?.(state, player, o)) return true;
     if (scriptFor(o.card).channel?.z30) return zoneOk30(state, player, o);
     if (scriptFor(o.card).channel?.sorcery17 && !isSorcerySpeed(state, player)) return false;
     // Previsione: il motore non dà la priorità nel mantenimento, quindi vale fino al combattimento del proprio turno.
@@ -7206,6 +7229,7 @@ function channel9(state: GameState, player: PlayerId, id: number) {
   const p = state.players[player];
   const o = channelableCards(state, player).find((c) => c.id === id);
   if (!o) throw new IllegalAction('Non puoi usare questa abilità adesso.');
+  if (D32.storm?.(state, player, o)) { D32.stormGo?.(state, player, o); return; }
   const ch = scriptFor(o.card).channel!;
   if (ch.z30) { zoneGo30(state, player, o); return; }
   pay(state, player, planPayment(state, player, channelCost(state, player, o)!)!);
@@ -12252,6 +12276,7 @@ function resolveC15(state: GameState, player: PlayerId, source: CardObject, e: E
       x.obj.card = { ...x.obj.card, typeLine: `${sup} Creature${sub ? ` — ${sub}` : ''}`, power: '0', toughness: '0' };
       (x.obj.extraKeywords ??= []).push('haste');
       bag(x).earthbend15 = true;
+      note(state, { e: 'bend32', p: player, f: 'terra' });
       addPlusCounters(state, x, e.n ?? 1);
       log(state, `${nm(state, x.obj)} diventa una creatura 0/0 con rapidità e ${e.n} segnalini +1/+1 (Earthbend).`, player);
       return true;
@@ -16905,7 +16930,7 @@ const cp27 = !x && EXW22.length ? e.inner?.find((q) => q.kind === 'c9' && q.id =
       return true;
     }
     case 'named22': {
-      for (const x of state.battlefield) if (x.controller === player && isCreature(x.obj) && x.obj.card.name === source.card.name) addTemp(x, e.n ?? 0, e.m ?? 0, []);
+      for (const x of state.battlefield) if (x.controller === player && isCreature(x.obj) && named32(x.obj, source.card.name)) addTemp(x, e.n ?? 0, e.m ?? 0, []);
       return true;
     }
     case 'discUnl22': {
@@ -17198,7 +17223,7 @@ const cp27 = !x && EXW22.length ? e.inner?.find((q) => q.kind === 'c9' && q.id =
       if (!x) return true;
       const nm0 = x.obj.card.name;
       const pe = (e.inner as Effect[] | undefined)?.[0] as { power: number; toughness: number; keywords: Keyword[] } | undefined;
-      for (const y of state.battlefield.filter((z) => z.obj.card.name === nm0 && !z.obj.faceDown)) (e.s === 'pump' ? (isCreature(y.obj) && pe && addTemp(y, pe.power, pe.toughness, pe.keywords)) : e.s === 'bounce' ? removePermanent(state, y, 'hand') : e.s === 'exile' ? removePermanent(state, y, 'exile') : destroy(state, y));
+      for (const y of state.battlefield.filter((z) => named32(z.obj, nm0) && !z.obj.faceDown)) (e.s === 'pump' ? (isCreature(y.obj) && pe && addTemp(y, pe.power, pe.toughness, pe.keywords)) : e.s === 'bounce' ? removePermanent(state, y, 'hand') : e.s === 'exile' ? removePermanent(state, y, 'exile') : destroy(state, y));
       if (e.s === 'pump') { refreshAttachments(state); return true; }
       log(state, `${e.s === 'exile' ? 'Esiliati' : 'Distrutti'} tutti i permanenti chiamati ${nm0}.`, player);
       return true;
