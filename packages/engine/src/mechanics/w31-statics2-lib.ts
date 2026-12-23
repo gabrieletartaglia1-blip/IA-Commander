@@ -8,7 +8,7 @@
  * - le funzioni `…312` sono chiamate da game.ts.
  */
 import { cond18, cur29, with31, type CardScript, type EquipBonus, scriptFor } from '../abilities.ts';
-import { askOpt10, cheapest, cmcOf, evalFor29, exiledWith25, findPerm, flash9, gate9Open, hasKw, hasSubtype, isCreature, isInstantSpeed, isLand, isType, log, pay, permSpec18, permValue0, power, resolving30, scriptX29, st11, toughness } from '../game.ts';
+import { adesso31, askOpt10, cheapest, cmcOf, evalFor29, exiledWith25, findPerm, flash9, gate9Open, hasKw, hasSubtype, isCreature, isInstantSpeed, isLand, isType, log, pay, permSpec18, permValue0, power, resolving30, scriptX29, st11, toughness } from '../game.ts';
 import { manaAbilitiesOf, type ManaCost, parseCost, type PaymentPlan, planPayment } from '../mana.ts';
 import type { CardObject, Choice, GameState, Permanent, PlayerId, StackItem, TargetRef } from '../types.ts';
 import { type Extra28, extrasOk28, payExtras28 } from './extra-costs.ts';
@@ -355,7 +355,8 @@ export function flag312(state: GameState, p: PlayerId, source: CardObject | unde
   let on = false;
   for (const [w] of live(state, 'flag')) if (w.controller !== p) on = true;
   const top = state.stack[state.stack.length - 1];
-  if (!on || (top?.kind === 'trigger' && top.source.id === source?.id)) return r;
+  // Mentre l'oggetto si risolve i bersagli sono già scelti.
+  if (!on || (top?.kind === 'trigger' && top.source.id === source?.id) || (source && adesso31()?.source.id === source.id)) return r;
   const f = r.filter((t) => { const x = t.kind === 'perm' ? findPerm(state, t.id) : undefined; return !!x && hasSubtype(x.obj, 'Flagbearer'); });
   return f.length ? f : r;
 }
