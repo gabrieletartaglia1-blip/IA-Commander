@@ -7,7 +7,6 @@ import {
   castableCards,
   commanderTax,
   createGame,
-  deckSupport,
   findPerm,
   isCreature,
   colorsOf,
@@ -122,7 +121,6 @@ function Setup({ decks, index, onStart, onBack }: { decks: Deck[]; index: CardIn
   };
 
   const mySetup = useMemo(() => setupFor(mine, 0, 'Tu', true, 1), [mine, decks]);
-  const support = deckSupport(mySetup);
   const myDeck = decks.find((d) => d.id === mine);
   const v = myDeck ? validateDeck(myDeck, index) : undefined;
 
@@ -149,21 +147,7 @@ function Setup({ decks, index, onStart, onBack }: { decks: Deck[]; index: CardIn
             {legal.map((d) => <option key={d.id} value={d.id}>{d.name} ({d.commanders.join(' + ')})</option>)}
             <option value={RANDOM}>Mazzo casuale</option>
           </select>
-          {mine !== RANDOM && (
-            <div className="support">
-              {v && !v.legal && <p className="warn">Il mazzo ha {v.issues.length} problemi di regolamento: puoi giocarlo lo stesso.</p>}
-              <p>
-                Il motore gestisce per intero <b>{support.full}</b> carte su {support.total}. Delle altre gioca il corpo
-                (creature, artefatti, terre) ma non tutte le abilità.
-              </p>
-              {support.partial.length > 0 && (
-                <details>
-                  <summary className="muted">Carte con abilità non ancora gestite ({support.partial.length})</summary>
-                  <p className="muted small">{support.partial.join(', ')}</p>
-                </details>
-              )}
-            </div>
-          )}
+          {mine !== RANDOM && v && !v.legal && <p className="warn">Il mazzo ha {v.issues.length} problemi di regolamento: puoi giocarlo lo stesso.</p>}
         </div>
         <div className="col">
           <h3>Avversari (IA)</h3>

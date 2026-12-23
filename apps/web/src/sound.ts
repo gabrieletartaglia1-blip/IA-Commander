@@ -26,10 +26,16 @@ function tone(a: AudioContext, freq: number, start: number, dur: number, gain: n
   o.stop(start + dur + 0.02);
 }
 
-export function playSound(kind: 'cast' | 'trigger') {
+export function playSound(kind: 'cast' | 'trigger' | 'click') {
   const a = audio();
   if (!a) return;
   const t = a.currentTime;
+  if (kind === 'click') {
+    // Click breve e morbido per i bottoni dei menu.
+    tone(a, 1200, t, 0.05, 0.05, 'triangle');
+    tone(a, 700, t + 0.012, 0.06, 0.03, 'sine');
+    return;
+  }
   if (kind === 'cast') {
     // Arpeggio ascendente, leggero.
     [523.25, 659.25, 783.99].forEach((f, i) => tone(a, f, t + i * 0.06, 0.35, 0.12, 'triangle'));
