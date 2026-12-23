@@ -6,6 +6,7 @@
  * (permanenti, carte, magie), giocatori e numeri. Se un passo chiede una scelta a un giocatore umano, il resto
  * aspetta in pila (`pgc29`) e riprende con la risposta. Le frasi si leggono in w29-spells-read.ts.
  */
+import { agent32 } from './w32-a2.ts';
 import { gyLock312 } from './w31-statics2-lib.ts';
 import { lib30 } from './w30-statics-cast.ts';
 import type { Card, Color } from '@iac/cards';
@@ -590,8 +591,9 @@ const OPS: Ops = {
     if (/^(?:lib|gyh?l)$/.test(s.z)) { const l30 = new Set(lib30(r.state, by)); cs = cs.filter((o) => !r.state.players[o.owner].library.includes(o) || o.owner !== by || l30.has(o)); }
     if (s.dif) cs = cs.filter((o, i) => cs.findIndex((y) => y.card.name === o.card.name) === i);
     if (s.tot !== undefined) { const t = num(r, s.tot); cs = cs.filter((o) => cmcOf(o) <= t); }
-    const max = Math.min(num(r, s.max), cs.length), min = Math.min(num(r, s.min), cs.length);
+    let max = Math.min(num(r, s.max), cs.length), min = Math.min(num(r, s.min), cs.length);
     if (/^(?:lib|gyh?l)$/.test(s.z)) opponentSearched(r.state, by);
+    if (/^(?:lib|gyh?l)$/.test(s.z)) { const l32 = cs.filter((o) => r.state.players[by].library.includes(o)); if (agent32(r.state, by, r.source, l32, max)) { cs = cs.filter((o) => !l32.includes(o)); max = Math.min(max, cs.length); min = Math.min(min, cs.length); } }
     if (max <= 0) return;
     if (s.rand) { const l = [...cs]; shuffle16(r.state, l); r.c.o[s.v] = l.slice(0, max).map((o) => o.id); return; }
     cs = bestCards(r, by, cs);

@@ -21,6 +21,7 @@ import {
   alt10Usable,
   altSteps20,
   impulseCards10,
+  shown32,
   additionalSacrifice,
   pitchCards10,
   possibleAttackers,
@@ -814,7 +815,7 @@ export function Table({ game, index, onExit, onQuit }: { game: GameState; index?
   };
   const onMe = () => isTarget({ kind: 'player', id: ME }) && pickTarget({ kind: 'player', id: ME });
   const mulligan = s.step === 'mulligan' && myTurnToAct;
-  const handCards = mulligan ? me.hand : [...me.commandZone, ...me.hand, ...me.graveyard.filter((o) => castable.has(o.id) || unearthIds.has(o.id) || graveIds.has(o.id) || lands.has(o.id)), ...me.exile.filter((o) => castable.has(o.id) || lands.has(o.id)), ...impulseCards10(s, ME).filter((o) => !me.exile.includes(o)), ...(me.library[0] && (castable.has(me.library[0].id) || lands.has(me.library[0].id) || canSeeTop(s, ME)) ? [me.library[0]] : [])];
+  const handCards = mulligan ? me.hand : [...me.commandZone, ...me.hand, ...me.graveyard.filter((o) => castable.has(o.id) || unearthIds.has(o.id) || graveIds.has(o.id) || lands.has(o.id) || faceIds.has(o.id)), ...me.exile.filter((o) => castable.has(o.id) || lands.has(o.id) || graveIds.has(o.id)), ...impulseCards10(s, ME).filter((o) => !me.exile.includes(o)), ...shown32(s, ME, (o) => castable.has(o.id) || lands.has(o.id)), ...(me.library[0] && (castable.has(me.library[0].id) || lands.has(me.library[0].id) || canSeeTop(s, ME)) ? [me.library[0]] : [])];
   const lastLog = [...s.log].reverse().find((l) => !l.text.startsWith('—'))?.text;
 
   return (
@@ -950,6 +951,7 @@ export function Table({ game, index, onExit, onQuit }: { game: GameState; index?
                   {inGY && !castable.has(o.id) && unearthIds.has(o.id) && <span className="tile-badge">Dissotterra {scriptFor(o.card).unearth}</span>}
                   {inGY && !castable.has(o.id) && !unearthIds.has(o.id) && graveIds.has(o.id) && <span className="tile-badge">{scriptFor(o.card).graveReturn?.eternalize11 ? "Eternare" : scriptFor(o.card).graveReturn?.encore12 ? "Bis" : "Riprendi in mano"} {scriptFor(o.card).graveReturn?.cost}</span>}
                   {me.library[0] === o && <span className="tile-badge">Cima del grimorio</span>}
+                  {o.owner !== ME && !impulseCards10(s, ME).includes(o) && <span className="tile-badge">Di {s.players[o.owner].name}{castable.has(o.id) || lands.has(o.id) ? ': puoi giocarla' : ''}</span>}
                   {!me.exile.includes(o) && impulseCards10(s, ME).includes(o) && <span className="tile-badge">Esiliata: giocala in questo turno</span>}
                   {me.exile.includes(o) && <span className="tile-badge">{impulseCards10(s, ME).includes(o) ? 'Esiliata: giocala in questo turno' : o.prepCopyOf !== undefined ? 'Preparata: copia della magia' : (s.warped ?? []).some((w) => w.obj === o.id) ? 'Curvatura: lanciala dall\'esilio' : altCast(s, o) === 'foretold' ? `Predetta: ${scriptFor(o.card).foretell}` : 'Complottata: gratis'}</span>}
                   {!scriptFor(o.card).fullySupported && <span className="tile-warn" title="Alcune abilità di questa carta non sono ancora gestite">⚠</span>}

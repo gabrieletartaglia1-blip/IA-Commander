@@ -102,6 +102,7 @@ function altOk(state: GameState, a: Alt, obj: CardObject | undefined, abil: Card
     case 'x': return /\{X\}/.test(cost);
     case 'nox': return !/\{X\}/.test(cost);
     case 'noab': return !(obj.card.faces?.[0]?.oracleText ?? obj.card.oracleText).trim();
+    case 'col3': return colorsOf(obj).length === 3;
     case 'needC': return /\{C\}/.test(cost);
     case 'notown': return !state.players.some((p) => p.id === src?.controller && p.id === obj.owner);
     case 'chtype': return !!src?.chosenType && hasSubtype(obj, src.chosenType);
