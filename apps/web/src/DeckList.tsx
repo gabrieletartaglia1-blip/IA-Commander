@@ -95,8 +95,11 @@ export function DeckList({ decks, index, onOpen, onSave, onRemove }: Props) {
       <ul className="deck-grid">
         {decks.map((d) => {
           const v = validateDeck(d, index);
+          const arts = d.commanders.map((n) => commanderArt(index, d, n)).filter((x): x is string => !!x);
+          const bg = arts.length > 1 ? `linear-gradient(90deg, transparent 49.5%, #0008 50%, transparent 50.5%), url("${arts[0]}") left center / 50% auto no-repeat, url("${arts[1]}") right center / 50% auto no-repeat` : arts.length ? `url("${arts[0]}") center 25% / cover no-repeat` : undefined;
           return (
-            <li key={d.id} className="deck-tile" onClick={() => onOpen(d)}>
+            <li key={d.id} className={`deck-tile${bg ? ' has-art' : ''}`} onClick={() => onOpen(d)}>
+              {bg && <div className="deck-art" style={{ background: bg }} />}
               <div className="deck-name">{d.name}</div>
               <div className="muted">{d.commanders.join(' + ') || 'Senza comandante'}</div>
               <div className="row">
@@ -131,4 +134,12 @@ export function DeckList({ decks, index, onOpen, onSave, onRemove }: Props) {
       </ul>
     </section>
   );
+}
+
+/** Illustrazione ritagliata del comandante (stampa scelta nel mazzo, se c'è) per lo sfondo della tessera. */
+function commanderArt(index: CardIndex, d: Deck, name: string): string | undefined {
+  const card = index.get(name);
+  const img = card && index.image(card, d.art?.[name]);
+  if (!img) return undefined;
+  return /scryfall/.test(img) ? img.replace(/\/(normal|large|small|png|border_crop)\//, '/art_crop/').replace(/\.png(\?|$)/, '.jpg$1') : img;
 }
