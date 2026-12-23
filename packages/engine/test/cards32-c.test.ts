@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { activatableAbilities, dealDamage, castableCards, colorsOf, manaChoices, parseCost, perform, planCast, planPayment, refreshAttachments, scriptFor, type CardObject } from '../src/index.ts';
+import { activatableAbilities, dealDamage, castableCards, colorsOf, decide, manaChoices, parseCost, perform, planCast, planPayment, refreshAttachments, scriptFor, type CardObject } from '../src/index.ts';
 import { card, cardTest as ct, creature, type Table, type TableOptions } from './harness.ts';
 
 const c = (name: string, typeLine: string, manaCost: string, oracleText: string, x: object = {}) => card({ name, typeLine, manaCost, oracleText, colors: [...new Set(manaCost.match(/[WUBRG]/g) ?? [])] as never, cmc: [...manaCost.matchAll(/\{([^}]+)\}/g)].reduce((n, m) => n + (m[1] === 'X' ? 0 : Number(m[1]) || 1), 0), ...x });
 const cr = (name: string, typeLine: string, manaCost: string, p: number, t: number, text: string) => c(name, typeLine, manaCost, text, { power: String(p), toughness: String(t) });
-const CARDS = [
+export const CARDS = [
   cr('Jegantha, the Wellspring', 'Legendary Creature — Elemental Elk', '{4}{R/G}', 5, 5, "Companion — No card in your starting deck has more than one of the same mana symbol in its mana cost. (If this card is your chosen companion, you may put it into your hand from outside the game for {3} as a sorcery.)\n{T}: Add {W}{U}{B}{R}{G}. This mana can't be spent to pay generic mana costs."),
   c('Celestial Dawn', 'Enchantment', '{1}{W}{W}', "Lands you control are Plains.\nNonland permanents you control are white. The same is true for spells you control and nonland cards you own that aren't on the battlefield.\nYou may spend white mana as though it were mana of any color. You may spend other mana only as though it were colorless mana."),
   c('False Dawn', 'Sorcery', '{1}{W}', 'Until end of turn, spells and abilities you control that would add colored mana instead add that much white mana. Until end of turn, you may spend white mana as though it were mana of any color.\nDraw a card.'),
@@ -447,4 +447,38 @@ describe('ondata 32, gruppo c', () => {
     t.castText('Sacrifice a creature.');
     expect(t.g.battlefield.filter((x) => x.obj.token || x.obj.isToken).length).toBeLessThanOrEqual(1);
   }, { human: true });
+
+  // ————— L'IA —————
+  cardTest('Protective Sphere', "l'IA la usa contro chi sta per colpirla", (t) => {
+    const s = t.field(get('Protective Sphere'), 1); t.field(MOUNTAIN, 1);
+    const r = t.field(creature('Rossa', 5, 5, '', { colors: ['R'] }));
+    t.act({ type: 'goToCombat' }, 0); t.act({ type: 'declareAttackers', attacks: [{ attacker: r.id, defender: 1 }] }, 0);
+    for (let i = 0; i < 20 && t.g.attacks.length && !t.g.stack.length; i++) { const w = t.g.waitingFor; perform(t.g, w, w === 0 ? { type: 'pass' } : decide(t.g, w)); }
+    for (let i = 0; i < 20 && t.g.waitingFor !== 0; i++) perform(t.g, t.g.waitingFor, decide(t.g, t.g.waitingFor));
+    expect(t.onField(s)).toBe(true);
+    expect(t.life(1)).toBeGreaterThanOrEqual(39);
+  }, { human: true });
+  cardTest('Pyramids', "l'IA salva la terra bersagliata e non spreca mana", (t) => {
+    const p = t.field(get('Pyramids'), 1); const [f] = t.fieldN(FOREST, 3, 1);
+    t.castText('Destroy target land.', [{ kind: 'perm', id: f.id }], { noResolve: true });
+    if (t.g.waitingFor === 0) t.act({ type: 'pass' }, 0);
+    expect(t.g.waitingFor).toBe(1);
+    expect(decide(t.g, 1)).toMatchObject({ type: 'activate', perm: p.id, ability: 1, targets: [{ kind: 'perm', id: f.id }] });
+    t.g.stack = []; t.g.active = 1; t.g.waitingFor = 1;
+    expect(decide(t.g, 1).type).not.toBe('activate');
+  }, { human: true });
+  cardTest('North Star', "l'IA la attiva solo se serve", (t) => {
+    t.field(get('North Star')); t.fieldN(FOREST, 7);
+    expect(decide(t.g, 0).type).not.toBe('activate');
+    const m = t.hand(creature('Nera', 5, 5, '', { manaCost: '{2}{B}', cmc: 3 }));
+    expect(decide(t.g, 0).type).toBe('activate');
+    perform(t.g, 0, decide(t.g, 0)); t.resolve();
+    expect(decide(t.g, 0)).toMatchObject({ type: 'cast', card: m.id });
+  });
+  cardTest('Piracy', "l'IA la lancia quando le apre una magia", (t) => {
+    t.fieldN(ISLAND, 3); t.fieldN(MOUNTAIN, 4, 1); const p = t.hand(get('Piracy'));
+    expect(decide(t.g, 0).type).not.toBe('cast');
+    t.hand(creature('Rossa', 5, 5, '', { manaCost: '{3}{R}', cmc: 4 }));
+    expect(decide(t.g, 0)).toMatchObject({ type: 'cast', card: p.id });
+  });
 });

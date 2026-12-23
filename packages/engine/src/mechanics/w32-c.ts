@@ -13,7 +13,8 @@ import { defineEffect } from './w31-reg-statics.ts';
 import { rules30, x30 } from './w30-statics-lib.ts';
 import { A, S, T, eff30, vale } from './w31-activated-lib.ts';
 import { L } from './w31-statics1-lib.ts';
-import { SP, costo32, emissari } from './w32-c2.ts';
+import { AIM29 } from './w29-triggers-lib.ts';
+import { SP, costo32, emissari, riga } from './w32-c2.ts';
 
 type M = ManaSymbol;
 const WUBRG: M[] = ['W', 'U', 'B', 'R', 'G'];
@@ -49,12 +50,16 @@ function serve(state: GameState, me: PlayerId, k: string, more: number): number 
 /** I punti che l'IA dà a una magia scritta con `S` (la prima frase): `SP`. */
 const score = ACT31.score;
 let KEYS: Map<string, (state: GameState, me: PlayerId) => number> | undefined;
-ACT31.score = (e, state, me) => {
-  const s = String((e as { s?: string }).s ?? '');
+const punti = (e: { s?: unknown }) => {
   KEYS ??= new Map([...SP].flatMap(([t, f]) => { const k = (eff30(t)?.[0] as { s?: string } | undefined)?.s; return k ? [[k, f] as const] : []; }));
-  const f = KEYS.get(s);
-  return f ? f(state, me) : score?.(e, state, me) ?? 0;
+  return KEYS.get(String(e.s ?? ''));
 };
+ACT31.score = (e, state, me) => { const f = punti(e as { s?: unknown }); return f ? f(state, me) : score?.(e, state, me) ?? 0; };
+// Gli effetti con bersaglio: valgono quello che dice `SP` (0 = l'IA non li usa adesso).
+for (const id of ['k30m', 'k30t']) {
+  const f0 = AIM29.get(id);
+  if (f0) AIM29.set(id, (state, me, e, opts) => { const f = punti(e as { s?: unknown }), v = f?.(state, me); return f ? (v! > 0 ? ((r) => r && { ...r, v: v! })(f0(state, me, e, opts)) : undefined) : f0(state, me, e, opts); });
+}
 
 // ————— Che cosa producono le fonti —————
 const was = HOOKS30.produce;
@@ -75,11 +80,12 @@ HOOKS30.produce = (state, player, perm, r) => {
 S('Until end of turn, if a player taps a nonbasic land for mana, it produces colorless mana instead of any other type.', (c) => set32(c.s, 'luna'));
 A('Harvest Mage|{G}', (c) => set32(c.s, 'maga', c.me));
 A('Deep Water|{U}', (c) => set32(c.s, 'acqua', c.me));
-A('Quarum Trench Gnomes|{T}', T('Plains', (c) => { if (c.t) { bag(c.t).gnomi32 = true; c.log(`${nm(c.s, c.t.obj)} produrrà mana incolore invece che bianco.`); } }, 'theirs'));
+S('GNOMI32.', T('Plains', (c) => { if (c.t) { bag(c.t).gnomi32 = true; c.log(`${nm(c.s, c.t.obj)} produrrà mana incolore invece che bianco.`); } }, 'theirs'));
+riga('{T}: If target Plains is tapped for mana, it produces colorless mana instead of white mana', '{T}: GNOMI32.');
+SP.set('GNOMI32.', (s, me) => (s.battlefield.some((x) => x.controller !== me && hasSubtype(x.obj, 'Plains') && !x.x11?.gnomi32) ? 2 : 0));
 vale({
   'Harvest Mage|{G}': (s, me) => serve(s, me, 'maga', 1),
   'Deep Water|{U}': (s, me) => serve(s, me, 'acqua', 1),
-  'Quarum Trench Gnomes|{T}': (s, me) => (s.battlefield.some((x) => x.controller !== me && hasSubtype(x.obj, 'Plains') && !x.x11?.gnomi32) ? 2 : 0),
 });
 L('Whenever an Island is tapped for mana, its controller may add an additional {U}. If that Island is snow, its controller may add an additional {U}{U} instead. Spend this mana only to pay cumulative upkeep costs', (s) => x30(s, 'neve32', {}));
 const CUM = `s29:${JSON.stringify({ a: [{ k: 'kind', kind: 'cumup' }] })}`;
@@ -163,13 +169,11 @@ MANA32.plan = (state, player, cost0, opts, go0) => {
   const left = pipsOf(opts.forObj).map((p) => p.join(''));
   return out(go({ generic: cost0.generic, pips: cost0.pips.map((p) => { const i = left.indexOf(p.join('')); return i < 0 ? p : (left.splice(i, 1), [...ALL]); }) }), true);
 };
-S("Until end of turn, you may tap lands you don't control for mana.", (c) => { set32(c.s, 'pirati', c.me); c.log(`${c.name()} può TAPpare per mana le terre altrui, solo per lanciare magie.`); });
-S('Spend this mana only to cast spells.', () => {});
+S("Until end of turn, you may tap lands you don't control for mana. Spend this mana only to cast spells.", (c) => { set32(c.s, 'pirati', c.me); c.log(`${c.name()} può TAPpare per mana le terre altrui, solo per lanciare magie.`); });
 S('Until end of turn, spells and abilities you control that would add colored mana instead add that much white mana. Until end of turn, you may spend white mana as though it were mana of any color.', (c) => { set32(c.s, 'alba', c.me); vecchio(c.s, c.me); });
-S("For one spell this turn, you may spend mana as though it were mana of any type to pay that spell's mana cost.", (c) => { set32(c.s, 'stella', c.me); c.log(`${c.name()} potrà pagare il costo di mana di una magia con mana di qualsiasi tipo.`); });
 A('North Star|{4}', (c) => { set32(c.s, 'stella', c.me); c.log(`${c.name()} potrà pagare il costo di mana di una magia con mana di qualsiasi tipo.`); });
 vale({ 'North Star|{4}': (s, me) => serve(s, me, 'stella', 4) });
-SP.set("Until end of turn, you may tap lands you don't control for mana.", (s, me) => serve(s, me, 'pirati', 2) * 1.5);
+SP.set("Until end of turn, you may tap lands you don't control for mana. Spend this mana only to cast spells.", (s, me) => serve(s, me, 'pirati', 2) * 1.5);
 L("Nonland permanents you control are white. The same is true for spells you control and nonland cards you own that aren't on the battlefield", (s) => x30(s, 'col30', { c: 'W', own: true }));
 L('You may spend white mana as though it were mana of any color. You may spend other mana only as though it were colorless mana', (s) => x30(s, 'alba32', {}));
 L('Spend only colored mana on X. No more than one mana of each color may be spent this way', (s) => { (s.x11 ??= {} as never).distX32 = true; });

@@ -738,7 +738,7 @@ export function Table({ game, index, onExit, onQuit }: { game: GameState; index?
       setMode({ ...mode, defender: p.protector, pw: mode.pw === p.obj.id ? undefined : p.obj.id });
       return;
     }
-    if ((mode.kind === 'idle' || mode.kind === 'menu') && myTurnToAct && (p.controller === ME || activatableAbilities(s, ME, p).length > 0)) {
+    if ((mode.kind === 'idle' || mode.kind === 'menu') && myTurnToAct && (p.controller === ME || activatableAbilities(s, ME, p).length > 0 || manaChoices(s, ME, p).length > 0)) {
       // Terre filtro: si sceglie la coppia ({U}{U}, {U}{R}, {R}{R}); i colori che vengono solo da lì non si offrono da soli.
       const combos = manaCombos(s, ME, p);
       const mana = manaChoices(s, ME, p).filter((c) => c === 'C' || !combos.some((k) => k.includes(c)));

@@ -1,9 +1,9 @@
 /** Ondata 32, gruppo c, seconda parte: danno prevenuto o sostituito, segnalini, abilità prese in prestito, punti vita pagati in carte. */
 import { type ActivatedAbility, scriptFor } from '../abilities.ts';
-import { bag, cmcOf, colorsOf, findPerm, hasSubtype, inRes31, isLand, isType, log, nm, power, pushStack, refreshAttachments, st11, toughness } from '../game.ts';
+import { activatableAbilities, bag, cmcOf, colorsOf, findPerm, hasSubtype, inRes31, isLand, isType, log, nm, power, pushStack, refreshAttachments, st11, toughness } from '../game.ts';
 import { planPayment } from '../mana.ts';
 import type { CardObject, GameState, Permanent, PlayerId, TargetRef } from '../types.ts';
-import { ACT30, MANA32, vita32 } from './registry.ts';
+import { ACT30, ACT31, MANA32, vita32 } from './registry.ts';
 import { log28 } from './turn-log.ts';
 import { ownCard } from './become-copy.ts';
 import { give30, kinds30 } from './w30-activated-costs.ts';
@@ -15,14 +15,34 @@ import { paidIds } from './w31-activated-costs.ts';
 import { Ctx } from './w30-trigother-lib.ts';
 import { A, K, S, T, T31, eff30, vale } from './w31-activated-lib.ts';
 import { me31, source, srcId } from './w31-statics1-d.ts';
-import { C31, D31, L, SAVED31, read31, time31 } from './w31-statics1-lib.ts';
+import { C31, D31, L, SAVED31, read31, time31, timed31 } from './w31-statics1-lib.ts';
 
 type Score = (state: GameState, me: PlayerId) => number;
 /** I punti che l'IA dà a un effetto scritto con `S` (li legge `ACT31.score` in w32-c.ts). */
 export const SP = new Map<string, Score>();
+/** Le abilità che l'IA attiva in risposta o in combattimento (di suo le usa solo nella fase principale): i bersagli, o `undefined` = adesso no. */
+const RISP = new Map<string, (state: GameState, me: PlayerId, x: Permanent) => TargetRef[] | undefined>();
+let KEYS: Map<string, string> | undefined;
+const prima = ACT31.decide;
+ACT31.decide = (state, me) => {
+  const d = prima?.(state, me);
+  if (d) return d;
+  const top = state.stack.at(-1);
+  if (top ? top.controller === me || top.choice : !state.combatWindow) return undefined;
+  KEYS ??= new Map([...RISP.keys()].map((t) => [String((eff30(t)?.[0] as { s?: string } | undefined)?.s), t]));
+  for (const x of state.battlefield) {
+    if (x.controller !== me || !scriptFor(x.obj.card).activated.some((a) => KEYS!.has(String((a.effects[0] as { s?: string } | undefined)?.s)))) continue;
+    for (const { index, ability } of activatableAbilities(state, me, x)) {
+      const f = RISP.get(KEYS.get(String((ability.effects[0] as { s?: string } | undefined)?.s)) ?? '');
+      const targets = f?.(state, me, x);
+      if (targets) return { type: 'activate', perm: x.obj.id, ability: index, targets };
+    }
+  }
+  return undefined;
+};
 const nemici = (s: GameState, me: PlayerId) => s.stack.filter((i) => i.controller !== me && !i.choice);
 /** Una riga riscritta con le frasi di questo file; per il giocatore il testo resta quello della carta. */
-function riga(text: string, line: string) {
+export function riga(text: string, line: string) {
   L(text.replaceAll('\n', ' '), (s, isSpell) => {
     const a = s.activated.length, t = s.triggers.length;
     if (!read31(s, isSpell, [line])) return false;
@@ -79,11 +99,12 @@ A('Ashiok, Wicked Manipulator|+1', (c) => {
 C31('a card was put into exile this turn', ({ state }) => log28(state).ev.some((e) => e.e === 'exIn' && !e.token));
 A('Ashiok, Wicked Manipulator|−2', (c) => c.tokCard({ name: 'Nightmare', type: 'Creature — Nightmare', text: 'At the beginning of combat on your turn, if a card was put into exile this turn, put a +1/+1 counter on Nightmare.', p: 1, t: 1, colors: 'B' }, 2));
 const incubo = (s: GameState, me: PlayerId) => s.players.flatMap((q) => q.exile).filter((o) => o.owner === me && !o.faceDown).reduce((n, o) => n + cmcOf(o), 0);
-A('Ashiok, Wicked Manipulator|−7', T('player', (c) => esilia(c.s, c.tp!, Math.min(incubo(c.s, c.me), c.pl(c.tp).library.length), 'Ashiok'), 'theirs'));
+S('INCUBO32.', T('player', (c) => esilia(c.s, c.tp!, Math.min(incubo(c.s, c.me), c.pl(c.tp).library.length), 'Ashiok'), 'theirs'));
+riga('−7: Target player exiles the top X cards of their library, where X is the total mana value of cards you own in exile', '−7: INCUBO32.');
+SP.set('INCUBO32.', (s, me) => (s.players.some((q) => q.id !== me && !q.lost && q.library.length <= incubo(s, me)) ? 30 : 0));
 vale({
   'Ashiok, Wicked Manipulator|+1': 4,
   'Ashiok, Wicked Manipulator|−2': (s, me) => (s.battlefield.some((x) => x.controller === me && isType(x.obj, 'Creature')) ? 3 : 6),
-  'Ashiok, Wicked Manipulator|−7': (s, me) => (s.players.some((q) => q.id !== me && !q.lost && q.library.length <= incubo(s, me)) ? 30 : 0),
 });
 
 // ————— Protective Sphere —————
@@ -91,11 +112,13 @@ const NOME: Record<string, string> = { W: 'bianco', U: 'blu', B: 'nero', R: 'ros
 const grigia = (state: GameState, o: CardObject) => rules30(state, 'fiamma32').length > 0 && colorsOf(o).some((k) => k === 'B' || k === 'R');
 const coloriDanno = (state: GameState, o: CardObject): string[] => (grigia(state, o) ? [] : colorsOf(o));
 D31('sfera32', (x) => { if (x.np || x.tp || x.vic !== x.me || x.src.id !== x.r?.d) return; log(x.state, `${x.r.nm} previene ${x.n} danni da ${x.src.card.name}.`, x.me); return 0; }, 1);
+const sicura = (s: GameState, me: PlayerId, id: number) => timed31(s, 'dmg').some((r) => r.id === 'sfera32' && r.ctl === me && r.d === id);
 for (const k of 'WUBRG') {
-  S(`SFERA32${k}.`, source('s', (o, c) => coloriDanno(c.s, o).includes(k)), (c) => { const id = srcId(c, 's'); if (id !== undefined) { time31(c.s, { id: 'sfera32', k: 'dmg', ...me31(c), until: 'turn', d: id }); c.log(`I danni di ${c.obj(id)?.card.name} a ${c.name()} sono prevenuti per questo turno.`); } });
-  SP.set(`SFERA32${k}.`, (s, me) => {
-    const l = s.attacks.filter((a) => a.defender === me && (a as { planeswalker?: number }).planeswalker === undefined && !s.blocks.some((b) => b.attacker === a.attacker)).map((a) => findPerm(s, a.attacker)).filter((x): x is Permanent => !!x && power(x) >= 2 && coloriDanno(s, x.obj).includes(k));
-    return s.players[me].life > 3 ? Math.max(0, ...l.map((x) => power(x))) : 0;
+  S(`SFERA32${k}.`, source('s', (o, c) => coloriDanno(c.s, o).includes(k) && (c.pl().isHuman || !sicura(c.s, c.me, o.id))), (c) => { const id = srcId(c, 's'); if (id !== undefined) { time31(c.s, { id: 'sfera32', k: 'dmg', ...me31(c), until: 'turn', d: id }); c.log(`I danni di ${c.obj(id)?.card.name} a ${c.name()} sono prevenuti per questo turno.`); } });
+  // L'IA la usa sulle creature non bloccate che stanno per colpirla.
+  RISP.set(`SFERA32${k}.`, (s, me) => {
+    if (s.combatWindow?.stage !== 'blockers' || s.stack.length || s.players[me].life <= 3) return undefined;
+    return s.attacks.filter((a) => a.defender === me && (a as { planeswalker?: number }).planeswalker === undefined && !s.blocks.some((b) => b.attacker === a.attacker)).map((a) => findPerm(s, a.attacker)).filter((x): x is Permanent => !!x && power(x) >= 2 && !sicura(s, me, x.obj.id) && coloriDanno(s, x.obj).includes(k)).length ? [] : undefined;
   });
 }
 /** {1} pagato con mana di un colore: un'abilità per colore (col mana incolore non succederebbe nulla, quindi non si offre). */
@@ -180,20 +203,20 @@ MANA32.upkeep = (state, player, perm, cost, go) => {
 
 // ————— Balduvian Hydra —————
 defineCost<{ k: 1 }>({ id: 'ctr10_32', read: (p) => (p === 'Remove a +1/+0 counter from ~' ? { k: 1 } : undefined), ok: ({ perm }) => (kinds30(perm)['+1/+0'] ?? 0) > 0, pay: ({ state, perm }) => { give30(perm, '+1/+0', -1); refreshAttachments(state); } });
-SP.set('SHIELD31.', (s, me) => {
-  const h = s.battlefield.find((x) => x.controller === me && (kinds30(x)['+1/+0'] ?? 0) > 0 && scriptFor(x.obj.card).activated.some((a) => a.text.startsWith('Remove a +1/+0 counter')));
-  if (!h) return 0;
+RISP.set('SHIELD31.', (s, _me, h) => {
+  if (s.combatWindow?.stage !== 'blockers' || s.stack.length) return undefined;
   const foes = s.blocks.flatMap((b) => (b.attacker === h.obj.id ? [b.blocker] : b.blocker === h.obj.id ? [b.attacker] : [])).map((id) => findPerm(s, id));
   const dmg = foes.reduce((n, x) => n + (x ? Math.max(0, power(x)) : 0), 0), need = dmg - (toughness(h) - h.damage) + 1 - (h.prevent ?? 0);
-  return need > 0 && need <= (kinds30(h)['+1/+0'] ?? 0) ? 5 : 0;
+  return need > 0 && need <= (kinds30(h)['+1/+0'] ?? 0) ? [] : undefined;
 });
 
 // ————— Autumn Willow —————
 interface Open { id: number; p: PlayerId; t: number }
 const aperti = (s: GameState) => ((s.x11?.salice32 as unknown as Open[] | undefined) ?? []).filter((x) => x.t === s.turn);
 MANA32.open = (s, p, x) => !!s.x11?.salice32 && aperti(s).some((o) => o.id === x.obj.id && o.p === p);
-A('Autumn Willow|{G}', T('player', (c) => { if (!c.self) return; st11(c.s).salice32 = [...aperti(c.s), { id: c.self.obj.id, p: c.tp!, t: c.s.turn }] as never; c.log(`${c.name(c.tp)} può bersagliare ${c.src.card.name} per questo turno.`); }, 'mine'));
-vale({ 'Autumn Willow|{G}': (s, me) => (s.active === me && s.step === 'main1' && !aperti(s).some((o) => o.p === me) && s.players[me].hand.some((o) => isType(o, 'Aura') && !!planPayment(s, me, { generic: cmcOf(o) + 1, pips: [] })) ? 2 : 0) });
+S('SALICE32.', T('player', (c) => { if (!c.self) return; st11(c.s).salice32 = [...aperti(c.s), { id: c.self.obj.id, p: c.tp!, t: c.s.turn }] as never; c.log(`${c.name(c.tp)} può bersagliare ${c.src.card.name} per questo turno.`); }, 'mine'));
+riga("{G}: Until end of turn, ~ can be the target of spells and abilities controlled by target player as though it didn't have shroud", '{G}: SALICE32.');
+SP.set('SALICE32.', (s, me) => (s.active === me && s.step === 'main1' && !aperti(s).some((o) => o.p === me) && s.players[me].hand.some((o) => isType(o, 'Aura') && !!planPayment(s, me, { generic: cmcOf(o) + 1, pips: [] })) ? 2 : 0));
 
 // ————— Suncleanser —————
 interface Lock { src: number; id?: number; p?: PlayerId }
@@ -218,7 +241,7 @@ function pulisci(s: GameState) {
 S('SOLE32A.', T('creature', (c) => { const x = c.t; if (!x) return; via(x); chiudi(c.s, { src: c.src.id, id: x.obj.id }); c.refresh(); c.log(`${nm(c.s, x.obj)} perde tutti i segnalini.`); }, 'theirs'));
 S('SOLE32B.', T('opponent', (c) => { viaP(c.s, c.tp!); chiudi(c.s, { src: c.src.id, p: c.tp! }); c.log(`${c.name(c.tp)} perde tutti i segnalini e non può riceverne.`); }, 'theirs'));
 SP.set('SOLE32A.', () => 3);
-SP.set('SOLE32B.', (s, me) => (s.players.some((q) => q.id !== me && !q.lost && ((q.energy ?? 0) >= 3 || Number((q.x11 as Record<string, unknown> | undefined)?.exp ?? 0) >= 2)) ? 6 : 0));
+SP.set('SOLE32B.', (s, me) => (s.players.some((q) => q.id !== me && !q.lost && ((q.energy ?? 0) >= 3 || Number((q.x11 as Record<string, unknown> | undefined)?.exp ?? 0) >= 2)) ? 6 : 0.5));
 riga("When ~ enters, choose one —\n• Remove all counters from target creature. It can't have counters put on it for as long as ~ remains on the battlefield.\n• Target opponent loses all counters. That player can't get counters for as long as ~ remains on the battlefield", 'When ~ enters, choose one —\n• SOLE32A.\n• SOLE32B.');
 
 // ————— Pyramids —————
@@ -233,6 +256,7 @@ S('PIRA32B.', T31('land', (t) => { const l = t.s.players[t.me].isHuman ? [] : mi
 }, { aim: 'mine' }));
 SP.set('PIRA32A.', (s, me) => (s.battlefield.some((x) => x.controller !== me && laccio(s, x)) ? 3 : 0));
 SP.set('PIRA32B.', (s, me) => (minate(s, me).length ? 5 : 0));
+RISP.set('PIRA32B.', (s, me) => { const [x] = minate(s, me); return x && [{ kind: 'perm', id: x.obj.id }]; });
 SAVED31.push((state, x) => {
   const m = x.x11?.pira32 as unknown as { t: number; n: number } | undefined;
   if (m?.t !== state.turn || m.n <= 0 || !isLand(x.obj)) return false;
