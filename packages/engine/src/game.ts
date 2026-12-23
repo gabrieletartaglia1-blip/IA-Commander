@@ -1570,13 +1570,13 @@ function resolveTop(state: GameState, player: PlayerId, targets: TargetRef[] | u
     return;
   }
   ITEM21 = item.kind === 'trigger' && targets?.length ? { ...item, targets } : item;
+  D32.item?.(state, item, targets ?? item.targets);
   if (item.kind === 'trigger' && targets?.length && !item.ward21Set) {
     crime18(state, player, targets);
     targeted18(state, item, targets);
   }
   if (item.kind === 'trigger' && item.subject !== undefined) bag(obj).subj18 = item.subject;
   if (item.kind === 'trigger') resolved31(state, item);
-  D32.item?.(state, item, targets ?? item.targets);
   if (item.kind === 'spell') {
     // Ascendere su istantanei e stregonerie: la benedizione si ottiene quando la magia si risolve.
     if (!p.blessing && /(?:^|\n)Ascend\b/.test(obj.card.oracleText ?? '') && state.battlefield.filter((x) => x.controller === player).length >= 10) {
@@ -3620,6 +3620,7 @@ export function turnFaceUp(state: GameState, player: PlayerId, id: number, x31?:
     unlock20(state, player, perm, rm);
     return;
   }
+  if (D32.upAsk?.(state, player, perm, false)) return;
   const m = faceUpCost18(perm)!;
   // Ondata 31: Morph {X}: prima si sceglie X.
   if (/\{X\}/.test(m.mana)) { if (x31 === undefined) { ACT31.morphX?.(state, player, perm, m.mana); return; } bag(perm.obj).morphX31 = x31; }
@@ -3631,6 +3632,7 @@ export function turnFaceUp(state: GameState, player: PlayerId, id: number, x31?:
   perm.obj.token = undefined;
   if (m.mega) addPlusCounters(state, perm, 1);
   log(state, `${state.players[player].name} gira a faccia in su ${nm(state, perm.obj)}.`, player);
+  D32.up?.(state, perm);
   refreshAttachments(state);
   fireTriggers(state, 'faceUp16', [perm]);
   fireWatchers(state, 'anyFaceUp18', perm);
@@ -3834,7 +3836,7 @@ export function activatableAbilities(state: GameState, player: PlayerId, perm: P
       if (ability.boast17 && perm.x11?.att17 !== state.turn) return false;
       if (ability.powerUp17 && D32.noPower?.(state)) return false;
       if (ability.threshold && state.players[player].graveyard.length < 7) return false;
-      if (ability.removeCounters && (ability.removeCounters.name === '+1/+1' ? perm.counters ?? 0 : perm.named?.[ability.removeCounters.name] ?? 0) < ability.removeCounters.n) return false;
+      if (ability.removeCounters && (ability.removeCounters.name === '+1/+1' ? perm.counters ?? 0 : ability.removeCounters.name === 'fade' && perm.fade !== undefined ? perm.fade : perm.named?.[ability.removeCounters.name] ?? 0) < ability.removeCounters.n) return false;
       if (ability.unattach && perm.attachedTo === undefined) return false;
       if (ability.tap && !canTapForMana(state, perm)) return false;
       if (ability.untap21 && (!perm.tapped || (isCreature(perm.obj) && perm.enteredTurn === state.turn && !hasKw(perm.obj, 'haste')))) return false;
@@ -3920,6 +3922,7 @@ function activateAbility(state: GameState, player: PlayerId, permId: number, ind
   if (ab.tap) perm.tapped = true;
   if (ab.untap21) perm.tapped = false;
   if (ab.removeCounters?.name === '+1/+1') perm.counters = (perm.counters ?? 0) - ab.removeCounters.n;
+  else if (ab.removeCounters?.name === 'fade' && perm.fade !== undefined) perm.fade -= ab.removeCounters.n;
   else if (ab.removeCounters) (perm.named ??= {})[ab.removeCounters.name] -= ab.removeCounters.n;
   if (ab.exileSelf10) {
     removePermanent(state, perm, 'exile');

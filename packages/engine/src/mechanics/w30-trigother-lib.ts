@@ -8,6 +8,7 @@
  * `R('Nome', …righe)` riscrive la riga in righe equivalenti; `S('frase', …passi)` insegna una frase intera (modi, attivate).
  */
 import { die31 } from './w31-statics1-lib.ts';
+import { D32 } from './w32-d-hook.ts';
 import { type CardScript, type Effect, type Keyword, cond18, cur29, effectNeedsTarget, filterFrom, parseEffects, spec16Ok, sub16, with30, withX, with31 } from '../abilities.ts';
 import {
   fireTriggers, fireWatchers, bestColor11, manaChoices, newTargets13, pushStack, addTemp, alivePlayers, askOpt10, bag, castFreeAsAbility, castSpec16, cmcOf, counterItem, creaturesOf, dealDamage, destroy, enterBattlefield, exc23Card, exiledWith25, findPerm, gate9Open, hasKw, isCreature, isLand, isType, legalTargets,
@@ -401,7 +402,7 @@ askType(tag: string, x: Permanent | undefined = this.subP, p = this.me) {
     notePerm(this.s, 'copy', { obj: it.source, controller: p });
   }
   /** Gira a faccia in su senza pagare. */
-  faceUp(x: Permanent | undefined) { if (!x?.obj.faceDown) return; x.obj.faceDown = undefined; x.obj.token = undefined; log(this.s, `${this.name(x.controller)} gira a faccia in su ${nm(this.s, x.obj)}.`, x.controller); refreshAttachments(this.s); fireTriggers(this.s, 'faceUp16', [x]); fireWatchers(this.s, 'anyFaceUp18', x); }
+  faceUp(x: Permanent | undefined) { if (!x?.obj.faceDown || D32.upAsk?.(this.s, x.controller, x, true)) return; x.obj.faceDown = undefined; x.obj.token = undefined; log(this.s, `${this.name(x.controller)} gira a faccia in su ${nm(this.s, x.obj)}.`, x.controller); D32.up?.(this.s, x); refreshAttachments(this.s); fireTriggers(this.s, 'faceUp16', [x]); fireWatchers(this.s, 'anyFaceUp18', x); }
   energy(n: number, p = this.me) { if (n > 0) resolveEffects(this.s, p, this.src, [{ kind: 'energy', n }], [], this.item); }
   rad(p: PlayerId, n: number) { const b = bag(this.pl(p)); b.rad22 = Number(b.rad22 ?? 0) + n; log(this.s, `${this.name(p)} riceve ${n} segnalini radiazione.`, p); }
   /** Mana speso per lanciare la magia dell'evento. */

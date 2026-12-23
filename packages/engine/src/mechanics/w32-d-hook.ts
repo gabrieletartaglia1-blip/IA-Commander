@@ -13,6 +13,9 @@ export const D32: {
   noPower?: (state: GameState) => boolean;
   /** Una magia o abilità comincia a risolversi, con i suoi bersagli. */
   item?: (state: GameState, item: StackItem, targets: TargetRef[] | undefined) => void;
+  /** Una creatura sta per essere girata a faccia in su: prima si sceglie che cosa copia (`true` = si aspetta); poi lo diventa. */
+  upAsk?: (state: GameState, p: PlayerId, x: Permanent, free: boolean) => boolean;
+  up?: (state: GameState, x: Permanent) => void;
   /** Un dado appena tirato: il risultato che vale davvero. */
   die?: (state: GameState, p: PlayerId, v: number, sides: number) => number;
   /** Attrazioni: aprirne una; tirare per visitarle. */

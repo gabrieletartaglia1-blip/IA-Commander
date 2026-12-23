@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Card } from '@iac/cards';
-import { activatableAbilities, decide, canBlock, isCreature, perform, power, scriptFor, toughness, type CardObject } from '../src/index.ts';
+import { activatableAbilities, decide, canBlock, hasKw, isCreature, perform, power, scriptFor, toughness, type CardObject } from '../src/index.ts';
 import { refreshAttachments } from '../src/game.ts';
 import { card, cardTest, creature, LAND, spell, type Table, table } from './harness.ts';
 import { CARTE, K } from './cards32-d.data.ts';
@@ -16,8 +16,15 @@ const bersaglio = (o: CardObject | number) => (typeof o === 'number' ? { kind: '
 const attacca = (t: Table, ...xs: CardObject[]) => { const p = t.g.active; t.act({ type: 'goToCombat' }); t.resolve(); t.act({ type: 'declareAttackers', attacks: xs.map((x) => ({ attacker: x.id, defender: p === 1 ? 0 : 1 })) }); t.resolve(); };
 /** L'umano risolve l'abilità in cima con questi bersagli. */
 const risolvi = (t: Table, ...xs: (CardObject | number)[]) => { perform(t.g, 0, { type: 'resolve', targets: xs.map(bersaglio) }); t.resolve(); };
+/** L'indice dell'opzione che contiene `x` nella scelta in cima. */
+const idxOpt = (t: Table, x: string) => { const c = t.choice() as { options?: string[] } | undefined; const i = c?.options?.findIndex((o) => o.includes(x)) ?? -1; expect(i).toBeGreaterThanOrEqual(0); return i; };
+const log32 = (t: Table) => t.g.log.map((l) => l.text);
+/** Va avanti (decide l'IA per tutti) finché `ok`. */
+const finoA = (t: Table, ok: () => boolean, max = 200) => { for (let i = 0; i < max && !ok(); i++) perform(t.g, t.g.waitingFor, decide(t.g, t.g.waitingFor)); expect(ok()).toBe(true); };
+/** Comincia il turno di un giocatore (mantenimento compreso). */
+const turnoDi = (t: Table, p: number) => { t.g.active = (p + 3) % 4; t.g.step = 'main2'; t.g.waitingFor = t.g.active; t.act({ type: 'endTurn' }); t.resolve(); };
 const attach = (t: Table, e: CardObject, x: CardObject) => { t.perm(e).attachedTo = x.id; refreshAttachments(t.g); };
-void [bersaglio, spell, table, canBlock, isCreature, creature, PT];
+void [bersaglio, spell, table, canBlock, hasKw, isCreature, creature, PT];
 
 describe('Ondata 32, gruppo d', () => {
   it('TUTTE le 33 carte (con le loro facce) sono lette per intero', () => {
@@ -212,5 +219,188 @@ describe('Ondata 32, gruppo d', () => {
     t.act({ type: 'endTurn' });
     t.resolve();
     expect(t.handNames()).toContain('Orso');
+  }, { human: true });
+
+  // ————— copie —————
+
+  cardTest('Vesuvan Shapeshifter', 'entra come copia, si gira a faccia in giù e poi di nuovo in su come altra copia', (t) => {
+    const a = t.field(creature('Gigante', 6, 6), 1), b = t.field(creature('Drago', 5, 5, 'Flying'), 2);
+    mana(t, 'UUUUU');
+    const v = t.cast(K('Vesuvan Shapeshifter'));
+    t.pickId('clone', a.id);
+    expect(PT(t, v)).toBe('6/6');
+    expect(t.perm(v).obj.card.name).toBe('Gigante');
+    // Al mantenimento si gira a faccia in giù.
+    turnoDi(t, 0);
+    expect(t.choice()).toBeDefined();
+    t.pick([0]);
+    expect(t.perm(v).obj.faceDown).toBe(true);
+    expect(PT(t, v)).toBe('2/2');
+    expect(t.perm(v).obj.card.name).toBe('Vesuvan Shapeshifter');
+    mana(t, 'UU');
+    t.act({ type: 'turnFaceUp', perm: v.id });
+    t.pickId('vesu32', b.id);
+    expect(PT(t, v)).toBe('5/5');
+    expect(hasKw(t.perm(v).obj, 'flying')).toBe(true);
+    expect(t.g.players[0].manaPool).toHaveLength(0);
+    // Quando lascia il campo torna sé stesso.
+    t.castText('Destroy target creature.', [bersaglio(v)]);
+    expect(t.graveNames()).toContain('Vesuvan Shapeshifter');
+  }, { human: true });
+  cardTest('Vesuvan Shapeshifter', "l'IA girandolo copia la creatura migliore", (t) => {
+    const v = t.field(K('Vesuvan Shapeshifter'));
+    t.perm(v).obj.faceDown = true; t.perm(v).obj.token = { power: 2, toughness: 2, colors: [], keywords: [] };
+    t.field(creature('Gigante', 6, 6), 1);
+    mana(t, 'UU');
+    t.act({ type: 'turnFaceUp', perm: v.id });
+    expect(PT(t, v)).toBe('6/6');
+  });
+
+  cardTest('Ob Nixilis, the Adversary', 'Casualty X: la copia non è leggendaria ed entra con lealtà X', (t) => {
+    const v = t.field(creature('Bestia', 5, 1));
+    mana(t, 'BRR');
+    const o = t.cast(K('Ob Nixilis, the Adversary'), { casualty: v.id });
+    const l = t.g.battlefield.filter((x) => x.obj.card.name === o.card.name);
+    expect(l).toHaveLength(2);
+    expect(t.perm(o).loyalty).toBe(3);
+    const c = l.find((x) => x.obj !== t.perm(o).obj)!;
+    expect(c.loyalty).toBe(5);
+    expect(c.obj.card.typeLine).not.toContain('Legendary');
+    expect(t.onField(v)).toBe(false);
+  });
+
+  cardTest("Aurelia's Vindicator", 'girata pagando X esilia fino a X creature, che tornano in mano quando se ne va', (t) => {
+    const v = t.field(K("Aurelia's Vindicator"));
+    t.perm(v).obj.faceDown = true; t.perm(v).obj.token = { power: 2, toughness: 2, colors: [], keywords: [] };
+    const a = t.field(creature('Gigante', 6, 6), 1), b = t.grave(creature('Zombi', 3, 3), 2);
+    t.field(creature('Altro', 1, 1), 1);
+    mana(t, 'WWWWWW');
+    t.act({ type: 'turnFaceUp', perm: v.id });
+    t.pick([2]);
+    t.pick([0, idxOpt(t, 'Zombi')]);
+    expect(t.exileNames(1)).toEqual(['Gigante']);
+    expect(t.exileNames(2)).toEqual(['Zombi']);
+    expect(PT(t, v)).toBe('4/4');
+    t.castText('Destroy target creature.', [bersaglio(v)]);
+    expect(t.handNames(1)).toEqual(['Gigante']);
+    expect(t.handNames(2)).toEqual(['Zombi']);
+    void [a, b];
+  }, { human: true });
+
+  cardTest('Infinite Reflection', 'le altre creature diventano copie, e quelle che entrano dopo pure', (t) => {
+    const g = t.field(creature('Gigante', 6, 6)), o = t.field(creature('Orso', 2, 2)), nem = t.field(creature('Nemico', 1, 1), 1);
+    mana(t, 'UUUUUU');
+    t.cast(K('Infinite Reflection'), { targets: [bersaglio(g)] });
+    expect(PT(t, o)).toBe('6/6');
+    expect(PT(t, nem)).toBe('1/1');
+    const n = t.cast(creature('Topo', 1, 1));
+    expect(PT(t, n)).toBe('6/6');
+    t.castText('Create a 1/1 red Goblin creature token.');
+    expect(power(t.tokens()[0])).toBe(1);
+    t.castText('Destroy target creature.', [bersaglio(n)]);
+    expect(t.graveNames()).toContain('Topo');
+  });
+
+  cardTest('Saproling Burst', 'quando lascia il campo distrugge le sue pedine e solo quelle', (t) => {
+    mana(t, 'GGGGG');
+    const b = t.cast(K('Saproling Burst'));
+    t.activate(b, 0); t.activate(b, 0);
+    const l = t.g.battlefield.filter((x) => x.obj.card.name === 'Saproling');
+    expect(l).toHaveLength(2);
+    expect(l.map((x) => `${power(x)}/${toughness(x)}`)).toEqual(['5/5', '5/5']);
+    t.castText('Create a 1/1 red Goblin creature token.');
+    t.castText('Creatures you control get +3/+3 until end of turn.');
+    t.castText('Destroy target enchantment.', [bersaglio(b)]);
+    expect(t.g.battlefield.map((x) => x.obj.card.name)).toEqual(['Goblin (pedina)']);
+  });
+
+  cardTest('Miss Highwater', 'chi firma pesca sette; se perde, il diavolo copia artefatti e creature', (t) => {
+    const m = t.field(K('Miss Highwater'));
+    t.field(creature('Gigante', 6, 6), 1); t.field(card({ name: 'Anello', typeLine: 'Artifact', oracleText: '' }), 1); t.field(LAND, 1);
+    t.hand(LAND, 1);
+    attacca(t, m);
+    finoA(t, () => !t.g.attacks.length && !t.g.stack.length);
+    expect(t.life(1)).toBe(35);
+    expect(t.handNames(1)).toHaveLength(7);
+    expect(t.graveNames(1)).toEqual(['Terra']);
+    t.castText('Target player loses 60 life.', [bersaglio(1)]);
+    expect(t.g.players[1].lost).toBe(true);
+    expect(t.fieldNames(0).sort()).toEqual(['Anello', 'Gigante', 'Miss Highwater']);
+  });
+
+  cardTest('The Celestial Toymaker', 'mucchi: il difensore sceglie, e a fine turno gli avversari perdono 2', (t) => {
+    const m = t.field(K('The Celestial Toymaker'));
+    t.top(creature('C', 1, 1)); t.top(creature('B', 1, 1)); t.top(creature('A', 1, 1));
+    attacca(t, m);
+    t.pick([idxOpt(t, 'A')]);
+    // Il difensore (IA) lascia la carta coperta e fa esiliare le due scoperte.
+    expect(t.handNames()).toEqual(['A']);
+    expect(t.exileNames().sort()).toEqual(['B', 'C']);
+    finoA(t, () => t.g.active !== 0);
+    expect(t.life(2)).toBe(38);
+    expect(t.life(3)).toBe(38);
+  }, { human: true });
+
+  cardTest('Mirror-Shield Hoplite', 'copia la prima abilità Backup che bersaglia una tua creatura', (t) => {
+    const h = t.field(K('Mirror-Shield Hoplite')), x = t.field(creature('Orso', 2, 2));
+    const b = creature('Aiuto', 1, 1, "Backup 1 (When this creature enters, put a +1/+1 counter on target creature. If that's another creature, it gains the following abilities until end of turn.)\nFlying\nWhenever this creature attacks, you gain 2 life.");
+    expect(scriptFor(b).unsupported).toEqual([]);
+    const y = t.cast(b, { noResolve: true });
+    perform(t.g, 0, { type: 'resolve' });
+    perform(t.g, 0, { type: 'resolve', targets: [bersaglio(x)] });
+    expect(PT(t, x)).toBe('3/3');
+    expect(hasKw(t.perm(x).obj, 'flying')).toBe(true);
+    // La copia: l'umano sceglie un altro bersaglio.
+    expect(t.g.stack.at(-1)!.source.card.name).toBe('Mirror-Shield Hoplite');
+    perform(t.g, 0, { type: 'resolve' });
+    expect(t.g.stack.at(-1)!.text).toMatch(/^Backup 1/);
+    risolvi(t, h);
+    expect(t.g.stack).toHaveLength(0);
+    expect(PT(t, h)).toBe('3/3');
+    expect(hasKw(t.perm(h).obj, 'flying')).toBe(true);
+    const l = t.life();
+    attacca(t, x);
+    expect(t.life()).toBe(l + 2);
+    void y;
+  }, { human: true });
+
+  // ————— dadi —————
+
+  cardTest('Monitor Monitor', "ritira una volta per turno pagando {1}", (t) => {
+    t.field(K('Monitor Monitor'));
+    for (let i = 0; i < 40; i++) {
+      t.g.turn++;
+      mana(t, 'UU');
+      t.castText('Roll a six-sided die. You gain life equal to the result.');
+      const n = 2 - t.g.players[0].manaPool.length;
+      expect(n).toBeLessThanOrEqual(1);
+      const r = log32(t).filter((x) => x.includes('ritira il dado'));
+      if (r.length) { expect(n).toBe(1); expect(Number(/\((\d)/.exec(r[0])![1])).toBeLessThanOrEqual(3); return; }
+      expect(n).toBe(0);
+      t.g.players[0].manaPool = [];
+    }
+    throw new Error('mai ritirato');
+  });
+  cardTest('Monitor Monitor', "l'umano sceglie quando ritirare", (t) => {
+    mana(t, 'UUUU');
+    const m = t.cast(K('Monitor Monitor'));
+    for (let i = 0; i < 4 && t.g.stack.length; i++) if (t.choice()) t.pick([4]); else t.resolve();
+    expect(t.perm(m).x11?.pref31).toBe(4);
+    mana(t, 'U');
+    t.castText('Roll a six-sided die. You gain life equal to the result.');
+    expect(log32(t).some((x) => x.includes('ritira il dado'))).toBe(true);
+  }, { human: true });
+
+  cardTest('Bamboozling Beeble', 'il prossimo tiro del bersaglio ha un dado in più e se ne ignora uno', (t) => {
+    const b = t.field(K('Bamboozling Beeble'));
+    mana(t, 'U');
+    t.activate(b, 0, { targets: [bersaglio(0)] });
+    t.pick([1]);
+    t.castText('Roll a six-sided die. You gain life equal to the result.');
+    const [r] = log32(t).filter((x) => x.includes('un dado in più'));
+    const m = /\((\d) e (\d)\)/.exec(r)!;
+    expect(t.life()).toBe(40 + Math.min(Number(m[1]), Number(m[2])));
+    t.castText('Roll a six-sided die. You gain life equal to the result.');
+    expect(log32(t).filter((x) => x.includes('un dado in più'))).toHaveLength(1);
   }, { human: true });
 });
