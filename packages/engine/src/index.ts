@@ -6,4 +6,5 @@ export * from './ai.ts';
 export * from './decks.ts';
 export { Rng } from './rng.ts';
 export * from './coverage.ts';
+export { infoCongiura32 } from './mechanics/w32-e.ts';
 import './mechanics/index.ts';

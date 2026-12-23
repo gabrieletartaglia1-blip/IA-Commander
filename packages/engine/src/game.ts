@@ -36,6 +36,7 @@ import { exAny30, grant30 } from './mechanics/w30-statics-from.ts';
 import { entered30, entering30, entKw30, explore30, hexOwn30, leaving30, lethal30, noAct30, noCrew30, noPayLife30, noSac30, noSacCost30, noTransform30, rollAdv30, scryN30, thumb30, umbraAll30 } from './mechanics/w30-statics-more.ts';
 import { beholdOk30, enterFor30, giveAsk30, noCounterSpell30, renown30, reveal30, sacLess30, sacPay30, skipUpkeep30, targetFlashOk30 } from './mechanics/w30-statics-text.ts';
 import { choose30, openCast30, openHands30, openTurn30, stopped30, zones30 } from './mechanics/w30-statics-enter.ts';
+import { congiura32, mano32, prepara32, primo32, rivelabile32 } from './mechanics/w32-e-ganci.ts';
 import { learn312, again312, basicOnly312, basics312, echo312, flag312, maxHand312, noBlock312, posPow312, upCost312, used312, lands1312, stationPow312, coin312, exCast312, free312, gyCost312, gyLock312, held312, modular312, overPw312, rooms312, attacked312, untap312, castable312, alted312, carn312, castNo312, wardX312, imp312, dir312, noUp312, plotCost312, plotTop312, umbra312, unEn312, mad312, madPay312, cast312, casc312, cost312, demo312, dev312, entered312, entering312, flash312, gyWay312, lands312, ways312, statics312, unbl312 } from './mechanics/w31-statics2-lib.ts';
 import { goad } from './mechanics/goad.ts';
 import { addRegenShield } from './mechanics/regenerate.ts';
@@ -210,8 +211,8 @@ export function createGame(setups: PlayerSetup[], seed = Date.now()): GameState 
       const image = imageOf(card);
       return { id: nextId++, card, owner: i, isCommander, ...(image && { image }) };
     };
-    const library = r.shuffle(s.cards.map((c) => mk(c, false)));
-    const commandZone = s.commanders.map((c) => mk(c, true));
+    const library = r.shuffle(s.cards.filter((c) => !congiura32(c)).map((c) => mk(c, false)));
+    const commandZone = [...s.commanders.map((c) => mk(c, true)), ...s.cards.filter(congiura32).map((c) => mk(c, false))];
     const identity = COLORS.filter((c) => s.commanders.some((k) => k.colorIdentity.includes(c)));
     return {
       id: i,
@@ -251,8 +252,10 @@ export function createGame(setups: PlayerSetup[], seed = Date.now()): GameState 
     rngState: r.state,
     log: [],
   };
-  log(state, `Inizia ${players[first].name}. Ognuno decide se tenere la mano o fare mulligan.`);
+  primo32(state);
+  log(state, `Inizia ${players[state.active].name}. Ognuno decide se tenere la mano o fare mulligan.`);
   state.step = 'mulligan';
+  prepara32(state);
   return state;
 }
 
@@ -829,10 +832,9 @@ export function plottable(state: GameState, player: PlayerId): CardObject[] {
 }
 
 export function graveReturnable(state: GameState, player: PlayerId): CardObject[] {
-  if (noGyAct30(state)) return [];
   if (state.waitingFor !== player || state.step === 'mulligan' || state.step === 'gameOver') return [];
   const sorcery = isSorcerySpeed(state, player);
-  return [...state.players[player].graveyard, ...zoneOthers30(state, player)].filter((o) => {
+  return [...(noGyAct30(state) ? [] : state.players[player].graveyard), ...zoneOthers30(state, player)].filter((o) => {
     const g = scriptFor(o.card).graveReturn;
     if (g?.z30) return zoneOk30(state, player, o);
     if (g?.req23) { const fp = { obj: o, controller: player, tapped: false, damage: 0, enteredTurn: -1, deathtouched: false } as Permanent; if (!requires11(state, player, fp, g.req23) || !requires16(state, player, fp, g.req23, -1)) return false; }
@@ -1867,7 +1869,7 @@ export function hasInstantAction(state: GameState, pid: PlayerId): boolean {
   const saved = state.waitingFor;
   state.waitingFor = pid;
   try {
-    if (castableCards(state, pid).length || ninjutsuOptions(state, pid).length) return true;
+    if (castableCards(state, pid).length || ninjutsuOptions(state, pid).length || rivelabile32(state, pid)) return true;
     return state.battlefield.some((p) => p.controller === pid && activatableAbilities(state, pid, p).some((a) => !a.ability.sorcery));
   } finally {
     state.waitingFor = saved;
@@ -2623,7 +2625,7 @@ export function perform(state: GameState, player: PlayerId, action: Action): voi
       p.hand = [];
       r.shuffle(p.library);
       saveRng(state, r);
-      p.hand = p.library.splice(0, 7);
+      p.hand = p.library.splice(0, mano32(p));
       p.mulligans++;
       log(state, `${p.name} fa mulligan${p.mulligans === 1 ? ' (il primo è gratuito)' : ''}.`, player);
       break;
@@ -6588,9 +6590,9 @@ function resolveC9(state: GameState, player: PlayerId, source: CardObject, e: Ef
       if (target?.kind === 'player') log(state, `${p.name} guarda la mano di ${state.players[target.id].name}: ${state.players[target.id].hand.map((o) => o.card.name).join(', ') || 'vuota'}.`, player);
       return true;
     case 'commanderToHand': {
-      const c = p.commandZone[0];
+      const c = p.commandZone.find((o) => o.isCommander);
       if (c) {
-        p.commandZone.splice(0, 1);
+        p.commandZone.splice(p.commandZone.indexOf(c), 1);
         p.hand.push(c);
         log(state, `${p.name} mette il suo comandante in mano.`, player);
       }
@@ -10063,7 +10065,7 @@ function statics11(state: GameState, add: (id: number, b: EquipBonus) => void) {
       if (f.equipPerLand) { const n = mine((x) => isLand(x.obj)); add(host.obj.id, { power: n, toughness: n, keywords: [] }); }
       if (f.glitters) { const n = mine((x) => isType(x.obj, 'Artifact') || isType(x.obj, 'Enchantment')); add(host.obj.id, { power: n, toughness: n, keywords: [] }); }
       if (f.plate) {
-        const cmd = [...state.players[ctl].commandZone, ...state.battlefield.filter((y) => y.obj.isCommander && y.obj.owner === ctl).map((y) => y.obj)][0];
+        const cmd = [...state.players[ctl].commandZone.filter((o) => o.isCommander), ...state.battlefield.filter((y) => y.obj.isCommander && y.obj.owner === ctl).map((y) => y.obj)][0];
         const ident = cmd ? cmd.card.colorIdentity : [];
         bag(host.obj).prot = ANY11.filter((c) => !ident.includes(c)).join('');
       }
@@ -14124,7 +14126,7 @@ export function names21(state: GameState, player: PlayerId, spec: string, act = 
   rest.push(...state.battlefield.filter((x) => x.controller === player && !x.obj.token && !x.obj.isToken).map((x) => x.obj));
   const out: string[] = [];
   for (const o of [...opp, ...rest]) {
-    if (o.token || o.isToken || !ok(o)) continue;
+    if (o.token || o.isToken || congiura32(o.card) || !ok(o)) continue;
     const n = nm0(o);
     if (!out.includes(n)) out.push(n);
   }

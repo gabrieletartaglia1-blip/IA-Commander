@@ -3619,6 +3619,7 @@ export function isPlayable(card: Card): boolean {
   const s = scriptFor(card);
   const t = frontTypeLine(card);
   if (/\b(Instant|Sorcery)\b/.test(t)) return s.fullySupported && (s.spellEffects.length > 0 || !!s.modes);
+  if (/\bConspiracy\b/.test(t)) return false; // le congiure restano nella zona di comando
   return true;
 }
 

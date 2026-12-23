@@ -57,6 +57,7 @@ import {
   suspendable,
   plottable,
   graveReturnable,
+  infoCongiura32,
   faceOptions15,
   parseCost,
   planPayment,
@@ -531,6 +532,7 @@ export function Table({ game, index, onExit, onQuit }: { game: GameState; index?
     }
     if (unearthIds.has(o.id) && !castable.has(o.id)) return act({ type: 'unearth', card: o.id });
     if (graveIds.has(o.id) && !castable.has(o.id)) return act({ type: 'graveReturn', card: o.id });
+    if (infoCongiura32(o)) return;
     const canCycle = cyclable.has(o.id);
     const sc = scriptFor(o.card);
     const morph = morphable.has(o.id);
@@ -945,7 +947,8 @@ export function Table({ game, index, onExit, onQuit }: { game: GameState; index?
                       <span className="tile-type muted">{shortType(o)}</span>
                     </>
                   )}
-                  {inCZ && <span className="tile-badge">Zona di comando{commanderTax(me, o) ? ` · tassa +${commanderTax(me, o)}` : ''}</span>}
+                  {inCZ && infoCongiura32(o) && <span className="tile-badge">{congiuraBadge(o, graveIds.has(o.id))}</span>}
+                  {inCZ && !infoCongiura32(o) && <span className="tile-badge">Zona di comando{commanderTax(me, o) ? ` · tassa +${commanderTax(me, o)}` : ''}</span>}
                   {inGY && castable.has(o.id) && <span className="tile-badge">{graveBadge(s, o)}</span>}
                   {inGY && !castable.has(o.id) && unearthIds.has(o.id) && <span className="tile-badge">Dissotterra {scriptFor(o.card).unearth}</span>}
                   {inGY && !castable.has(o.id) && !unearthIds.has(o.id) && graveIds.has(o.id) && <span className="tile-badge">{scriptFor(o.card).graveReturn?.eternalize11 ? "Eternare" : scriptFor(o.card).graveReturn?.encore12 ? "Bis" : "Riprendi in mano"} {scriptFor(o.card).graveReturn?.cost}</span>}
@@ -970,6 +973,13 @@ export function Table({ game, index, onExit, onQuit }: { game: GameState; index?
     </section>
     </HoverCtx.Provider>
   );
+}
+
+/** Congiure: il nome (o il numero) scelto e se è ancora a faccia in giù. */
+function congiuraBadge(o: CardObject, canAct = false): string {
+  const c = infoCongiura32(o)!;
+  const what = [...c.nomi, ...(c.numero !== undefined ? [String(c.numero)] : [])].join(' / ');
+  return `${c.giu ? 'Congiura segreta' : 'Congiura'}${what ? `: ${what}` : ''}${canAct ? (c.giu ? ' · clicca per rivelarla' : ' · clicca per attivarla') : ''}`;
 }
 
 function stepLabel(s: GameState): string {
@@ -1231,7 +1241,7 @@ function Controls({
   setChosen: (f: (ids: number[]) => number[]) => void;
 }) {
   if (s.step === 'gameOver') return null;
-  if (s.step === 'mulligan' && myTurn) {
+  if (s.step === 'mulligan' && myTurn && !s.stack.at(-1)?.choice) {
     const p = s.players[ME];
     const need = mulliganBottom(p);
     if (mode.kind === 'bottom') {
@@ -1725,6 +1735,8 @@ function PlayerArea({
   const noncreatures = otherPerms.filter((x) => !isCreature(x.obj));
   // Fuori fase: restano visibili, sbiaditi, ma non esistono finché non tornano.
   const phasedOut = (s.phased ?? []).filter((x) => x.controller === id);
+  // Le congiure a faccia in su stanno fra gli emblemi del motore, ma si vedono già nella zona di comando.
+  const emblems = (s.emblems ?? []).filter((e) => !infoCongiura32(e.obj));
   const ghost = (x: Permanent) => <Perm key={`ph${x.obj.id}`} p={x} cls={['phased']} info="fuori fase" onClick={() => {}} onHover={onHover} />;
   const cmdDmg = Object.entries(p.commanderDamage).filter(([, v]) => v > 0);
   const art = commanderArt(s, id);
@@ -1763,9 +1775,9 @@ function PlayerArea({
         {s.monarch === id && <span className="hud-badge monarch" title="Il monarca pesca una carta in più alla fine del suo turno">♛ Monarca</span>}
         {(p.energy ?? 0) > 0 && <span className="hud-badge" title="Segnalini energia">⚡ {p.energy}</span>}
         {(p.speed ?? 0) > 0 && <span className="hud-badge" title="Velocità (massima 4)">🏁 {p.speed}/4</span>}
-        {(s.emblems ?? []).some((e) => e.player === id) && (
-          <span className="hud-badge" title={(s.emblems ?? []).filter((e) => e.player === id).map((e) => e.obj.card.oracleText).join('\n')}>
-            ✦ {(s.emblems ?? []).filter((e) => e.player === id).length === 1 ? 'Emblema' : `${(s.emblems ?? []).filter((e) => e.player === id).length} emblemi`}
+        {emblems.some((e) => e.player === id) && (
+          <span className="hud-badge" title={emblems.filter((e) => e.player === id).map((e) => e.obj.card.oracleText).join('\n')}>
+            ✦ {emblems.filter((e) => e.player === id).length === 1 ? 'Emblema' : `${emblems.filter((e) => e.player === id).length} emblemi`}
           </span>
         )}
         {p.blessing && <span className="hud-badge" title="Benedizione della città">🏙</span>}
@@ -1783,12 +1795,14 @@ function PlayerArea({
           <div className="perms lands" data-band="Terre">{landPerms.map((x, i) => perm(x, sameAsPrev(landPerms, i) ? 'stacked' : ''))}{phasedOut.filter((x) => isLand(x.obj) && !isCreature(x.obj)).map(ghost)}</div>
         </div>
         <div className="mat-zones">
-          {p.commandZone.map((o) => (
-            <div key={o.id} className="pile cz-pile" onMouseEnter={() => onHover(o)} onMouseLeave={() => onHover(undefined)} title={`${o.card.name} · zona di comando`}>
+          {p.commandZone.map((o) => (o.faceDown && id !== ME ? (
+            <div key={o.id} className="pile cz-pile" title="Congiura a faccia in giù · zona di comando"><span className="pile-back" /><span className="pile-label">Comando</span></div>
+          ) : (
+            <div key={o.id} className="pile cz-pile" onMouseEnter={() => onHover(o)} onMouseLeave={() => onHover(undefined)} title={infoCongiura32(o) ? `${o.card.name} · ${congiuraBadge(o)}` : `${o.card.name} · zona di comando`}>
               {imageOf(o) ? <img src={imageOf(o)} alt="" draggable={false} /> : <span className="pile-name">{o.card.name}</span>}
               <span className="pile-label">Comando</span>
             </div>
-          ))}
+          )))}
           {(() => {
             // La cima del grimorio si vede se una regola lo permette (Realmwalker, Future Sight…).
             const libTop = id === ME && p.library[0] && canSeeTop(s, ME) ? p.library[0] : undefined;
