@@ -430,9 +430,15 @@ export function Table({ game, index, onExit, onQuit }: { game: GameState; index?
   const s = game;
   const myTurnToAct = s.step !== 'gameOver' && s.waitingFor === ME;
 
+  // Carte rivelate da mostrare: finché la finestra è aperta l'IA aspetta.
+  const lastReveal = s.reveals?.at(-1)?.id ?? 0;
+  const [seenReveal, setSeenReveal] = useState(lastReveal);
+  const revealed = (s.reveals ?? []).filter((r) => r.id > seenReveal);
+  const revealOpen = revealed.length > 0;
+
   // L'IA gioca un'azione alla volta, così si vede cosa succede.
   useEffect(() => {
-    if (s.step === 'gameOver' || s.players[s.waitingFor].isHuman) return;
+    if (revealOpen || s.step === 'gameOver' || s.players[s.waitingFor].isHuman) return;
     const t = setTimeout(() => {
       try {
         runAI(s, fast ? 2000 : 1);
@@ -446,7 +452,7 @@ export function Table({ game, index, onExit, onQuit }: { game: GameState; index?
 
   // Accelera: senza risposte da parte tua, la pila si risolve tutta.
   useEffect(() => {
-    if (!autoStack) return;
+    if (!autoStack || revealOpen) return;
     if (!s.stack.length || s.step === 'gameOver') return setAutoStack(false);
     if (s.waitingFor !== ME) return;
     const t = s.stack[s.stack.length - 1];
@@ -978,6 +984,7 @@ export function Table({ game, index, onExit, onQuit }: { game: GameState; index?
           <Controls s={s} mode={mode} myTurn={myTurnToAct} act={act} setMode={setMode} skipTarget={skipTarget} resolveTop={resolveTop} resolveWithMode={resolveWithMode} activate={activate} castWith={castWith} chosen={choiceIds} setChosen={setChoiceIds} />
         </div>
       </div>
+      {revealOpen && <RevealWindow s={s} reveals={revealed} onClose={() => { setHoverObj(undefined); setSeenReveal(Math.max(...revealed.map((r) => r.id))); }} />}
       {hover && (
         <div className={`pg-preview ${previewSide}`}>
           <CardPreview card={hover.card} image={imageOf(hover)} withText />
@@ -1038,6 +1045,49 @@ function graveBadge(s: GameState, o: CardObject): string {
 const HoverCtx = createContext<(o: CardObject | undefined) => void>(() => {});
 
 /** Elenco di carte da scegliere (cimitero, grimorio, mano). */
+/** Finestra con le carte appena rivelate: una sezione per ogni effetto, divisa per giocatore. */
+function RevealWindow({ s, reveals, onClose }: { s: GameState; reveals: NonNullable<GameState['reveals']>; onClose: () => void }) {
+  const onHover = useContext(HoverCtx);
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') close.current(); };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, []);
+  const acts = [...new Set(reveals.map((r) => r.act))].map((act) => reveals.filter((r) => r.act === act));
+  return (
+    <div className="modal-backdrop reveal-backdrop" onClick={onClose}>
+      <div className="reveal-box" role="dialog" aria-label="Carte rivelate" onClick={(e) => e.stopPropagation()}>
+        <h3>Carte rivelate</h3>
+        <div className="reveal-body">
+          {acts.map((rs) => (
+            <section key={rs[0].act}>
+              {rs[0].source && <div className="reveal-source">{rs[0].source}</div>}
+              {rs.map((r) => (
+                <div key={r.id} className="reveal-player">
+                  <div><b>{s.players[r.player].name}</b> <span className="muted small">{r.cards.length} {r.cards.length === 1 ? 'carta' : 'carte'}</span></div>
+                  <div className="reveal-cards">
+                    {r.cards.map((o) => {
+                      const img = imageOf(o);
+                      return (
+                        <div key={o.id} className="reveal-card" onMouseEnter={() => onHover(o)} onMouseLeave={() => onHover(undefined)}>
+                          {img ? <img src={img} alt={o.card.name} draggable={false} /> : <span>{o.card.name}</span>}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </section>
+          ))}
+        </div>
+        <button className="primary" autoFocus onClick={onClose}>Chiudi</button>
+      </div>
+    </div>
+  );
+}
+
 function CardList({ cards, chosen, onToggle }: { cards: CardObject[]; chosen: number[]; onToggle: (id: number) => void }) {
   const [q, setQ] = useState('');
   const shown = cards.filter((o) => !q || o.card.name.toLowerCase().includes(q.toLowerCase()));

@@ -291,7 +291,7 @@ export function reveal30(state: GameState, x: Permanent) {
     const p = state.players[x.controller];
     const c = p.hand.find((o) => castSpec16(o, r.t));
     const ok = !!c || state.battlefield.some((y) => y !== x && y.controller === p.id && permSpec18(y, r.t));
-    if (c && !state.battlefield.some((y) => y !== x && y.controller === p.id && permSpec18(y, r.t))) log(state, `${p.name} rivela ${c.card.name}.`, p.id);
+    if (c && !state.battlefield.some((y) => y !== x && y.controller === p.id && permSpec18(y, r.t))) log(state, `${p.name} rivela ${c.card.name}.`, p.id, [c]);
     if (r.ctr) { if (ok) x.counters = (x.counters ?? 0) + r.ctr; } else if (!ok) x.tapped = true;
   }
 }

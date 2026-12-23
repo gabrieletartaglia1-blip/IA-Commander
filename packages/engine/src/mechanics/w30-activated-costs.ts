@@ -97,7 +97,7 @@ defineCost<{ c: string; x24: true }>({
   ok: () => true,
   xs: ({ state, player, r }) => Array.from({ length: state.players[player].hand.filter((o) => (colorsOf(o) as string[]).includes(r.c)).length + 1 }, (_, i) => i),
   pick: ({ state, player, r, x }) => ({ cards: state.players[player].hand.filter((o) => (colorsOf(o) as string[]).includes(r.c)), n: x }),
-  pay: ({ state, player, r, x, ids }) => { const cs = state.players[player].hand.filter((o) => (colorsOf(o) as string[]).includes(r.c)); const l = ids ? cs.filter((o) => ids.includes(o.id)) : cs.slice(0, x ?? 0); if (l.length) log(state, `${name(state, player)} rivela ${l.map((o) => o.card.name).join(', ')}.`, player); },
+  pay: ({ state, player, r, x, ids }) => { const cs = state.players[player].hand.filter((o) => (colorsOf(o) as string[]).includes(r.c)); const l = ids ? cs.filter((o) => ids.includes(o.id)) : cs.slice(0, x ?? 0); if (l.length) log(state, `${name(state, player)} rivela ${l.map((o) => o.card.name).join(', ')}.`, player, l); },
 });
 /** Carte con valore di mana X: scartare dalla mano, esiliare dal cimitero. */
 defineCost<{ w: 'disc' | 'ex'; sp: string; x24: true }>({
@@ -133,7 +133,7 @@ defineCost<{ k: string; n: number; rev?: boolean }>({
   read: (p) => (p === 'Discard two nonland cards with the same name' ? { k: 'same', n: 2 } : p === 'Discard three cards with different names' ? { k: 'diff', n: 3 }
     : p === 'Reveal two cards from your hand that share a color' ? { k: 'color', n: 2, rev: true } : p === 'Discard a legendary card with the same name as a legendary permanent you control' ? { k: 'legSame', n: 1 } : undefined),
   ok: ({ state, player, r }) => !!groupHand(state, player, r.k, r.n),
-  pay: ({ state, player, r }) => { const l = groupHand(state, player, r.k, r.n) ?? []; log(state, `${name(state, player)} ${r.rev ? 'rivela' : 'scarta'} ${l.map((o) => o.card.name).join(', ')}.`, player); if (!r.rev) for (const o of l) discardObj(state, player, o); },
+  pay: ({ state, player, r }) => { const l = groupHand(state, player, r.k, r.n) ?? []; log(state, `${name(state, player)} ${r.rev ? 'rivela' : 'scarta'} ${l.map((o) => o.card.name).join(', ')}.`, player, r.rev ? l : []); if (!r.rev) for (const o of l) discardObj(state, player, o); },
 });
 /** Il permanente stesso va in fondo al grimorio. */
 defineCost<object>({ id: 'selfBottom30', read: (p) => (p === "Put ~ on the bottom of its owner's library" ? {} : undefined), ok: () => true,

@@ -11,7 +11,7 @@ import { scriptFor } from '../abilities.ts';
 import { altCast, askOpt10, cmcOf, createGame, creaturesOf, enterBattlefield, findPerm, isLand, isType, log, planCast, refreshAttachments, shuffle16, st11, x11Perms } from '../game.ts';
 import type { CardObject, GameState, Permanent, PlayerId, StackItem } from '../types.ts';
 import { ownCard } from './become-copy.ts';
-import { log28 } from './turn-log.ts';
+import { fromLib, log28 } from './turn-log.ts';
 
 export interface Per32 {
   p: PlayerId;
@@ -47,7 +47,7 @@ let BUSY = 0;
 let FROM: 'gy' | 'hand' | 'lib' | 'exile' | undefined;
 const WB = new Set<number>();
 /** Le carte finite nei cimiteri dai grimori in questo turno. */
-export const milled32 = (state: GameState): Set<number> => new Set([...log28(state).ev.filter((e) => e.e === 'mill' && e.o !== undefined).map((e) => e.o!), ...state.players.flatMap((q) => q.graveyard.filter((o) => o.x11?.surv31 === state.turn).map((o) => o.id))]);
+export const milled32 = (state: GameState): Set<number> => new Set([...log28(state).ev.filter((e) => fromLib(e) && e.o !== undefined).map((e) => e.o!), ...state.players.flatMap((q) => q.graveyard.filter((o) => o.x11?.surv31 === state.turn).map((o) => o.id))]);
 const usedCoram = (state: GameState, id: number, land: boolean) => st11(state)[`coram32:${id}:${land ? 1 : 0}`] === state.turn;
 const active32 = (state: GameState): boolean => !!(st11(state).perm32 as Per32[] | undefined)?.length || x11Perms(state, 'coram32').length > 0;
 /** Le carte che `p` può giocare grazie a un permesso. */

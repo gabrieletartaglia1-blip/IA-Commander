@@ -52,7 +52,7 @@ interface Gy {
 /** Le carte finite nel cimitero in questo turno, dal registro degli eventi (`died` = dal campo). */
 const gyNow = (state: GameState, how: 'milled' | 'fresh' | 'died'): Set<number> => {
   const l = st11(state).log28 as { t: number; ev: { e: string; o?: number; f?: string }[] } | undefined;
-  return new Set((l?.t === state.turn ? l.ev : []).filter((e) => (how === 'milled' ? e.e === 'mill' : how === 'died' ? e.e === 'leave' && e.f === 'graveyard' : e.e === 'mill' || e.e === 'discard' || (e.e === 'leave' && e.f === 'graveyard'))).map((e) => e.o!));
+  return new Set((l?.t === state.turn ? l.ev : []).filter((e) => (how === 'milled' ? e.e === 'mill' : how === 'died' ? e.e === 'leave' && e.f === 'graveyard' : e.e === 'mill' || e.e === 'gyLib' || e.e === 'discard' || (e.e === 'leave' && e.f === 'graveyard'))).map((e) => e.o!));
 };
 function gyCands(state: GameState, player: PlayerId, source: CardObject, d: Gy, x: number | undefined): CardObject[] {
   const me = findPerm(state, source.id);
@@ -254,7 +254,7 @@ defineEffect({
     const o = p.library.find((c) => c.id === ids[picks[0] ?? -1]);
     if (o) {
       p.library.splice(p.library.indexOf(o), 1);
-      if (d.to === 'hand') { p.hand.push(o); log(state, `${p.name} rivela ${o.card.name} e la prende in mano.`, player); } else {
+      if (d.to === 'hand') { p.hand.push(o); log(state, `${p.name} rivela ${o.card.name} e la prende in mano.`, player, [o]); } else {
         const x = enterBattlefield(state, o, player);
         if (d.tapped) x.tapped = true;
         if (d.ctr) (x.named ??= {})[d.ctr] = (x.named?.[d.ctr] ?? 0) + (d.ctrN ?? 1);

@@ -438,6 +438,9 @@ export interface GameState {
   nextId: number;
   rngState: number;
   log: LogEntry[];
+  /** Le ultime carte rivelate, divise per giocatore (mechanics/reveal.ts). */
+  reveals?: import('./mechanics/reveal.ts').Reveal[];
+  revealSnap?: import('./mechanics/reveal.ts').RevealSnap;
   winner?: PlayerId;
   /** Il monarca: pesca una carta in più alla fine del suo turno. */
   monarch?: PlayerId;

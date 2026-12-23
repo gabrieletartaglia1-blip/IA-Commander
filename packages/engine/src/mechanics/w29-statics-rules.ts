@@ -441,7 +441,7 @@ defineEffect({
     const hit = i < 0 ? undefined : seen.pop();
     if (hit) p.hand.push(hit);
     p.library.push(...seen);
-    log(state, `${p.name} rivela ${seen.length + (hit ? 1 : 0)} carte e prende ${hit?.card.name ?? 'niente'}.`, player);
+    log(state, `${p.name} rivela ${seen.length + (hit ? 1 : 0)} carte e prende ${hit?.card.name ?? 'niente'}.`, player, [...seen, hit]);
     return true;
   },
 });

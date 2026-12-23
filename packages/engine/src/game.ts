@@ -39,6 +39,7 @@ import { exAny30, grant30 } from './mechanics/w30-statics-from.ts';
 import { entered30, entering30, entKw30, explore30, hexOwn30, leaving30, lethal30, noAct30, noCrew30, noPayLife30, noSac30, noSacCost30, noTransform30, rollAdv30, scryN30, thumb30, umbraAll30 } from './mechanics/w30-statics-more.ts';
 import { beholdOk30, enterFor30, giveAsk30, noCounterSpell30, renown30, reveal30, sacLess30, sacPay30, skipUpkeep30, targetFlashOk30 } from './mechanics/w30-statics-text.ts';
 import { choose30, openCast30, openHands30, openTurn30, stopped30, zones30 } from './mechanics/w30-statics-enter.ts';
+import { afterReveal, beforeReveal, reveal } from './mechanics/reveal.ts';
 import { congiura32, mano32, prepara32, primo32, rivelabile32 } from './mechanics/w32-e-ganci.ts';
 import { learn312, again312, basicOnly312, basics312, echo312, flag312, maxHand312, noBlock312, posPow312, upCost312, used312, lands1312, stationPow312, coin312, exCast312, free312, gyCost312, gyLock312, held312, modular312, overPw312, rooms312, attacked312, untap312, castable312, alted312, carn312, castNo312, wardX312, imp312, dir312, noUp312, plotCost312, plotTop312, umbra312, unEn312, mad312, madPay312, cast312, casc312, cost312, demo312, dev312, entered312, entering312, flash312, gyWay312, lands312, ways312, statics312, unbl312 } from './mechanics/w31-statics2-lib.ts';
 import { goad } from './mechanics/goad.ts';
@@ -187,7 +188,9 @@ export function creaturesOf(state: GameState, player: PlayerId): Permanent[] {
   return state.battlefield.filter((p) => p.controller === player && isCreature(p.obj));
 }
 
-export function log(state: GameState, text: string, player?: PlayerId) {
+/** Con `shown` le carte sono rivelate a tutti: l'interfaccia le mostra in una finestra. */
+export function log(state: GameState, text: string, player?: PlayerId, shown?: readonly (CardObject | undefined)[]) {
+  if (shown?.length) reveal(state, shown);
   state.log.push({ turn: state.turn, player, text });
   if (state.log.length > 400) state.log.splice(0, state.log.length - 400);
 }
@@ -1583,6 +1586,7 @@ function resolveTop(state: GameState, player: PlayerId, targets: TargetRef[] | u
   }
   ITEM21 = item.kind === 'trigger' && targets?.length ? { ...item, targets } : item;
   D32.item?.(state, item, targets ?? item.targets);
+  beforeReveal(state, item, targets ?? item.targets);
   if (item.kind === 'trigger' && targets?.length && !item.ward21Set) {
     crime18(state, player, targets);
     targeted18(state, item, targets);
@@ -2593,11 +2597,23 @@ export function perform(state: GameState, player: PlayerId, action: Action): voi
   if (TAPS.depth) return perform0(state, player, action);
   TAPS.up = new Set(state.battlefield.filter((x) => !x.tapped));
   TAPS.told = new Set();
+  // Anche le carte già sollevate dal grimorio da un effetto che sta aspettando una scelta.
+  TAPS.lib = new Set([...state.players.flatMap((q) => q.library.map((o) => o.id)), ...((st11(state).sosp33 as number[] | undefined) ?? [])]);
   TAPS.depth = 1;
   try { perform0(state, player, action); } finally { TAPS.depth = 0; }
+  sospese33(state);
+  afterReveal(state);
 }
-/** I permanenti STAPpati all'inizio dell'azione in corso, e quelli di cui si è già detto che sono stati TAPpati. */
-const TAPS = { depth: 0, up: new Set<Permanent>(), told: new Set<Permanent>() };
+/** I permanenti STAPpati all'inizio dell'azione in corso, quelli di cui si è già detto che sono stati TAPpati, e le carte che erano nei grimori. */
+const TAPS = { depth: 0, up: new Set<Permanent>(), told: new Set<Permanent>(), lib: new Set<number>() };
+/** Le carte tolte da un grimorio che non sono ancora arrivate in nessuna zona (l'effetto aspetta una scelta). */
+function sospese33(state: GameState): void {
+  const gone = new Set(TAPS.lib);
+  for (const q of state.players) for (const z of [q.library, q.hand, q.graveyard, q.exile, q.commandZone]) for (const o of z) gone.delete(o.id);
+  for (const x of state.battlefield) gone.delete(x.obj.id);
+  for (const i of state.stack) if (i.kind === 'spell') gone.delete(i.source.id);
+  if (gone.size) st11(state).sosp33 = [...gone]; else delete st11(state).sosp33;
+}
 /** Inneschi "diventa TAPpato" nati a metà di una risoluzione (si aspetta che finisca). */
 const TAP_WAIT = new WeakMap<GameState, { x: Permanent; q: PlayerId }[]>();
 /**
@@ -3074,7 +3090,7 @@ function entersTapped(state: GameState, obj: CardObject, controller: PlayerId, p
       // Chi gioca la terra a mano sceglie se e quale carta rivelare (REV21: id della carta, -1 = nessuna).
       const cands = revealCandidates(state, controller, obj);
       const card = REV21 === undefined ? cands[0] : cands.find((o) => o.id === REV21);
-      if (card) log(state, `${state.players[controller].name} rivela ${card.card.name}: ${nm(state, obj)} entra stappata.`, controller);
+      if (card) log(state, `${state.players[controller].name} rivela ${card.card.name}: ${nm(state, obj)} entra stappata.`, controller, [card]);
       return !card;
     }
     case 'payLife': {
@@ -3468,7 +3484,7 @@ function castSpell0(state: GameState, player: PlayerId, obj: CardObject, targets
   for (const v of [casualtyVictim, bargainVictim]) {
     if (!v) continue;
     if (v === bargainVictim && s0.bargainKind21) {
-      log(state, `${p.name} ${state.battlefield.includes(v) ? 'sceglie' : 'rivela'} ${nm(state, v.obj)}.`, player);
+      log(state, `${p.name} ${state.battlefield.includes(v) ? 'sceglie' : 'rivela'} ${nm(state, v.obj)}.`, player, state.battlefield.includes(v) ? [] : [v.obj]);
       continue;
     }
     log(state, `${p.name} sacrifica ${nm(state, v.obj)} (${v === casualtyVictim ? 'vittima' : 'patteggiare'}).`, player);
@@ -4597,12 +4613,12 @@ function resolveEffects0(state: GameState, player: PlayerId, source: CardObject,
         if (top && isLand(top)) {
           p.library.shift();
           p.hand.push(top);
-          log(state, `${nm(state, source)} esplora: rivela ${top.card.name} e la prende in mano.`, player);
+          log(state, `${nm(state, source)} esplora: rivela ${top.card.name} e la prende in mano.`, player, [top]);
           break;
         }
         if (me) addPlusCounters(state, me, 1);
         if (!top) break;
-        log(state, `${nm(state, source)} esplora: rivela ${top.card.name} (+1/+1).`, player);
+        log(state, `${nm(state, source)} esplora: rivela ${top.card.name} (+1/+1).`, player, [top]);
         if (p.isHuman) askChoice(state, player, source, { kind: 'yesno', perm: source.id, why: 'explore' }, `Esplorare: mettere ${top.card.name} nel cimitero?`);
         else if (top.card.cmc > state.battlefield.filter((x) => x.controller === player && isLand(x.obj)).length + 2) {
           p.library.shift();
@@ -4957,7 +4973,7 @@ function resolveMore(state: GameState, player: PlayerId, source: CardObject, e: 
       const v = state.players[target.id];
       const ok = (o: CardObject) => (e.spec ? castSpec16(o, e.spec) : e.filter === 'any' || (!isLand(o) && (e.filter === 'nonland' || !isCreature(o))));
       const cands = v.hand.filter(ok);
-      log(state, `${v.name} rivela la mano: ${v.hand.map((o) => o.card.name).join(', ') || 'vuota'}.`, target.id);
+      log(state, `${v.name} rivela la mano: ${v.hand.map((o) => o.card.name).join(', ') || 'vuota'}.`, target.id, v.hand);
       if (!cands.length) return true;
       if (human) {
         askChoice(state, player, source, { kind: 'card', ids: cands.map((o) => o.id), zone: 'hand', from: target.id, dest: 'discard', ...((e as { may23?: boolean }).may23 && { optional: true }) }, `${source.card.name}: scegli la carta che ${v.name} scarta.`);
@@ -7322,7 +7338,7 @@ function channel9(state: GameState, player: PlayerId, id: number) {
   if (ch.forecast28) {
     if (ch.pay28) payExtras28(state, player, o, [{ cost17: ch.pay28 }]);
     bag(o).fore28 = state.turn;
-    log(state, `${p.name} rivela ${o.card.name} dalla mano (previsione).`, player);
+    log(state, `${p.name} rivela ${o.card.name} dalla mano (previsione).`, player, [o]);
     pushStack(state, { id: state.nextId++, kind: 'trigger', source: o, controller: player, effects: ch.effects, text: `${o.card.name}: previsione.` });
     return;
   }
@@ -7518,7 +7534,7 @@ function resolveC10(state: GameState, player: PlayerId, source: CardObject, e: E
       }
       rng(state).shuffle(owner.library);
       const top = owner.library[0];
-      log(state, `${nm(state, perm.obj)} viene mescolato nel grimorio di ${owner.name}${top ? `, che rivela ${top.card.name}` : ''}.`, player);
+      log(state, `${nm(state, perm.obj)} viene mescolato nel grimorio di ${owner.name}${top ? `, che rivela ${top.card.name}` : ''}.`, player, [top]);
       if (top && !isType(top, 'Instant') && !isType(top, 'Sorcery')) {
         owner.library.shift();
         enterBattlefield(state, top, owner.id);
@@ -7696,7 +7712,7 @@ function resolveC10(state: GameState, player: PlayerId, source: CardObject, e: E
       const best = [...top].sort((a, b) => cmcOf(b) - cmcOf(a))[0];
       const piles = [[best], top.filter((o) => o !== best)];
       FOF10.set(source.id, piles);
-      log(state, `${p.name} rivela ${top.map((o) => o.card.name).join(', ')}. Pile: [${best.card.name}] e [${piles[1].map((o) => o.card.name).join(', ')}].`, player);
+      log(state, `${p.name} rivela ${top.map((o) => o.card.name).join(', ')}. Pile: [${best.card.name}] e [${piles[1].map((o) => o.card.name).join(', ')}].`, player, top);
       askOpt10(state, player, source, { why: 'factOrFiction', options: piles.map((pl) => pl.map((o) => o.card.name).join(', ') || '(vuota)'), min: 1, max: 1, ai: [piles[1].length >= 3 ? 1 : 0] }, 'quale pila metti in mano? (L\'altra va nel cimitero.)');
       return true;
     }
@@ -7905,7 +7921,7 @@ function resolveOpt10b(state: GameState, player: PlayerId, item: StackItem, c: C
       if (picks[0] !== 0 || !top || top.id !== c.ids?.[0]) return;
       p.library.shift();
       p.hand.push(top);
-      log(state, `${p.name} rivela ${top.card.name} e la mette in mano (${src.card.name}).`, player);
+      log(state, `${p.name} rivela ${top.card.name} e la mette in mano (${src.card.name}).`, player, [top]);
       return;
     }
     default:
@@ -8170,7 +8186,7 @@ function revDisc23b(state: GameState, caster: PlayerId, src: CardObject, reveale
   const q = state.players[d.q];
   const cs = revealed.map((id) => q.hand.find((x) => x.id === id)).filter((o): o is CardObject => !!o);
   if (!cs.length) return;
-  log(state, `${q.name} rivela ${cs.map((o) => o.card.name).join(', ')}.`, d.q);
+  log(state, `${q.name} rivela ${cs.map((o) => o.card.name).join(', ')}.`, d.q, cs);
   pickCards11(state, caster, src, 'rdB23', bestFirst(cs), `quale carta fai scartare a ${q.name}?`, 1, 1, [0]);
 }
 export function pickCards11(state: GameState, player: PlayerId, source: CardObject, why: string, cards: CardObject[], text: string, min = 0, max = 1, ai?: number[], n?: number) {
@@ -8652,7 +8668,7 @@ function resolveC11(state: GameState, player: PlayerId, source: CardObject, e: E
     case 'discAll23': {
       const who = e.target ? (target?.kind === 'player' ? [state.players[target.id]] : []) : e.m === 1 ? opponents(state, player).filter((q) => !q.lost) : alivePlayers(state);
       for (const q of who) {
-        log(state, `${q.name} rivela la mano: ${q.hand.map((o) => o.card.name).join(', ') || 'nessuna carta'}.`, player);
+        log(state, `${q.name} rivela la mano: ${q.hand.map((o) => o.card.name).join(', ') || 'nessuna carta'}.`, player, q.hand);
         for (const o of q.hand.filter((x) => e.s === 'card' || castSpec16(x, String(e.s)))) discardObj(state, q.id, o);
       }
       return true;
@@ -9259,7 +9275,7 @@ function resolveOpt11(state: GameState, player: PlayerId, item: StackItem, c: Ch
         perm.tapped = true;
       } else p.hand.push(o);
       rng(state).shuffle(p.library);
-      log(state, `${p.name} rivela ${o.card.name}.`, player);
+      log(state, `${p.name} rivela ${o.card.name}.`, player, [o]);
       return;
     }
     case 'esperPay': {
@@ -10979,7 +10995,7 @@ function resolveOpt12(state: GameState, player: PlayerId, item: StackItem, c: Ch
     case 'kinship12': {
       if (picks[0] !== 0) return;
       const top = p.library[0];
-      if (top) log(state, `${p.name} rivela ${top.card.name} (affinità).`, player);
+      if (top) log(state, `${p.name} rivela ${top.card.name} (affinità).`, player, [top]);
       const inner = (item.effects.find((x): x is Effect & { kind: 'c9' } => x.kind === 'c9' && x.id === 'kinship12')?.inner) ?? scriptFor(src.card).triggers.flatMap((t) => t.effects).find((x): x is Effect & { kind: 'c9' } => x.kind === 'c9' && x.id === 'kinship12')?.inner ?? [];
       resolveEffects(state, player, src, inner, []);
       return;
@@ -11308,7 +11324,7 @@ function fofHuman13(state: GameState, caster: PlayerId, source: CardObject): boo
   const sep = opponents(state, caster).find((q) => q.isHuman);
   const top = p.library.slice(0, 5);
   if (!sep || !top.length) return false;
-  log(state, `${p.name} rivela ${top.map((o) => o.card.name).join(', ')}: ${sep.name} le separa in due pile.`, caster);
+  log(state, `${p.name} rivela ${top.map((o) => o.card.name).join(', ')}: ${sep.name} le separa in due pile.`, caster, top);
   askOpt10(state, sep.id, source, { why: 'fofSplit13', options: top.map((o) => o.card.name), min: 0, max: top.length, ai: [0], ids: top.map((o) => o.id), n: caster }, `${p.name} ha lanciato ${source.card.name}: scegli le carte della prima pila (le altre formano la seconda). ${p.name} ne prende una in mano, l'altra va nel cimitero.`);
   return true;
 }
@@ -11828,7 +11844,7 @@ function resolveOpt14(state: GameState, player: PlayerId, c: Choice & { kind: 'o
       const k = Number(F14(src)?.amplify14 ?? 1) * pickedIds.length;
       if (x && k) {
         addPlusCounters(state, x, k);
-        log(state, `Amplificare: ${p.name} rivela ${pickedIds.length} carte, ${nm(state, x.obj)} prende ${k} segnalini +1/+1.`, player);
+        log(state, `Amplificare: ${p.name} rivela ${pickedIds.length} carte, ${nm(state, x.obj)} prende ${k} segnalini +1/+1.`, player, pickedIds.map((id) => p.hand.find((o) => o.id === id)));
       }
       return;
     }
@@ -12564,7 +12580,7 @@ function resolveOpt15(state: GameState, player: PlayerId, c: Choice & { kind: 'o
     }
     case 'kinship15': {
       if (picks[0] !== 0 || !p.library[0]) return;
-      log(state, `${p.name} rivela ${p.library[0].card.name}.`, player);
+      log(state, `${p.name} rivela ${p.library[0].card.name}.`, player, [p.library[0]]);
       const t = scriptFor(src.card).triggers.find((tr) => tr.effects[0]?.kind === 'c9' && (tr.effects[0] as { id: string }).id === 'kinship15');
       const inner = (t?.effects[0] as { inner?: Effect[] } | undefined)?.inner ?? [];
       resolveEffects(state, player, src, inner, []);
@@ -13652,7 +13668,7 @@ function resolveC17(state: GameState, player: PlayerId, source: CardObject, e: E
         // Rivela N carte: una del tipo indicato in mano (la sceglie il giocatore), il resto nel cimitero.
         const p = state.players[player];
         const cs = p.library.splice(0, n);
-        log(state, `${p.name} rivela ${cs.map((o) => o.card.name).join(', ')}.`, player);
+        log(state, `${p.name} rivela ${cs.map((o) => o.card.name).join(', ')}.`, player, cs);
         p.graveyard.push(...cs);
         const ok = bestFirst(cs.filter((o) => castSpec16(o, act.slice(6))));
         if (ok.length === 1 || (ok.length && !p.isHuman)) { p.graveyard.splice(p.graveyard.indexOf(ok[0]), 1); p.hand.push(ok[0]); log(state, `${p.name} prende ${ok[0].card.name}.`, player); }
@@ -14389,6 +14405,9 @@ function graveEnter21(state: GameState) {
       const d = s[`desc21:${q.id}`] as { t: number; n: number } | undefined;
       s[`desc21:${q.id}`] = { t: state.turn, n: (d?.t === state.turn ? d.n : 0) + perms21 };
     }
+    // Dal grimorio al cimitero senza macinare (Mind Funeral, sorvegliare, "metti il resto nel cimitero"…).
+    const lib = added.filter((o) => TAPS.lib.has(o.id) && !log28(state).ev.some((e) => e.o === o.id && ['mill', 'gyLib', 'discard', 'leave', 'cast'].includes(e.e)));
+    if (lib.length) { const i = -state.nextId++; for (const o of lib) notePerm(state, 'gyLib', { obj: o, controller: q.id }, { i }); }
     for (const o of added) notePerm(state, 'gyIn', { obj: o, controller: q.id });
     // La carta stessa ("When ~ is put into a graveyard from anywhere").
     for (const o of added) {
@@ -14422,7 +14441,7 @@ export function clash21(state: GameState, player: PlayerId, source: CardObject, 
   const a = state.players[player].library[0];
   const b = state.players[opp].library[0];
   COIN21 = (a ? cmcOf(a) : -1) > (b ? cmcOf(b) : -1) ? 1 : 0;
-  log(state, `Scontro: ${state.players[player].name} rivela ${a?.card.name ?? 'niente'}, ${state.players[opp].name} rivela ${b?.card.name ?? 'niente'}. ${state.players[player].name} ${COIN21 ? 'vince' : 'non vince'}.`, player);
+  log(state, `Scontro: ${state.players[player].name} rivela ${a?.card.name ?? 'niente'}, ${state.players[opp].name} rivela ${b?.card.name ?? 'niente'}. ${state.players[player].name} ${COIN21 ? 'vince' : 'non vince'}.`, player, [a, b]);
   bag(source).clashW21 = COIN21;
   note(state, { e: 'clash31', p: player, q: opp, f: COIN21 ? 'win' : 'lose' });
   note(state, { e: 'clash31', p: opp, q: player, f: (b ? cmcOf(b) : -1) > (a ? cmcOf(a) : -1) ? 'win' : 'lose' });
@@ -14817,7 +14836,7 @@ function resolveC18(state: GameState, player: PlayerId, source: CardObject, e: E
       const o = p.library.shift();
       if (!o) return true;
       p.hand.push(o);
-      log(state, `${p.name} rivela ${o.card.name} e la mette in mano.`, player);
+      log(state, `${p.name} rivela ${o.card.name} e la mette in mano.`, player, [o]);
       if (d.life === 'lose') loseLife(state, player, cmcOf(o));
       else if (d.life === 'gain') gainLife(state, player, cmcOf(o));
       return true;
@@ -15624,7 +15643,7 @@ function enterRoom18(state: GameState, pid: PlayerId, src: CardObject, d: number
       const before = new Set(p.hand.map((o) => o.id));
       drawCards(state, pid, 3);
       const drawn = p.hand.filter((o) => !before.has(o.id));
-      log(state, `${p.name} rivela: ${drawn.map((o) => o.card.name).join(', ')}.`, pid);
+      log(state, `${p.name} rivela: ${drawn.map((o) => o.card.name).join(', ')}.`, pid, drawn);
       const ok = drawn.filter((o) => !isLand(o));
       if (ok.length) pickCards11(state, pid, src, 'lair18', bestFirst(ok), 'quale lanci senza pagarne il costo?', 0, 1);
       break;
@@ -15959,7 +15978,7 @@ function resolveOpt19(state: GameState, player: PlayerId, c: Choice & { kind: 'o
     if (picks[0] !== 1) return true;
     const p = state.players[player];
     const top = p.library.splice(0, Number(src.x11?.rip21 ?? 4));
-    log(state, `Increspatura: ${p.name} rivela ${top.map((o) => o.card.name).join(', ') || 'niente'}.`, player);
+    log(state, `Increspatura: ${p.name} rivela ${top.map((o) => o.card.name).join(', ') || 'niente'}.`, player, top);
     const same = top.filter((o) => o.card.name === src.card.name);
     p.library.push(...top.filter((o) => !same.includes(o)));
     for (const o of same) if (!castFreeAsAbility(state, player, o, 'Increspatura')) p.library.push(o);
@@ -15971,7 +15990,7 @@ function resolveOpt19(state: GameState, player: PlayerId, c: Choice & { kind: 'o
     for (const o of chosen) q.library.splice(q.library.indexOf(o), 1);
     shuffle16(state, q.library);
     q.library.unshift(...chosen);
-    log(state, `${q.name} rivela ${chosen.length} carte e le mette in cima al grimorio.`, player);
+    log(state, `${q.name} rivela ${chosen.length} carte e le mette in cima al grimorio.`, player, chosen);
     return true;
   }
   if (c.why === 'grDisc22' && src) {
@@ -16293,7 +16312,7 @@ function resolveOpt19(state: GameState, player: PlayerId, c: Choice & { kind: 'o
     if (o) {
       fromZones(state, o);
       p.hand.push(o);
-      log(state, `${p.name} rivela ${o.card.name} e lo prende in mano.`, player);
+      log(state, `${p.name} rivela ${o.card.name} e lo prende in mano.`, player, [o]);
     }
     if (fromLib) shuffle16(state, p.library);
     return true;
@@ -16533,7 +16552,7 @@ const cp27 = !x && EXW22.length ? e.inner?.find((q) => q.kind === 'c9' && q.id =
       const o = p.library[0];
       if (!o) return true;
       const hit = castSpec16(o, d.spec);
-      log(state, `${p.name} rivela ${o.card.name} dalla cima del grimorio.`, player);
+      log(state, `${p.name} rivela ${o.card.name} dalla cima del grimorio.`, player, [o]);
       const first = hit ? d.a : d.b;
       const may = hit ? d.am : d.bm;
       const alt = hit && d.am && d.dont ? d.b : 'none';
@@ -16673,7 +16692,7 @@ const cp27 = !x && EXW22.length ? e.inner?.find((q) => q.kind === 'c9' && q.id =
     case 'handEx21': {
       const v = target?.kind === 'player' ? state.players[target.id] : undefined;
       if (!v) return true;
-      log(state, `${v.name} rivela la mano: ${v.hand.map((o) => o.card.name).join(', ') || 'vuota'}.`, v.id);
+      log(state, `${v.name} rivela la mano: ${v.hand.map((o) => o.card.name).join(', ') || 'vuota'}.`, v.id, v.hand);
       const sp = String(e.s ?? '').trim();
       const base = sp.replace(/\s*with mana value.*$/, '').trim();
       const cands = bestFirst(v.hand.filter((o) => (!base || castSpec16(o, base)) && cmcOk21(o, sp)));
@@ -16963,14 +16982,14 @@ const cp27 = !x && EXW22.length ? e.inner?.find((q) => q.kind === 'c9' && q.id =
       const o = h.length ? h[r.int(h.length)] : undefined;
       saveRng(state, r);
       REVMV23 = o ? cmcOf(o) : 0;
-      log(state, `${state.players[pid].name} rivela a caso ${o?.card.name ?? 'niente'} dalla mano.`, pid);
+      log(state, `${state.players[pid].name} rivela a caso ${o?.card.name ?? 'niente'} dalla mano.`, pid, [o]);
       return true;
     }
     case 'revTop21': {
       const o = state.players[player].library[0];
       COIN21 = o && castSpec16(o, String(e.s)) ? 1 : 0;
       REVMV23 = o ? cmcOf(o) : 0;
-      log(state, `${state.players[player].name} rivela ${o?.card.name ?? 'niente'} dalla cima del grimorio.`, player);
+      log(state, `${state.players[player].name} rivela ${o?.card.name ?? 'niente'} dalla cima del grimorio.`, player, [o]);
       return true;
     }
     case 'stackTop22': {
@@ -17419,7 +17438,7 @@ const cp27 = !x && EXW22.length ? e.inner?.find((q) => q.kind === 'c9' && q.id =
         const o = q.library.shift()!;
         (castSpec16(o, spec) ? hits : rest).push(o);
       }
-      log(state, `${q.name} ${d.v === 'exile' ? 'esilia' : 'rivela'} ${hits.length + rest.length} carte dalla cima del grimorio${hits.length ? `: trova ${hits.map((o) => o.card.name).join(', ')}` : ' senza trovare nulla'}.`, player);
+      log(state, `${q.name} ${d.v === 'exile' ? 'esilia' : 'rivela'} ${hits.length + rest.length} carte dalla cima del grimorio${hits.length ? `: trova ${hits.map((o) => o.card.name).join(', ')}` : ' senza trovare nulla'}.`, player, d.v === 'exile' ? [] : [...rest, ...hits]);
       const restTo = (cs: CardObject[]) => {
         if (d.rest === 'grave') for (const o of cs) state.players[o.owner].graveyard.push(o);
         else if (d.rest === 'exile') for (const o of cs) state.players[o.owner].exile.push(o);

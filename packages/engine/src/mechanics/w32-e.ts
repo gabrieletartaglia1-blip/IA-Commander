@@ -189,7 +189,7 @@ ZONES30.go = (state, p, o) => {
   if (!congiura32(o.card)) { prima.go?.(state, p, o); return; }
   if (o.faceDown) {
     scopri(state, p, o);
-    log(state, `${state.players[p].name} rivela ${o.card.name}: ${nomi(o).filter(Boolean).join(' e ') || 'nessun nome'}.`, p);
+    log(state, `${state.players[p].name} rivela ${o.card.name}: ${nomi(o).filter(Boolean).join(' e ') || 'nessun nome'}.`, p, [o]);
     refreshAttachments(state);
     return;
   }

@@ -109,7 +109,7 @@ as(/^you may destroy target non-Elf creature whose power and toughness aren't eq
 defineFx('potatore', (r) => { setP(r, 'buoni', r.state.battlefield.filter((x) => isCreature(x.obj) && !hasSubtype(x.obj, 'Elf') && power(x) !== toughness(x))); go(r, { op: 'pick', v: 'via', g: { sp: 'creature', of: 'buoni' }, min: 0, max: 1, harm: true, tg: true }, { op: 'kill', v: 'via' }); });
 as(/^that player reveals a card at random from their hand\.$/, '§spia');
 defineFx('spia', (r) => { go(r, { op: 'zpick', v: 'vista', z: 'hand', pv: 'ev', g: { sp: '' }, min: 1, max: 1, rand: true }, fx('spia2')); });
-defineFx('spia2', (r) => { for (const o of cardsById(r, 'vista')) log(r.state, `${r.state.players[o.owner].name} rivela ${o.card.name}.`, o.owner); });
+defineFx('spia2', (r) => { for (const o of cardsById(r, 'vista')) log(r.state, `${r.state.players[o.owner].name} rivela ${o.card.name}.`, o.owner, [o]); });
 as(/^you may exile it and collect evidence 4\. If you do, return ~ to the battlefield tapped\.$/, '§lampada');
 defineFx('lampada', (r) => { go(r, { op: 'may', can: [{ k: 'evid', n: 4 }], t: [{ op: 'move', v: 'me', to: 'exile' }, fx('evidence', { n: 4 }), { op: 'move', v: 'me', to: 'bf', tap: true }], txt: 'la esili e raccogli prove 4 per rimetterla in campo?' } as unknown as Step); });
 as(/^sacrifice another creature or land\.$/, '§cripto');

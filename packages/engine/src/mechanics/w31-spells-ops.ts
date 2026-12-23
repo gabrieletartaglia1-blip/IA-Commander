@@ -30,7 +30,7 @@ export function svela(v: string, ok: (o: CardObject, r: Run) => boolean, o: { mi
     ask(r, r.player, v, l.map((y) => y.t), l.map((y) => y.id), Math.min(o.min ?? 1, max), max, [...Array(max).keys()], o.txt);
   }), run((r) => {
     const l = ids(r, v).map((i) => anyObj(r, i)?.card.name).filter(Boolean);
-    if (l.length) log(r.state, `Rivelate o scelte: ${l.join(', ')}.`, r.player);
+    if (l.length) log(r.state, `Rivelate o scelte: ${l.join(', ')}.`, r.player, ids(r, v).map((i) => anyObj(r, i)).filter((y) => !r.state.battlefield.some((x) => x.obj === y)));
   })];
 }
 export const quantiSvela = (s: GameState, p: PlayerId, o: CardObject, ok: (c: CardObject) => boolean): number => s.players[p].hand.filter((c) => c !== o && ok(c)).length + s.battlefield.filter((y) => y.controller === p && ok(y.obj)).length;

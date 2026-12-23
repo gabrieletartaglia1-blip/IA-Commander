@@ -205,7 +205,7 @@ defineHead((h) => {
   if (s === 'a spell or ability an opponent controls causes you to discard a card') return { e: 'discard', who: 'you', x29: { byOpp: 1 } } as K28;
   if ((m = /^(an? (?:.+ )?card|another card) leaves (your|an opponent's|a) graveyard$/.exec(s))) return add(who29(m[1].replace(/ card$/, m[1] === 'a card' ? ' permanent' : '').replace(/^another card$/, 'another permanent')), { e: 'gyLeave', who: m[2] === 'your' ? 'you' : m[2] === 'a' ? 'any' : 'opp' });
   if ((m = /^(an?|another)(?: (.+?))? card is put into (your|a|an opponent's) graveyard from anywhere( other than the battlefield)?$/.exec(s)) && (!m[2] || spec16Ok(m[2]))) return { e: 'gyIn', who: m[3] === 'your' ? 'you' : m[3] === 'a' ? 'any' : 'opp', ...(m[2] && { sp: m[2] }), tok: false, ...(m[1] === 'another' && { other: true }), ...(m[4] && { x29: { notFromBf: 1 } }) } as K28;
-  if ((m = /^a (.+?) card is put into a graveyard from a library$/.exec(s)) && spec16Ok(m[1])) return { e: 'mill', who: 'any', sp: m[1] };
+  if ((m = /^a (.+?) card is put into a graveyard from a library$/.exec(s)) && spec16Ok(m[1])) return { e: 'mill', lib: true, who: 'any', sp: m[1] };
   // Bersagli.
   if ((m = /^a (player|permanent|creature) becomes the target of an ability you control$/.exec(s))) return m[1] === 'player' ? ({ e: 'target', who: 'you', toP: 'player', f: 'ability' } as K28) : { e: 'targetPerm', ...(m[1] === 'creature' && { sp: 'creature' }), f: 'ability', act: 'you' };
   if ((m = /^(an? .+?) becomes the target of a (spell|spell or ability) an opponent controls$/.exec(s))) { a = who29(m[1]); return a?.x29 ? add(a, { e: 'targetPerm', act: 'opp', ...(m[2] === 'spell' && { f: 'spell' }) }) : undefined; }

@@ -81,6 +81,8 @@ const specOk = (e: { o?: number; c?: Card; p: PlayerId; token?: boolean; fl?: st
 /** Un innesco letto dal registro. */
 export interface K28 {
   e: string;
+  /** Con `mill`: vale ogni carta messa nel cimitero dal grimorio, anche se non macinata. */
+  lib?: true;
   who?: 'you' | 'opp' | 'any';
   sp?: string;
   self?: boolean;
@@ -124,7 +126,7 @@ export interface K28 {
 }
 
 function matches(state: GameState, w: { obj: CardObject; controller: PlayerId }, k: K28, ev: Ev): boolean {
-  if (ev.e !== k.e) return false;
+  if (ev.e !== k.e && !(k.lib && ev.e === 'gyLib')) return false;
   const t = k.side === 't';
   const id = t ? ev.to : ev.o;
   const card = t ? ev.toC : ev.c;
@@ -171,6 +173,8 @@ function zone31(state: GameState, ev: Ev): Permanent[] {
 /** Ondata 31: la prova di un innesco di stato. */
 export const matches31 = matches;
 
+/** Una carta messa in un cimitero da un grimorio: macinata (`mill`) o in altro modo (`gyLib`). */
+export const fromLib = (e: { e: string }): boolean => e.e === 'mill' || e.e === 'gyLib';
 /** Annota un evento e fa scattare gli inneschi generali che lo guardano. */
 /** Ondata 30: chi altro ascolta gli eventi del turno (inneschi rimandati creati da una magia). */
 export const LISTEN30: ((state: GameState, ev: Ev) => void)[] = [];
@@ -193,7 +197,7 @@ export function note(state: GameState, ev: Ev) {
       const key = `k28:${t.text}`;
       const batch = k.batch || !!t.filter?.batch23;
       if (batch || t.filter?.once) {
-        const now = t.filter?.once ? `t${state.turn}` : `${state.turn}/${state.step}/${it ?? ''}/${ev.e === 'attack' ? ev.q : ''}`;
+        const now = t.filter?.once ? `t${state.turn}` : `${state.turn}/${state.step}/${it ?? ev.i ?? ''}/${ev.e === 'attack' ? ev.q : ''}`;
         if (bag(w.obj)[key] === now) {
           // "that many": gli eventi dello stesso gruppo si sommano nell'innesco già in pila.
           const same = batch ? state.stack.find((x) => x.id === bag(w.obj)[`${key}:id`]) : undefined;
@@ -295,8 +299,8 @@ export function head28(h: string): K28 | undefined {
     return { e: 'cast', who: m[1] === 'you' ? 'you' : m[1] === 'a player' ? 'any' : 'opp', ...(m[2] && { sp: m[2] }), ...z };
   }
   if ((m = /^(you|a player|an opponent) (?:mills?|mill) (?:an?|one or more) (?:(.+?) )?cards?$/.exec(s)) && (!m[2] || spec16Ok(m[2]))) return { e: 'mill', who: m[1] === 'you' ? 'you' : m[1] === 'a player' ? 'any' : 'opp', ...(m[2] && { sp: m[2] }), ...(/one or more/.test(s) && { batch: true }) };
-  if ((m = /^one or more (?:(.+?) )?cards are (milled|put into your graveyard from your library)$/.exec(s)) && (!m[1] || spec16Ok(m[1]))) return { e: 'mill', who: m[2] === 'milled' ? 'any' : 'you', ...(m[1] && { sp: m[1] }), batch: true };
-  if ((m = /^an? (?:(.+?) )?card is put into your graveyard from your library$/.exec(s)) && (!m[1] || spec16Ok(m[1]))) return { e: 'mill', who: 'you', ...(m[1] && { sp: m[1] }) };
+  if ((m = /^one or more (?:(.+?) )?cards are (milled|put into your graveyard from your library)$/.exec(s)) && (!m[1] || spec16Ok(m[1]))) return { e: 'mill', who: m[2] === 'milled' ? 'any' : 'you', ...(m[1] && { sp: m[1] }), batch: true, ...(m[2] !== 'milled' && { lib: true }) };
+  if ((m = /^an? (?:(.+?) )?card is put into your graveyard from your library$/.exec(s)) && (!m[1] || spec16Ok(m[1]))) return { e: 'mill', lib: true, who: 'you', ...(m[1] && { sp: m[1] }) };
   if (s === 'you win a coin flip') return { e: 'coin', who: 'you', f: 'win' };
   if (s === 'you lose a coin flip') return { e: 'coin', who: 'you', f: 'lose' };
   if (s === 'you become the monarch') return { e: 'monarch', who: 'you' };
@@ -490,7 +494,7 @@ function read28(c: string): Cond28 | undefined {
   }
   if ((m = /^(?:a|an) (.+?) (?:was put into your hand|was returned to your hand) from the battlefield this turn$/.exec(c))) { const s = sp(m[1]); return s !== undefined ? L('leave', { sp: s === 'permanent' ? '' : s, who: 'you', f: 'hand' }) : undefined; }
   if ((m = /^(?:a|an) (.+?) (?:you controlled )?was put into (?:a|your) graveyard from the battlefield this turn$/.exec(c))) { const s = sp(m[1]); return s !== undefined ? L('leave', { sp: s, f: 'graveyard', ...(/your graveyard|you controlled/.test(c) && { who: 'you' }) }) : undefined; }
-  if ((m = /^(?:a|an) (.+?) card was put into your graveyard from anywhere this turn$/.exec(c))) { const s = sp(m[1]); return s ? { k: 'or', a: { k: 'or', a: L('mill', { who: 'you', sp: s }), b: L('discard', { who: 'you', sp: s }) }, b: L('leave', { who: 'you', sp: s, f: 'graveyard', notTok: true }) } : undefined; }
+  if ((m = /^(?:a|an) (.+?) card was put into your graveyard from anywhere this turn$/.exec(c))) { const s = sp(m[1]); return s ? { k: 'or', a: { k: 'or', a: L('mill', { who: 'you', sp: s, lib: true }), b: L('discard', { who: 'you', sp: s }) }, b: L('leave', { who: 'you', sp: s, f: 'graveyard', notTok: true }) } : undefined; }
   if ((m = new RegExp(`^you attacked with ${NM} (.+?) this turn$`).exec(c))) { const s = sp(m[2]); return s !== undefined ? L('attack', { who: 'you', sp: s, min: MIN[m[1]] }) : undefined; }
   if ((m = new RegExp(`^${NM} creatures are attacking$`).exec(c))) return { k: 'atkNow', min: MIN[m[1]] };
   if ((m = /^an? (.+?) (?:creature )?is attacking$/.exec(c))) { const s = sp(`${m[1]} creature`); return s ? { k: 'atkNow', min: 1, sp: s } : undefined; }
@@ -713,7 +717,7 @@ function count28(state: GameState, player: PlayerId, r: Cond28, perm?: { obj: Ca
   const that = r.that ? item28('player') : undefined;
   const subj = r.subj || r.toSubj ? lastSubject28(state, perm?.obj)?.id : undefined;
   const hits = (r.last ? l.prev : l.ev).filter((e) => {
-    if (e.e !== r.e) return false;
+    if (e.e !== r.e && !(r.lib && e.e === 'gyLib')) return false;
     if (r.who === 'you' ? e.p !== player : r.who === 'opp' ? e.p === player : false) return false;
     if (r.by === 'you' && (e.q ?? e.p) !== player) return false;
     if (r.that && e.p !== that) return false;

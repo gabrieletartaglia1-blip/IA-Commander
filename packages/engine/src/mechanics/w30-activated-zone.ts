@@ -72,7 +72,7 @@ function go(state: GameState, player: PlayerId, o: CardObject, i: number, x: num
   if (a.cost17) payExtras28(state, player, o, [{ cost17: a.cost17 }]);
   if (a.self === 'disc') { p.hand.push(o); discardObj(state, player, o); } else if (a.self === 'exile') p.exile.push(o); else if (a.self === 'bottom') p.library.push(o); else pile(state, player, z).splice(at, 0, o);
   if (a.once) bag(o).z30used = { ...((o.x11?.z30used as object | undefined) ?? {}), [i]: state.turn };
-  log(state, `${p.name} attiva ${o.card.name} ${z === 'hand' ? 'dalla mano' : z === 'gy' ? 'dal cimitero' : z === 'exile' ? "dall'esilio" : 'dalla zona di comando'}.`, player);
+  log(state, `${p.name} attiva ${o.card.name} ${z === 'hand' ? 'dalla mano' : z === 'gy' ? 'dal cimitero' : z === 'exile' ? "dall'esilio" : 'dalla zona di comando'}.`, player, a.self === 'reveal' ? [o] : []);
   pushStack(state, { id: state.nextId++, kind: 'trigger', source: o, controller: player, effects: a.x ? withX(structuredClone(a.e), x) : a.e, text: a.text, ...(a.x && { x }) });
 }
 

@@ -213,7 +213,7 @@ early30(/^Reveal any number of (.*?)cards(?: with (.+?))? (?:in|from) your hand$
   st.way = { v, verb: 'revealed' }; st.shown = v;
   return true;
 });
-step30('show', (r, s) => { const l = ids(r, s.v).map((id) => objOf(r, id)?.card.name).filter(Boolean); if (l.length) log(r.state, `Rivelate: ${l.join(', ')}.`, r.player); });
+step30('show', (r, s) => { const l = ids(r, s.v).map((id) => objOf(r, id)?.card.name).filter(Boolean); if (l.length) log(r.state, `Rivelate: ${l.join(', ')}.`, r.player, ids(r, s.v).map((id) => objOf(r, id))); });
 /** "You may cast that card. If you don't, …": si paga il suo costo. */
 early30(/^(?:You may cast (?:that card|it|the exiled card))$/, (st) => { const r = st.card; if (!r?.one) return false; const l = nv(st); P(st, Q('paycast', { v: r.v, left: l })); st.rest = l; st.way = { v: 'cast', verb: 'cast' }; st.paid30 = true; return true; });
 early30(/^If you don't, (.+)$/, (st, m) => { if (!st.paid30) return false; const b = later(st, m[1]); return !!b?.length && P(st, { op: 'if', c: { k: 'not', c: { k: 'some', v: 'cast' } }, t: b }); });

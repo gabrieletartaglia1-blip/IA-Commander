@@ -25,7 +25,7 @@ import { type PlayOpts, exileToPlay } from './impulse.ts';
 import { gainLife, loseLife } from './life.ts';
 import { cardTokens, tokenCard, tokenCopy } from './tokens.ts';
 import type { Card } from '@iac/cards';
-import { type Ev, type K28, log28, note, notePerm, ptOf } from './turn-log.ts';
+import { type Ev, fromLib, type K28, log28, note, notePerm, ptOf } from './turn-log.ts';
 import { type Mod29, become29 } from './w29-activated-become.ts';
 import { except29 } from './w29-activated-fx.ts';
 import { build } from './w29-activated-become.ts';
@@ -106,6 +106,8 @@ export class Ctx {
   mine(sp = '') { return this.perms(sp, this.me); }
   tok(x: Permanent) { return !!(x.obj.token || x.obj.isToken); }
   /** Eventi del turno. */
+  /** Le carte finite in un cimitero da un grimorio in questo turno, macinate o no. */
+  fromLib(ok: (x: Ev) => boolean = () => true): Ev[] { return log28(this.s).ev.filter((x) => fromLib(x) && ok(x)); }
   evs(e: string, ok: (x: Ev) => boolean = () => true): Ev[] { return log28(this.s).ev.filter((x) => x.e === e && ok(x)); }
   num(txt: string): number { const k = with30(() => readCount(txt)); if (!k) throw new Error(`Numero non capito: ${txt}`); return num29(this.s, this.me, this.src, k); }
   if(cond: string): boolean { const g = with30(() => cond18(cond)); if (!g) throw new Error(`Condizione non capita: ${cond}`); return gate9Open(this.s, this.me, g, this.self ?? { obj: this.src, controller: this.me }); }
@@ -247,7 +249,7 @@ export class Ctx {
     return this.s.battlefield.includes(y) ? y : undefined;
   }
   top(n = 1, p = this.me): CardObject[] { return this.pl(p).library.slice(0, Math.max(0, n)); }
-  reveal(cs: CardObject[], p = this.me) { if (cs.length) log(this.s, `${this.name(p)} rivela ${cs.map((o) => o.card.name).join(', ')}.`, p); }
+  reveal(cs: CardObject[], p = this.me) { if (cs.length) log(this.s, `${this.name(p)} rivela ${cs.map((o) => o.card.name).join(', ')}.`, p, cs); }
   mill(n: number, p = this.me): CardObject[] { const q = this.pl(p); const was = q.library.slice(0, Math.max(0, n)); millCards(this.s, q, n); if (was.length) log(this.s, `${q.name} macina ${was.length} ${was.length === 1 ? 'carta' : 'carte'}.`, p); return was; }
   /** Le carte dalla cima fino alla prima che va bene (compresa); restano dove sono. */
   until(ok: (o: CardObject) => boolean, p = this.me): { hit?: CardObject; all: CardObject[]; rest: CardObject[] } {
