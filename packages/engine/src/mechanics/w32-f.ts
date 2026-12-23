@@ -10,7 +10,7 @@
  *   5 = tocca anche un permanente vicino; 6 = anche due vicini.
  * "Vicini" sono i permanenti accanto sullo stesso campo (stesso controllore, prima e dopo nell'ordine d'ingresso).
  */
-import { activateAbility, bag, colorsOf, creaturesOf, fireTriggers, findPerm, isCreature, isLand, isType, log, nm, power, rng, saveRng, st11, toughness } from '../game.ts';
+import { activateAbility, bag, colorsOf, creaturesOf, findPerm, isCreature, isLand, isType, log, nm, power, rng, saveRng, st11, toughness } from '../game.ts';
 import { parseCost, planPayment } from '../mana.ts';
 import type { CardObject, GameState, Permanent, PlayerId } from '../types.ts';
 import { ACT30, ACT31 } from './registry.ts';
@@ -181,7 +181,7 @@ A('Chaos Orb|{1}, {T}', (c) => { if (c.self) mira(c, c.perms().filter((x) => x !
 M("Flip ~ onto the playing area from a height of at least one foot. ~ deals 3 damage to each creature it lands on. Tap all creatures dealt damage by ~. If ~ doesn't turn completely over at least once during the flip, it has no effect.",
   (s, me) => Math.max(0, ...altri(s, me).flatMap((q) => creaturesOf(s, q.id)).filter((x) => toughness(x) - x.damage <= 3).map((x) => vale(x) * 0.7)),
   (c) => mira(c, c.perms('creature'), 'creatura', (x) => vale(x) - (toughness(x) - x.damage > 3 ? 50 : 0)),
-  (c) => { const l = caduta(c, (x) => isCreature(x.obj)); for (const x of l) { const d = x.damage; c.dmg(x, 3); if (x.damage > d) { c.v[`t${x.obj.id}`] = 1; if (!x.tapped) { x.tapped = true; fireTriggers(c.s, 'becomesTapped', [x]); } } } });
+  (c) => { const l = caduta(c, (x) => isCreature(x.obj)); for (const x of l) { const d = x.damage; c.dmg(x, 3); if (x.damage > d) { c.v[`t${x.obj.id}`] = 1; x.tapped = true; } } });
 
 valeA({
   'Chaos Orb|{1}, {T}': (s, me) => Math.max(0, ...altri(s, me).flatMap((q) => s.battlefield.filter((x) => x.controller === q.id && vera(x) && !isLand(x.obj))).map((x) => vale(x) * 0.8 - 1)),
@@ -332,7 +332,7 @@ K('Imprison|Whenever a player activates', { h: { e: 'act30', host: true, ok: (h)
 K('Imprison|Whenever enchanted creature attacks', { h: [{ e: 'attack', host: true }, { e: 'block', host: true }] },
   (c) => c.pay('p', '{1}', { txt: `TAPpi ${c.sub?.card.name ?? 'la creatura'} e la togli dal combattimento? (altrimenti Imprison è distrutta)` }),
   // I blocchi tolti qui non lasciano traccia: le creature bloccate solo da lei tornano non bloccate, come dice la carta.
-  (c) => { if (c.paid('p')) { const x = c.subP; if (x) { if (!x.tapped) { x.tapped = true; fireTriggers(c.s, 'becomesTapped', [x]); } outOfCombat(c, x); c.log(`${nm(c.s, x.obj)} esce dal combattimento.`); } } else c.destroy(c.self); });
+  (c) => { if (c.paid('p')) { const x = c.subP; if (x) { x.tapped = true; outOfCombat(c, x); c.log(`${nm(c.s, x.obj)} esce dal combattimento.`); } } else c.destroy(c.self); });
 K('Invoke Prejudice|Whenever an opponent casts', { h: { e: 'cast', who: 'opp', sp: 'creature', ok: (h) => !!h.o && !creaturesOf(h.s, h.me).some((x) => colorsOf(x.obj).some((k) => colorsOf(h.o!).includes(k))) } },
   (c) => { if (!c.spell) return c.stop(); c.pay('p', `{${c.mv(c.sub)}}`, { p: c.p, txt: `${c.src.card.name}: altrimenti ${c.sub?.card.name} è neutralizzata` }); },
   (c) => { if (c.spell && !c.paid('p')) c.counter(); });

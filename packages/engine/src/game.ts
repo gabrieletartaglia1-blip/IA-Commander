@@ -2590,6 +2590,31 @@ export function mustAttack(p: Permanent): boolean {
 export class IllegalAction extends Error {}
 
 export function perform(state: GameState, player: PlayerId, action: Action): void {
+  if (TAPS.depth) return perform0(state, player, action);
+  TAPS.up = new Set(state.battlefield.filter((x) => !x.tapped));
+  TAPS.told = new Set();
+  TAPS.depth = 1;
+  try { perform0(state, player, action); } finally { TAPS.depth = 0; }
+}
+/** I permanenti STAPpati all'inizio dell'azione in corso, e quelli di cui si è già detto che sono stati TAPpati. */
+const TAPS = { depth: 0, up: new Set<Permanent>(), told: new Set<Permanent>() };
+/** Inneschi "diventa TAPpato" nati a metà di una risoluzione (si aspetta che finisca). */
+const TAP_WAIT = new WeakMap<GameState, { x: Permanent; q: PlayerId }[]>();
+/**
+ * "Becomes tapped" per ogni permanente TAPpato durante l'azione da un effetto o da un costo che non lo ha già detto (`tapped20`).
+ * Chi entra in campo TAPpato è un permanente nuovo: non c'era all'inizio e non conta. Dice se qualcosa è scattato.
+ */
+function tapSweep(state: GameState, q: PlayerId): boolean {
+  const wait = TAP_WAIT.get(state) ?? [];
+  for (const x of state.battlefield) if (x.tapped && TAPS.up.has(x) && !TAPS.told.has(x)) { TAPS.told.add(x); wait.push({ x, q }); }
+  const top = state.stack[state.stack.length - 1];
+  if (top && (top.choice || top.text.endsWith("il resto dell'effetto"))) { if (wait.length) TAP_WAIT.set(state, wait); return false; }
+  TAP_WAIT.delete(state);
+  const n = state.stack.length;
+  for (const w of wait) if (state.battlefield.includes(w.x)) becameTapped(state, w.x, w.q);
+  return state.stack.length !== n;
+}
+function perform0(state: GameState, player: PlayerId, action: Action): void {
   ST11 = state;
   BATCH23++;
   if (state.step === 'gameOver') throw new IllegalAction('La partita è finita.');
@@ -2980,9 +3005,12 @@ export function perform(state: GameState, player: PlayerId, action: Action): voi
       break;
     }
   }
+  tapSweep(state, player);
   GANCI32F.inizia?.(state); // Ondata 32: Shahrazad
   checkStateBased(state);
   settle(state);
+  // Anche ciò che è stato TAPpato passando da una sottofase all'altra.
+  if (tapSweep(state, player)) settle(state);
   while (GANCI32F.finita?.(state)) { checkStateBased(state); settle(state); }
 }
 
@@ -3723,8 +3751,7 @@ export function pay(state: GameState, player: PlayerId, plan: PaymentPlan) {
   for (const perm of plan.tap) {
     perm.tapped = true;
     if (hasSubtype(perm.obj, 'Treasure')) bag(p).tr29 = true;
-    fireTriggers(state, 'becomesTapped', [perm]);
-    tapped20(state, perm);
+    becameTapped(state, perm);
     fireWatchers(state, 'tapMana23', perm);
     tap31(state, player, perm);
     mana11(state, player, perm, plan.tap);
@@ -3807,8 +3834,7 @@ export function tapForMana(state: GameState, player: PlayerId, perm: Permanent, 
     pay(state, player, plan);
   }
   perm.tapped = true;
-  fireTriggers(state, 'becomesTapped', [perm]);
-  tapped20(state, perm);
+  becameTapped(state, perm);
   fireWatchers(state, 'tapMana23', perm);
   tap31(state, player, perm);
   mana11(state, player, perm, [perm]);
@@ -4028,8 +4054,7 @@ export function activateAbility(state: GameState, player: PlayerId, permId: numb
   // TAPpato come costo: "becomes tapped" va in pila sopra l'abilità.
   for (const x of [...(ab.tap ? [perm] : []), ...(stationer ? [stationer] : []), ...(crew ?? [])]) {
     if (!x.tapped || !findPerm(state, x.obj.id)) continue;
-    fireTriggers(state, 'becomesTapped', [x]);
-    tapped20(state, x);
+    becameTapped(state, x);
   }
   targetedTriggers(state, targets, player, false);
   activated30(state, perm, ab, targets);
@@ -5622,8 +5647,7 @@ function declareAttackers(state: GameState, player: PlayerId, attacks: Attack[])
     const perm = findPerm(state, a.attacker)!;
     if (!hasKw(perm.obj, 'vigilance')) {
       perm.tapped = true;
-      fireTriggers(state, 'becomesTapped', [perm]);
-      tapped20(state, perm);
+      becameTapped(state, perm);
     }
   }
   const byDef = new Map<PlayerId, string[]>();
@@ -18118,8 +18142,11 @@ setNoAct21((state, perm) => noAct21(state, perm, true) || noAct32(state, perm.co
 setLandType21((state, perm) => landType21(state, perm));
 
 /** Ondata 20: "Whenever enchanted creature/land becomes tapped". */
-function tapped20(state: GameState, perm: Permanent) {
-  notePerm(state, 'tap', perm, { q: ITEM21 && IN_RES21 ? ITEM21.controller : perm.controller });
+/** Un permanente è stato TAPpato (da `q`, se è un effetto): i suoi inneschi e quelli di chi guarda. */
+function becameTapped(state: GameState, perm: Permanent, q?: PlayerId) {
+  TAPS.told.add(perm);
+  fireTriggers(state, 'becomesTapped', [perm]);
+  notePerm(state, 'tap', perm, { q: q ?? (ITEM21 && IN_RES21 ? ITEM21.controller : perm.controller) });
   fireWatchers(state, 'permTapped23', perm);
   fireTriggers(state, 'enchTapped20', state.battlefield.filter((a) => a.attachedTo === perm.obj.id && (hasSubtype(a.obj, 'Aura') || hasSubtype(a.obj, 'Equipment'))));
 }
