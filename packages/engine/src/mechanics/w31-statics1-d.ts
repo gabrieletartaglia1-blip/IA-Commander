@@ -19,16 +19,16 @@ const host = [{ k: 'host' }];
 const hostOf = (state: GameState, w: Permanent) => (w.attachedTo === undefined ? undefined : findPerm(state, w.attachedTo));
 const WORD: Record<string, string> = { W: 'white', U: 'blue', B: 'black', R: 'red', G: 'green' };
 const share = (a: CardObject, b: CardObject) => colorsOf(a).some((k) => colorsOf(b).includes(k));
-const me31 = (c: Ctx) => ({ ctl: c.me, src: c.src.id, nm: c.src.card.name });
+export const me31 = (c: Ctx) => ({ ctl: c.me, src: c.src.id, nm: c.src.card.name });
 const face = (o: CardObject) => o.card.faces?.[0] ?? o.card;
 /** Le carte esiliate con la fonte, anche se non è più sul campo. */
 const exw = (c: Ctx): CardObject[] => (c.self ? exiledWith25(c.s, c.self) : ((c.src.x11?.exwL29 ?? c.src.x11?.exw29 ?? []) as number[]).map((id) => c.obj(id)).filter((o): o is CardObject => !!o && c.s.players.some((p) => p.exile.includes(o))));
 /** Scegliere una fonte di danno (prima le magie avversarie, poi chi ti attacca), eventualmente fra quelle che vanno bene. */
-const source = (tag: string, ok: (o: CardObject, c: Ctx) => boolean = () => true) => (c: Ctx) => {
+export const source = (tag: string, ok: (o: CardObject, c: Ctx) => boolean = () => true) => (c: Ctx) => {
   const l = [...c.s.stack.filter((i) => i.source.id !== c.src.id).sort((a, b) => Number(b.controller !== c.me) - Number(a.controller !== c.me)).map((i) => i.source), ...c.perms().sort((a, b) => Number(c.attacks(b)?.defender === c.me) - Number(c.attacks(a)?.defender === c.me) || Number(b.controller !== c.me) - Number(a.controller !== c.me) || power(b) - power(a)).map((x) => x.obj)].filter((o) => ok(o, c));
   c.ask(tag, l.map((o) => o.card.name), l.map((o) => o.id), 1, 1, [0], 'quale fonte?');
 };
-const srcId = (c: Ctx, tag: string): number | undefined => c.f.a[tag]?.id[0];
+export const srcId = (c: Ctx, tag: string): number | undefined => c.f.a[tag]?.id[0];
 
 // ————— pezzi rimasti —————
 L('{3}{G}: Roll a d20. Activate only if ~ is in your graveyard', (s) => {
@@ -275,7 +275,7 @@ K('Chorus of the Conclave|As an additional cost', { h: { e: 'cast', who: 'you', 
 defineFirstLine((s, line, isSpell) => {
   if (isSpell || !/^\{X\}, \{T\}: Choose one — .*Spend only white mana on X/.test(line)) return false;
   const n = s.activated.length;
-  if (!read31(s, false, [line.replace(/ Spend only white mana on X\./g, '')])) return false;
+  if (!read31(s, false, [line.replace(/ Spend only white mana on X\.?/g, '').replace(/\s+• /g, '\n• ')])) return false;
   for (const a of s.activated.slice(n)) (a as { col30?: string }).col30 = 'W';
   return s.activated.length > n;
 });

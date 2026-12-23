@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { activatableAbilities, castableCards, colorsOf, manaChoices, parseCost, perform, planCast, planPayment, refreshAttachments, scriptFor, type CardObject } from '../src/index.ts';
+import { activatableAbilities, dealDamage, castableCards, colorsOf, manaChoices, parseCost, perform, planCast, planPayment, refreshAttachments, scriptFor, type CardObject } from '../src/index.ts';
 import { card, cardTest as ct, creature, type Table, type TableOptions } from './harness.ts';
 
 const c = (name: string, typeLine: string, manaCost: string, oracleText: string, x: object = {}) => card({ name, typeLine, manaCost, oracleText, colors: [...new Set(manaCost.match(/[WUBRG]/g) ?? [])] as never, cmc: [...manaCost.matchAll(/\{([^}]+)\}/g)].reduce((n, m) => n + (m[1] === 'X' ? 0 : Number(m[1]) || 1), 0), ...x });
@@ -252,5 +252,199 @@ describe('ondata 32, gruppo c', () => {
     expect(() => go(u)).toThrow();
     t.field(SWAMP); go(u); t.resolve();
     expect(t.handNames()).toEqual(['Zombi', 'Uno']);
+  }, { human: true });
+
+  cardTest('Grell Philosopher', 'gli Orrori prendono le abilità attivate, e il blu vale ogni colore', (t) => {
+    const a = t.field(card({ name: 'Marchingegno', typeLine: 'Artifact', oracleText: 'Flying\n{R}, {T}: You gain 3 life.\n{B}: This artifact becomes a 2/2 creature until end of turn.' }), 1);
+    t.fieldN(ISLAND, 5);
+    const g = t.cast(get('Grell Philosopher'), { noResolve: true });
+    t.act({ type: 'resolve' }, 0);
+    const o = t.field(card({ name: 'Orrore', typeLine: 'Creature — Horror', power: '1', toughness: '1', oracleText: '' }));
+    t.act({ type: 'resolve', targets: [{ kind: 'perm', id: a.id }] }, 0);
+    expect(t.perm(g).obj.card.oracleText).toMatch(/You gain 3 life/);
+    t.fieldN(ISLAND, 1);
+    t.activate(o, 0);
+    expect(t.life()).toBe(43);
+    const r = t.field(card({ name: 'Rossa', typeLine: 'Artifact', oracleText: '{R}: You gain 1 life.' }));
+    expect(activatableAbilities(t.g, 0, t.perm(r))).toEqual([]);
+  }, { human: true });
+  // ————— Punti vita, danno —————
+  const ashiok = (t: Table) => { const a = t.field(get('Ashiok, Wicked Manipulator')); t.perm(a).loyalty = 5; return a; };
+  cardTest('Ashiok, Wicked Manipulator', 'invece di pagare punti vita esili dal grimorio', (t) => {
+    ashiok(t);
+    const x = t.field(creature('Pagatore', 1, 1, 'Pay 3 life: This creature gets +1/+1 until end of turn.'));
+    t.activate(x);
+    expect(t.life()).toBe(40);
+    expect(t.g.players[0].exile.length).toBe(3);
+    t.g.players[0].library.length = 2;
+    t.activate(x);
+    expect(t.life()).toBe(37);
+    t.castText('You lose 2 life.');
+    expect(t.life()).toBe(35);
+  }, { human: true });
+  cardTest('Ashiok, Wicked Manipulator', '+1, −2 e −7', (t) => {
+    const a = ashiok(t); const p = t.perm(a);
+    const y = t.top(creature('Due')), x = t.top(creature('Uno'));
+    t.activate(a, 0);
+    t.pick([[x.id, y.id].indexOf(x.id)]);
+    expect([t.handNames(), t.exileNames()].map((l) => l.length)).toEqual([1, 1]);
+    p.loyaltyUsedTurn = -1; delete (p.x11 as Record<string, unknown> | undefined)?.loyN30; t.g.turn += 4;
+    t.activate(a, 1);
+    const inc = t.g.battlefield.filter((z) => z.obj.card.name === 'Nightmare');
+    expect(inc.length).toBe(2);
+    t.castText('Exile target creature.', [{ kind: 'perm', id: t.field(creature(), 1).id }]);
+    t.act({ type: 'goToCombat' }, 0);
+    t.resolve();
+    expect(inc.map((z) => z.counters ?? 0)).toEqual([1, 1]);
+    t.g.step = 'main1'; t.g.stack = []; t.g.turn += 4; p.loyalty = 7;
+    const n = t.g.players[1].library.length, m = t.g.players[0].exile.reduce((s, o) => s + o.card.cmc, 0);
+    expect(m).toBeGreaterThan(0);
+    t.activate(a, 2, { targets: [{ kind: 'player', id: 1 }] });
+    expect(t.g.players[1].library.length).toBe(n - m);
+  }, { human: true });
+  cardTest('Atalya, Samite Master', 'X solo con mana bianco', (t) => {
+    const a = t.field(get('Atalya, Samite Master')); t.fieldN(PLAINS, 2); t.fieldN(FOREST, 3);
+    const vita = activatableAbilities(t.g, 0, t.perm(a)).find((x) => /gain X life/i.test(x.ability.text) || x.ability.effects.some((e) => e.kind === 'gainLife'))!;
+    expect(() => t.activate(a, vita.index, { x: 3 } as never)).toThrow();
+    t.perm(a).tapped = false;
+    t.activate(a, vita.index, { x: 2 } as never);
+    expect(t.life()).toBe(42);
+    t.perm(a).tapped = false; for (const l of lands(t)) l.tapped = false;
+    const o = t.field(creature());
+    t.activate(a, 1 - vita.index, { x: 2, targets: [{ kind: 'perm', id: o.id }] } as never);
+    t.castText('~ deals 3 damage to target creature.', [{ kind: 'perm', id: o.id }]);
+    expect(t.perm(o).damage).toBe(1);
+  }, { human: true });
+  cardTest('Protective Sphere', 'la fonte ha un colore del mana speso', (t) => {
+    const s = t.field(get('Protective Sphere')); t.field(MOUNTAIN);
+    const r = t.field(creature('Rossa', 3, 3, '', { colors: ['R'] }), 1), g = t.field(creature('Verde', 2, 2, '', { colors: ['G'] }), 1);
+    const l = activatableAbilities(t.g, 0, t.perm(s));
+    expect(l.map((x) => x.index)).toEqual([3]);
+    t.activate(s, 3);
+    expect(t.life()).toBe(39);
+    expect(t.onField(r)).toBe(true);
+    dealDamage(t.g, r, { kind: 'player', id: 0 }, 3); dealDamage(t.g, g, { kind: 'player', id: 0 }, 2);
+    expect(t.life()).toBe(37);
+    t.g.turn++;
+    dealDamage(t.g, r, { kind: 'player', id: 0 }, 3);
+    expect(t.life()).toBe(34);
+  }, { human: true });
+  cardTest('Ghostly Flame', 'le fonti nere e rosse fanno danno incolore', (t) => {
+    const r = t.field(creature('Rossa', 3, 3, '', { colors: ['R'] }), 1);
+    const p = t.field(creature('Protetta', 2, 4, 'Protection from red'));
+    dealDamage(t.g, r, { kind: 'perm', id: p.id }, 2);
+    expect(t.perm(p).damage).toBe(0);
+    t.field(get('Ghostly Flame'));
+    dealDamage(t.g, r, { kind: 'perm', id: p.id }, 2);
+    expect(t.perm(p).damage).toBe(2);
+    expect(colorsOf(r)).toEqual(['R']);
+    // Protective Sphere (pagata col rosso) non trova più fonti rosse.
+    const s = t.field(get('Protective Sphere')); t.field(MOUNTAIN);
+    t.activate(s, 3);
+    dealDamage(t.g, r, { kind: 'player', id: 0 }, 3);
+    expect(t.life()).toBe(36);
+  }, { human: true });
+  cardTest('Silhouette', 'previene i danni di ciò che bersaglia la creatura', (t) => {
+    t.fieldN(ISLAND, 2); const o = t.field(creature('Orso', 2, 9)), v = t.field(creature('Lupo', 3, 3));
+    t.cast(get('Silhouette'), { targets: [{ kind: 'perm', id: o.id }] });
+    t.castText('~ deals 3 damage to target creature.', [{ kind: 'perm', id: o.id }]);
+    expect(t.perm(o).damage).toBe(0);
+    t.castText('~ deals 2 damage to each creature.');
+    expect(t.perm(o).damage).toBe(2);
+    expect(t.perm(v).damage).toBe(2);
+    dealDamage(t.g, v, { kind: 'perm', id: o.id }, 3);
+    expect(t.perm(o).damage).toBe(5);
+    t.g.turn++;
+    t.castText('~ deals 3 damage to target creature.', [{ kind: 'perm', id: o.id }]);
+    expect(t.perm(o).damage).toBe(8);
+  });
+  const MERF = card({ name: 'Tritone', typeLine: 'Creature — Merfolk', power: '1', toughness: '1', oracleText: '' });
+  cardTest('Vodalian War Machine', 'morendo porta con sé i Tritoni TAPpati per lei', (t) => {
+    const w = t.field(get('Vodalian War Machine')); const [a, b] = t.fieldN(MERF, 2);
+    t.activate(w, 1);
+    expect([a, b].filter((x) => t.perm(x).tapped).length).toBe(1);
+    expect(t.perm(w).tempBonus?.power).toBe(2);
+    t.castText('Destroy target creature.', [{ kind: 'perm', id: w.id }]);
+    expect([a, b].filter((x) => t.onField(x)).length).toBe(1);
+    expect(t.graveNames()).toContain('Tritone');
+  });
+  cardTest('Balduvian Fallen', '+1/+0 per ogni {B} o {R} speso nel mantenimento', (t) => {
+    const f = t.field(get('Balduvian Fallen')); t.fieldN(FOREST, 2); t.fieldN(SWAMP, 2);
+    mantieni(t, f, '{1}{1}{1}'); t.resolve();
+    expect(t.onField(f)).toBe(true);
+    expect(t.perm(f).tempBonus?.power).toBe(2);
+    expect(t.perm(f).tempBonus?.toughness).toBe(0);
+    mantieni(t, f, '{1}'); t.resolve();
+    expect(t.perm(f).tempBonus?.power).toBe(2);
+    mantieni(t, f, '{1}', false);
+    expect(t.onField(f)).toBe(false);
+  }, { human: true });
+  cardTest('Balduvian Hydra', 'segnalini +1/+0 come scudi', (t) => {
+    const h = t.field(get('Balduvian Hydra')); t.perm(h).named = { '+1/+0': 2 }; refreshAttachments(t.g);
+    t.activate(h, 0);
+    expect(t.perm(h).named?.['+1/+0']).toBe(1);
+    dealDamage(t.g, t.field(creature(), 1), { kind: 'perm', id: h.id }, 1);
+    expect(t.perm(h).damage).toBe(0);
+    t.activate(h, 0);
+    expect(activatableAbilities(t.g, 0, t.perm(h))).toEqual([]);
+  });
+  // ————— Bersagli e segnalini —————
+  cardTest('Autumn Willow', 'il giocatore scelto la può bersagliare', (t) => {
+    const w = t.field(get('Autumn Willow')); t.field(FOREST);
+    const pump = () => t.castText('Target creature gets +1/+1 until end of turn.', [{ kind: 'perm', id: w.id }]);
+    expect(pump).toThrow();
+    t.activate(w, 0, { targets: [{ kind: 'player', id: 0 }] });
+    pump();
+    expect(t.perm(w).tempBonus?.power).toBe(1);
+    t.g.active = 1; t.g.waitingFor = 1;
+    expect(() => t.castText('Target creature gets +1/+1 until end of turn.', [{ kind: 'perm', id: w.id }], { by: 1 })).toThrow();
+    t.g.active = 0; t.g.waitingFor = 0; t.g.turn++;
+    expect(pump).toThrow();
+  });
+  const sole = (t: Table, mode: number, target: object) => { t.fieldN(PLAINS, 2); const s = t.cast(get('Suncleanser'), { noResolve: true }); t.act({ type: 'resolve' }, 0); t.act({ type: 'resolve', mode, targets: [target] } as never, 0); t.resolve(); return s; };
+  cardTest('Suncleanser', 'una creatura senza segnalini finché resta in campo', (t) => {
+    const o = t.field(creature(), 1, { counters: 3 });
+    const s = sole(t, 0, { kind: 'perm', id: o.id });
+    expect(t.perm(o).counters ?? 0).toBe(0);
+    const metti = () => t.castText('Put a +1/+1 counter on target creature.', [{ kind: 'perm', id: o.id }]);
+    metti();
+    expect(t.perm(o).counters ?? 0).toBe(0);
+    t.castText('Destroy target creature.', [{ kind: 'perm', id: s.id }]);
+    metti();
+    expect(t.perm(o).counters).toBe(1);
+  }, { human: true });
+  cardTest('Suncleanser', 'un avversario senza segnalini', (t) => {
+    t.g.players[1].poison = 4; t.g.players[1].energy = 3;
+    sole(t, 1, { kind: 'player', id: 1 });
+    expect([t.g.players[1].poison, t.g.players[1].energy]).toEqual([0, 0]);
+    t.castText('Target player gets a poison counter.', [{ kind: 'player', id: 1 }]);
+    expect(t.g.players[1].poison).toBe(0);
+  }, { human: true });
+  cardTest('Pyramids', "distrugge un'Aura su una terra o protegge una terra", (t) => {
+    const p = t.field(get('Pyramids')); t.fieldN(FOREST, 6); const f = lands(t)[0].obj;
+    const a = t.field(card({ name: 'Laccio', typeLine: 'Enchantment — Aura', oracleText: 'Enchant land' }), 1); t.perm(a).attachedTo = f.id;
+    const b = t.field(card({ name: 'Altra', typeLine: 'Enchantment — Aura', oracleText: 'Enchant creature' }), 1); t.perm(b).attachedTo = t.field(creature(), 1).id;
+    expect(() => t.activate(p, 0, { targets: [{ kind: 'perm', id: b.id }] })).toThrow();
+    t.activate(p, 0, { targets: [{ kind: 'perm', id: a.id }] });
+    expect(t.onField(a)).toBe(false);
+    t.activate(p, 1, { targets: [{ kind: 'perm', id: f.id }] });
+    const via = () => t.castText('Destroy target land.', [{ kind: 'perm', id: f.id }]);
+    via();
+    expect(t.onField(f)).toBe(true);
+    via();
+    expect(t.onField(f)).toBe(false);
+  }, { human: true });
+  cardTest('Foul Emissary', 'sacrificata per emersione lascia un 3/2', (t) => {
+    const e = t.field(get('Foul Emissary')); t.fieldN(ISLAND, 7);
+    const m = t.hand(c('Mostro', 'Creature — Eldrazi', '{8}', 'Emerge {5}{U} (You may cast this spell by sacrificing a creature and paying the emerge cost reduced by that creature\'s mana value.)', { power: '5', toughness: '5' }));
+    t.cast(m, { alt10: true, cost20: [[e.id]], noResolve: true } as never);
+    expect(t.g.stack.length).toBe(2);
+    expect(t.g.stack[0].source.id).toBe(m.id);
+    t.resolve();
+    expect(t.onField(m)).toBe(true);
+    expect(t.g.battlefield.filter((x) => x.obj.token || x.obj.isToken).length).toBe(1);
+    t.field(get('Foul Emissary'));
+    t.castText('Sacrifice a creature.');
+    expect(t.g.battlefield.filter((x) => x.obj.token || x.obj.isToken).length).toBeLessThanOrEqual(1);
   }, { human: true });
 });

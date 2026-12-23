@@ -504,6 +504,13 @@ export const MANA32: {
   emerge?: (state: GameState, player: PlayerId, perm: Permanent) => void;
   /** `x` può essere bersagliata da `p` come se non avesse velo. */
   open?: (state: GameState, p: PlayerId, x: Permanent) => boolean;
+  /** Ripete il danno di `src` con la fonte incolore (`true` = già fatto). */
+  grey?: (state: GameState, src: CardObject, go: () => void) => boolean;
+  /** Il pagamento di un mantenimento, se la carta preferisce un certo mana. */
+  upkeep?: (state: GameState, player: PlayerId, perm: Permanent, cost: ManaCost, go: (c: ManaCost) => PaymentPlan | undefined) => PaymentPlan | undefined;
+  /** Su questo permanente (questo giocatore) non si possono mettere segnalini. */
+  noCtr?: (state: GameState, x: Permanent) => boolean;
+  noCtrP?: (state: GameState, p: PlayerId) => boolean;
 } = {};
 /** `p` ha appena pagato `n` punti vita (Ashiok, Wicked Manipulator); `paga31` la chiama da sé. */
 export const vita32 = (state: GameState, p: PlayerId, n: number): void => { if (n > 0) MANA32.life?.(state, p, n); };

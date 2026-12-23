@@ -13,7 +13,7 @@ import { defineEffect } from './w31-reg-statics.ts';
 import { rules30, x30 } from './w30-statics-lib.ts';
 import { A, S, T, eff30, vale } from './w31-activated-lib.ts';
 import { L } from './w31-statics1-lib.ts';
-import './w32-c2.ts';
+import { SP, costo32, emissari } from './w32-c2.ts';
 
 type M = ManaSymbol;
 const WUBRG: M[] = ['W', 'U', 'B', 'R', 'G'];
@@ -46,8 +46,7 @@ function serve(state: GameState, me: PlayerId, k: string, more: number): number 
     return with32(state, k, me, () => !!planPayment(state, me, { ...c, generic: c.generic + more }, undefined, { forObj: o })) ? costValue(c) : 0;
   }));
 }
-/** I punti che l'IA dà a una magia scritta con `S` (la prima frase). */
-const SP = new Map<string, (state: GameState, me: PlayerId) => number>();
+/** I punti che l'IA dà a una magia scritta con `S` (la prima frase): `SP`. */
 const score = ACT31.score;
 let KEYS: Map<string, (state: GameState, me: PlayerId) => number> | undefined;
 ACT31.score = (e, state, me) => {
@@ -56,7 +55,6 @@ ACT31.score = (e, state, me) => {
   const f = KEYS.get(s);
   return f ? f(state, me) : score?.(e, state, me) ?? 0;
 };
-export function spell32(text: string, ai: (state: GameState, me: PlayerId) => number, ...parts: Parameters<typeof S> extends [string, ...infer R] ? R : never) { S(text, ...parts); SP.set(text, ai); }
 
 // ————— Che cosa producono le fonti —————
 const was = HOOKS30.produce;
@@ -205,7 +203,7 @@ MANA32.cast = (state, obj, cost, ch) => {
 };
 MANA32.act = (state, perm, ab, cost) => {
   const d = rules30(state, 'siccita32').length, b = isRebel(perm) ? rules30(state, 'ribelli32').length : 0;
-  const c = more(more(cost, 'Swamp', d * neri(ab.mana)), 'land', b);
+  const c = more(more(cost, 'Swamp', d * neri(costo32(ab))), 'land', b);
   return perm.x11?.grell32 ? blu(state, perm, ab.text, c) : c;
 };
 const isRebel = (x: Permanent) => !x.obj.token && !x.obj.isToken && hasSubtype(x.obj, 'Rebel');
@@ -263,7 +261,6 @@ MANA32.paid = (state, player, plan, before) => {
   for (const x of plan.sac32 ?? []) sacs(state, player, x.sp, x.n);
 };
 /** Da chiamare quando la magia o l'abilità è già in pila: le scelte vanno sopra. */
-const dopo: ((state: GameState) => void)[] = [chiedi, sbianca];
-export const after32 = (f: (state: GameState) => void) => { dopo.push(f); };
+const dopo: ((state: GameState) => void)[] = [emissari, chiedi, sbianca];
 const ev = ACT30.event;
 ACT30.event = (state, e) => { ev?.(state, e); if (e.e === 't:sba') for (const f of dopo) f(state); };

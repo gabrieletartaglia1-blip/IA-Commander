@@ -463,7 +463,8 @@ function resolveUpkeep(state: GameState, player: PlayerId, item: StackItem, payI
     }
     return;
   }
-  const plan = payIt ? planPayment(state, player, parseCost(u.cost), undefined, cum32(u.what)) : undefined;
+  const go32 = (c: ManaCost) => planPayment(state, player, c, undefined, cum32(u.what));
+  const plan = payIt ? MANA32.upkeep?.(state, player, perm, parseCost(u.cost), go32) ?? go32(parseCost(u.cost)) : undefined;
   if (payIt && !plan) throw new IllegalAction('Mana insufficiente: non puoi pagare.');
   if (plan) {
     pay(state, player, plan);
@@ -5237,6 +5238,7 @@ export function counterItem(state: GameState, it: StackItem) {
 const srcCtl28 = (state: GameState, source: CardObject): PlayerId => findPerm(state, source.id)?.controller ?? state.stack.find((x) => x.source.id === source.id)?.controller ?? source.owner;
 export function dealDamage(state: GameState, source: CardObject, target: TargetRef, n: number, deathtouch = false, lifelinkController?: PlayerId) {
   if (n <= 0) return;
+  if (MANA32.grey?.(state, source, () => dealDamage(state, source, target, n, deathtouch, lifelinkController))) return;
   if (ACT31.prevent?.(state, source, target)) return;
   if (target.kind === 'perm') {
     const tobj = findPerm(state, target.id)?.obj;
