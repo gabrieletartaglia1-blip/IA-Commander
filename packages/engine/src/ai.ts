@@ -2,6 +2,10 @@
  * IA avversaria, a regole: valuta le giocate con euristiche semplici e
  * ragiona sul tavolo a quattro (chi è la minaccia, chi è più debole).
  */
+import { planAttacks, planBlocks } from './ai-combat.ts';
+import { idleValue, otherTargets, tryActions } from './ai-look.ts';
+import { fixColors } from './decks.ts';
+import { HAND } from './ai-value.ts';
 import { AIM29 } from './mechanics/w29-triggers-lib.ts';
 import type { Effect } from './abilities.ts';
 import { X_N, effectNeedsTarget, scriptFor, withX } from './abilities.ts';
@@ -235,9 +239,12 @@ function bestTarget(state: GameState, me: PlayerId, e: Effect, source?: CardObje
 interface Option {
   action: Action;
   score: number;
+  /** La parte del punteggio data dagli effetti che le regole riconoscono (senza il corpo e il costo). */
+  known?: number;
 }
 
-function castOptions(state: GameState, me: PlayerId): Option[] {
+/** `loose`: anche le magie di cui le regole non vedono il motivo (le valuterà la prova). */
+function castOptions(state: GameState, me: PlayerId, loose = false): Option[] {
   const out: Option[] = [];
   for (const obj of castableCards(state, me)) {
     const s = scriptFor(obj.card);
@@ -276,7 +283,7 @@ function castOptions(state: GameState, me: PlayerId): Option[] {
     if (s.evoke && state.players[me].hand.includes(obj) && planCast(state, me, obj, { evoke: true })) variants.push({ kicked: false, x: 0, evoke: true });
     let best: Option | undefined;
     for (const v of variants) {
-      const o = castOption(state, me, obj, v.kicked, v.x, v.evoke, v.extra);
+      const o = castOption(state, me, obj, v.kicked, v.x, v.evoke, v.extra, loose);
       if (o && (!best || o.score > best.score)) best = o;
     }
     if (best) out.push(best);
@@ -284,7 +291,7 @@ function castOptions(state: GameState, me: PlayerId): Option[] {
   // Ondata 15: metà destra, Fuse, avventure, retro modali.
   for (const f of faceOptions15(state, me)) {
     if (f.land) continue;
-    const o = withFace15(f.obj, f.face, () => (planCast(state, me, f.obj) ? castOption(state, me, f.obj, false, maxX(state, me, f.obj)) : undefined));
+    const o = withFace15(f.obj, f.face, () => (planCast(state, me, f.obj) ? castOption(state, me, f.obj, false, maxX(state, me, f.obj), false, {}, loose) : undefined));
     if (o && o.action.type === 'cast') out.push({ ...o, action: { ...o.action, face15: f.face }, score: o.score + (f.kind === 'fuse' ? 0.5 : 0) });
   }
   return out.sort((a, b) => b.score - a.score);
@@ -293,7 +300,7 @@ function castOptions(state: GameState, me: PlayerId): Option[] {
 /** Valuta una carta lanciata con queste scelte (kicker, X): il miglior modo e i bersagli. */
 type Extra = { kicks11?: number; alt10?: boolean; blitz?: boolean; warp?: boolean; offspring?: boolean; casualty?: number; bargain?: number };
 
-function castOption(state: GameState, me: PlayerId, obj: CardObject, kicked: boolean, x: number, evoke = false, extra: Extra = {}): Option | undefined {
+function castOption(state: GameState, me: PlayerId, obj: CardObject, kicked: boolean, x: number, evoke = false, extra: Extra = {}, loose = false): Option | undefined {
   {
     const view = castView(state, obj);
     const s = scriptFor(view.card);
@@ -307,6 +314,10 @@ function castOption(state: GameState, me: PlayerId, obj: CardObject, kicked: boo
       if (sc < 4) return undefined;
       return { action: { type: 'cast', card: obj.id, targets: [], alt10: true }, score: 3 + sc };
     }
+    // I patti ("al tuo prossimo mantenimento paga o perdi"): solo se le proprie fonti di mana bastano a pagare.
+    const pact = /At the beginning of your next upkeep, pay ((?:\{[^}]+\})+)\. If you don't, you lose the game/.exec(view.card.oracleText ?? '')?.[1];
+    const owed = ((state.x11?.pacts ?? []) as { player: PlayerId }[]).some((x) => x.player === me);
+    if (pact && (owed || !canPayLater(state, me, pact))) return undefined;
     let score = 1 + costOf(state, obj, { x, kicked, evoke }).generic * 0.1 + obj.card.cmc * (evoke ? 0.2 : 0.6); // usare il mana è buono
     const targets: TargetRef[] = [];
     let ok = true;
@@ -324,7 +335,7 @@ function castOption(state: GameState, me: PlayerId, obj: CardObject, kicked: boo
       let mok = true;
       const effs = withX(spellEffectsOf(view, mode, kicked), x);
       for (const e of effs.filter(effectNeedsTarget)) {
-        const bt = withTaken29(ts, () => bestTarget(state, me, e, view));
+        const bt = withTaken29(ts, () => bestTarget(state, me, e, view) ?? (loose ? looseTarget(state, me, e, view) : undefined));
         if (!bt) {
           mok = false;
           break;
@@ -366,122 +377,63 @@ function castOption(state: GameState, me: PlayerId, obj: CardObject, kicked: boo
     }
     if (s.manaAbilities.length && !isLand(obj)) score += state.turn < 10 ? 5 : 1.5; // accelerare all'inizio
     if (obj.isCommander) score += 3;
-    if (isSpell && score < 2.5) return undefined; // non sprecare una magia senza un buon motivo
+    if (isSpell && score < 2.5 && !loose) return undefined; // non sprecare una magia senza un buon motivo
     return {
       action: { type: 'cast', card: obj.id, targets, ...(bestMode?.mode !== undefined && { mode: bestMode.mode }), ...(x && { x }), ...(kicked && { kicked }), ...(evoke && { evoke }), ...extra },
       score,
+      known: bestMode?.score ?? 0,
     };
   }
 }
 
+/** Con tutte le fonti di mana STAPpate (nel prossimo turno) si potrà pagare questo costo? */
+function canPayLater(state: GameState, me: PlayerId, cost: string): boolean {
+  const src = state.battlefield.filter((x) => x.controller === me && !x.obj.token && !x.obj.isToken && scriptFor(x.obj.card).manaAbilities.length);
+  const c = parseCost(cost);
+  if (src.length <= c.generic + c.pips.length) return false;
+  const cols = src.map((x) => fixColors(x.obj.card, state.players[me].colorIdentity));
+  return (['W', 'U', 'B', 'R', 'G'] as const).every((k) => cols.filter((x) => x.includes(k)).length >= cost.split(`{${k}}`).length - 1);
+}
+
+/** Un bersaglio qualsiasi tra i migliori, quando le regole non sanno a che cosa serve l'effetto. */
+function looseTarget(state: GameState, me: PlayerId, e: Effect, source?: CardObject): { t: TargetRef; v: number } | undefined {
+  const t = otherTargets(state, me, e, source, undefined, 1)[0];
+  return t && { t, v: 0 };
+}
+
+/** La terra da giocare: prima i colori che mancano per la mano e il comandante, e quelle TAPpate quando il mana non serve subito. */
 function chooseLand(state: GameState, me: PlayerId): CardObject | undefined {
   const lands = playableLands(state, me);
-  if (!lands.length) return undefined;
-  const have = new Set(state.battlefield.filter((p) => p.controller === me).flatMap((p) => scriptFor(p.obj.card).manaAbilities.flatMap((a) => a.produces.flat())));
-  const needed = new Set(state.players[me].hand.flatMap((o) => (o.card.manaCost.match(/\{([WUBRG])\}/g) ?? []).map((x) => x[1])));
+  if (lands.length < 2) return lands[0];
+  const p = state.players[me];
+  const identity = p.colorIdentity;
+  const have: Record<string, number> = {};
+  let sources = 0;
+  for (const x of state.battlefield) {
+    if (x.controller !== me || x.obj.token || !scriptFor(x.obj.card).manaAbilities.length) continue;
+    sources++;
+    for (const c of fixColors(x.obj.card, identity)) have[c] = (have[c] ?? 0) + 1;
+  }
+  const need: Record<string, number> = {};
+  for (const o of [...p.hand, ...p.commandZone]) {
+    // Pesano di più le carte che si potranno lanciare presto.
+    const w = o.card.cmc <= sources + 2 ? 1 : 0.4;
+    for (const m of o.card.manaCost.match(/\{([WUBRG])\}/g) ?? []) need[m[1]] = (need[m[1]] ?? 0) + w;
+  }
+  const spells = p.hand.filter((o) => !isLand(o));
+  const useNow = [...spells, ...p.commandZone].some((o) => o.card.cmc === sources + 1);
   const scoreLand = (o: CardObject) => {
     const s = scriptFor(o.card);
-    const prod = new Set(s.manaAbilities.flatMap((a) => a.produces.flat()));
-    let v = 0;
-    for (const c of prod) if (needed.has(c) && !have.has(c)) v += 3;
-    v += prod.size;
-    if (s.entersTapped) v -= 1;
+    const cols = fixColors(o.card, identity);
+    let v = cols.length * 0.4;
+    for (const c of cols) v += Math.min(3, need[c] ?? 0) / (1 + 2 * (have[c] ?? 0)) * 1.5;
+    const slow = s.entersTapped || (!s.manaAbilities.length && cols.length > 0 && !s.activated.some((a) => a.effects.some((e) => e.kind === 'search')));
+    if (slow) v += useNow ? -2.5 : 1;
+    else if (useNow && !cols.length && !s.manaAbilities.length) v -= 2;
     return v;
   };
-  return [...lands].sort((a, b) => scoreLand(b) - scoreLand(a))[0];
-}
-
-/** Attacchi: punta l'avversario più debole o più pericoloso, tenendo indietro i difensori necessari. */
-function chooseAttacks(state: GameState, me: PlayerId): Attack[] {
-  const attackers = possibleAttackers(state, me);
-  const opps = opponents(state, me);
-  if (!attackers.length || !opps.length) return [];
-  // Pericolo per me nel prossimo giro: la potenza che gli avversari possono portare.
-  const incoming = opps.reduce((s, o) => s + creaturesOf(state, o.id).reduce((x, p) => x + power(p), 0), 0);
-  const myLife = state.players[me].life;
-
-  const scored = opps.map((o) => {
-    const blockers = creaturesOf(state, o.id).filter((p) => !p.tapped);
-    const through = attackers.filter((a) => !blockers.some((b) => canBlock(b, a, state)));
-    const throughDmg = through.reduce((s, a) => s + power(a), 0);
-    const lethal = throughDmg >= o.life;
-    return { o, blockers, score: (lethal ? 1000 : 0) + threat(state, me, o.id) + (40 - o.life) * 0.5 + throughDmg };
-  });
-  scored.sort((a, b) => b.score - a.score);
-  const target = scored[0];
-
-  const attacks: Attack[] = [];
-  const sorted = [...attackers].sort((a, b) => permValue(a) - permValue(b));
-  let keptBack = 0;
-  for (const a of sorted.reverse()) {
-    // Una creatura muore attaccando se un bloccante disponibile la uccide.
-    const killers = target.blockers.filter((b) => canBlock(b, a, state) && (power(b) >= toughness(a) - a.damage || hasKw(b.obj, 'deathtouch')));
-    const survivesAll = killers.length === 0;
-    const trades = target.blockers.some((b) => canBlock(b, a, state) && power(a) >= toughness(b) && permValue(b) >= permValue(a) * 0.8);
-    const vigilant = hasKw(a.obj, 'vigilance');
-    // Tieni indietro abbastanza difesa se gli avversari possono ucciderci.
-    const needDefense = incoming >= myLife * 0.6 && keptBack < 2 && !vigilant;
-    if (mustAttack(a)) {
-      attacks.push({ attacker: a.obj.id, defender: target.o.id });
-      continue;
-    }
-    if (needDefense && !hasKw(a.obj, 'flying')) {
-      keptBack++;
-      continue;
-    }
-    if (survivesAll || trades || target.score >= 1000) attacks.push({ attacker: a.obj.id, defender: target.o.id });
-  }
-  // Se non è un attacco letale, abbatte i planeswalker del bersaglio con gli attaccanti più piccoli.
-  if (target.score < 1000) {
-    // Prima le mie Battaglie protette da lui (sconfiggerle mi dà il retro), poi i suoi planeswalker.
-    const battles = state.battlefield.filter((p) => p.controller === me && isType(p.obj, 'Battle') && p.protector === target.o.id).sort((a, b) => (a.defense ?? 0) - (b.defense ?? 0));
-    const pws = state.battlefield.filter((p) => p.controller === target.o.id && isType(p.obj, 'Planeswalker') && !isCreature(p.obj)).sort((a, b) => (a.loyalty ?? 0) - (b.loyalty ?? 0));
-    const free = [...attacks].sort((x, y) => power(findPerm(state, x.attacker)!) - power(findPerm(state, y.attacker)!));
-    for (const pw of [...battles, ...pws]) {
-      let dmg = 0;
-      const hp = isType(pw.obj, 'Battle') ? pw.defense ?? 0 : pw.loyalty ?? 0;
-      while (dmg < hp && free.length) {
-        const a = free.shift()!;
-        a.planeswalker = pw.obj.id;
-        dmg += power(findPerm(state, a.attacker)!);
-      }
-    }
-  }
-  const seen13 = new Set<number>();
-  return attacks.filter((a) => !seen13.has(a.attacker) && !!seen13.add(a.attacker));
-}
-
-/** Blocchi: scambi favorevoli, e blocchi d'emergenza se il danno sarebbe letale. */
-function chooseBlocks(state: GameState, me: PlayerId): Block[] {
-  const incoming = state.attacks.filter((a) => a.defender === me).map((a) => findPerm(state, a.attacker)!).filter(Boolean);
-  const available = creaturesOf(state, me).filter((p) => !p.tapped);
-  const used = new Set<number>();
-  const blocks: Block[] = [];
-  let damage = incoming.reduce((s, a) => s + power(a), 0);
-  const life = state.players[me].life;
-  const cmdDanger = (a: Permanent) => a.obj.isCommander && (state.players[me].commanderDamage[a.obj.id] ?? 0) + power(a) >= 21;
-
-  // Dal più pericoloso al meno pericoloso.
-  for (const a of [...incoming].sort((x, y) => power(y) - power(x))) {
-    if (hasKw(a.obj, 'menace')) continue; // semplificazione: non blocchiamo la minaccia
-    const candidates = available.filter((b) => !used.has(b.obj.id) && canBlock(b, a, state));
-    const kills = (b: Permanent) => power(b) >= toughness(a) - a.damage || hasKw(b.obj, 'deathtouch');
-    const survives = (b: Permanent) => power(a) < toughness(b) - b.damage && !hasKw(a.obj, 'deathtouch');
-    let pick =
-      candidates.find((b) => kills(b) && survives(b)) ??
-      candidates.find((b) => survives(b)) ??
-      candidates.find((b) => kills(b) && permValue(b) <= permValue(a));
-    if (!pick && (damage >= life || cmdDanger(a))) {
-      // Blocco d'emergenza con la creatura meno preziosa.
-      pick = [...candidates].sort((x, y) => permValue(x) - permValue(y))[0];
-    }
-    if (pick) {
-      used.add(pick.obj.id);
-      blocks.push({ blocker: pick.obj.id, attacker: a.obj.id });
-      if (!hasKw(a.obj, 'trample')) damage -= power(a);
-    }
-  }
-  return blocks;
+  const scores = new Map(lands.map((o) => [o, scoreLand(o)]));
+  return [...lands].sort((a, b) => scores.get(b)! - scores.get(a)!)[0];
 }
 
 function chooseDiscard(state: GameState, me: PlayerId): number[] {
@@ -496,13 +448,25 @@ function chooseDiscard(state: GameState, me: PlayerId): number[] {
   return sorted.slice(0, n).map((o) => o.id);
 }
 
-/** Mulligan: tiene 2-5 terre (dopo due mulligan tiene comunque). */
+/** Una mano si tiene se ha terre e qualcosa da fare nei primi turni, nei colori che quelle terre danno. */
+function goodHand(state: GameState, me: PlayerId): boolean {
+  const p = state.players[me];
+  const lands = p.hand.filter(isLand);
+  if (lands.length < 2 || lands.length > 5) return false;
+  const cols = new Set<string>(lands.flatMap((o) => fixColors(o.card, p.colorIdentity)));
+  const early = [...p.hand.filter((o) => !isLand(o)), ...p.commandZone].filter((o) => o.card.cmc <= 3 && (o.card.manaCost.match(/\{([WUBRG])\}/g) ?? []).every((m) => cols.has(m[1])));
+  // Con due terre servono carte economiche; con tre o più basta un modo di iniziare.
+  if (lands.length === 2) return early.filter((o) => o.card.cmc <= 2).length >= 2;
+  return early.length >= 1 || lands.length === 4;
+}
+
+/** Mulligan: il primo è gratuito, quindi si tiene solo una mano giocabile; poi ci si accontenta di 2-5 terre. */
 function chooseMulligan(state: GameState, me: PlayerId): Action {
   const p = state.players[me];
   const lands = p.hand.filter(isLand).length;
   const powder = lands < 2 || lands > 5 ? p.hand.find((o) => scriptFor(o.card).x11?.powder32) : undefined;
   if (powder) return { type: 'mulligan', powder32: powder.id };
-  if (p.mulligans < 2 && (lands < 2 || lands > 5)) return { type: 'mulligan' };
+  if (p.mulligans === 0 ? !goodHand(state, me) : p.mulligans < 2 && (lands < 2 || lands > 5)) return { type: 'mulligan' };
   const n = mulliganBottom(p);
   // In fondo: terre in eccesso se ne ha tante, altrimenti le magie più care.
   const sorted = [...p.hand].sort((a, b) => keepValue(b, lands) - keepValue(a, lands));
@@ -514,7 +478,7 @@ function keepValue(o: CardObject, lands: number): number {
 }
 
 /** Abilità attivate che vale la pena usare (equipaggiare, pescare…). */
-function activationOptions(state: GameState, me: PlayerId): Option[] {
+function activationOptions(state: GameState, me: PlayerId, loose = false): Option[] {
   const out: Option[] = [];
   for (const perm of state.emblems?.length ? [...state.battlefield, ...emblemPerms(state)] : state.battlefield) {
     if (perm.controller !== me) continue;
@@ -534,6 +498,7 @@ function activationOptions(state: GameState, me: PlayerId): Option[] {
       }
       const targets: TargetRef[] = [];
       let ok = true;
+      const cost = score;
       for (const e of ability.effects) {
         if (e.kind === 'station') {
           // Stazione: TAPpa una creatura che comunque non attaccherebbe (appena entrata) o se il turno è finito per lei.
@@ -567,7 +532,7 @@ function activationOptions(state: GameState, me: PlayerId): Option[] {
           continue;
         }
         if (effectNeedsTarget(e)) {
-          const bt = bestTarget(state, me, e, perm.obj);
+          const bt = bestTarget(state, me, e, perm.obj) ?? (loose ? looseTarget(state, me, e, perm.obj) : undefined);
           if (!bt) ok = false;
           else {
             targets.push(bt.t);
@@ -579,7 +544,7 @@ function activationOptions(state: GameState, me: PlayerId): Option[] {
       }
       // Ondata 29: due permanenti che si STAPpano a vicenda non devono tenere l'IA in un giro senza fine.
       if (ok && log28(state).ev.filter((v) => v.e === 'activate' && v.o === perm.obj.id).length >= 20) ok = false;
-      if (ok && score > 1.5) out.push({ action: { type: 'activate', perm: perm.obj.id, ability: index, targets }, score });
+      if (ok && (score > 1.5 || loose)) out.push({ action: { type: 'activate', perm: perm.obj.id, ability: index, targets }, score, known: score - cost });
     }
   }
   return out.sort((a, b) => b.score - a.score);
@@ -629,8 +594,8 @@ function aiPick(state: GameState, me: PlayerId, c: Choice): (number | string)[] 
   }
 }
 
-/** La prossima azione dell'IA per il giocatore `me`. */
-export function decide(state: GameState, me: PlayerId): Action {
+/** La prossima azione scelta solo a regole, senza provare le mosse: veloce, serve anche dentro le prove. */
+export function quickDecide(state: GameState, me: PlayerId): Action {
   { const h31 = ACT31.decide?.(state, me); if (h31) return h31 as Action; }
   const top = state.stack[state.stack.length - 1];
   if (top && top.controller !== me) {
@@ -706,14 +671,169 @@ export function decide(state: GameState, me: PlayerId): Action {
       return { type: 'endTurn' };
     }
     case 'attack':
-      return { type: 'declareAttackers', attacks: forcedAttacks30(state, me, chooseAttacks(state, me)) };
+      return { type: 'declareAttackers', attacks: forcedAttacks30(state, me, planAttacks(state, me).attacks) };
     case 'block':
-      return { type: 'declareBlockers', blocks: chooseBlocks(state, me) };
+      return { type: 'declareBlockers', blocks: planBlocks(state, me) };
     case 'discard':
       return { type: 'discard', cards: chooseDiscard(state, me) };
     default:
       return { type: 'endTurn' };
   }
+}
+
+/** Che cosa una mossa consuma o rischia, oltre a quello che la prova vede. */
+const MIN_GAIN = 0.4;
+
+/** Prova le mosse possibili e tiene la migliore, se è meglio di non fare niente. */
+function bestMain(state: GameState, me: PlayerId): Action | undefined {
+  const cast = castOptions(state, me, true).slice(0, 9);
+  const act = activationOptions(state, me, true).slice(0, 7);
+  const options: Option[] = [];
+  for (const o of [...cast, ...act]) {
+    options.push(o);
+    const a = o.action;
+    if ((a.type !== 'cast' && a.type !== 'activate') || a.targets?.length !== 1) continue;
+    const src = a.type === 'activate' ? findPerm(state, a.perm)?.obj : [...state.players[me].hand, ...state.players[me].commandZone].find((x) => x.id === a.card);
+    if (!src) continue;
+    const effs = a.type === 'activate' ? scriptFor(src.card).activated[a.ability]?.effects ?? [] : withX(spellEffectsOf(castView(state, src), a.mode, !!a.kicked), a.x ?? 0);
+    const e = effs.find(effectNeedsTarget);
+    if (e) for (const t of otherTargets(state, me, e, src, a.targets[0], 2)) options.push({ action: { ...a, targets: [t] }, score: o.score - 1 });
+  }
+  if (!options.length) return undefined;
+  const from = new Map(options.map((o) => [o.action, o]));
+  const idle = idleValue(state, me);
+  const tried = tryActions(state, me, options.map((o) => o.action))
+    .map((t) => {
+      const o = from.get(t.action)!;
+      const seen = t.value - idle;
+      // Effetti che si vedranno solo dopo (aprire la strada a un'altra magia, scegliere gli attacchi…): la prova vede
+      // solo la carta spesa. Se le regole li riconoscono e li ritengono buoni, ci si fida delle regole.
+      const spent = o.action.type === 'cast' ? -HAND : 0;
+      if (Math.abs(seen - spent) < 0.2 && (o.known ?? 0) >= 2 && o.score > (o.action.type === 'cast' ? 2.5 : 1.5)) return { ...t, gain: Math.min(4, o.known! * 0.4) };
+      // Per il resto le regole pesano un poco (conoscono gli effetti nel tempo).
+      return { ...t, gain: seen + Math.max(-1, Math.min(2.5, o.score * 0.12)) };
+    })
+    .filter((t) => t.gain > MIN_GAIN);
+  if (tried.length < 2) return tried[0]?.action;
+  // Due magie economiche possono valere più di una sola costosa: si sceglie l'insieme migliore che il mana permette.
+  const mana = freeMana(state, me);
+  const items = tried.map((t) => ({ ...t, ...actionCost(state, me, t.action) }));
+  const total = (first: (typeof items)[number]) => {
+    const best = new Map<string, (typeof items)[number]>();
+    for (const x of items) if (x.key !== first.key && x.gain > (best.get(x.key)?.gain ?? 0)) best.set(x.key, x);
+    const left = Math.max(0, mana - first.cost);
+    const dp: number[] = new Array(left + 1).fill(0);
+    for (const x of best.values()) for (let m = left; m >= x.cost; m--) dp[m] = Math.max(dp[m], dp[m - x.cost] + x.gain);
+    return first.gain + dp[left] * 0.95 + (first.ramp ? 0.6 : 0);
+  };
+  return items.map((x) => ({ x, v: total(x) })).sort((a, b) => b.v - a.v || b.x.gain - a.x.gain)[0].x.action;
+}
+
+/** Il mana che si può ancora produrre in questo momento. */
+function freeMana(state: GameState, me: PlayerId): number {
+  let n = 0;
+  while (n < 30 && planPayment(state, me, { generic: n + 1, pips: [] })) n++;
+  return n;
+}
+
+/** Quanto mana costa una mossa e da quale carta viene (la stessa carta non si gioca due volte). */
+function actionCost(state: GameState, me: PlayerId, a: Action): { cost: number; key: string; ramp: boolean } {
+  if (a.type === 'activate') {
+    const p = findPerm(state, a.perm);
+    const m = p && scriptFor(p.obj.card).activated[a.ability]?.mana;
+    const c = m ? parseCost(m) : undefined;
+    return { cost: c ? c.generic + c.pips.length : 0, key: `p${a.perm}`, ramp: false };
+  }
+  if (a.type !== 'cast') return { cost: 0, key: a.type, ramp: false };
+  const p = state.players[me];
+  const o = [...p.hand, ...p.commandZone, ...p.graveyard, ...p.exile].find((x) => x.id === a.card);
+  if (!o) return { cost: 0, key: `c${a.card}`, ramp: false };
+  const c = costOf(state, o, { x: a.x, kicked: a.kicked, evoke: a.evoke });
+  return { cost: c.generic + c.pips.length, key: `c${a.card}`, ramp: !isLand(o) && scriptFor(o.card).manaAbilities.length > 0 };
+}
+
+/** Quanto deve migliorare la situazione perché valga la pena rispondere subito invece di aspettare. */
+const MIN_REPLY = { cast: 1, activate: 0.5 };
+
+/** Nella finestra per rispondere (pila o combattimento): confronta passare con le magie e abilità istantanee. */
+function bestResponse(state: GameState, me: PlayerId, quick: Action): Action {
+  const cast = castOptions(state, me, true).slice(0, 5);
+  const act = activationOptions(state, me, true).filter((o) => o.action.type === 'activate' && !abilityOf(state, o.action)?.sorcery).slice(0, 4);
+  const pass: Action = { type: 'pass' };
+  const options = [...cast, ...act].map((o) => o.action);
+  if (!options.length) return quick;
+  // Lo stesso innesco che si ripete (decine di pedine uguali): se una volta ha passato, passa ancora.
+  const top = state.stack[state.stack.length - 1];
+  const key = top && top.kind !== 'spell' ? `${me}:${top.source.card.name}:${top.text}:${options.length}` : undefined;
+  let seen = PASSED.get(state);
+  if (seen?.turn !== state.turn) PASSED.set(state, (seen = { turn: state.turn, keys: new Set() }));
+  if (key && seen.keys.has(key)) return pass;
+  const tried = tryActions(state, me, [pass, ...options]);
+  const base = tried.find((t) => t.action === pass);
+  if (!base) return quick;
+  const over = (t: (typeof tried)[number]) => t.value - base.value - (t.action.type === 'activate' ? MIN_REPLY.activate : MIN_REPLY.cast);
+  const best = tried.filter((t) => t !== base).sort((a, b) => over(b) - over(a))[0];
+  if (best && over(best) > 0) return best.action;
+  if (key) seen.keys.add(key);
+  return pass;
+}
+/** Le abilità a cui l'IA ha già deciso di non rispondere in questo turno. */
+const PASSED = new WeakMap<GameState, { turn: number; keys: Set<string> }>();
+const abilityOf = (state: GameState, a: Action & { type: 'activate' }) => {
+  const p = findPerm(state, a.perm);
+  return p && activatableAbilities(state, state.waitingFor, p).find((x) => x.index === a.ability)?.ability;
+};
+
+/** Risposte a una scelta o a un'abilità in pila: le alternative da provare oltre a quella a regole. */
+function resolveOptions(state: GameState, me: PlayerId, base: Action): Action[] {
+  const top = state.stack[state.stack.length - 1];
+  const out: Action[] = [base];
+  const add = (a: Action) => { if (!out.some((x) => JSON.stringify(x) === JSON.stringify(a))) out.push(a); };
+  const c = top.choice;
+  if (c) {
+    if (c.kind === 'yesno') { add({ type: 'resolve', pick: ['yes'] }); add({ type: 'resolve', pick: ['no'] }); }
+    if (c.kind === 'opt' && c.options.length <= 12) {
+      if (c.min === 0) add({ type: 'resolve', pick: [] });
+      if (c.min <= 1 && c.max >= 1) c.options.forEach((_, i) => add({ type: 'resolve', pick: [i] }));
+      if (c.max >= c.options.length && c.options.length > 1) add({ type: 'resolve', pick: c.options.map((_, i) => i) });
+    }
+    return out.slice(0, 13);
+  }
+  if (top.madness || top.upkeep) { add({ type: 'resolve', pay: true }); add({ type: 'resolve', pay: false }); return out; }
+  const modes = top.modal ? top.modal.choices.map((_, i) => i) : [undefined];
+  for (const mode of modes) {
+    const need = stackTargetsNeeded(top, mode);
+    const first = need.map((e) => (bestTarget(state, me, e, top.source) ?? looseTarget(state, me, e, top.source))?.t).filter((t): t is TargetRef => !!t);
+    if (mode !== undefined) add({ type: 'resolve', targets: first, mode });
+    if (need.length === 1) for (const t of otherTargets(state, me, need[0], top.source, first[0], 4)) add({ type: 'resolve', targets: [t], ...(mode !== undefined && { mode }) });
+  }
+  return out.slice(0, 13);
+}
+
+/** La prossima azione dell'IA per il giocatore `me`: prova le mosse che contano, per le altre bastano le regole. */
+export function decide(state: GameState, me: PlayerId): Action {
+  // Carte che decidono al posto del giocatore (chi controlla il turno di un altro…): non si discute.
+  const forced = ACT31.decide?.(state, me);
+  if (forced) return forced as Action;
+  const quick = quickDecide(state, me);
+  const top = state.stack[state.stack.length - 1];
+  if ((top && top.controller !== me) || (!top && state.combatWindow)) return quick.type === 'ninjutsu' ? quick : bestResponse(state, me, quick);
+  if (top) {
+    if (top.controller !== me || quick.type !== 'resolve') return quick;
+    const options = resolveOptions(state, me, quick);
+    if (options.length < 2) return quick;
+    // Con una scelta in corso le carte in cima al grimorio possono essere già state guardate: restano al loro posto.
+    const tried = tryActions(state, me, options, !top.choice);
+    const base = tried.find((t) => t.action === quick);
+    const best = tried.sort((a, b) => b.value - a.value)[0];
+    return best && (!base || best.value > base.value + 0.3) ? best.action : quick;
+  }
+  if ((state.step === 'main1' || state.step === 'main2') && state.active === me && (quick.type === 'cast' || quick.type === 'activate' || quick.type === 'goToCombat' || quick.type === 'endTurn')) {
+    const best = bestMain(state, me);
+    if (best) return best;
+    if (quick.type === 'cast' || quick.type === 'activate') return state.step === 'main1' ? { type: 'goToCombat' } : { type: 'endTurn' };
+  }
+  return quick;
 }
 
 /** Fa giocare l'IA finché tocca a un umano o la partita finisce. Restituisce il numero di azioni eseguite. */

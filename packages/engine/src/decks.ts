@@ -43,23 +43,16 @@ export function randomDeck(index: CardIndex, seed: number, name: string): Player
   const r = new Rng(seed);
   const rank = (c: Card) => c.edhrecRank ?? 1e6;
   const legal = index.db.cards.filter((c) => c.legality === 'legal');
-  // Favorisce i comandanti più giocati, senza sceglierli sempre: uno a caso tra i 400 più giocati gestiti per intero.
-  // Si sceglie prima la posizione e si analizzano solo i comandanti fino a quella.
+  // Prima quanti colori ha il mazzo, poi uno a caso tra i comandanti più giocati con quei colori, gestito per intero.
   const possible = commanderOrder(index);
-  const k = r.int(400);
-  const ranked: Card[] = [];
-  for (const c of possible) {
-    if (ranked.length > k) break;
-    if (/\bCreature\b/.test(frontTypeLine(c)) && scriptFor(c).fullySupported) ranked.push(c);
-  }
-  // Con meno di 400 comandanti (pool piccoli) la posizione si riparte dall'inizio.
-  const commander = ranked.length ? ranked[k % ranked.length] : possible[k % Math.min(400, possible.length)];
+  const commander = pickCommander(possible, r);
   const identity = commander.colorIdentity;
+  const many = identity.length >= 3;
 
   const inIdentity = (c: Card) => c.colorIdentity.every((x) => identity.includes(x));
   // Ordine per popolarità con un po' di caso; ogni carta ha il suo punteggio fisso per questo mazzo.
   const key = new Map<Card, number>();
-  const base = legal.filter((c) => c.id !== commander.id && inIdentity(c) && !isBasicLand(c) && c.cmc <= 7);
+  const base = legal.filter((c) => c.id !== commander.id && inIdentity(c) && !isBasicLand(c) && c.cmc <= 7 && !(many && tooDemanding(c, identity.length)));
   for (const c of base) key.set(c, rank(c) + r.int(3000));
   base.sort((a, b) => key.get(a)! - key.get(b)!);
   const usable = (c: Card) => isPlayable(c) && scriptFor(c).fullySupported;
@@ -82,27 +75,85 @@ export function randomDeck(index: CardIndex, seed: number, name: string): Player
       n--;
     }
   };
-  take(isRamp, 10, 5000);
+  // Con tre o più colori il mana di ogni colore viene prima di tutto.
+  if (many) take((c) => isRamp(c) && c.cmc <= 3 && fixes(c, identity) >= 2, 7, 5000);
+  take(isRamp, many ? 4 : 10, 5000);
   take(isRemoval, 9, 5000);
   take(isDraw, 6, 5000);
   take(isCreatureCard, 28, 5000);
   take(() => true, 63 - chosen.length);
-  // Terre non base nei colori (fino a 8), poi le base divise per colore.
+  // Terre: prima quelle che danno più colori del mazzo, poi le base divise secondo i simboli di mana delle carte.
   const lands: Card[] = [];
-  const maxLands = identity.length > 1 ? 8 : 3;
+  const n = identity.length;
+  const maxLands = [3, 3, 10, 17, 22, 25][n];
+  const maxPlain = n >= 3 ? 1 : 3;
+  let plain = 0;
   for (const c of base) {
     if (lands.length >= maxLands) break;
-    if (isLandCard(c) && usable(c)) lands.push(c);
+    if (!isLandCard(c) || !usable(c)) continue;
+    if (n >= 2 && fixes(c, identity) < 2) {
+      if (plain >= maxPlain) continue;
+      plain++;
+    }
+    lands.push(c);
   }
   const basicsNeeded = 99 - chosen.length - lands.length;
-  const colors = identity.length ? identity : (['C'] as never as Color[]);
+  const colors = n ? identity : (['C'] as never as Color[]);
+  const pips = colors.map((col) => 1 + [commander, ...chosen].reduce((t, c) => t + (c.manaCost.split(`{${col}}`).length - 1), 0));
+  const count = colors.map(() => 0);
   const basics: Card[] = [];
   for (let i = 0; i < basicsNeeded; i++) {
-    const col = colors[i % colors.length];
-    const b = index.get(BASIC_FOR[col] ?? 'Wastes') ?? index.get('Wastes');
+    // Il colore più indietro rispetto a quanto serve.
+    let k = 0;
+    for (let q = 1; q < colors.length; q++) if ((count[q] + 1) / pips[q] < (count[k] + 1) / pips[k]) k = q;
+    count[k]++;
+    const b = index.get(BASIC_FOR[colors[k]] ?? 'Wastes') ?? index.get('Wastes');
     if (b) basics.push(b);
   }
   return { name, isHuman: false, commanders: [commander], cards: [...chosen, ...lands, ...basics] };
+}
+
+/** Quanti mazzi su cento hanno quel numero di colori, e tra quanti comandanti (i più giocati) si sceglie. */
+const COLOR_MIX: { colors: number[]; share: number; top: number }[] = [
+  { colors: [0, 1], share: 15, top: 120 },
+  { colors: [2], share: 40, top: 200 },
+  { colors: [3], share: 33, top: 150 },
+  { colors: [4, 5], share: 12, top: 40 },
+];
+
+function pickCommander(possible: Card[], r: Rng): Card {
+  const good = (c: Card) => /\bCreature\b/.test(frontTypeLine(c));
+  let roll = r.int(100);
+  const mix = COLOR_MIX.find((m) => (roll -= m.share) < 0)!;
+  const at = r.int(mix.top);
+  // Se con quei colori non c'è nessuno (pool piccoli), va bene qualunque comandante.
+  for (const list of [possible.filter((c) => good(c) && mix.colors.includes(c.colorIdentity.length)).slice(0, mix.top), possible.filter(good)]) {
+    for (let i = 0; i < list.length; i++) {
+      const c = list[(at + i) % list.length];
+      if (scriptFor(c).fullySupported) return c;
+    }
+  }
+  return possible[at % possible.length];
+}
+
+/** Colori (tra quelli dati) che una terra o una fonte di mana può dare, anche cercando un'altra terra. */
+export function fixColors(c: Card, identity: Color[]): Color[] {
+  const s = scriptFor(c);
+  const out = new Set<string>(s.manaAbilities.flatMap((a) => a.produces.flat()));
+  for (const e of [...s.activated.flatMap((a) => a.effects), ...s.spellEffects, ...s.etbEffects] as { kind: string; id?: string; filter?: string; dest?: string }[]) {
+    if (e.kind === 'searchBasics' || e.id === 'fabledPassage') return identity;
+    if (e.kind !== 'search' || e.dest !== 'battlefield' || !e.filter) continue;
+    if (/basic land|land card/i.test(e.filter)) return identity;
+    for (const col of COLORS) if (e.filter.includes(BASIC_FOR[col])) out.add(col);
+  }
+  return identity.filter((x) => out.has(x));
+}
+const fixes = (c: Card, identity: Color[]) => fixColors(c, identity).length;
+
+/** Troppi simboli dello stesso colore per un mazzo che ne ha tanti: resterebbe in mano. */
+function tooDemanding(c: Card, colors: number): boolean {
+  const most = Math.max(...COLORS.map((x) => c.manaCost.split(`{${x}}`).length - 1));
+  return most >= 3 || (colors >= 4 && most >= 2 && c.cmc <= 3);
 }
 
 /** Le carte che possono essere comandante, dalla più giocata. */

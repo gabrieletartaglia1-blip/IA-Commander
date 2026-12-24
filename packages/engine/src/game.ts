@@ -10366,8 +10366,9 @@ function pacts11(state: GameState, player: PlayerId) {
       loseGame11(state, player, `non può pagare ${pc.cost} per ${pc.name}`);
       continue;
     }
-    askOpt10(state, player, src, { why: 'pactPay', options: [`Paga ${pc.cost}`, 'Non pagare (perdi la partita)'], min: 1, max: 1, ai: [0], ids: [], n: 0 }, `paghi ${pc.cost} per il patto o perdi la partita?`);
+    // Prima della domanda: l'IA risponde subito, e il costo deve già esserci.
     (st11(state).pactCost ??= {})[src.id] = pc.cost;
+    askOpt10(state, player, src, { why: 'pactPay', options: [`Paga ${pc.cost}`, 'Non pagare (perdi la partita)'], min: 1, max: 1, ai: [0], ids: [], n: 0 }, `paghi ${pc.cost} per il patto o perdi la partita?`);
   }
 }
 
@@ -18653,4 +18654,30 @@ function comboFits(prod: ManaSymbol[][], combo: ManaSymbol[]): boolean {
     return false;
   };
   return go(0);
+}
+
+// ———————————————————————— prove dell'IA ————————————————————————
+
+/** Mappe del motore indicizzate per id: durante una prova si riempiono con oggetti che nella partita vera non esistono. */
+const MEMO_SIM: Map<never, never>[] = [FOF10, LOST11, CTL16, STACKOBJ17, LKI17, LKI18, LASTN23, ATT23, BATCH_SEEN23] as never;
+/**
+ * Esegue `fn` (mosse provate su una copia della partita) e poi rimette a posto la memoria interna del motore,
+ * così la partita vera prosegue come se la prova non ci fosse mai stata.
+ */
+export function sandbox<T>(fn: () => T): T {
+  const maps = MEMO_SIM.map((m) => [...m]);
+  const sacl = SACL23.slice();
+  const unt = UNT21.slice();
+  const s = { ST11, LAST_CTRL, LAST_MV, LASTZ22, EXW22, CD10, LAST_SAC10, LAST16, CHCOL23, LAST_SAC17, AMT17, DESTROYED21, LIFE18, ENT23, WAY23, INSTN22, THP20, XPAY21, NT21, ITEM21, DL21, REVMV23, BATCH23, RES28, IF28, TARGETS15, REV21, EXP20, COST13, SRC17, COIN21, DIG21 };
+  const taps = { ...TAPS };
+  TAPS.depth = 0;
+  try {
+    return fn();
+  } finally {
+    Object.assign(TAPS, taps);
+    MEMO_SIM.forEach((m, i) => { m.clear(); for (const [k, v] of maps[i]) m.set(k, v); });
+    SACL23.splice(0, SACL23.length, ...sacl);
+    UNT21.splice(0, UNT21.length, ...unt);
+    ({ ST11, LAST_CTRL, LAST_MV, LASTZ22, EXW22, CD10, LAST_SAC10, LAST16, CHCOL23, LAST_SAC17, AMT17, DESTROYED21, LIFE18, ENT23, WAY23, INSTN22, THP20, XPAY21, NT21, ITEM21, DL21, REVMV23, BATCH23, RES28, IF28, TARGETS15, REV21, EXP20, COST13, SRC17, COIN21, DIG21 } = s);
+  }
 }
