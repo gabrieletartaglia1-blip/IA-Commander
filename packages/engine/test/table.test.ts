@@ -558,3 +558,42 @@ describe('punti da sistemare del 23 dicembre', () => {
     expect(g.battlefield.includes(bears)).toBe(true);
   });
 });
+
+describe('segnalazioni del 24 dicembre', () => {
+  const start = () => {
+    const g = emptyGame();
+    g.active = 0;
+    g.waitingFor = 0;
+    return g;
+  };
+  const courtyard = card({ name: 'Cabaretti Courtyard', typeLine: 'Land', oracleText: 'When this land enters, sacrifice it. When you do, search your library for a basic Mountain, Forest, or Plains card, put it onto the battlefield tapped, then shuffle and you gain 1 life.' });
+  const settle = (g: GameState) => {
+    for (let i = 0; i < 12 && g.stack.length; i++) {
+      const top = g.stack.at(-1)!;
+      const w = g.waitingFor;
+      if (top.choice && top.controller === w) perform(g, w, { type: 'resolve', pick: top.choice.kind === 'card' ? top.choice.ids.slice(0, 1) : [0] });
+      else perform(g, w, top.controller === w ? { type: 'resolve' } : { type: 'pass' });
+    }
+  };
+
+  it('Horizon Explorer: la terra cercata "tapped" entra stappata; l\'approdo scatta due volte', () => {
+    const g = start();
+    put(g, 0, card({ name: 'Horizon Explorer', typeLine: 'Creature — Insect Scout', power: '2', toughness: '4', oracleText: 'Lands you control enter untapped.' }));
+    put(g, 0, card({ name: 'Approdo', typeLine: 'Creature — Elemental', power: '1', toughness: '1', oracleText: 'Landfall — Whenever a land you control enters, you gain 1 life.' }));
+    const o = { id: g.nextId++, card: courtyard, owner: 0, isCommander: false };
+    g.players[0].hand.push(o);
+    perform(g, 0, { type: 'playLand', card: o.id });
+    settle(g);
+    const forest = g.battlefield.find((x) => x.controller === 0 && x.obj.card.name === 'Forest');
+    expect(forest?.tapped).toBe(false);
+    expect(g.players[0].life).toBe(43);
+  });
+
+  it("l'IA apre le fetch land", () => {
+    const g = emptyGame();
+    const heath = put(g, 1, card({ name: 'Windswept Heath', typeLine: 'Land', oracleText: '{T}, Pay 1 life, Sacrifice this land: Search your library for a Forest or Plains card, put it onto the battlefield, then shuffle.' }));
+    for (let i = 0; i < 8 && g.active === 1 && (g.battlefield.includes(heath) || g.stack.length); i++) perform(g, g.waitingFor, decide(g, g.waitingFor)!);
+    expect(g.battlefield.includes(heath)).toBe(false);
+    expect(g.battlefield.some((x) => x.controller === 1 && x.obj.card.name === 'Forest')).toBe(true);
+  });
+});

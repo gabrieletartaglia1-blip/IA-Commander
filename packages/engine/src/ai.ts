@@ -524,6 +524,14 @@ function activationOptions(state: GameState, me: PlayerId): Option[] {
         score += 1 + ability.loyalty * 0.6;
         if ((perm.loyalty ?? 0) + ability.loyalty <= 0) score -= permValue(perm);
       }
+      // Fetch land (Windswept Heath…): si apre subito, la terra cercata vale più di quella sacrificata.
+      if (ability.sacrifice && isLand(perm.obj) && ability.effects.some((e) => e.kind === 'search' && e.dest === 'battlefield')) {
+        const e = ability.effects.find((x) => x.kind === 'search') as { filter: string };
+        const lib = state.players[me].library;
+        const words = e.filter.split(/,? or |, /).map((w) => w.replace(/ card$/, '').trim());
+        const found = lib.some((o) => isLand(o) && words.some((w) => w === 'land' || w === 'basic land' || o.card.typeLine.includes(w.replace(/^basic /, ''))));
+        score += found && state.players[me].life > ability.payLife + 5 ? permValue(perm) + 5 : -10;
+      }
       const targets: TargetRef[] = [];
       let ok = true;
       for (const e of ability.effects) {

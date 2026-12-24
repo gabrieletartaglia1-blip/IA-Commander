@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import type { CardIndex } from '@iac/cards';
 import type { Deck } from '@iac/deck';
 import { validateDeck } from '@iac/deck';
@@ -7,7 +7,6 @@ import {
   castableCards,
   commanderTax,
   createGame,
-  deckSupport,
   findPerm,
   isCreature,
   colorsOf,
@@ -49,6 +48,7 @@ import {
   mustAttack,
   morphCastable,
   canTurnFaceUp,
+  roomDoor,
   faceUpCost18,
   canPayUpkeep,
   creaturesOf,
@@ -138,7 +138,6 @@ function Setup({ decks, index, onStart, onBack }: { decks: Deck[]; index: CardIn
   };
 
   const mySetup = useMemo(() => setupFor(mine, 0, 'Tu', true, 1), [mine, decks]);
-  const support = deckSupport(mySetup);
   const myDeck = decks.find((d) => d.id === mine);
   const v = myDeck ? validateDeck(myDeck, index) : undefined;
 
@@ -167,21 +166,7 @@ function Setup({ decks, index, onStart, onBack }: { decks: Deck[]; index: CardIn
             {shown(mine).map((d) => <option key={d.id} value={d.id}>{d.name} ({d.commanders.join(' + ')})</option>)}
             <option value={RANDOM}>Mazzo casuale</option>
           </select>
-          {mine !== RANDOM && (
-            <div className="support">
-              {v && !v.legal && <p className="warn">Il mazzo ha {v.issues.length} problemi di regolamento: puoi giocarlo lo stesso.</p>}
-              <p>
-                Il motore gestisce per intero <b>{support.full}</b> carte su {support.total}. Delle altre gioca il corpo
-                (creature, artefatti, terre) ma non tutte le abilità.
-              </p>
-              {support.partial.length > 0 && (
-                <details>
-                  <summary className="muted">Carte con abilità non ancora gestite ({support.partial.length})</summary>
-                  <p className="muted small">{support.partial.join(', ')}</p>
-                </details>
-              )}
-            </div>
-          )}
+          {mine !== RANDOM && v && !v.legal && <p className="warn">Il mazzo ha {v.issues.length} problemi di regolamento: puoi giocarlo lo stesso.</p>}
         </div>
         <div className="col">
           <h3>Avversari (IA)</h3>
@@ -895,7 +880,7 @@ export function Table({ game, index, onExit, onQuit }: { game: GameState; index?
                 if (!p) return <span key={seat} />;
                 const cls = ['pg-life', `at-${seat}`, s.active === p.id ? 'active' : '', s.waitingFor === p.id && s.step !== 'gameOver' ? 'waiting' : '', p.lost ? 'lost' : '', isTarget({ kind: 'player', id: p.id }) ? 'targetable' : '', mode.kind === 'attack' && myTurnToAct && p.id !== ME && !p.lost ? 'pickable' : '', mode.kind === 'attack' && mode.defender === p.id ? 'selected' : ''].join(' ');
                 return (
-                  <button key={seat} className={cls} onClick={() => (p.id === ME ? onMe() : onOpponent(p.id))} title={`${p.name}: ${p.life} punti vita`}>
+                  <button key={seat} data-player={p.id} className={cls} onClick={() => (p.id === ME ? onMe() : onOpponent(p.id))} title={`${p.name}: ${p.life} punti vita`}>
                     <span className="pg-life-n">{p.life}</span>
                     <span className="pg-life-name">{p.name}</span>
                   </button>
@@ -988,9 +973,11 @@ export function Table({ game, index, onExit, onQuit }: { game: GameState; index?
       </div>
       {drawing && <StarterDraw s={s} seatOf={seatOf} muted={muted} onDone={() => setDrawing(false)} />}
       {revealOpen && !drawing && <RevealWindow s={s} reveals={revealed} onClose={() => { setHoverObj(undefined); setSeenReveal(Math.max(...revealed.map((r) => r.id))); }} />}
+      <TargetArrows s={s} />
       {hover && (
         <div className={`pg-preview ${previewSide}`}>
           <CardPreview card={hover.card} image={imageOf(hover)} withText />
+          {((hp) => { const l = hp ? counterList(hp) : []; return l.length > 0 && <div className="preview-counters"><b>Segnalini:</b> {l.join(' · ')}</div>; })(findPerm(s, hover.id))}
         </div>
       )}
     </section>
@@ -1446,7 +1433,7 @@ function Controls({
             <input type="checkbox" checked={!!mode.bargain} onChange={(e) => setMode({ ...mode, bargain: e.target.checked })} /> Patteggiare
           </label>
         )}
-        {mode.castable && !n && !addCostOptions11(mode.obj) && (!(sc.evoke || sc.dash || sc.warp || sc.blitz || sc.bestow || sc.alt10) || !!planCast(s, ME, mode.obj, opts)) && <button className="primary" onClick={() => castWith(mode.obj, undefined, opts)}>Lancia</button>}
+        {mode.castable && !n && !addCostOptions11(mode.obj) && (!(sc.evoke || sc.dash || sc.warp || sc.blitz || sc.bestow || sc.alt10) || !!planCast(s, ME, mode.obj, opts)) && <button className="primary" onClick={() => castWith(mode.obj, undefined, opts)}>{mode.obj.card.layout === 'split' && mode.obj.card.faces?.length ? `Lancia ${mode.obj.card.faces[0].name} ${mode.obj.card.faces[0].manaCost}` : 'Lancia'}</button>}
         {mode.castable && !n && (addCostOptions11(mode.obj) ?? []).map((k, i) =>
           addCostUsable11(s, ME, mode.obj, k) && !!planCast(s, ME, mode.obj, { ...opts, addCost11: i }) ? (
             <button key={k} className={i === 0 ? 'primary' : ''} onClick={() => castWith(mode.obj, undefined, { ...opts, addCost11: i })}>
@@ -1866,6 +1853,31 @@ function PlayerArea({
   const perm = (x: Permanent, extra = '') => (
     <Perm key={x.obj.id} p={x} cls={extra ? [...permState(x), extra] : permState(x)} info={blockInfo(x)} onClick={() => onPerm(x)} onHover={onHover} protector={protectorOf(x)} />
   );
+  // Più di 5 pedine uguali (stesso nome, forza/costituzione, segnalini, danni) diventano una sola tessera con il numero.
+  const grouped = (list: Permanent[]) => {
+    const key = (x: Permanent) => (x.obj.token || x.obj.isToken) && !permState(x).some((c) => c === 'selected' || c === 'attacking') && !blockInfo(x) && x.attachedTo === undefined && !s.battlefield.some((y) => y.attachedTo === x.obj.id)
+      ? [x.obj.card.name, isCreature(x.obj) ? `${power(x)}/${toughness(x)}` : '', x.counters ?? 0, x.damage, chargeTotal(x), namedCounters(x), permState(x).join(' ')].join('|') : undefined;
+    const groups = new Map<string, Permanent[]>();
+    for (const x of list) { const k = key(x); if (k) groups.set(k, [...(groups.get(k) ?? []), x]); }
+    const out: React.ReactNode[] = [];
+    const done = new Set<string>();
+    for (const x of list) {
+      const k = key(x);
+      const g = k ? groups.get(k)! : undefined;
+      if (!g || g.length <= 5) { out.push(perm(x)); continue; }
+      if (done.has(k!)) continue;
+      done.add(k!);
+      const up = g.filter((y) => !y.tapped);
+      const first = up[0] ?? g[0];
+      out.push(
+        <div key={`grp${first.obj.id}`} className="perm-group" title={`${g.length} × ${first.obj.card.name}: ${up.length} stappate, ${g.length - up.length} tappate`}>
+          <Perm p={first} cls={permState(first)} info={`${up.length} stappate · ${g.length - up.length} tappate`} onClick={() => onPerm(first)} onHover={onHover} />
+          <span className="group-count">×{g.length}</span>
+        </div>,
+      );
+    }
+    return out;
+  };
   // Le terre uguali e stappate si sovrappongono, come un mazzetto sul tavolo.
   const sameAsPrev = (list: Permanent[], i: number) => i > 0 && list[i - 1].obj.card.name === list[i].obj.card.name && !list[i - 1].tapped && !list[i].tapped && !permState(list[i]).length && !permState(list[i - 1]).length;
   const gyTop = p.graveyard[p.graveyard.length - 1];
@@ -1905,8 +1917,8 @@ function PlayerArea({
       </div>
       <div className="mat-body">
         <div className="mat-field">
-          <div className="perms creatures" data-band="Creature">{creatures.map((x) => perm(x))}{phasedOut.filter((x) => isCreature(x.obj)).map(ghost)}</div>
-          <div className="perms others" data-band="Artefatti e incantesimi">{noncreatures.map((x) => perm(x))}{phasedOut.filter((x) => !isCreature(x.obj) && !isLand(x.obj)).map(ghost)}</div>
+          <div className="perms creatures" data-band="Creature">{grouped(creatures)}{phasedOut.filter((x) => isCreature(x.obj)).map(ghost)}</div>
+          <div className="perms others" data-band="Artefatti e incantesimi">{grouped(noncreatures)}{phasedOut.filter((x) => !isCreature(x.obj) && !isLand(x.obj)).map(ghost)}</div>
           <div className="perms lands" data-band="Terre">{landPerms.map((x, i) => perm(x, sameAsPrev(landPerms, i) ? 'stacked' : ''))}{phasedOut.filter((x) => isLand(x.obj) && !isCreature(x.obj)).map(ghost)}</div>
         </div>
         <div className="mat-zones">
@@ -2036,7 +2048,8 @@ function Perm({ p, cls, info, onClick, onHover, protector }: { p: Permanent; cls
   const creature = isCreature(p.obj);
   // Una carta a faccia in giù dell'avversario non si può vedere.
   const hidden = !!p.obj.faceDown && p.controller !== ME;
-  const name = hidden ? 'A faccia in giù' : p.obj.card.name;
+  const door = roomDoor(p.obj);
+  const name = hidden ? 'A faccia in giù' : door ?? p.obj.card.name;
   const image = hidden ? undefined : imageOf(p.obj);
   return (
     <button
@@ -2045,6 +2058,7 @@ function Perm({ p, cls, info, onClick, onHover, protector }: { p: Permanent; cls
       onMouseEnter={() => !hidden && onHover(p.obj)}
       onMouseLeave={() => onHover(undefined)}
       title={name}
+      data-perm={p.obj.id}
     >
       {image ? <img src={image} alt={name} loading="lazy" draggable={false} /> : <span className="tile-name">{name}</span>}
       {p.obj.faceDown && !hidden && <span className="perm-info">a faccia in giù</span>}
@@ -2057,6 +2071,7 @@ function Perm({ p, cls, info, onClick, onHover, protector }: { p: Permanent; cls
       {p.defense !== undefined && isType(p.obj, 'Battle') && <span className="loyalty" title="Difesa">🛡 {p.defense}</span>}
       {p.lore !== undefined && <span className="charge" title="Capitolo della Saga">Cap. {p.lore}</span>}
       {(p.time ?? p.fade) !== undefined && <span className="charge" title="Segnalini tempo / dissolvenza">⏳{p.time ?? p.fade}</span>}
+      {door && !hidden && <span className="perm-info" title="Porta ancora chiusa: sbloccala pagandone il costo">🔒 {p.obj.card.faces![1].name}</span>}
       {p.chosenType && <span className="perm-info">tipo: {p.chosenType}</span>}
       {p.chosenColor && <span className="perm-info">colore: {p.chosenColor}</span>}
       {protector && <span className="perm-info">{protector}</span>}
@@ -2089,7 +2104,7 @@ function StackRow({ it, s, top, onHover, targetable, onPick }: { it: StackItem; 
     t.kind === 'player' ? s.players[t.id].name : t.kind === 'stack' ? s.stack.find((x) => x.id === t.id)?.source.card.name ?? '—' : findPerm(s, t.id)?.obj.card.name ?? '—',
   );
   return (
-    <div className={`stack-item ${top ? 'top' : ''} ${it.unsupported ? 'unsupported' : ''} ${targetable ? 'targetable' : ''}`} onMouseEnter={() => !hidden && onHover(it.source)} onMouseLeave={() => onHover(undefined)} onClick={() => targetable && onPick()}>
+    <div data-stack={it.id} className={`stack-item ${top ? 'top' : ''} ${it.unsupported ? 'unsupported' : ''} ${targetable ? 'targetable' : ''}`} onMouseEnter={() => !hidden && onHover(it.source)} onMouseLeave={() => onHover(undefined)} onClick={() => targetable && onPick()}>
       {imageOf(it.source) && !hidden && <img src={imageOf(it.source)} alt="" loading="lazy" />}
       <div className="stack-body">
         <div>
@@ -2111,6 +2126,27 @@ function shortText(t: string): string {
 function chargeTotal(p: Permanent): number {
   return (p.obj.charge ?? 0) + Math.max(0, Number(p.named?.charge ?? 0));
 }
+/** Tutti i segnalini del permanente, per l'anteprima. */
+function counterList(p: Permanent): string[] {
+  const l: string[] = [];
+  const c = p.counters ?? 0;
+  if (c > 0) l.push(`${c} +1/+1`);
+  if (c < 0) l.push(`${-c} -1/-1`);
+  if (chargeTotal(p) > 0) l.push(`${chargeTotal(p)} carica`);
+  if (p.loyalty !== undefined && !isCreature(p.obj)) l.push(`${p.loyalty} fedeltà`);
+  if (p.defense !== undefined) l.push(`${p.defense} difesa`);
+  if (p.lore !== undefined) l.push(`${p.lore} sapere`);
+  if (p.time !== undefined) l.push(`${p.time} tempo`);
+  if (p.fade !== undefined) l.push(`${p.fade} dissolvenza`);
+  if (p.age) l.push(`${p.age} età`);
+  if (p.oil) l.push(`${p.oil} olio`);
+  if (p.stun) l.push(`${p.stun} storditore`);
+  if (p.obj.level !== undefined) l.push(`livello ${p.obj.level}`);
+  const named = namedCounters(p);
+  if (named) l.push(named);
+  return l;
+}
+
 /** Gli altri segnalini con nome (missione, olio, scudo…), in breve. */
 function namedCounters(p: Permanent): string {
   const l = Object.entries(p.named ?? {}).filter(([k, n]) => k !== 'charge' && Number(n) > 0).map(([k, n]) => `${n} ${k}`);
@@ -2143,4 +2179,48 @@ export function deckMatches(d: Deck, q: string): boolean {
   const words = norm(q).split(/\s+/).filter(Boolean);
   const hay = norm([d.name, ...d.commanders].join(' '));
   return words.every((w) => hay.includes(w));
+}
+
+/** Frecce dalla magia o abilità in pila ai suoi bersagli (permanenti e giocatori). */
+function TargetArrows({ s }: { s: GameState }) {
+  const [lines, setLines] = useState<{ k: string; x1: number; y1: number; x2: number; y2: number; top: boolean }[]>([]);
+  useLayoutEffect(() => {
+    const calc = () => {
+      const out: typeof lines = [];
+      const center = (el: Element) => { const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, r }; };
+      s.stack.forEach((it, i) => {
+        const from = document.querySelector(`[data-stack="${it.id}"]`);
+        if (!from || (it.faceDown && it.controller !== ME)) return;
+        const a = center(from);
+        for (const t of it.targets ?? []) {
+          const to = t.kind === 'perm' ? document.querySelector(`[data-perm="${t.id}"]`) : t.kind === 'player' ? document.querySelector(`[data-player="${t.id}"]`) : null;
+          if (!to) continue;
+          const b = center(to);
+          // Parte dal bordo della riga della pila più vicino al bersaglio.
+          const x1 = b.x < a.r.left ? a.r.left : b.x > a.r.right ? a.r.right : a.x;
+          const y1 = b.y < a.r.top ? a.r.top : b.y > a.r.bottom ? a.r.bottom : a.y;
+          out.push({ k: `${it.id}-${t.kind}-${t.id}`, x1, y1, x2: b.x, y2: b.y, top: i === s.stack.length - 1 });
+        }
+      });
+      setLines(out);
+    };
+    calc();
+    window.addEventListener('resize', calc);
+    const t = setInterval(calc, 500);
+    return () => { window.removeEventListener('resize', calc); clearInterval(t); };
+  }, [s, s.stack.length]);
+  if (!lines.length) return null;
+  return (
+    <svg className="target-arrows" aria-hidden="true">
+      <defs>
+        <marker id="arrow-head" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M 0 0 L 10 5 L 0 10 z" fill="#ff5a4f" />
+        </marker>
+      </defs>
+      {lines.map((l) => {
+        const mx = (l.x1 + l.x2) / 2, my = (l.y1 + l.y2) / 2 - Math.min(80, Math.hypot(l.x2 - l.x1, l.y2 - l.y1) / 5);
+        return <path key={l.k} className={l.top ? 'top' : ''} d={`M ${l.x1} ${l.y1} Q ${mx} ${my} ${l.x2} ${l.y2}`} markerEnd="url(#arrow-head)" />;
+      })}
+    </svg>
+  );
 }

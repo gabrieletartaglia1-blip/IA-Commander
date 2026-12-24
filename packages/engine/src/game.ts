@@ -495,7 +495,15 @@ function resolveUpkeep(state: GameState, player: PlayerId, item: StackItem, payI
 
 /** Il nome da mostrare: le carte a faccia in giù degli avversari non si rivelano. */
 export function nm(state: GameState, o: CardObject): string {
-  return o.faceDown && !state.players[o.owner]?.isHuman ? 'una creatura a faccia in giù' : o.card.name;
+  if (o.faceDown && !state.players[o.owner]?.isHuman) return 'una creatura a faccia in giù';
+  return roomDoor(o) ?? o.card.name;
+}
+
+/** Stanza lanciata dalla porta sinistra (carta intera, porta destra ancora chiusa): il nome della sola porta aperta. */
+export function roomDoor(o: CardObject): string | undefined {
+  const c = o.card;
+  if (c.layout !== 'split' || !/\bRoom\b/.test(c.typeLine) || (c.faces?.length ?? 0) < 2 || o.x11?.room20) return undefined;
+  return c.faces![0].name;
 }
 
 /** Sacrifica un permanente (va al cimitero) e fa scattare "ogni volta che sacrifichi…". */
@@ -1334,7 +1342,7 @@ function resolveChoice0(state: GameState, player: PlayerId, item: StackItem, pic
         else if (c.dest === 'hand') p.hand.push(o);
         else {
           const perm = enterBattlefield(state, o, player);
-          if (c.tapped) perm.tapped = true;
+          if (c.tapped) tapEntering(state, perm);
         }
         log(state, c.zone === 'library' ? `${p.name} prende ${c.dest === 'hand' && !c.shuffle ? o.card.name : 'una carta'} dal grimorio e la mette ${c.dest === 'top' ? 'in cima' : c.dest === 'hand' ? 'in mano' : 'sul campo'}.` : `${p.name} mette ${o.card.name} ${c.dest === 'battlefield' ? 'sul campo' : 'in mano'}.`, player);
       }
@@ -6532,8 +6540,14 @@ export function placeFound(state: GameState, player: PlayerId, o: CardObject, de
   else if (dest === 'graveyard') p.graveyard.push(o);
   else {
     const perm = enterBattlefield(state, o, player);
-    if (tapped) perm.tapped = true;
+    if (tapped) tapEntering(state, perm);
   }
+}
+
+/** "Put onto the battlefield tapped": tranne le terre di chi ha "Lands you control enter untapped" (Horizon Explorer, Amulet). */
+export function tapEntering(state: GameState, perm: Permanent) {
+  if (isLand(perm.obj) && w9Perms(state, perm.controller, (f) => f.landsUntapped).length) return;
+  perm.tapped = true;
 }
 
 /** Effetti dell'ondata 9. True se l'effetto è stato gestito. */
@@ -7221,7 +7235,7 @@ function choiceCard9(state: GameState, player: PlayerId, c: Choice & { kind: 'ca
     } else {
       const ctl = c.control !== undefined && c.control >= 0 ? c.control : player;
       const perm = enterBattlefield(state, o, ctl);
-      if (c.tapped) perm.tapped = true;
+      if (c.tapped) tapEntering(state, perm);
       log(state, `${o.card.name} entra sul campo sotto il controllo di ${state.players[ctl].name}.`, player);
       if (c.thenDraw === -1 && cmcOf(o) > 0) {
         loseLife(state, p.id, cmcOf(o));
