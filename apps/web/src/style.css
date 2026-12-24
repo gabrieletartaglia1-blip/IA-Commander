@@ -374,7 +374,8 @@ code { background: var(--panel2); padding: 1px 5px; border-radius: 4px; }
 
 /* Campo diviso in tre fasce: sopra le creature, in mezzo artefatti e incantesimi, sotto le terre. */
 .pg .mat-field { gap: 0; }
-.pg .mat .perms { position: relative; flex: 1 1 0; min-height: 0; align-content: flex-start; padding: 12px 4px 4px; border-top: 1px dashed rgba(255,255,255,.12); }
+/* Le fasce non si rimpiccioliscono sotto il loro contenuto: se le carte vanno a capo, scorre il tappetino invece di sovrapporre le fasce (Hearthhull coperto da Zuran Orb). */
+.pg .mat .perms { position: relative; flex: 1 0 auto; min-height: 0; align-content: flex-start; padding: 12px 4px 4px; border-top: 1px dashed rgba(255,255,255,.12); }
 .pg .mat .perms.creatures { flex-grow: 1.4; min-height: 0; border-top: none; }
 .pg .mat .perms.lands { flex-grow: 1; }
 .pg .mat .perms::before { content: attr(data-band); position: absolute; top: 0; left: 4px; font-size: 9px; text-transform: uppercase; letter-spacing: .4px; color: rgba(255,255,255,.28); pointer-events: none; }
