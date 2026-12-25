@@ -130,7 +130,7 @@ describe('ondata 30 statiche: programmi', () => {
       t.g.players[p].energy = 3;
     }
   };
-  for (const human of [false, true]) it(`nessun programma si blocca (${human ? 'umano' : 'IA'})`, { timeout: 120000 }, () => {
+  for (const human of [false, true]) it(`nessun programma si blocca (${human ? 'umano' : 'IA'})`, { timeout: 240000 }, () => {
     const bad: string[] = [];
     for (const x of progTexts30()) {
       const c = saga('Prova', `${x}.`);

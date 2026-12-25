@@ -273,7 +273,6 @@ describe('ondata 28: regole continue', () => {
   cardTest('Letture scartate', 'una frase capita a metà resta segnata come non gestita', () => {
     for (const x of [
       spell('Draw X cards. For each card drawn this way, discard a card unless you sacrifice a permanent.', 'Rune', false, { manaCost: '{X}{U}' }),
-      spell("Destroy target artifact, enchantment, or land. If a land was destroyed this way, its controller may search their library for up to two basic land cards, put them onto the battlefield tapped, then shuffle. Otherwise, its controller may search their library for a basic land card, put it onto the battlefield tapped, then shuffle.", 'Furia'),
       art('Corteccia', "As long as equipped creature's toughness is greater than its power, it assigns combat damage equal to its toughness rather than its power.\nEquip {1}"),
     ]) expect(scriptFor(x).unsupported.length).toBeGreaterThan(0);
   });

@@ -18,6 +18,7 @@ import {
   isLand,
   log,
   pickCards11,
+  resolveEffects,
   removePermanent,
   shuffle16,
   tPerm10,
@@ -50,8 +51,20 @@ defineSentence((s) => {
   if ((m = new RegExp(`^Look at the top ${NUMW} cards of your library\\. Put ${NUMW} of them into your hand and the rest on the bottom of your library in (?:any|a random) order$`).exec(s))) return [lookAndTake.make({ look: num(m[1]), take: num(m[2]) })];
   if (/^Draw a card, then put ~ on top of its owner's library$/.test(s)) return [{ kind: 'draw', n: 1 }, c9('selfToTop')];
   if (/^Put ~ on top of its owner's library$/.test(s)) return [c9('selfTop17')];
+  // Tithe: la seconda Pianura c'è solo se l'avversario bersaglio controlla più terre di te.
+  if (/^Search your library for a Plains card\. If target opponent controls more lands than you, you may search your library for an additional Plains card\. Reveal those cards, put them into your hand, then shuffle$/.test(s)) return [c9('tithe34', { target: 'opponent' })];
   if (s === 'Look at the top card of your library') return [c9('lookTop22')];
   return undefined;
+});
+
+defineEffect({
+  id: 'tithe34',
+  resolve: ({ state, player, source, target, item }) => {
+    const lands = (p: PlayerId) => state.battlefield.filter((x) => x.controller === p && isLand(x.obj)).length;
+    const n = target?.kind === 'player' && lands(target.id) > lands(player) ? 2 : 1;
+    resolveEffects(state, player, source, [{ kind: 'search', n, filter: 'Plains', dest: 'hand', upTo: true }], [], item);
+    return true;
+  },
 });
 
 // ---------------------------------------------------------------------------------------------

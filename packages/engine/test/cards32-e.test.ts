@@ -370,5 +370,6 @@ describe('ondata 32: le congiure in mano all’IA', () => {
       expect(g.step === 'gameOver' || g.turn > 8).toBe(true);
       for (const p of [0, 1, 3]) if (!g.players[p].lost) expect([seed, p, g.players[p].commandZone.filter((o) => o.faceDown).length < 10]).toEqual([seed, p, true]);
     }
-  }, 60_000);
+    // L'IA prova le mosse prima di giocarle: 700 decisioni durano circa 40 secondi, oltre 60 sulle macchine lente di GitHub.
+  }, 240_000);
 });

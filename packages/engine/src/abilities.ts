@@ -2339,6 +2339,12 @@ function parseEffects0(text: string): Effect[] | undefined {
   { const sm = /^(.+?)\.? Each opponent attacking that player does the same\.?$/.exec(text); if (sm) { const inner = parseEffects(sm[1].replace(/^[Yy]ou (draw|gain)/, (_x, v: string) => v.charAt(0).toUpperCase() + v.slice(1))); return inner?.length && !inner.some(effectNeedsTarget) ? [C9('curseSame23', { inner })] : undefined; } }
   // Prima prova la riga intera (alcune forme contengono più frasi), poi frase per frase.
   // "It deals/gets …" all'inizio è la carta stessa; "… counter on it" solo se non c'è un bersaglio a cui riferirsi.
+  // "Search … for A, B, and C. Reveal those cards, …" (Conflux) e "Search … for A. If …, instead search … for B. Reveal those cards, …" (Nissa's Triumph): la frase finale vale per ogni ricerca.
+  text = text
+    .replace(/^(Search your library for an? [^,.]+? card(?:, an? [^,.]+? card)*,? and an? [^,.]+? card)\. Reveal those cards, put them into your hand, then shuffle\b/, '$1, reveal them, put them into your hand, then shuffle')
+    .replace(/^(Search your library for [^.]+?)\. (If you control [^.,]+, instead search your library for [^.]+?)\. (Reveal those cards, put them into your hand, then shuffle)\b/, (_x, a, b) => `${a}, reveal them, put them into your hand, then shuffle. ${b}, reveal them, put them into your hand, then shuffle`);
+  // "Whenever a goaded creature attacks, it deals 1 damage to its controller" (Vengeful Ancestor): infligge danno la creatura, non questa carta.
+  text = text.replace(/^[Ii]t (deals \d+ damage to its controller)\b/, 'The event creature $1');
   text = text.replace(/^[Ii]t (deals|gets|gains|explores|fights)\b/, '~ $1');
   text = text.replace(/(\.) X can't be 0\.?$/, '$1');
   if (/^Exile the Borg assimilated with ~, then return (?:it|them) to the battlefield under (?:its|their) owner's control\.?$/.test(text.trim())) return [C9('asmBack25')];
@@ -2992,6 +2998,9 @@ function scriptFor0(card: Card): CardScript {
     // Ondata 20: "Each creature you control <regola>" = "Creatures you control have "~ <regola>."".
     const ec = /^Each creature you control( with [^,"]+?)? (can't be blocked by more than one creature|can block an additional creature each combat)\.?$/.exec(l);
     if (ec && !lineOk20(card, l)) return [`Creatures you control${ec[1] ?? ''} have "~ ${ec[2]}."`];
+    // "Search … for a basic land card. If ~ was kicked, instead search … for a basic land card and a Shrine card. Reveal those cards, …" (Aang's Journey): la seconda carta si aggiunge.
+    const two = /^Search your library for (an? [^.]+? card)\. If ~ was kicked, instead search your library for \1 and (an? [^.]+? card)\. Reveal those cards, put them into your hand, then shuffle\.?$/.exec(l);
+    if (two) return [`Search your library for ${two[1]}, reveal it, put it into your hand, then shuffle.`, `If ~ was kicked, search your library for ${two[2]}, reveal it, put it into your hand, then shuffle.`];
     // Ondata 20: "Effetto. If ~ was kicked, altro effetto" diventa due righe, come se il kicker fosse a parte.
     const k = /^(?!When|Whenever|At )(.+?\.) If (?:~|it) was kicked, (.+)$/.exec(l);
     if (!k || /\n/.test(l) || parseEffects(l)) return [l];
@@ -3669,10 +3678,17 @@ function parseEffect9(s: string): Effect[] | undefined {
     const r = parseEffectSentence(`${m[1]}${m[2]}`);
     if (r?.length === 1 && r[0].kind === 'search' && !r[0].s && !/\bcards\b/.test(r[0].filter)) return [{ ...r[0], s: 'diff23' } as Effect];
   }
+  // "Search … for a Forest card and a Plains card", "an Aura card and/or an Equipment card": una carta di ogni tipo, due ricerche.
+  if ((m = /^Search your library for ((?:an? [^,.]+? card, )*an? [^,.]+? card,? and(?:\/or)? an? [^,.]+? card),( reveal them,)? put them (into your hand|onto the battlefield( tapped)?), then shuffle$/.exec(s))) {
+    const each = m[1].split(/, and |, | and\/or | and /).map((x) => parseEffectSentence(`Search your library for ${x},${m![2] ? ' reveal it,' : ''} put it ${m![3]}, then shuffle`));
+    if (each.every((x) => x?.length === 1)) return each.flatMap((x) => x!);
+  }
   // Ricerche nel grimorio.
   if ((m = new RegExp(`^Search your library for (a|an|up to ${NUMW}|any number of) (.+?) cards?( with (?:mana value|power|toughness) (?:X|\\d+)(?: or less| or greater)?| that have mana value \\d+)?(?:,| and)(?: reveal (?:it|them|that card|those cards),)? put (?:it|them|that card|those cards|the card) (into your hand|onto the battlefield|into your graveyard)( tapped)?, then shuffle$`).exec(s))) {
     const n = m[1] === 'a' || m[1] === 'an' ? 1 : m[1] === 'any number of' ? 99 : num(m[2]);
     const filter = `${m[3]}${(m[4] ?? '').replace(' that have ', ' with ')}`.replace(/ cards?$/, '');
+    // Il punto vuol dire che la frase ne ha inghiottita un'altra ("… If ~ was kicked, instead …"): la legge un'altra regola.
+    if (filter.includes('.')) return undefined;
     const dest = m[5] === 'into your hand' ? 'hand' : m[5] === 'into your graveyard' ? 'graveyard' : 'battlefield';
     return [{ kind: 'search', n, filter, dest, tapped: !!m[6], upTo: n > 1 }];
   }
@@ -4725,11 +4741,11 @@ function handleLine11(script: CardScript, l0: string, isSpell: boolean): boolean
       script.equipBonus = { ...(script.equipBonus ?? { power: 0, toughness: 0, keywords: [] }), power: 3, toughness: 3 };
       return F('plate');
     case 'Equip commander {3}':
-      return A(act11(l0, '{3}', [{ kind: 'attach', target: 'creature you control' }], { sorcery: true, equipOnly11: 'commander' }));
+      return A(act11(l0, '{3}', [{ kind: 'attach', target: 'commander creature you control' }], { sorcery: true, equipOnly11: 'commander' }));
     case 'Equip legendary creature {3}':
     case 'Equip legendary creature {2}':
     case 'Equip legendary creature {1}':
-      return A(act11(l0, /\{\d\}/.exec(l0)![0], [{ kind: 'attach', target: 'creature you control' }], { sorcery: true, equipOnly11: 'legendary' }));
+      return A(act11(l0, /\{\d\}/.exec(l0)![0], [{ kind: 'attach', target: 'legendary creature you control' }], { sorcery: true, equipOnly11: 'legendary' }));
     case 'Whenever you attack, for each opponent, create a 1/1 white Human creature token that\'s tapped and attacking that player or a planeswalker they control':
       return F('adeline');
     case 'Creatures you control are every creature type. The same is true for creature spells you control and creature cards you own that aren\'t on the battlefield':

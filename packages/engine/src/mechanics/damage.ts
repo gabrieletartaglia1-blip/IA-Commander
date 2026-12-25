@@ -56,6 +56,7 @@ defineSentence((s) => {
   if ((m = new RegExp(`^~ deals ${NUM_RE} damage to any target and ${NUM_RE} damage to you$`).exec(s))) return [{ kind: 'damage', n: num(m[1]), target: 'any' }, damageYouToo.make({ count: num(m[2]) })];
   if ((m = /^(?:~|It) deals (\d+) damage to defending player$/.exec(s))) return [damageDefendingPlayer.make({ count: Number(m[1]) })];
   if ((m = /^~ deals (\d+) damage to that (?:creature|permanent)'s controller$/.exec(s))) return [damageThatController.make({ count: Number(m[1]) })];
+  if ((m = /^The event creature deals (\d+) damage to its controller$/.exec(s))) return [creatureHitsController.make({ count: Number(m[1]) })];
   if ((m = /^~ deals (\d+) damage to (?:itself|~)$/.exec(s))) return [damageItself.make({ count: Number(m[1]) })];
   return undefined;
 });
@@ -126,6 +127,19 @@ export const damageThatController = defineCountEffect({
     const l = LAST16;
     const who = sub !== undefined ? findPerm(state, sub)?.controller ?? LKI18.get(sub)?.ctl ?? CTL16.get(`perm:${sub}`) : l?.kind === 'perm' ? CTL16.get(`perm:${l.id}`) : undefined;
     if (who !== undefined) dealDamage(state, source, playerRef(who), p.count);
+    return true;
+  },
+});
+
+/** "Whenever a goaded creature attacks, it deals N damage to its controller": la fonte del danno è la creatura dell'evento. */
+export const creatureHitsController = defineCountEffect({
+  id: 'dmgOwn34',
+  fallback: 1,
+  resolve: ({ state, source, p, item }) => {
+    const id = item?.subject ?? source.id;
+    const x = findPerm(state, id);
+    const who = x?.controller ?? LKI18.get(id)?.ctl ?? CTL16.get(`perm:${id}`);
+    if (who !== undefined) dealDamage(state, x?.obj ?? source, playerRef(who), p.count);
     return true;
   },
 });

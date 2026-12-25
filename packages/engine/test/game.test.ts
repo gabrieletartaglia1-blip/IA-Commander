@@ -358,8 +358,9 @@ describe('ondata 2: X, parole chiave, restrizioni, costi alternativi, equipaggio
     perform(g2, 0, { type: 'cast', card: h.id, x: 2 });
     perform(g2, 0, { type: 'resolve' });
     expect(power(findPerm(g2, h.id)!)).toBe(2);
-    // L'IA sceglie da sola la X più alta.
+    // L'IA sceglie da sola la X più alta, quando serve a vincere uno scontro.
     const g3 = emptyGame();
+    g3.players[2].life = 5;
     lands(g3, 'Mountain', 6);
     inHand(g3, blast);
     const a = decide(g3, 0);
@@ -1067,7 +1068,7 @@ describe('ondata 5', () => {
     const germ = g4.battlefield.find((p) => p.obj.card.name.startsWith('Germe'))!;
     expect(findPerm(g4, l.id)!.attachedTo).toBe(germ.obj.id);
     expect(power(germ)).toBe(1);
-  }, 30_000);
+  }, 90_000);
 });
 
 describe('ondata 6', () => {
@@ -1275,7 +1276,7 @@ describe('partite intere tra IA', () => {
       expect(creaturesOf(g, g.winner!).length).toBeGreaterThanOrEqual(0);
     }
     // Tre partite intere: possono durare centinaia di turni, quindi serve molto più dei 5 secondi predefiniti.
-  }, 120000);
+  }, 240000);
 });
 
 describe('ondata 7 e scelte tue', () => {

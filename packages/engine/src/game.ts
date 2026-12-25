@@ -1034,6 +1034,12 @@ export function askChoice(state: GameState, pid: PlayerId, source: CardObject | 
   state.stack.push({ id: state.nextId++, kind: 'trigger', source: src, controller: pid, effects: [], text, choice });
 }
 
+/** Una scelta nata da un innesco ne conserva l'evento (soggetto, giocatore, quantità, X). */
+function keepEvent(choice: StackItem | undefined, item: StackItem | undefined) {
+  if (!choice || !item) return;
+  for (const k of ['subject', 'subjectPlayer', 'amount', 'x', 'contLast', 'l31'] as const) if (item[k] !== undefined) (choice as unknown as Record<string, unknown>)[k] = item[k];
+}
+
 /** Sfruttare: sacrifica la vittima e innesca "quando sfrutta una creatura". */
 function exploitWith(state: GameState, player: PlayerId, permId: number, victim: Permanent) {
   const src = findPerm(state, permId)?.obj ?? (victim.obj.id === permId ? victim.obj : undefined);
@@ -1131,10 +1137,22 @@ export function cardMatches(o: CardObject, f: string): boolean {
   if (/^non/.test(parts[0]) && parts.every((x) => /^non/.test(x))) return parts.every((x) => !cardMatches(o, x.slice(3)));
   return parts.some((x) => {
     if (x === 'permanent') return !isType(o, 'Instant') && !isType(o, 'Sorcery');
+    if (COLOR_LETTER15[x]) return colorsOf(o).includes(COLOR_LETTER15[x]);
     if (x === 'legendary') return frontTypeLine(o.card).includes('Legendary');
     if (/^[a-z]+$/.test(x)) return x === 'creature' ? /\bCreature\b/.test(frontTypeLine(o.card)) : isType(o, x.charAt(0).toUpperCase() + x.slice(1));
+    // Più parole insieme ("artifact creature", "legendary creature", "Dragon creature", "snow land"): devono valere tutte.
+    if (x.includes(' ')) return x.split(' ').every((w) => wordMatches(o, w));
     return hasSubtype(o, x);
   });
+}
+/** Una parola di una descrizione di più parole: colore, tipo, supertipo o sottotipo. */
+function wordMatches(o: CardObject, w: string): boolean {
+  if (/^non-?./.test(w)) return !wordMatches(o, w.replace(/^non-?/, ''));
+  if (w === 'card' || w === 'cards') return true;
+  if (w === 'colorless') return !colorsOf(o).length;
+  if (w === 'multicolored') return colorsOf(o).length > 1;
+  const c = COLOR_LETTER15[w];
+  return c ? colorsOf(o).includes(c) : cardMatches(o, w);
 }
 
 /** Il giocatore difensore controlla una terra del tipo richiesto? */
@@ -6483,6 +6501,11 @@ function noteTarget(state: GameState, t: TargetRef | undefined) {
 /** Filtro di carta con limite di valore di mana o forza ("creature card with mana value X or less"). */
 function searchMatch(o: CardObject, filter: string, x: number): boolean {
   if (filter === 'any') return true;
+  // "a basic land card or a Gate card", "a basic Plains card or a creature card with mana value 1 or less": ogni parte vale per sé.
+  const alt = filter.split(/ cards? (?:and\/or|or) (?:an? )?/);
+  if (alt.length > 1) return alt.some((f) => searchMatch(o, f, x));
+  const ma = /^(.+?) cards? with a mana ability(?: or an? (.+))?$/.exec(filter);
+  if (ma) return (cardMatches(o, ma[1]) && scriptFor(o.card).manaAbilities.length > 0) || (!!ma[2] && searchMatch(o, ma[2], x));
   if (filter.startsWith('named ')) return filter.slice(6).split(/,? or |, /).some((n) => named32(o, n));
   const m = / with (mana value|power|toughness) (X|\d+)( or less| or greater)?$/.exec(filter);
   const base = m ? filter.slice(0, m.index) : filter;
@@ -6916,7 +6939,10 @@ function resolveC9(state: GameState, player: PlayerId, source: CardObject, e: Ef
       const n = e.id === 'payMay' ? e.n ?? 1 : 0;
       if (e.s === 'once21' && bag(source).do21 === state.turn) return true;
       if (human) {
+        // La scelta porta con sé i dati dell'evento: "you may copy that spell", "that player"…
+        const top = state.stack.length;
         askChoice(state, player, source, { kind: 'yesno', perm: source.id, why: 'may', cost: n, effects: e.inner, ...(e.s === 'once21' && { other: 21 }) }, n ? `${source.card.name}: paghi {${n}}?` : `${source.card.name}: vuoi farlo? (una volta per turno)`.replace(/ \(una volta per turno\)$/, e.s === 'once21' ? ' (una volta per turno)' : ''));
+        keepEvent(state.stack[top], item);
         return true;
       }
       if (e.s === 'once21') bag(source).do21 = state.turn;
@@ -10366,8 +10392,9 @@ function pacts11(state: GameState, player: PlayerId) {
       loseGame11(state, player, `non può pagare ${pc.cost} per ${pc.name}`);
       continue;
     }
-    askOpt10(state, player, src, { why: 'pactPay', options: [`Paga ${pc.cost}`, 'Non pagare (perdi la partita)'], min: 1, max: 1, ai: [0], ids: [], n: 0 }, `paghi ${pc.cost} per il patto o perdi la partita?`);
+    // Prima della domanda: l'IA risponde subito, e il costo deve già esserci.
     (st11(state).pactCost ??= {})[src.id] = pc.cost;
+    askOpt10(state, player, src, { why: 'pactPay', options: [`Paga ${pc.cost}`, 'Non pagare (perdi la partita)'], min: 1, max: 1, ai: [0], ids: [], n: 0 }, `paghi ${pc.cost} per il patto o perdi la partita?`);
   }
 }
 
@@ -16416,7 +16443,9 @@ function resolveC19(state: GameState, player: PlayerId, source: CardObject, e: E
     }
     case 'itsCtl19': {
       const l = LAST16;
-      const who = l?.kind === 'perm' ? (findPerm(state, l.id)?.controller ?? CTL16.get(`perm:${l.id}`)) : l?.kind === 'player' ? l.id : undefined;
+      // Senza un bersaglio prima di questo effetto, "its controller" è chi controlla il soggetto dell'innesco (Edric, Vengeful Ancestor), anche se è già morto.
+      const sub = !l && item?.subject !== undefined && !item.effects.some(effectNeedsTarget) ? item.subject : undefined;
+      const who = l?.kind === 'perm' ? (findPerm(state, l.id)?.controller ?? CTL16.get(`perm:${l.id}`)) : l?.kind === 'player' ? l.id : sub !== undefined ? (findPerm(state, sub)?.controller ?? LKI18.get(sub)?.ctl ?? CTL16.get(`perm:${sub}`)) : undefined;
       if (who === undefined || state.players[who].lost) return true;
       resolveEffects(state, player, source, e.inner ?? [], [{ kind: 'player', id: who }], item);
       return true;
@@ -18653,4 +18682,30 @@ function comboFits(prod: ManaSymbol[][], combo: ManaSymbol[]): boolean {
     return false;
   };
   return go(0);
+}
+
+// ———————————————————————— prove dell'IA ————————————————————————
+
+/** Mappe del motore indicizzate per id: durante una prova si riempiono con oggetti che nella partita vera non esistono. */
+const MEMO_SIM: Map<never, never>[] = [FOF10, LOST11, CTL16, STACKOBJ17, LKI17, LKI18, LASTN23, ATT23, BATCH_SEEN23] as never;
+/**
+ * Esegue `fn` (mosse provate su una copia della partita) e poi rimette a posto la memoria interna del motore,
+ * così la partita vera prosegue come se la prova non ci fosse mai stata.
+ */
+export function sandbox<T>(fn: () => T): T {
+  const maps = MEMO_SIM.map((m) => [...m]);
+  const sacl = SACL23.slice();
+  const unt = UNT21.slice();
+  const s = { ST11, LAST_CTRL, LAST_MV, LASTZ22, EXW22, CD10, LAST_SAC10, LAST16, CHCOL23, LAST_SAC17, AMT17, DESTROYED21, LIFE18, ENT23, WAY23, INSTN22, THP20, XPAY21, NT21, ITEM21, DL21, REVMV23, BATCH23, RES28, IF28, TARGETS15, REV21, EXP20, COST13, SRC17, COIN21, DIG21 };
+  const taps = { ...TAPS };
+  TAPS.depth = 0;
+  try {
+    return fn();
+  } finally {
+    Object.assign(TAPS, taps);
+    MEMO_SIM.forEach((m, i) => { m.clear(); for (const [k, v] of maps[i]) m.set(k, v); });
+    SACL23.splice(0, SACL23.length, ...sacl);
+    UNT21.splice(0, UNT21.length, ...unt);
+    ({ ST11, LAST_CTRL, LAST_MV, LASTZ22, EXW22, CD10, LAST_SAC10, LAST16, CHCOL23, LAST_SAC17, AMT17, DESTROYED21, LIFE18, ENT23, WAY23, INSTN22, THP20, XPAY21, NT21, ITEM21, DL21, REVMV23, BATCH23, RES28, IF28, TARGETS15, REV21, EXP20, COST13, SRC17, COIN21, DIG21 } = s);
+  }
 }
