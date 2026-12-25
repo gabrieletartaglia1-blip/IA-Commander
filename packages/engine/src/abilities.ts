@@ -2339,6 +2339,10 @@ function parseEffects0(text: string): Effect[] | undefined {
   { const sm = /^(.+?)\.? Each opponent attacking that player does the same\.?$/.exec(text); if (sm) { const inner = parseEffects(sm[1].replace(/^[Yy]ou (draw|gain)/, (_x, v: string) => v.charAt(0).toUpperCase() + v.slice(1))); return inner?.length && !inner.some(effectNeedsTarget) ? [C9('curseSame23', { inner })] : undefined; } }
   // Prima prova la riga intera (alcune forme contengono più frasi), poi frase per frase.
   // "It deals/gets …" all'inizio è la carta stessa; "… counter on it" solo se non c'è un bersaglio a cui riferirsi.
+  // "Search … for A, B, and C. Reveal those cards, …" (Conflux) e "Search … for A. If …, instead search … for B. Reveal those cards, …" (Nissa's Triumph): la frase finale vale per ogni ricerca.
+  text = text
+    .replace(/^(Search your library for an? [^,.]+? card(?:, an? [^,.]+? card)*,? and an? [^,.]+? card)\. Reveal those cards, put them into your hand, then shuffle\b/, '$1, reveal them, put them into your hand, then shuffle')
+    .replace(/^(Search your library for [^.]+?)\. (If you control [^.,]+, instead search your library for [^.]+?)\. (Reveal those cards, put them into your hand, then shuffle)\b/, (_x, a, b) => `${a}, reveal them, put them into your hand, then shuffle. ${b}, reveal them, put them into your hand, then shuffle`);
   // "Whenever a goaded creature attacks, it deals 1 damage to its controller" (Vengeful Ancestor): infligge danno la creatura, non questa carta.
   text = text.replace(/^[Ii]t (deals \d+ damage to its controller)\b/, 'The event creature $1');
   text = text.replace(/^[Ii]t (deals|gets|gains|explores|fights)\b/, '~ $1');
@@ -3675,9 +3679,9 @@ function parseEffect9(s: string): Effect[] | undefined {
     if (r?.length === 1 && r[0].kind === 'search' && !r[0].s && !/\bcards\b/.test(r[0].filter)) return [{ ...r[0], s: 'diff23' } as Effect];
   }
   // "Search … for a Forest card and a Plains card", "an Aura card and/or an Equipment card": una carta di ogni tipo, due ricerche.
-  if ((m = /^Search your library for (an? [^,.]+? card) and(?:\/or)? (an? [^,.]+? card),( reveal them,)? put them (into your hand|onto the battlefield( tapped)?), then shuffle$/.exec(s))) {
-    const two = [m[1], m[2]].map((x) => parseEffectSentence(`Search your library for ${x},${m![3] ? ' reveal it,' : ''} put it ${m![4]}, then shuffle`));
-    if (two[0]?.length === 1 && two[1]?.length === 1) return [...two[0], ...two[1]];
+  if ((m = /^Search your library for ((?:an? [^,.]+? card, )*an? [^,.]+? card,? and(?:\/or)? an? [^,.]+? card),( reveal them,)? put them (into your hand|onto the battlefield( tapped)?), then shuffle$/.exec(s))) {
+    const each = m[1].split(/, and |, | and\/or | and /).map((x) => parseEffectSentence(`Search your library for ${x},${m![2] ? ' reveal it,' : ''} put it ${m![3]}, then shuffle`));
+    if (each.every((x) => x?.length === 1)) return each.flatMap((x) => x!);
   }
   // Ricerche nel grimorio.
   if ((m = new RegExp(`^Search your library for (a|an|up to ${NUMW}|any number of) (.+?) cards?( with (?:mana value|power|toughness) (?:X|\\d+)(?: or less| or greater)?| that have mana value \\d+)?(?:,| and)(?: reveal (?:it|them|that card|those cards),)? put (?:it|them|that card|those cards|the card) (into your hand|onto the battlefield|into your graveyard)( tapped)?, then shuffle$`).exec(s))) {

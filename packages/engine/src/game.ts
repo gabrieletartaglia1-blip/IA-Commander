@@ -1137,6 +1137,7 @@ export function cardMatches(o: CardObject, f: string): boolean {
   if (/^non/.test(parts[0]) && parts.every((x) => /^non/.test(x))) return parts.every((x) => !cardMatches(o, x.slice(3)));
   return parts.some((x) => {
     if (x === 'permanent') return !isType(o, 'Instant') && !isType(o, 'Sorcery');
+    if (COLOR_LETTER15[x]) return colorsOf(o).includes(COLOR_LETTER15[x]);
     if (x === 'legendary') return frontTypeLine(o.card).includes('Legendary');
     if (/^[a-z]+$/.test(x)) return x === 'creature' ? /\bCreature\b/.test(frontTypeLine(o.card)) : isType(o, x.charAt(0).toUpperCase() + x.slice(1));
     // Più parole insieme ("artifact creature", "legendary creature", "Dragon creature", "snow land"): devono valere tutte.

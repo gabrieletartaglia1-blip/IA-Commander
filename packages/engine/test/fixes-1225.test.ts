@@ -175,6 +175,39 @@ describe('ricerche di due carte diverse', () => {
     t.cast(full(spell('Search your library for an Aura card and/or an Equipment card, reveal them, put them into your hand, then shuffle.')));
     expect(t.handNames().sort()).toEqual(['Aura', 'Spada']);
   });
+  const col = (name: string, c: string) => creature(name, 1, 1, '', { colors: [c] as Card['colors'] });
+  cardTest('Conflux', 'una carta per colore', (t) => {
+    const all = [col('Bianca', 'W'), col('Blu', 'U'), col('Nera', 'B'), col('Rossa', 'R'), col('Verde', 'G')];
+    for (const c of all) t.top(c);
+    t.cast(full(spell('Search your library for a white card, a blue card, a black card, a red card, and a green card. Reveal those cards, put them into your hand, then shuffle.')));
+    expect(t.handNames().sort()).toEqual(['Bianca', 'Blu', 'Nera', 'Rossa', 'Verde']);
+  });
+  cardTest('Shard Convergence', 'scegli tu una terra per tipo', (t) => {
+    for (const c of [plains, island, swamp, mountain]) t.top(c);
+    t.castText('Search your library for a Plains card, an Island card, a Swamp card, and a Mountain card. Reveal those cards, put them into your hand, then shuffle.');
+    for (const n of ['Plains', 'Island', 'Swamp', 'Mountain']) {
+      expect(found(t)).toEqual([n]);
+      t.pick([(t.choice() as { ids: number[] }).ids[0]]);
+    }
+    expect(t.handNames()).toHaveLength(4);
+  }, { human: true });
+  cardTest('Gem of Becoming', "tre terre dall'abilità", (t) => {
+    t.fieldN(mountain, 3);
+    for (const c of [island, swamp, mountain]) t.top(c);
+    const g = t.field(full(card({ name: 'Gemma', typeLine: 'Artifact', oracleText: '{3}, {T}, Sacrifice ~: Search your library for an Island card, a Swamp card, and a Mountain card. Reveal those cards, put them into your hand, then shuffle.' })));
+    t.activate(g);
+    expect(t.handNames().sort()).toEqual(['Island', 'Mountain', 'Swamp']);
+  });
+  for (const nissa of [false, true]) cardTest("Nissa's Triumph", nissa ? 'con Nissa tre terre' : 'due Foreste base', (t) => {
+    if (nissa) t.perm(t.field(card({ name: 'Nissa', typeLine: 'Legendary Planeswalker — Nissa', oracleText: '' }))).loyalty = 5;
+    t.castText('Search your library for up to two basic Forest cards. If you control a Nissa planeswalker, instead search your library for up to three land cards. Reveal those cards, put them into your hand, then shuffle.');
+    expect(t.handNames()).toHaveLength(nissa ? 3 : 2);
+  });
+  for (const n of [0, 2]) cardTest('Tithe', n ? 'due Pianure se il bersaglio ha più terre' : 'una Pianura', (t) => {
+    t.top(plains); t.top(plains); t.fieldN(mountain, n, 1);
+    t.castText('Search your library for a Plains card. If target opponent controls more lands than you, you may search your library for an additional Plains card. Reveal those cards, put them into your hand, then shuffle.', [{ kind: 'player', id: 1 }]);
+    expect(t.handNames()).toEqual(Array(n || 1).fill('Plains'));
+  });
   const grow = spell('Kicker {2} (You may pay an additional {2} as you cast this spell.)\nSearch your library for a basic land card, put it onto the battlefield, then shuffle. If this spell was kicked, instead search your library for two basic land cards, put them onto the battlefield, then shuffle.', 'Grow from the Ashes', false, { manaCost: '{0}' });
   for (const kicked of [false, true]) cardTest('Grow from the Ashes', kicked ? 'con il potenziamento due terre' : 'una terra', (t) => {
     t.fieldN(mountain, 2);
