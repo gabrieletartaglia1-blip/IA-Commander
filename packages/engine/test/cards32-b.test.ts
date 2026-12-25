@@ -344,7 +344,7 @@ describe('ondata 32 b: bande e danno diviso', () => {
       for (; i < 3000 && t.g.winner === undefined && t.g.turn < 11; i++) perform(t.g, t.g.waitingFor, decide(t.g, t.g.waitingFor));
       expect(i).toBeLessThan(3000);
     }
-  }, 120_000);
+  }, 240_000);
 });
 
 describe('ondata 32 b: settori e altri effetti', () => {

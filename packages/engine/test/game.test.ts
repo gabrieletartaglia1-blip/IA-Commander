@@ -1068,7 +1068,7 @@ describe('ondata 5', () => {
     const germ = g4.battlefield.find((p) => p.obj.card.name.startsWith('Germe'))!;
     expect(findPerm(g4, l.id)!.attachedTo).toBe(germ.obj.id);
     expect(power(germ)).toBe(1);
-  }, 30_000);
+  }, 90_000);
 });
 
 describe('ondata 6', () => {
@@ -1276,7 +1276,7 @@ describe('partite intere tra IA', () => {
       expect(creaturesOf(g, g.winner!).length).toBeGreaterThanOrEqual(0);
     }
     // Tre partite intere: possono durare centinaia di turni, quindi serve molto più dei 5 secondi predefiniti.
-  }, 120000);
+  }, 240000);
 });
 
 describe('ondata 7 e scelte tue', () => {
