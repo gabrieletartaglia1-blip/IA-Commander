@@ -190,3 +190,16 @@ describe('ricerche di due carte diverse', () => {
     expect(t.life(0)).toBe(42);
   });
 });
+
+describe('Edric', () => {
+  cardTest('Edric, Spymaster of Trest', 'pesca chi controlla la creatura che ha fatto danno, anche se non è chi controlla Edric', (t) => {
+    t.field(full(creature('Edric', 2, 2, 'Whenever a creature deals combat damage to one of your opponents, its controller may draw a card.')));
+    const a = t.field(elf, 1);
+    const n = t.g.players[1].hand.length;
+    attack(t, [a.id], 2);
+    for (let i = 0; i < 10 && t.g.step === 'block'; i++) t.act(t.g.stack.length ? (t.g.stack.at(-1)!.controller === t.g.waitingFor ? { type: 'resolve' } : { type: 'pass' }) : { type: 'declareBlockers', blocks: [] });
+    t.resolve();
+    expect(t.life(2)).toBe(39);
+    expect(t.g.players[1].hand.length).toBe(n + 1);
+  }, { active: 1 });
+});
