@@ -175,6 +175,7 @@ export class Ctx {
     const plan = planPayment(this.s, d.p, parseCost(d.cost));
     if (!plan) return false;
     pay(this.s, d.p, plan);
+    log(this.s, `${this.name(d.p)} paga ${d.cost} (${nm(this.s, this.src)}).`, d.p);
     return true;
   }
   maxMana(p = this.me): number { let n = 0; while (n < 40 && planPayment(this.s, p, { generic: n + 1, pips: [] })) n++; return n; }

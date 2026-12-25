@@ -17,6 +17,8 @@ import {
   maxHand20,
   perform,
   playableLands,
+  isSorcerySpeed,
+  landsAllowed,
   alt10Usable,
   altSteps20,
   impulseCards10,
@@ -98,6 +100,8 @@ import { CardPreview, ManaCost } from './Mana.tsx';
 import { playSound, useMuted } from './sound.ts';
 
 const RANDOM = 'random';
+/** Il mazzo dell'ultima partita iniziata. */
+const LAST_DECK_KEY = 'iac.lastDeck';
 const AI_NAMES = ['Aurora', 'Brando', 'Cora'];
 const ME: PlayerId = 0;
 
@@ -117,7 +121,10 @@ export function Play({ decks, index, onExit }: Props) {
 
 function Setup({ decks, index, onStart, onBack }: { decks: Deck[]; index: CardIndex; onStart: (g: GameState) => void; onBack: () => void }) {
   const legal = decks.filter((d) => d.commanders.length > 0);
-  const [mine, setMine] = useState<string>(legal[0]?.id ?? RANDOM);
+  const [mine, setMine] = useState<string>(() => {
+    const last = localStorage.getItem(LAST_DECK_KEY);
+    return last && (last === RANDOM || legal.some((d) => d.id === last)) ? last : legal[0]?.id ?? RANDOM;
+  });
   const [opps, setOpps] = useState<string[]>([RANDOM, RANDOM, RANDOM]);
   const [query, setQuery] = useState('');
   /** Ricerca per nome del mazzo o del comandante; il mazzo già scelto resta sempre nella lista. */
@@ -148,6 +155,7 @@ function Setup({ decks, index, onStart, onBack }: { decks: Deck[]; index: CardIn
       ...opps.map((id, i) => setupFor(id, i + 1, AI_NAMES[i], false, seed)),
     ];
     const g = createGame(setups, seed);
+    localStorage.setItem(LAST_DECK_KEY, mine);
     onStart(g);
   };
 
@@ -539,7 +547,8 @@ export function Table({ game, index, onExit, onQuit }: { game: GameState; index?
     if (castable.has(o.id) && !canCycle && !choices) return castWith(o);
     if (castable.has(o.id) || canCycle || morph || alt || transmuteIds.has(o.id) || channelIds.has(o.id)) return setMode({ kind: 'handMenu', obj: o, castable: castable.has(o.id), cyclable: canCycle, x: maxX(s, ME, o), kicked: false, morph });
     // Non si può giocare: dico perché, invece di non fare niente.
-    if (isLand(o)) return setError(`${o.card.name}: puoi giocare una terra solo nella tua fase principale, a pila vuota, una volta per turno.`);
+    if (isLand(o) && isSorcerySpeed(s, ME) && me.landsPlayed >= landsAllowed(s, ME)) return setError(me.landsPlayed === 1 ? `${o.card.name}: hai già giocato una terra in questo turno.` : `${o.card.name}: in questo turno non puoi giocare altre terre.`);
+    if (isLand(o)) return setError(`${o.card.name}: puoi giocare una terra solo in una delle tue due fasi principali, a pila vuota, una volta per turno.`);
     const sorceryTime = s.active === ME && (s.step === 'main1' || s.step === 'main2') && !s.stack.length;
     if (!sorceryTime && !isType(o, 'Instant') && !keywords(o).has('flash')) return setError(`${o.card.name}: si può lanciare solo nella tua fase principale, a pila vuota.`);
     if (!planCast(s, ME, o)) return setError(`${o.card.name}: non hai abbastanza mana (o del colore giusto) per lanciarla.`);
