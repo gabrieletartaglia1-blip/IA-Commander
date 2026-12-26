@@ -598,6 +598,8 @@ function aiPick(state: GameState, me: PlayerId, c: Choice): (number | string)[] 
 export function quickDecide(state: GameState, me: PlayerId): Action {
   { const h31 = ACT31.decide?.(state, me); if (h31) return h31 as Action; }
   const top = state.stack[state.stack.length - 1];
+  const planned = top?.controller === me && plannedResolve(state, top);
+  if (planned) return planned;
   if (top && top.controller !== me) {
     // Risposta: la migliore magia istantanea che vale la pena giocare adesso, altrimenti passa.
     const opt = castOptions(state, me).find((o) => o.score > 4);
@@ -810,6 +812,33 @@ function resolveOptions(state: GameState, me: PlayerId, base: Action): Action[] 
   return out.slice(0, 13);
 }
 
+/** L'innesco in cima alla pila ha già i bersagli annunciati: si risolve con quelli, e un bersaglio non più legale va perso. */
+function plannedResolve(state: GameState, top: StackItem): Action | undefined {
+  const plan = top.plan;
+  if (!plan?.targets.length || top.ward21Set) return undefined;
+  const need = stackTargetsNeeded(top, plan.mode);
+  const targets = plan.targets.map((t, i): TargetRef =>
+    !need[i] || legalTargets(state, top.controller, need[i], top.source).some((x) => x.kind === t.kind && x.id === t.id) ? t : { kind: 'perm', id: -1 });
+  return { type: 'resolve', targets, ...(plan.mode !== undefined && { mode: plan.mode }) };
+}
+
+/**
+ * Se in cima alla pila c'è un innesco di un'IA che vuole dei bersagli, li decide subito e li scrive in `plan`:
+ * il tavolo può indicarli mentre gli altri giocatori decidono se rispondere. Vero se ha deciso adesso.
+ */
+export function planTargets(state: GameState): boolean {
+  const top = state.stack[state.stack.length - 1];
+  if (!top || top.plan || top.kind !== 'trigger' || top.choice || top.madness || top.upkeep || top.ward21Set) return false;
+  const me = top.controller;
+  if (state.players[me].isHuman) return false;
+  if (!(top.modal ? top.modal.choices.some((_, i) => stackTargetsNeeded(top, i).length) : stackTargetsNeeded(top).length)) return false;
+  // Decide come se toccasse già a chi la controlla; la partita vera non cambia.
+  const action = decide({ ...state, waitingFor: me }, me);
+  if (action.type !== 'resolve') return false;
+  top.plan = { targets: action.targets ?? [], ...(action.mode !== undefined && { mode: action.mode }) };
+  return true;
+}
+
 /** La prossima azione dell'IA per il giocatore `me`: prova le mosse che contano, per le altre bastano le regole. */
 export function decide(state: GameState, me: PlayerId): Action {
   // Carte che decidono al posto del giocatore (chi controlla il turno di un altro…): non si discute.
@@ -819,7 +848,7 @@ export function decide(state: GameState, me: PlayerId): Action {
   const top = state.stack[state.stack.length - 1];
   if ((top && top.controller !== me) || (!top && state.combatWindow)) return quick.type === 'ninjutsu' ? quick : bestResponse(state, me, quick);
   if (top) {
-    if (top.controller !== me || quick.type !== 'resolve') return quick;
+    if (top.controller !== me || quick.type !== 'resolve' || (top.plan?.targets.length && !top.ward21Set)) return quick;
     const options = resolveOptions(state, me, quick);
     if (options.length < 2) return quick;
     // Con una scelta in corso le carte in cima al grimorio possono essere già state guardate: restano al loro posto.

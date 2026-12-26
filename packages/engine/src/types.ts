@@ -202,6 +202,8 @@ export interface StackItem {
   tap27?: 'tapped' | 'untapped';
   /** Innesco con i bersagli già scelti, rimesso in pila sotto l'innesco di ward. */
   ward21Set?: boolean;
+  /** Innesco di un'IA: modo e bersagli già decisi (planTargets), così il tavolo li mostra prima che si risolva. */
+  plan?: { targets: TargetRef[]; mode?: number };
 }
 
 /** Scelte del giocatore umano che il motore non fa al posto suo. */

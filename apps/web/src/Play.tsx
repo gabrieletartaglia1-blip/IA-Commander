@@ -28,6 +28,7 @@ import {
   possibleAttackers,
   power,
   randomDeck,
+  planTargets,
   runAI,
   scriptFor,
   setupFromDeck,
@@ -113,13 +114,36 @@ interface Props {
 
 export function Play({ decks, index, onExit }: Props) {
   const [game, setGame] = useState<GameState>();
-  if (game) return <Table game={game} index={index} onExit={() => setGame(undefined)} onQuit={onExit} />;
-  return <Setup decks={decks} index={index} onStart={setGame} onBack={onExit} />;
+  /** Il tuo mazzo e i comandanti avversari dell'ultima partita: per giocarne subito un'altra. */
+  const last = useRef<PlayerSetup[]>([]);
+  /** Quante partite sono iniziate: ogni partita ha un tavolo nuovo. */
+  const played = useRef(0);
+  const start = (setups: PlayerSetup[], seed: number) => {
+    const g = createGame(setups, seed);
+    last.current = setups;
+    played.current++;
+    setGame(g);
+  };
+  /** Un'altra partita con il tuo stesso mazzo, contro tre mazzi casuali con comandanti mai visti in quella appena finita. */
+  const again = () => {
+    const seed = Date.now() >>> 0;
+    const [mine, ...before] = last.current;
+    const seen = new Set(before.flatMap((x) => x.commanders.map((c) => c.name)));
+    const opps = AI_NAMES.map((name, i) => {
+      let d = randomDeck(index, seed + (i + 1) * 7919, name);
+      for (let k = 1; k < 20 && d.commanders.some((c) => seen.has(c.name)); k++) d = randomDeck(index, seed + (i + 1) * 7919 + k * 104729, name);
+      d.commanders.forEach((c) => seen.add(c.name));
+      return { ...d, isHuman: false };
+    });
+    start([mine, ...opps], seed);
+  };
+  if (game) return <Table key={played.current} game={game} index={index} onExit={() => setGame(undefined)} onAgain={again} onQuit={onExit} />;
+  return <Setup decks={decks} index={index} onStart={start} onBack={onExit} />;
 }
 
 // ————— preparazione —————
 
-function Setup({ decks, index, onStart, onBack }: { decks: Deck[]; index: CardIndex; onStart: (g: GameState) => void; onBack: () => void }) {
+function Setup({ decks, index, onStart, onBack }: { decks: Deck[]; index: CardIndex; onStart: (setups: PlayerSetup[], seed: number) => void; onBack: () => void }) {
   const legal = decks.filter((d) => d.commanders.length > 0);
   const [mine, setMine] = useState<string>(() => {
     const last = localStorage.getItem(LAST_DECK_KEY);
@@ -154,9 +178,8 @@ function Setup({ decks, index, onStart, onBack }: { decks: Deck[]; index: CardIn
       mine === RANDOM ? setupFor(RANDOM, 0, 'Tu', true, seed) : mySetup,
       ...opps.map((id, i) => setupFor(id, i + 1, AI_NAMES[i], false, seed)),
     ];
-    const g = createGame(setups, seed);
+    onStart(setups, seed);
     localStorage.setItem(LAST_DECK_KEY, mine);
-    onStart(g);
   };
 
   return (
@@ -341,7 +364,7 @@ function loadStops(): StopStep[] {
   }
 }
 
-export function Table({ game, index, onExit, onQuit }: { game: GameState; index?: CardIndex; onExit: () => void; onQuit: () => void }) {
+export function Table({ game, index, onExit, onAgain = onExit, onQuit }: { game: GameState; index?: CardIndex; onExit: () => void; /** Un'altra partita subito, con lo stesso mazzo. */ onAgain?: () => void; onQuit: () => void }) {
   CARD_INDEX = index;
   const [, tick] = useReducer((x: number) => x + 1, 0);
   const [mode, setMode] = useState<Mode>({ kind: 'idle' });
@@ -430,6 +453,16 @@ export function Table({ game, index, onExit, onQuit }: { game: GameState; index?
   const revealOpen = revealed.length > 0;
   // Partita appena creata: prima delle mani si sorteggia chi inizia.
   const [drawing, setDrawing] = useState(() => s.step === 'mulligan' && s.turn === 1 && s.players.every((p) => !p.kept && !p.mulligans));
+
+  // I bersagli delle abilità delle IA si decidono appena l'abilità è in cima alla pila: le frecce li indicano prima che si risolva.
+  useEffect(() => {
+    if (drawing || revealOpen || fast || s.step === 'gameOver') return;
+    try {
+      if (planTargets(s)) tick();
+    } catch {
+      // Nessuna freccia: i bersagli si decideranno alla risoluzione.
+    }
+  });
 
   // L'IA gioca un'azione alla volta, così si vede cosa succede.
   useEffect(() => {
@@ -909,7 +942,7 @@ export function Table({ game, index, onExit, onQuit }: { game: GameState; index?
               <div className="pg-over">
                 <b>{winner ? (winner.id === ME ? 'Hai vinto la partita!' : `Vince ${winner.name}.`) : 'Partita finita.'}</b>
                 <span className="row">
-                  <button className="primary" onClick={onExit}>Nuova partita</button>
+                  <button className="primary" onClick={onAgain} title="Il tuo stesso mazzo contro tre mazzi avversari diversi">Nuova partita</button>
                   <button onClick={onQuit}>Torna ai mazzi</button>
                 </span>
               </div>
@@ -982,7 +1015,7 @@ export function Table({ game, index, onExit, onQuit }: { game: GameState; index?
       </div>
       {drawing && <StarterDraw s={s} seatOf={seatOf} muted={muted} onDone={() => setDrawing(false)} />}
       {revealOpen && !drawing && <RevealWindow s={s} reveals={revealed} onClose={() => { setHoverObj(undefined); setSeenReveal(Math.max(...revealed.map((r) => r.id))); }} />}
-      <TargetArrows s={s} />
+      <TargetArrows s={s} picking={mode.kind === 'target' && mode.resolving ? mode.chosen : undefined} />
       {hover && (
         <div className={`pg-preview ${previewSide}`}>
           <CardPreview card={hover.card} image={imageOf(hover)} withText />
@@ -1879,7 +1912,7 @@ function PlayerArea({
       const up = g.filter((y) => !y.tapped);
       const first = up[0] ?? g[0];
       out.push(
-        <div key={`grp${first.obj.id}`} className="perm-group" title={`${g.length} × ${first.obj.card.name}: ${up.length} stappate, ${g.length - up.length} tappate`}>
+        <div key={`grp${first.obj.id}`} className="perm-group" data-group={g.map((y) => y.obj.id).join(' ')} title={`${g.length} × ${first.obj.card.name}: ${up.length} stappate, ${g.length - up.length} tappate`}>
           <Perm p={first} cls={permState(first)} info={`${up.length} stappate · ${g.length - up.length} tappate`} onClick={() => onPerm(first)} onHover={onHover} />
           <span className="group-count">×{g.length}</span>
         </div>,
@@ -2109,7 +2142,7 @@ function StackPanel({ s, onHover, isTarget, onPick }: { s: GameState; onHover: (
 
 function StackRow({ it, s, top, onHover, targetable, onPick }: { it: StackItem; s: GameState; top: boolean; onHover: (o?: CardObject) => void; targetable: boolean; onPick: () => void }) {
   const hidden = !!it.faceDown && it.controller !== ME;
-  const targets = (it.targets ?? []).map((t) =>
+  const targets = targetsOf(it).map((t) =>
     t.kind === 'player' ? s.players[t.id].name : t.kind === 'stack' ? s.stack.find((x) => x.id === t.id)?.source.card.name ?? '—' : findPerm(s, t.id)?.obj.card.name ?? '—',
   );
   return (
@@ -2191,7 +2224,11 @@ export function deckMatches(d: Deck, q: string): boolean {
 }
 
 /** Frecce dalla magia o abilità in pila ai suoi bersagli (permanenti e giocatori). */
-function TargetArrows({ s }: { s: GameState }) {
+/** I bersagli già scelti di un oggetto in pila: quelli fissati, o quelli che un'IA ha deciso per la sua abilità. */
+const targetsOf = (it: StackItem): TargetRef[] => (it.targets?.length ? it.targets : it.plan?.targets ?? []);
+
+/** Frecce dalla pila ai bersagli; `picking`: quelli che stai scegliendo per la tua abilità in cima alla pila. */
+function TargetArrows({ s, picking }: { s: GameState; picking?: TargetRef[] }) {
   const [lines, setLines] = useState<{ k: string; x1: number; y1: number; x2: number; y2: number; top: boolean }[]>([]);
   useLayoutEffect(() => {
     const calc = () => {
@@ -2201,8 +2238,8 @@ function TargetArrows({ s }: { s: GameState }) {
         const from = document.querySelector(`[data-stack="${it.id}"]`);
         if (!from || (it.faceDown && it.controller !== ME)) return;
         const a = center(from);
-        for (const t of it.targets ?? []) {
-          const to = t.kind === 'perm' ? document.querySelector(`[data-perm="${t.id}"]`) : t.kind === 'player' ? document.querySelector(`[data-player="${t.id}"]`) : null;
+        for (const t of picking && i === s.stack.length - 1 ? picking : targetsOf(it)) {
+          const to = t.kind === 'perm' ? document.querySelector(`[data-perm="${t.id}"]`) ?? document.querySelector(`[data-group~="${t.id}"]`) : t.kind === 'stack' ? document.querySelector(`[data-stack="${t.id}"]`) : t.kind === 'player' ? document.querySelector(`[data-player="${t.id}"]`) : null;
           if (!to) continue;
           const b = center(to);
           // Parte dal bordo della riga della pila più vicino al bersaglio.
@@ -2217,7 +2254,7 @@ function TargetArrows({ s }: { s: GameState }) {
     window.addEventListener('resize', calc);
     const t = setInterval(calc, 500);
     return () => { window.removeEventListener('resize', calc); clearInterval(t); };
-  }, [s, s.stack.length]);
+  }, [s, s.stack.length, s.stack.at(-1)?.plan, picking?.length]);
   if (!lines.length) return null;
   return (
     <svg className="target-arrows" aria-hidden="true">
