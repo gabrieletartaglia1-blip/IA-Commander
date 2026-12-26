@@ -73,14 +73,3 @@ apps/desktop      app Electron per Windows: finestra, salvataggio delle carte, a
 ```
 
 Il motore ricava le abilità dal testo inglese della carta. Come aggiungere una meccanica è spiegato in [`packages/engine/src/mechanics/README.md`](packages/engine/src/mechanics/README.md).
-
-### Controlli automatici
-
-A ogni push su un ramo `claude/**` che tocca il motore o le carte, il workflow **Copertura carte** esegue i test, conta le carte gestite e segnala quelle lette in modo diverso rispetto a `main`.
-
-### Pubblicare una versione
-
-1. Alza `version` in `apps/desktop/package.json` e porta la modifica su `main`.
-2. Su GitHub: **Actions → App desktop → Run workflow**, spunta **Pubblica** e avvia.
-
-Il workflow esegue i test, costruisce l'installer e crea la Release `v<versione>`, con il file `latest.yml` che l'app usa per trovare gli aggiornamenti. Senza la spunta l'installer resta solo tra gli artefatti del workflow (`IA-Commander-Windows`).
