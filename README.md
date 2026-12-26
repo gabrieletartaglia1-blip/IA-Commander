@@ -1,62 +1,75 @@
 # IA Commander
 
-App web per giocare a Magic: The Gathering in formato Commander: una persona contro tre avversari controllati dall'IA.
+Gioco per Windows per giocare a Magic: The Gathering in formato Commander: tu contro tre avversari controllati dall'IA.
 
-> Progetto non ufficiale e gratuito, non affiliato a Wizards of the Coast. Dati delle carte da [Scryfall](https://scryfall.com).
+**[Scarica l'ultima versione](https://github.com/gabrieletartaglia1-blip/IA-Commander/releases/latest)** (file `IA-Commander-Setup-….exe`)
 
-## Stato
+> Progetto non ufficiale e gratuito, non affiliato a Wizards of the Coast. Dati e immagini delle carte da [Scryfall](https://scryfall.com).
 
-**Fase 1 (in corso): carte e deck builder**
-- Database delle carte generato dai dati bulk di Scryfall. Una carta è valida solo se ha almeno una stampa cartacea **già uscita** (data di uscita ≤ oggi) ed è legale o bandita in Commander. Le carte che compaiono solo in set futuri vengono escluse.
-- Deck builder: crea, modifica, salva (nel browser), importa ed esporta liste testuali.
-- Controllo di legalità: comandante valido, coppie di comandanti (Partner, Partner with, Friends forever, Background, Doctor's companion), 100 carte, singleton, identità di colore, carte bandite.
+## Installazione
 
-**Prossime fasi:** motore di regole (turni, mana, pila, combattimento, danno da comandante), prima IA, partita 1 contro 3, poi copertura carte a ondate.
+1. Scarica l'installer dal link qui sopra e avvialo. Non è firmato, quindi Windows può mostrare un avviso: **Ulteriori informazioni → Esegui comunque**.
+2. Al primo avvio l'app scarica le carte da Scryfall e le salva sul computer. Serve la connessione e ci vuole un po'.
+3. Crea o importa un mazzo, poi premi **Gioca una partita**.
 
-## Uso
+L'app si aggiorna da sola: quando esce una versione nuova la scarica e propone **Riavvia e aggiorna**.
+
+## Che cosa fa
+
+### Partita
+
+- Quattro giocatori: tu e tre IA. Per te e per ogni avversario scegli un mazzo salvato oppure uno casuale.
+- Le regole di Commander: zona di comando, danno da comandante, mulligan, pila con risposte, combattimento fra più giocatori.
+- Le scelte delle tue carte le fai tu: bersagli, modi, costi, ordine.
+- Le IA provano le mosse su una copia della partita prima di farle, senza guardare le carte nascoste.
+- Il tavolo mostra la pila, le frecce verso i bersagli e il registro di quello che è successo.
+
+### Mazzi
+
+- Crea, modifica e salva i mazzi, e scegli l'illustrazione di ogni carta.
+- Importa una lista di testo o i mazzi pubblici di un profilo [Archidekt](https://archidekt.com), e copia la lista per usarla altrove.
+- Controllo di legalità: comandante, coppie di comandanti (Partner, Background, Doctor's companion…), 100 carte, copie singole, identità di colore, carte bandite.
+
+### Carte
+
+- Il motore gestisce per intero **32.686 delle 32.734** carte del formato (dicembre 2026). Le 48 che mancano sono i fogli di adesivi, lasciati fuori di proposito.
+- Valgono solo le carte già uscite. L'elenco si aggiorna quando esce un set o con **Aggiorna carte**; anche la lista delle carte bandite si aggiorna da sola.
+- "Gestita" vuol dire che il motore ne legge tutto il testo: qualche carta può comunque comportarsi male.
+
+## Segnalare un problema
+
+Premi **🐞 Segnala**, anche a partita in corso, e scrivi che cosa non va. L'app aggiunge la segnalazione, con la situazione della partita, a `Documenti/IA Commander/segnalazioni.txt`. Il file resta sul computer finché non lo mandi tu.
+
+## Sviluppo
+
+Serve [Node.js](https://nodejs.org) 24 (o 22.18 e successive).
 
 ```bash
 npm install
-npm run sync-cards   # scarica i dati Scryfall (~500 MB, una volta) e genera apps/web/public/cards.json
-npm run dev          # apre l'app su http://localhost:5173
+npm run sync-cards   # scarica i dati di Scryfall (centinaia di MB) e genera apps/web/public/cards.json
+npm run dev          # apre l'app nel browser su http://localhost:5173
 ```
 
-Senza `sync-cards` l'app usa un piccolo pool di esempio (`cards.sample.json`).
+Senza `sync-cards` l'app nel browser usa poche carte di esempio (`cards.sample.json`).
 
-Opzioni di `sync-cards`: `--as-of AAAA-MM-GG` per usare un'altra data di riferimento, `--input file.json` per usare un file bulk già scaricato, `--out percorso`.
+| Comando | Che cosa fa |
+| --- | --- |
+| `npm run desktop` | avvia l'app desktop in sviluppo |
+| `npm run dist:win` | crea l'installer in `apps/desktop/release/` (su Linux serve wine) |
+| `npm test` | tutti i test (vitest) |
+| `npm run typecheck` | controllo dei tipi |
+| `npm run build` | compila l'app web |
 
-## App desktop (Windows)
+Opzioni di `sync-cards`: `--as-of AAAA-MM-GG` per un'altra data di riferimento, `--input file.json` per un file già scaricato, `--out percorso`.
 
-L'app desktop (Electron) scarica da sola le carte al primo avvio, le salva sul computer e le aggiorna quando esce un nuovo set (o premendo "Aggiorna carte"). I mazzi restano salvati sul computer.
-
-```bash
-npm run desktop     # avvia l'app desktop in sviluppo
-npm run dist:win    # crea l'installer in apps/desktop/release/ (su Linux serve wine)
-```
-
-L'installer per Windows si può anche far costruire a GitHub: scheda **Actions → App desktop → Run workflow**, poi scarica l'artefatto `IA-Commander-Windows`.
-
-### Aggiornamento automatico
-
-L'app controlla all'avvio (e ogni 4 ore) se nelle [Releases](https://github.com/gabrieletartaglia1-blip/IA-Commander/releases) c'è una versione più recente, la scarica in sottofondo e propone "Riavvia e aggiorna" (altrimenti si installa alla chiusura). Serve che il repository sia pubblico.
-
-Per pubblicare una versione nuova:
-1. alza `version` in `apps/desktop/package.json` (per esempio da 0.3.0 a 0.3.1);
-2. su GitHub: **Actions → App desktop → Run workflow**, spunta **Pubblica** e avvia.
-
-Il workflow crea la Release `v<versione>` con l'installer e il file `latest.yml` che l'app usa per trovare gli aggiornamenti.
-
-## Struttura
+### Struttura
 
 ```
-packages/cards   tipi delle carte, generazione del database, regole di costruzione
-packages/deck    modello del mazzo, import/export testo, validazione Commander
-apps/web         app React (Vite), usata sia nel browser sia nell'app desktop
-apps/desktop     guscio Electron: finestra, salvataggio carte, pacchetto Windows
+packages/cards    tipi delle carte, database da Scryfall, carte bandite, regole di costruzione
+packages/deck     modello del mazzo, liste di testo, Archidekt, controllo di legalità
+packages/engine   motore di regole, lettura del testo delle carte, IA, mazzi casuali
+apps/web          interfaccia React (Vite), usata nel browser e nell'app desktop
+apps/desktop      app Electron per Windows: finestra, salvataggio delle carte, aggiornamenti
 ```
 
-```bash
-npm test          # test (vitest)
-npm run typecheck
-npm run build
-```
+Il motore ricava le abilità dal testo inglese della carta. Come aggiungere una meccanica è spiegato in [`packages/engine/src/mechanics/README.md`](packages/engine/src/mechanics/README.md).
