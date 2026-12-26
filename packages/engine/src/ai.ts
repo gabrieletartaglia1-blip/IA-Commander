@@ -10,7 +10,7 @@ import { AIM29 } from './mechanics/w29-triggers-lib.ts';
 import type { Effect } from './abilities.ts';
 import { X_N, effectNeedsTarget, scriptFor, withX } from './abilities.ts';
 import {
-  extraCombats11, alt10Usable, additionalSacrifice, pitchCards10, canBlock, castView, casualtyCandidates, bargainCandidates, creatureTypesFor, ninjutsuOptions, canPayUpkeep, canTurnFaceUp, sacrificeCandidates, unearthable, suspendable, graveReturnable, castableCards, colorsOf, costOf, creaturesOf, crewPick, morphCastable, stationCrew, findPerm, hasKw, isCreature, isLand, isType, legalTargets,
+  extraCombats11, alt10Usable, additionalSacrifice, pitchCards10, canBlock, castView, casualtyCandidates, bargainCandidates, creatureTypesFor, ninjutsuOptions, canPayUpkeep, canTurnFaceUp, sacrificeCandidates, unearthable, suspendable, graveReturnable, castableCards, colorsOf, costOf, creaturesOf, crewPick, morphCastable, stationCrew, findPerm, hasKw, isCreature, isLand, isType, typeLine, legalTargets,
   forcedAttacks30, MAX_HAND, maxHand20, faceOptions15, withFace15, activatableAbilities, maxX, modalEffects, modeCount, mulliganBottom, mustAttack, opponents, perform, planCast, playableLands,
   possibleAttackers, chargeOf, bothOk21, power, spellEffectsOf, stackTargetsNeeded, toughness,
   emblemPerms,
@@ -402,8 +402,18 @@ function looseTarget(state: GameState, me: PlayerId, e: Effect, source?: CardObj
 }
 
 /** La terra da giocare: prima i colori che mancano per la mano e il comandante, e quelle TAPpate quando il mana non serve subito. */
+/** Le terre che entrando ne fanno riprendere in mano o sacrificare altre (Gruul Turf, Karoo, Lotus Field…). */
+const LAND_TOLL = /(?:\benters?\b|\bwould enter\b)[^\n]*?(?<!may )\b(?:return|sacrifice) (a|an|two) ([^\n.]*?\b(?:lands?|Plains|Islands?|Swamps?|Mountains?|Forests?)\b)/i;
+/** Vero se in campo ci sono già le terre che questa si porta via: altrimenti tornerebbe in mano lei stessa e si perderebbe il turno. */
+function landTollOk(state: GameState, me: PlayerId, o: CardObject): boolean {
+  const m = LAND_TOLL.exec(o.card.oracleText ?? '');
+  if (!m) return true;
+  const sub = /\b(Plains|Island|Swamp|Mountain|Forest)s?\b/.exec(m[2])?.[1];
+  return state.battlefield.filter((x) => x.controller === me && isLand(x.obj) && (!sub || typeLine(x.obj).includes(sub))).length >= (/two/i.test(m[1]) ? 2 : 1);
+}
+
 function chooseLand(state: GameState, me: PlayerId): CardObject | undefined {
-  const lands = playableLands(state, me);
+  const lands = playableLands(state, me).filter((o) => landTollOk(state, me, o));
   if (lands.length < 2) return lands[0];
   const p = state.players[me];
   const identity = p.colorIdentity;

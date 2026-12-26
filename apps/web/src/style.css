@@ -259,6 +259,9 @@ code { background: var(--panel2); padding: 1px 5px; border-radius: 4px; }
 .pg-tools .icon.on { border-color: var(--accent); }
 .pg-toast { position: fixed; top: 54px; left: 50%; transform: translateX(-50%); z-index: 30; margin: 0; background: #3a211a; border: 1px solid var(--warn); color: var(--text); padding: 8px 14px; border-radius: 10px; cursor: pointer; max-width: 70vw; box-shadow: 0 6px 24px rgba(0,0,0,.5); }
 
+.pg-paid { position: fixed; top: 54px; left: 50%; transform: translateX(-50%); z-index: 29; background: #17261c; border: 1px solid #5fbf7f; color: var(--text); padding: 6px 16px; border-radius: 10px; cursor: pointer; max-width: 70vw; box-shadow: 0 6px 24px rgba(0,0,0,.5); }
+.pg-paid p { margin: 2px 0; }
+
 .pg-body { display: grid; grid-template-columns: 1fr; min-height: 0; }
 .pg.log-open .pg-body { grid-template-columns: 1fr 270px; }
 .pg-mats { position: relative; display: grid; grid-template-columns: 1fr 156px 1fr; grid-template-rows: 1fr 1.18fr; grid-template-areas: "tl c tr" "bl c br"; gap: 6px; padding: 6px; min-height: 0; min-width: 0; }

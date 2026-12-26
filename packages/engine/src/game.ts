@@ -18474,7 +18474,9 @@ function count21(state: GameState, player: PlayerId, c: string): number {
   if (c.startsWith('sac21|')) return k === 'pow' ? LAST_SAC17.p : k === 'tgh' ? LAST_SAC17.t : LAST_SAC17.m;
   const tg = ITEM21?.targets?.find((t) => t.kind === 'perm' || t.kind === 'stack');
   const tid = tg?.kind === 'stack' ? state.stack.find((i) => i.id === tg.id)?.source.id : tg?.id;
-  const id = ITEM21?.subject !== undefined && ITEM21.subject !== ITEM21.source.id ? ITEM21.subject : tid ?? (LAST16?.kind === 'perm' ? LAST16.id : undefined);
+  const id = ITEM21?.subject !== undefined && ITEM21.subject !== ITEM21.source.id ? ITEM21.subject : tid ?? (LAST16?.kind === 'perm' ? LAST16.id : undefined)
+    // "When ~ dies, … equal to its power": senza bersagli né altri soggetti, "its" è la fonte stessa.
+    ?? (ITEM21?.kind === 'trigger' ? ITEM21.source.id : undefined);
   if (id === undefined) return 0;
   if (k === 'spent') {
     const so = state.stack.find((i) => i.source.id === id)?.source ?? findPerm(state, id)?.obj;
