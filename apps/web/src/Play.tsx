@@ -325,6 +325,8 @@ function castFields(castMode: number | undefined, o: CastOpts) {
 const AI_DELAY = 280;
 /** Quanto resta visibile in pila ciò che risolve l'IA. */
 const STACK_DELAY = 1100;
+/** Quanto resta visibile l'avviso che un avversario ha pagato. */
+const PAID_MS = 4000;
 
 /** Indice delle carte della partita in corso: serve per le immagini delle pedine. */
 let CARD_INDEX: CardIndex | undefined;
@@ -493,6 +495,29 @@ export function Table({ game, index, onExit, onAgain = onExit, onQuit }: { game:
     }
     tick();
   });
+
+  // Un avviso quando un avversario paga per non farti avere l'effetto di una tua carta (Esper Sentinel, Smothering Tithe…).
+  const [paid, setPaid] = useState<{ id: number; who: string; cost: string; card: string }[]>([]);
+  // L'ultima riga già letta (le più vecchie del registro vengono tolte: l'indice non basta).
+  const readLog = useRef(s.log.at(-1));
+  const paidId = useRef(0);
+  useEffect(() => {
+    const last = readLog.current;
+    if (last === s.log.at(-1)) return;
+    readLog.current = s.log.at(-1);
+    const fresh = s.log.slice(last ? s.log.lastIndexOf(last) + 1 : 0).flatMap((l) => {
+      const m = /^(.+?) paga (.+?) (?:per |\()(.+?)\)?\.$/.exec(l.text);
+      if (!m || !s.players.some((p) => p.id !== ME && p.name === m[1])) return [];
+      const mine = s.battlefield.some((x) => x.controller === ME && x.obj.card.name === m[3]) || s.players[ME].graveyard.some((o) => o.card.name === m[3]);
+      return mine ? [{ id: ++paidId.current, who: m[1], cost: m[2], card: m[3] }] : [];
+    });
+    if (fresh.length) setPaid((old) => [...old, ...fresh].slice(-3));
+  });
+  useEffect(() => {
+    if (!paid.length) return;
+    const t = setTimeout(() => setPaid([]), PAID_MS);
+    return () => clearTimeout(t);
+  }, [paid]);
 
   // Un suono per ogni carta non terra che entra in pila (lanciata o che si attiva).
   useEffect(() => {
@@ -884,6 +909,11 @@ export function Table({ game, index, onExit, onAgain = onExit, onQuit }: { game:
           <button className={`small icon${logOpen ? ' on' : ''}`} onClick={() => setLogOpen(!logOpen)} title={logOpen ? 'Nascondi il registro della partita' : 'Mostra il registro della partita'}>📜</button>
         </div>
       </div>
+      {paid.length > 0 && (
+        <div className="pg-paid" role="status" onClick={() => setPaid([])} title="Clicca per chiudere">
+          {paid.map((x) => <p key={x.id}><b>{x.who}</b> ha pagato {x.cost} per <b>{x.card}</b></p>)}
+        </div>
+      )}
       {error && <p className="pg-toast" onClick={() => setError(undefined)} title="Clicca per chiudere">{error}</p>}
       <div className="pg-body">
         <div className="pg-mats">
@@ -1895,20 +1925,22 @@ function PlayerArea({
   const perm = (x: Permanent, extra = '') => (
     <Perm key={x.obj.id} p={x} cls={extra ? [...permState(x), extra] : permState(x)} info={blockInfo(x)} onClick={() => onPerm(x)} onHover={onHover} protector={protectorOf(x)} />
   );
-  // Più di 5 pedine uguali (stesso nome, forza/costituzione, segnalini, danni) diventano una sola tessera con il numero.
-  const grouped = (list: Permanent[]) => {
-    const key = (x: Permanent) => (x.obj.token || x.obj.isToken) && !permState(x).some((c) => c === 'selected' || c === 'attacking') && !blockInfo(x) && x.attachedTo === undefined && !s.battlefield.some((y) => y.attachedTo === x.obj.id)
-      ? [x.obj.card.name, isCreature(x.obj) ? `${power(x)}/${toughness(x)}` : '', x.counters ?? 0, x.damage, chargeTotal(x), namedCounters(x), permState(x).join(' ')].join('|') : undefined;
+  // Più di 5 permanenti uguali (pedine, artefatti, terre…: stesso nome, forza/costituzione, segnalini, danni) diventano una sola tessera con il numero.
+  const grouped = (list: Permanent[], extra: (rest: Permanent[], i: number) => string = () => '') => {
+    const key = (x: Permanent) => !x.obj.isCommander && !x.obj.faceDown && x.loyalty === undefined && !permState(x).some((c) => c === 'selected' || c === 'attacking') && !blockInfo(x) && x.attachedTo === undefined && !s.battlefield.some((y) => y.attachedTo === x.obj.id)
+      ? [x.obj.card.name, isCreature(x.obj) ? `${power(x)}/${toughness(x)}` : '', x.counters ?? 0, x.damage, chargeTotal(x), namedCounters(x), x.time ?? x.fade ?? '', x.lore ?? '', x.obj.level ?? '', x.chosenType ?? '', x.chosenColor ?? '', protectorOf(x) ?? '', permState(x).join(' ')].join('|') : undefined;
     const groups = new Map<string, Permanent[]>();
     for (const x of list) { const k = key(x); if (k) groups.set(k, [...(groups.get(k) ?? []), x]); }
     const out: React.ReactNode[] = [];
     const done = new Set<string>();
+    const many = (x: Permanent) => { const k = key(x); const g = k ? groups.get(k)! : undefined; return g && g.length > 5 ? { k: k!, g } : undefined; };
+    const rest = list.filter((x) => !many(x));
     for (const x of list) {
-      const k = key(x);
-      const g = k ? groups.get(k)! : undefined;
-      if (!g || g.length <= 5) { out.push(perm(x)); continue; }
-      if (done.has(k!)) continue;
-      done.add(k!);
+      const hit = many(x);
+      if (!hit) { out.push(perm(x, extra(rest, rest.indexOf(x)))); continue; }
+      const { k, g } = hit;
+      if (done.has(k)) continue;
+      done.add(k);
       const up = g.filter((y) => !y.tapped);
       const first = up[0] ?? g[0];
       out.push(
@@ -1930,7 +1962,7 @@ function PlayerArea({
         <span className="hud-life" title="Punti vita">{p.life}</span>
         <span className="hud-name">{p.name}</span>
         {s.active === id && <span className="hud-turn">di turno</span>}
-        {id !== ME && <span className="hud-stat" title="Carte in mano">✋ {p.hand.length}</span>}
+        <span className="hud-stat" title="Carte in mano">✋ {p.hand.length}</span>
         <span className="hud-stat" title="Carte nel grimorio">📚 {p.library.length}</span>
         {initiative12(s) === id && <span className="hud-badge" title="Ha l'iniziativa: nel suo mantenimento avanza nella Sottocittà">👑 Iniziativa</span>}
         {p.x11?.undercity !== undefined && <span className="hud-badge" title="Stanza della Sottocittà">🗝 {UNDERCITY[p.x11.undercity as number]}</span>}
@@ -1961,7 +1993,7 @@ function PlayerArea({
         <div className="mat-field">
           <div className="perms creatures" data-band="Creature">{grouped(creatures)}{phasedOut.filter((x) => isCreature(x.obj)).map(ghost)}</div>
           <div className="perms others" data-band="Artefatti e incantesimi">{grouped(noncreatures)}{phasedOut.filter((x) => !isCreature(x.obj) && !isLand(x.obj)).map(ghost)}</div>
-          <div className="perms lands" data-band="Terre">{landPerms.map((x, i) => perm(x, sameAsPrev(landPerms, i) ? 'stacked' : ''))}{phasedOut.filter((x) => isLand(x.obj) && !isCreature(x.obj)).map(ghost)}</div>
+          <div className="perms lands" data-band="Terre">{grouped(landPerms, (l, i) => (sameAsPrev(l, i) ? 'stacked' : ''))}{phasedOut.filter((x) => isLand(x.obj) && !isCreature(x.obj)).map(ghost)}</div>
         </div>
         <div className="mat-zones">
           {p.commandZone.map((o) => (o.faceDown && id !== ME ? (

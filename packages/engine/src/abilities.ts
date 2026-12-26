@@ -1026,7 +1026,8 @@ const BASIC_TYPES: Record<string, Color> = { Plains: 'W', Island: 'U', Swamp: 'B
 export function normalizeText(card: Card, text: string, faceName?: string): string[] {
   const legend = /\bLegendary\b/.test(card.typeLine);
   const names = [card.name, faceName, card.name.split(' // ')[0], card.name.split(',')[0], legend && / of (?:the )?/.test(card.name) && card.name.split(' of ')[0].length >= 4 && card.name.split(' of ')[0]].filter(Boolean) as string[];
-  let t = text.replace(/\([^)]*\)/g, '').replace(/ deals combat damage to a player or battle\b/g, ' deals combat damage to a player').replace(/ deal combat damage to a player or battle\b/g, ' deal combat damage to a player');
+  // "(pedina)" fa parte del nome delle pedine, non è testo di richiamo.
+  let t = text.replace(/\((?!pedina\))[^)]*\)/g, '').replace(/ deals combat damage to a player or battle\b/g, ' deals combat damage to a player').replace(/ deal combat damage to a player or battle\b/g, ' deal combat damage to a player');
   // Ondata 29: in un'abilità concessa (tra virgolette) il nome è questa carta, "this creature" è chi la riceve.
   if (W29 && areaOn29('statics')) t = t.replace(/"[^"]*"/g, (q) => names.sort((a, b) => b.length - a.length).reduce((x, n) => x.split(n).join('Ξ'), q));
   for (const n of names.sort((a, b) => b.length - a.length)) t = t.split(n).join('~');
@@ -3576,7 +3577,17 @@ function scriptFor0(card: Card): CardScript {
     }
     const before = JSON.stringify([script.statics, script.equipBonus, script.spellEffects, script.entersTapped, script.enchant]);
     const sp0 = script.statics.w9?.selfPer;
+    const anth0 = String(script.x11?.anth18 ?? '');
+    const grant0 = list27Of(script, 'anthG19').length;
     handleLine(raw);
+    // "Artifact creatures you control get +1/+1" dentro una soglia: vale solo quando la soglia è aperta.
+    if (gate && script.x11) {
+      const open = `g18:k29:tier29:${JSON.stringify(gate)}`;
+      const anth = String(script.x11.anth18 ?? '');
+      if (anth.length > anth0.length) script.x11.anth18 = anth0 + anth.slice(anth0.length).split(';').map((a) => (a.endsWith('|') ? a + open : a)).join(';');
+      const grants = list27Of(script, 'anthG19') as { c?: string }[];
+      if (grants.length > grant0) script.x11.anthG19 = JSON.stringify(grants.map((g, i) => (i < grant0 || g.c ? g : { ...g, c: open })));
+    }
     // Ondata 25: "N+ | ~ gets +1/+0 for each …" (astronavi): la forza dinamica vale dalla soglia in su.
     if (gate && !gate.max && !sp0 && script.statics.w9?.selfPer && script.unsupported.length === nU) {
       const w = script.statics.w9;
@@ -8970,6 +8981,9 @@ export function list27(script: CardScript, key: string, v: object): true {
   x[key] = JSON.stringify([...(x[key] ? (JSON.parse(String(x[key])) as object[]) : []), v]);
   return true;
 }
+
+/** L'elenco già scritto con list27 (vuoto se non c'è). */
+const list27Of = (script: CardScript, key: string): object[] => (script.x11?.[key] ? (JSON.parse(String(script.x11[key])) as object[]) : []);
 
 /** "source", "red source", "red or artifact source", "Lizard, Mouse, Otter, or Raccoon": la descrizione per castSpec16 ('' = tutto). */
 function src27(s: string): string | undefined {
