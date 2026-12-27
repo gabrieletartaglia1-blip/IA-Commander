@@ -99,6 +99,10 @@ import { ReportButton, setReportGame } from './Report.tsx';
 import type { ActivatedAbility, Attack, Block, CardObject, Choice, Effect, GameState, ManaSymbol, Permanent, PlayerId, PlayerSetup, StackItem, StopStep, TargetRef } from '@iac/engine';
 import { CardPreview, ManaCost } from './Mana.tsx';
 import { playSound, useMuted } from './sound.ts';
+import { dummySetup, type AiLevel } from '@iac/engine';
+import { Recap } from './Recap.tsx';
+import { LEVEL_IT } from './Stats.tsx';
+import { TableExtras, VolumeSlider } from './TableExtras.tsx';
 
 const RANDOM = 'random';
 /** Il mazzo dell'ultima partita iniziata. */
@@ -110,17 +114,33 @@ interface Props {
   decks: Deck[];
   index: CardIndex;
   onExit: () => void;
+  /** Parte subito una prova da solo con questo mazzo. */
+  practiceDeck?: Deck;
 }
 
-export function Play({ decks, index, onExit }: Props) {
+/** La difficoltà scelta l'ultima volta. */
+const LEVEL_KEY = 'iac.aiLevel';
+const loadLevel = (): AiLevel => {
+  const v = localStorage.getItem(LEVEL_KEY);
+  return v === 'facile' || v === 'difficile' ? v : 'normale';
+};
+const LEVEL_HELP: Record<AiLevel, string> = {
+  facile: "L'IA gioca a istinto, senza provare le mosse, e ogni tanto si distrae.",
+  normale: "L'IA prova le mosse migliori prima di scegliere.",
+  difficile: "L'IA prova più mosse e guarda avanti fino al suo turno successivo, quindi ci pensa un po' di più. Non guarda le tue carte.",
+};
+
+export function Play({ decks, index, onExit, practiceDeck }: Props) {
   const [game, setGame] = useState<GameState>();
   /** Il tuo mazzo e i comandanti avversari dell'ultima partita: per giocarne subito un'altra. */
   const last = useRef<PlayerSetup[]>([]);
   /** Quante partite sono iniziate: ogni partita ha un tavolo nuovo. */
   const played = useRef(0);
-  const start = (setups: PlayerSetup[], seed: number) => {
+  const practice = useRef(false);
+  const start = (setups: PlayerSetup[], seed: number, solo = false) => {
+    practice.current = solo;
     // Le immagini scelte nel menù Immagini valgono per tutti i giocatori; senza una scelta resta la stampa indicata nel mazzo.
-    const g = createGame(setups.map((s) => ({ ...s, art: { ...s.art, ...index.art.cards } })), seed);
+    const g = createGame(setups.map((s) => ({ ...s, art: { ...s.art, ...index.art.cards } })), seed, { practice: solo });
     last.current = setups;
     played.current++;
     setGame(g);
@@ -128,29 +148,35 @@ export function Play({ decks, index, onExit }: Props) {
   /** Un'altra partita con il tuo stesso mazzo, contro tre mazzi casuali con comandanti mai visti in quella appena finita. */
   const again = () => {
     const seed = Date.now() >>> 0;
+    if (practice.current) return start(last.current, seed, true);
     const [mine, ...before] = last.current;
     const seen = new Set(before.flatMap((x) => x.commanders.map((c) => c.name)));
     const opps = AI_NAMES.map((name, i) => {
       let d = randomDeck(index, seed + (i + 1) * 7919, name);
       for (let k = 1; k < 20 && d.commanders.some((c) => seen.has(c.name)); k++) d = randomDeck(index, seed + (i + 1) * 7919 + k * 104729, name);
       d.commanders.forEach((c) => seen.add(c.name));
-      return { ...d, isHuman: false };
+      return { ...d, isHuman: false, ...(before[0]?.level && { level: before[0].level }) };
     });
     start([mine, ...opps], seed);
   };
+  useEffect(() => {
+    if (practiceDeck) start([setupFromDeck(practiceDeck, index, 'Tu', true), dummySetup(index)], Date.now() >>> 0, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   if (game) return <Table key={played.current} game={game} index={index} onExit={() => setGame(undefined)} onAgain={again} onQuit={onExit} />;
   return <Setup decks={decks} index={index} onStart={start} onBack={onExit} />;
 }
 
 // ————— preparazione —————
 
-function Setup({ decks, index, onStart, onBack }: { decks: Deck[]; index: CardIndex; onStart: (setups: PlayerSetup[], seed: number) => void; onBack: () => void }) {
+function Setup({ decks, index, onStart, onBack }: { decks: Deck[]; index: CardIndex; onStart: (setups: PlayerSetup[], seed: number, solo?: boolean) => void; onBack: () => void }) {
   const legal = decks.filter((d) => d.commanders.length > 0);
   const [mine, setMine] = useState<string>(() => {
     const last = localStorage.getItem(LAST_DECK_KEY);
     return last && (last === RANDOM || legal.some((d) => d.id === last)) ? last : legal[0]?.id ?? RANDOM;
   });
   const [opps, setOpps] = useState<string[]>([RANDOM, RANDOM, RANDOM]);
+  const [level, setLevel] = useState<AiLevel>(loadLevel);
   const [query, setQuery] = useState('');
   /** Ricerca per nome del mazzo o del comandante; il mazzo già scelto resta sempre nella lista. */
   const shown = (keep: string) => legal.filter((d) => d.id === keep || deckMatches(d, query));
@@ -177,9 +203,16 @@ function Setup({ decks, index, onStart, onBack }: { decks: Deck[]; index: CardIn
     const seed = Date.now() >>> 0;
     const setups = [
       mine === RANDOM ? setupFor(RANDOM, 0, 'Tu', true, seed) : mySetup,
-      ...opps.map((id, i) => setupFor(id, i + 1, AI_NAMES[i], false, seed)),
+      ...opps.map((id, i) => ({ ...setupFor(id, i + 1, AI_NAMES[i], false, seed), level })),
     ];
     onStart(setups, seed);
+    localStorage.setItem(LAST_DECK_KEY, mine);
+    localStorage.setItem(LEVEL_KEY, level);
+  };
+  /** Il tuo mazzo contro un avversario che non fa niente. */
+  const solo = () => {
+    const seed = Date.now() >>> 0;
+    onStart([mine === RANDOM ? setupFor(RANDOM, 0, 'Tu', true, seed) : mySetup, dummySetup(index)], seed, true);
     localStorage.setItem(LAST_DECK_KEY, mine);
   };
 
@@ -212,10 +245,18 @@ function Setup({ decks, index, onStart, onBack }: { decks: Deck[]; index: CardIn
             </label>
           ))}
           <p className="muted small">I mazzi casuali usano carte popolari che il motore sa giocare.</p>
+          <h3>Difficoltà</h3>
+          <div className="row level-pick" role="radiogroup" aria-label="Difficoltà dell'IA">
+            {(['facile', 'normale', 'difficile'] as const).map((l) => (
+              <label key={l} className={l === level ? 'on' : ''}><input type="radio" name="level" checked={l === level} onChange={() => { setLevel(l); localStorage.setItem(LEVEL_KEY, l); }} /> {LEVEL_IT[l]}</label>
+            ))}
+          </div>
+          <p className="muted small">{LEVEL_HELP[level]}</p>
         </div>
       </div>
       <div className="row" style={{ marginTop: 16 }}>
         <button className="primary" onClick={start}>Inizia la partita</button>
+        <button onClick={solo} title="Il tuo mazzo contro un avversario che non fa niente, con qualche aiuto. Non conta nelle statistiche.">Prova da solo</button>
       </div>
     </section>
   );
@@ -447,7 +488,6 @@ export function Table({ game, index, onExit, onAgain = onExit, onQuit }: { game:
     setReportGame(game);
     return () => setReportGame(undefined);
   }, [game]);
-  const seenStack = useRef(new Set<number>());
   const logRef = useRef<HTMLOListElement>(null);
   const s = game;
   const myTurnToAct = s.step !== 'gameOver' && s.waitingFor === ME;
@@ -522,15 +562,6 @@ export function Table({ game, index, onExit, onAgain = onExit, onQuit }: { game:
     const t = setTimeout(() => setPaid([]), PAID_MS);
     return () => clearTimeout(t);
   }, [paid]);
-
-  // Un suono per ogni carta non terra che entra in pila (lanciata o che si attiva).
-  useEffect(() => {
-    for (const it of s.stack) {
-      if (seenStack.current.has(it.id)) continue;
-      seenStack.current.add(it.id);
-      if (!muted && !isLand(it.source)) playSound(it.kind === 'spell' ? 'cast' : 'trigger');
-    }
-  });
 
   // Quando tocca a me, preparo la modalità giusta.
   useEffect(() => {
@@ -910,9 +941,11 @@ export function Table({ game, index, onExit, onAgain = onExit, onQuit }: { game:
           )}
           {!myTurnToAct && s.step !== 'gameOver' && <button className="small" onClick={() => setFast(true)} title="Fai giocare l'IA senza pause fino al tuo prossimo turno">Avanti veloce ⏩</button>}
           <button className="small icon" onClick={() => setMuted(!muted)} title={muted ? 'Attiva i suoni' : 'Disattiva i suoni'}>{muted ? '🔇' : '🔊'}</button>
+          <VolumeSlider muted={muted} />
           <button className={`small icon${logOpen ? ' on' : ''}`} onClick={() => setLogOpen(!logOpen)} title={logOpen ? 'Nascondi il registro della partita' : 'Mostra il registro della partita'}>📜</button>
         </div>
       </div>
+      <TableExtras s={s} me={ME} muted={muted} fast={fast} act={act} onRestart={onAgain} />
       {paid.length > 0 && (
         <div className="pg-paid" role="status" onClick={() => setPaid([])} title="Clicca per chiudere">
           {paid.map((x) => <p key={x.id}><b>{x.who}</b> ha pagato {x.cost} per <b>{x.card}</b></p>)}
@@ -979,6 +1012,7 @@ export function Table({ game, index, onExit, onAgain = onExit, onQuit }: { game:
                   <button className="primary" onClick={onAgain} title="Il tuo stesso mazzo contro tre mazzi avversari diversi">Nuova partita</button>
                   <button onClick={onQuit}>Torna ai mazzi</button>
                 </span>
+                <Recap s={s} />
               </div>
             )}
           </div>

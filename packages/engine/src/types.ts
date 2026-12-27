@@ -222,6 +222,9 @@ export type Choice =
   /** Sì o no. */
   | { kind: 'yesno'; perm: number; why: 'unleash' | 'explore' | 'extort' | 'riot' | 'graft' | 'tax' | 'shuffle' | 'mayDraw' | 'search' | 'may' | 'cmdZone'; other?: number; cost?: number; then?: string; owner?: PlayerId; effects?: Effect[] };
 
+/** Difficoltà dell'IA. */
+export type AiLevel = 'facile' | 'normale' | 'difficile';
+
 export interface PlayerState {
   x11?: Bag11;
   id: PlayerId;
@@ -233,6 +236,12 @@ export interface PlayerState {
   graveyard: CardObject[];
   exile: CardObject[];
   commandZone: CardObject[];
+  /** Quanto gioca bene l'IA di questo giocatore (senza: normale). */
+  level?: AiLevel;
+  /** Un avversario che non fa niente (Prova da solo). */
+  passive?: boolean;
+  /** Il mazzo salvato da cui viene (senza: un mazzo casuale). */
+  deck?: { id: string; name: string };
   /** Quante volte ha lanciato ciascun comandante (per la tassa). */
   commanderCasts: Record<number, number>;
   /** Danno da comandante subito, per id dell'oggetto comandante. */
@@ -391,7 +400,10 @@ export type Action =
       pay?: boolean;
     }
   /** Non risponde a ciò che è in cima alla pila. */
-  | { type: 'pass' };
+  | { type: 'pass' }
+  /** Prova da solo: pesca una carta, aggiunge un mana o STAPpa tutto. Nelle partite vere è illegale. */
+  | { type: 'practice'; tool: 'draw' | 'untap' }
+  | { type: 'practice'; tool: 'mana'; color: ManaSymbol };
 
 export interface LogEntry {
   turn: number;
@@ -440,6 +452,12 @@ export interface GameState {
   nextId: number;
   rngState: number;
   log: LogEntry[];
+  /** Il riepilogo di fine partita (recap.ts). Manca nelle prove dell'IA e nelle sotto-partite. */
+  recap?: import('./recap.ts').Recap;
+  /** Prova da solo: non conta per le statistiche e permette gli aiuti ('practice'). */
+  practice?: boolean;
+  /** Tempo massimo dell'IA per una decisione, in millisecondi (senza: quello della difficoltà). */
+  aiMs?: number;
   /** Le ultime carte rivelate, divise per giocatore (mechanics/reveal.ts). */
   reveals?: import('./mechanics/reveal.ts').Reveal[];
   revealSnap?: import('./mechanics/reveal.ts').RevealSnap;
