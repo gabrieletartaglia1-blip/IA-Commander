@@ -505,3 +505,66 @@ button:disabled .space-hint { display: none; }
 .hand-slot:hover .keep-mana, .keep-mana:focus-visible, .keep-mana.on { opacity: 1; }
 .pg button.keep-mana.on { background: #14526b; border-color: #6ac3e0; color: #fff; }
 .keep-mana span { font-size: 9px; font-weight: 700; }
+
+/* ————— Riepilogo di fine partita, statistiche, analisi del mazzo, prove ————— */
+.plain-table { width: 100%; border-collapse: collapse; }
+.plain-table th { text-align: left; font-size: 12px; font-weight: 600; color: var(--muted); padding: 4px 8px; }
+.plain-table td { padding: 5px 8px; border-top: 1px solid color-mix(in srgb, var(--line) 60%, transparent); vertical-align: top; }
+.plain-table .n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pg-center .pg-over:has(.recap) { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 28; width: min(960px, 94vw); max-height: 92vh; overflow: auto; background: #0f1117; box-shadow: 0 16px 60px rgba(0,0,0,.8); }
+.pg-center:has(.recap) { z-index: 28; }
+/* A partita finita la pila rimasta non serve più. */
+.pg-center:has(.pg-over) .stack { display: none; }
+.recap { width: 100%; font-size: 14px; }
+.recap > p { margin: 0 0 6px; text-align: center; }
+.recap h4 { margin: 8px 0 6px; font-size: 14px; }
+.recap-legend { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-bottom: 4px; }
+.recap-legend i, .recap-tip i { display: inline-block; width: 12px; height: 4px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
+.recap-plot { position: relative; }
+.recap-plot svg { display: block; width: 100%; touch-action: none; }
+.recap-plot svg text { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.recap-tip { position: absolute; top: 8px; pointer-events: none; background: #1d2029; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; display: grid; gap: 2px; font-size: 13px; white-space: nowrap; }
+.recap details summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+.recap-table { max-height: 200px; overflow: auto; }
+.recap-damage { display: grid; gap: 4px; }
+.recap-damage ul { margin: 0; padding-left: 18px; }
+.recap-bar { width: 22%; }
+.recap-bar i { display: block; height: 10px; margin-top: 5px; border-radius: 0 4px 4px 0; }
+.stats > .col, .analysis, .playtest { margin-bottom: 16px; }
+.stats h3, .analysis h3, .playtest h3 { margin: 0 0 8px; font-size: 14px; color: var(--muted); text-transform: uppercase; letter-spacing: .6px; }
+.stat-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.stat-tiles > div { display: flex; flex-direction: column; gap: 2px; }
+.stat-tiles b { font-size: 26px; font-weight: 700; }
+.analysis-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px 28px; }
+.analysis-grid > div { min-width: 0; }
+.analysis-grid .plain-table th, .analysis-grid .plain-table td { padding: 5px 4px; }
+.analysis-grid .plain-table th { vertical-align: bottom; white-space: normal; }
+.analysis-grid .plain-table td:first-child { white-space: nowrap; }
+.analysis-grid p { margin: 6px 0; } .analysis-grid ul { margin: 4px 0; padding-left: 18px; }
+.curve { display: flex; align-items: flex-end; gap: 6px; height: 142px; }
+.curve > div { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.curve i { display: block; width: 100%; max-width: 24px; background: #338ced; border-radius: 4px 4px 0 0; }
+.curve span { font-size: 12px; min-height: 15px; } .curve em { font-style: normal; font-size: 12px; color: var(--muted); border-top: 1px solid var(--line); width: 100%; text-align: center; }
+.count { display: inline-block; margin-right: 14px; }
+.role summary { cursor: pointer; padding: 2px 0; }
+.bracket { font-size: 26px; margin-right: 4px; }
+.test-hand { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 12px; }
+.test-hand h3 { margin: 0 6px 0 0; }
+.test-hand > .row { flex-wrap: wrap; }
+.test-hand-cards { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.test-hand-cards > * { width: 132px; aspect-ratio: 146 / 204; padding: 0; border-radius: 8px; overflow: hidden; background: var(--panel2); border: 1px solid var(--line); text-align: left; }
+.test-hand-cards img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.test-hand-cards > * > span { display: block; padding: 8px; font-size: 13px; }
+.playtest-opts { flex-wrap: wrap; gap: 10px 16px; margin: 10px 0; }
+.playtest-opts select { max-width: 230px; }
+.playtest-progress { display: flex; gap: 10px; align-items: center; margin: 8px 0; } .playtest-progress progress { flex: 1; }
+.playtest-results { margin-top: 12px; }
+.level-pick label { display: flex; gap: 6px; align-items: center; border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; cursor: pointer; }
+.level-pick label.on { border-color: var(--accent); background: var(--panel2); }
+.setup-grid p + h3 { margin-top: 16px; }
+.volume { width: 74px; padding: 0; accent-color: var(--accent); }
+.volume:disabled { opacity: .4; }
+.practice-bar { position: fixed; top: 58px; right: 19vw; z-index: 23; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; background: #17261c; border: 1px solid #5fbf7f; border-radius: 10px; padding: 8px 14px; max-width: 36vw; }
+.pg .practice-bar button.pip { border: 0; padding: 0; width: 24px; height: 24px; cursor: pointer; color: #1a1406; }
+.pg .practice-bar .pip-W { background: var(--W); } .pg .practice-bar .pip-U { background: var(--U); } .pg .practice-bar .pip-B { background: var(--B); } .pg .practice-bar .pip-R { background: var(--R); } .pg .practice-bar .pip-G { background: var(--G); } .pg .practice-bar .pip-C { background: var(--C); } 
+.practice-bar button.pip:disabled { opacity: .4; cursor: default; }

@@ -23,12 +23,19 @@ L'app si aggiorna da sola: quando esce una versione nuova la scarica e propone *
 - Le scelte delle tue carte le fai tu: bersagli, modi, costi, ordine.
 - Le IA provano le mosse su una copia della partita prima di farle, senza guardare le carte nascoste.
 - Il tavolo mostra la pila, le frecce verso i bersagli e il registro di quello che è successo.
+- Scegli la difficoltà delle IA e quanto vanno veloci. La barra spaziatrice preme il tasto per proseguire.
+- Quando attacchi o blocchi vedi prima quanti danni passano e quali creature muoiono, senza contare le risposte.
+- Puoi segnare una carta in mano con **Tieni mana**: il pagamento automatico cerca di lasciarti il mana per lanciarla.
+- La partita si salva da sola e si riprende anche dopo aver chiuso l'app.
+- Alla fine c'è un riepilogo con i punti vita turno per turno e le fonti di danno; **Statistiche** raccoglie i risultati per mazzo.
 
 ### Mazzi
 
 - Crea, modifica e salva i mazzi.
 - Scegli l'immagine di ogni carta e di ogni pedina dal menù Immagini.
 - Importa una lista di testo o i mazzi pubblici di un profilo [Archidekt](https://archidekt.com), e copia la lista per usarla altrove.
+- **Analisi**: curva di mana, colori, ruoli delle carte, mano di prova e bracket stimato.
+- **Prova contro l'IA** gioca tante partite automatiche con il tuo mazzo; **Prova da solo** te lo fa giocare senza avversari attivi.
 - Controllo di legalità: comandante, coppie di comandanti (Partner, Background, Doctor's companion…), 100 carte, copie singole, identità di colore, carte bandite.
 
 ### Carte
