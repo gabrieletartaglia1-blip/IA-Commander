@@ -109,7 +109,7 @@ export function App() {
       {error && <p className="notice warn">{error}</p>}
       {data && playing && <Play decks={decks} index={data.index} saved={saved} practiceDeck={solo ? open : undefined} onExit={() => { setPlaying(false); setSaved(undefined); setSolo(false); }} />}
       {data && !playing && !open && images && <Images index={data.index} art={art} onChoose={choose} onBack={() => setImages(false)} />}
-      {data && !playing && !open && stats && <Stats onBack={() => setStats(false)} />}
+      {data && !playing && !open && stats && <Stats index={data.index} onBack={() => setStats(false)} />}
       {data && !playing && !open && !images && !stats && <SavedNotice index={data.index} onResume={(g) => { setSaved(g); setPlaying(true); }} />}
       {data && !playing && !open && !images && !stats && <DeckList decks={decks} index={data.index} onOpen={(d) => setOpenId(d.id)} onSave={save} onRemove={remove} />}
       {data && !playing && open && <Editor deck={open} decks={decks} index={data.index} onPractice={() => { setSolo(true); setPlaying(true); }} onChange={save} onBack={() => setOpenId(undefined)} />}

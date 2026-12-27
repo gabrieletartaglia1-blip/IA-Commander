@@ -8,6 +8,7 @@ export { planAttacks, planBlocks } from './ai-combat.ts';
 export { tryActions } from './ai-look.ts';
 export { cloneState } from './sim.ts';
 export * from './save.ts';
+export * from './replay.ts';
 export * from './keep-mana.ts';
 export * from './combat-forecast.ts';
 export * from './recap.ts';

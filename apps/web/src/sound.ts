@@ -14,6 +14,7 @@ export function audio(): AudioContext | undefined {
 }
 
 /** Tutti i suoni passano da qui: il volume scelto e un compressore che evita picchi quando se ne sommano diversi. */
+const VOLUME_KEY = 'iac.volume';
 let master: GainNode | undefined;
 let volume = readVolume();
 
@@ -94,7 +95,6 @@ export function useMuted(): [boolean, (v: boolean) => void] {
   return [muted, setMuted];
 }
 
-const VOLUME_KEY = 'iac.volume';
 function readVolume(): number {
   const v = Number(localStorage.getItem(VOLUME_KEY) ?? 1);
   return v >= 0 && v <= 1 ? v : 1;

@@ -240,7 +240,7 @@ code { background: var(--panel2); padding: 1px 5px; border-radius: 4px; }
 /* ————— partita: tavolo a quattro tappetini ————— */
 /* Il tavolo occupa tutta la finestra: in alto la barra del turno, al centro i quattro tappetini
    con le vite in mezzo, in basso la mano e i comandi. */
-.pg { --bg: #14161c; --panel: #1d2029; --panel2: #262a35; --line: #333846; --text: #e8e6e1; --muted: #9a9caa; position: fixed; inset: 0; z-index: 20; display: grid; grid-template-rows: auto 1fr auto; background: radial-gradient(ellipse at center, #1c2028 0%, #101217 75%); overflow: hidden; }
+.pg { --bg: #14161c; --panel: #1d2029; --panel2: #262a35; --line: #333846; --text: #e8e6e1; --muted: #9a9caa; position: fixed; inset: 0; z-index: 20; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr auto; background: radial-gradient(ellipse at center, #1c2028 0%, #101217 75%); overflow: hidden; }
 .pg-top { display: flex; align-items: center; gap: 12px; padding: 6px 10px; background: rgba(16, 18, 23, .92); border-bottom: 1px solid var(--line); min-width: 0; }
 .pg-exit { padding: 4px 10px; }
 .pg-turn { display: flex; flex-direction: column; line-height: 1.15; font-size: 13px; min-width: 150px; }
@@ -586,3 +586,15 @@ button:disabled .space-hint { display: none; }
 /* Cerca tra le carte del mazzo */
 .deck-search { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }
 .deck-search input { flex: 1; min-width: 0; }
+
+/* Replay: il tavolo da guardare, con i comandi al posto delle scelte */
+.replay-controls { display: flex; flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 8px; padding: 8px 12px; }
+.replay-now { height: 58px; overflow: auto; font-size: 13px; line-height: 1.4; }
+.replay-controls input[type=range] { width: 100%; padding: 0; margin: 0; accent-color: var(--accent); }
+.replay-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.replay-buttons button { padding: 5px 11px; font-size: 13px; white-space: nowrap; }
+.replay-buttons button.primary { min-width: 122px; }
+.replay-buttons .speed { padding: 4px; font-size: 13px; }
+.replay-buttons > span { margin-left: auto; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.replay .perm, .replay .card-tile, .replay .mat-hud { cursor: default; }
+.replay .log li.now { color: var(--accent); }
