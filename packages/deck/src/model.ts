@@ -44,14 +44,6 @@ export function setQty(d: Deck, name: string, qty: number): Deck {
   return touch(d, { cards, art: pruneArt(d.art, d.commanders, cards) });
 }
 
-/** Sceglie l'illustrazione (la stampa) di una carta del mazzo; senza id torna a quella predefinita. */
-export function setArt(d: Deck, name: string, printingId: string | undefined): Deck {
-  const art = { ...d.art };
-  if (printingId) art[name] = printingId;
-  else delete art[name];
-  return touch(d, { art: Object.keys(art).length ? art : undefined });
-}
-
 /** Toglie le scelte di carte non più nel mazzo. */
 function pruneArt(art: Deck['art'], commanders: string[], cards: DeckEntry[]): Deck['art'] {
   if (!art) return undefined;

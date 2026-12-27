@@ -119,8 +119,8 @@ export function Play({ decks, index, onExit }: Props) {
   /** Quante partite sono iniziate: ogni partita ha un tavolo nuovo. */
   const played = useRef(0);
   const start = (setups: PlayerSetup[], seed: number) => {
-    // Le immagini scelte nel menù Immagini valgono per tutti i giocatori; quelle scelte nel mazzo vincono.
-    const g = createGame(setups.map((s) => ({ ...s, art: { ...index.art.cards, ...s.art } })), seed);
+    // Le immagini scelte nel menù Immagini valgono per tutti i giocatori; senza una scelta resta la stampa indicata nel mazzo.
+    const g = createGame(setups.map((s) => ({ ...s, art: { ...s.art, ...index.art.cards } })), seed);
     last.current = setups;
     played.current++;
     setGame(g);

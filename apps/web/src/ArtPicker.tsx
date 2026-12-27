@@ -75,8 +75,6 @@ export function ArtOptions({ title, options, defaultImage, current, notice, onPi
 interface Props {
   card: Card;
   index: CardIndex;
-  /** Immagine usata senza una scelta (se manca, quella predefinita della carta). */
-  defaultImage?: string;
   /** Stampa scelta ora, se c'è. */
   current?: string;
   onPick: (printingId: string | undefined) => void;
@@ -84,7 +82,7 @@ interface Props {
 }
 
 /** Finestra per scegliere con quale illustrazione (stampa) giocare una carta. */
-export function ArtPicker({ card, index, defaultImage = card.image, current, onPick, onClose }: Props) {
+export function ArtPicker({ card, index, current, onPick, onClose }: Props) {
   const options = (card.printings ?? []).map((p) => ({
     value: p.id,
     image: printingImage(p),
@@ -95,7 +93,7 @@ export function ArtPicker({ card, index, defaultImage = card.image, current, onP
     <ArtOptions
       title={card.name}
       options={options}
-      defaultImage={defaultImage}
+      defaultImage={card.image}
       current={current}
       notice={index.hasPrintings ? undefined : 'Le carte salvate non hanno ancora l\'elenco delle stampe: premi "Aggiorna carte" per poter scegliere l\'illustrazione.'}
       onPick={onPick}

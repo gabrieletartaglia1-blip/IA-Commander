@@ -88,7 +88,7 @@ export function Images({ index, art, onChoose, onBack }: Props) {
           <input type="checkbox" checked={onlyChanged} onChange={(e) => setOnlyChanged(e.target.checked)} /> Solo cambiate ({changed})
         </label>
       </div>
-      <p className="muted">Clicca un'immagine per sceglierne un'altra. Vale in tutte le partite, anche per gli avversari; se in un mazzo hai scelto un'altra illustrazione, lì resta quella.</p>
+      <p className="muted">Clicca un'immagine per sceglierne un'altra. Vale in tutti i mazzi e in tutte le partite, anche per gli avversari.</p>
       {tab === 'tokens' && !index.hasTokenPrints && (
         <p className="notice">Le carte salvate non hanno ancora tutte le immagini delle pedine: premi "Aggiorna carte" per poterle scegliere.</p>
       )}

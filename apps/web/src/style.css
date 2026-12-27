@@ -155,10 +155,6 @@ code { background: var(--panel2); padding: 1px 5px; border-radius: 4px; }
 .art-missing { aspect-ratio: 488 / 680; border-radius: 9px; background: var(--panel2); display: flex; align-items: center; justify-content: center; text-align: center; padding: 8px; color: var(--muted); font-size: 13px; }
 .art-label { display: flex; flex-direction: column; font-size: 12px; line-height: 1.3; }
 .art-label strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.art-btn { opacity: 0; }
-.card-row:hover .art-btn, .art-btn.chosen { opacity: 1; }
-.art-btn.chosen { color: var(--accent); }
-.art-change { margin-top: 8px; width: 100%; }
 .import.archidekt { max-width: 760px; }
 .import.archidekt .row input:not([type]) { flex: 1; }
 .archidekt-list { list-style: none; padding: 0; margin: 0; max-height: 50vh; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }

@@ -28,7 +28,7 @@ export class CardIndex {
   private readonly searchKeys: { key: string; card: Card }[] = [];
 
   readonly db: CardDbFile;
-  /** Le immagini scelte dal giocatore: valgono ovunque non ci sia una scelta del mazzo. */
+  /** Le immagini scelte dal giocatore: valgono in tutti i mazzi e in tutte le partite. */
   art: ArtChoices = { cards: {}, tokens: {} };
 
   constructor(db: CardDbFile) {
@@ -111,9 +111,9 @@ export class CardIndex {
     return (num && inSet.find((p) => p.num.toLowerCase() === num.toLowerCase())) || inSet[0];
   }
 
-  /** Immagine della carta: della stampa indicata, altrimenti di quella scelta per tutte le partite, altrimenti la predefinita. */
+  /** Immagine della carta: della stampa scelta nel menù Immagini, altrimenti di quella indicata, altrimenti la predefinita. */
   image(card: Card, printingId?: string, face: 0 | 1 = 0): string | undefined {
-    const p = this.printing(card, printingId) ?? this.printing(card, this.art.cards[card.name]);
+    const p = this.printing(card, this.art.cards[card.name]) ?? this.printing(card, printingId);
     if (p) return printingImage(p, face) ?? (face === 0 ? card.image : undefined);
     if (face === 1) return card.faces?.[1]?.image;
     return card.image;
