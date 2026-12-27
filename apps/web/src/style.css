@@ -250,7 +250,7 @@ code { background: var(--panel2); padding: 1px 5px; border-radius: 4px; }
 .pg-top .phase { padding: 2px 8px; border-radius: 999px; flex-direction: row; align-items: center; gap: 6px; }
 .pg-top .phase .subs { display: none; }
 .pg-top .phase.on .subs { display: flex; }
-.pg-tools { display: flex; gap: 6px; align-items: center; }
+.pg-tools { display: flex; gap: 6px; align-items: center; margin-left: auto; }
 .pg-tools .icon { padding: 3px 8px; font-size: 15px; }
 .pg-tools .icon.on { border-color: var(--accent); }
 .pg-toast { position: fixed; top: 54px; left: 50%; transform: translateX(-50%); z-index: 30; margin: 0; background: #3a211a; border: 1px solid var(--warn); color: var(--text); padding: 8px 14px; border-radius: 10px; cursor: pointer; max-width: 70vw; box-shadow: 0 6px 24px rgba(0,0,0,.5); }
