@@ -10,7 +10,8 @@
  */
 import { gain30 } from './w30-statics-rules.ts';
 import type { CardObject, GameState, PlayerId } from '../types.ts';
-import { alivePlayers, fireWatchers, lifeLost, lifePlus15, log, noGain14, oppNoGain21, st11, w9Perms, w9st } from '../game.ts';
+import { noteHarm } from '../recap.ts';
+import { adesso31, alivePlayers, fireWatchers, lifeLost, lifePlus15, log, noGain14, oppNoGain21, st11, w9Perms, w9st } from '../game.ts';
 import { NUMW, num } from '../text.ts';
 import { gainBecomesLoss } from './rules.ts';
 import { vita32, type Count, c9, defineCountEffect, defineEffect, defineSentence, defineTypedEffect } from './registry.ts';
@@ -54,6 +55,8 @@ export function loseLife(state: GameState, pid: PlayerId, n: number) {
   const q = state.players[pid];
   if (q.lost || n <= 0) return;
   if (st11(state).lifeLock?.[pid] || st11(state).noLoss30 === state.turn) return;
+  const by = adesso31();
+  if (by) noteHarm(state, by.source.card.name, by.controller, pid, n, 'loss');
   q.life -= n;
   lifeLost(state, pid);
 }

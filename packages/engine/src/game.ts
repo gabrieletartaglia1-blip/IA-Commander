@@ -55,11 +55,13 @@ import { cloneCard29, cloned29, cloneGy29, cloneOk29, cycleCost29, cycleX29, ent
 import { extrasOk28, payExtras28, spellExtras28 } from './mechanics/extra-costs.ts';
 import { revertBecome } from './mechanics/become-copy.ts';
 import { abilityDiscount, damagePlus, damageToCounters, extraCascade, fistOfSuns, freeSpell, groupUnblockable, keptMana, limitAttacks, millAmount, oneSpellLimit, spellDiscount } from './mechanics/rules.ts';
+import { readModules, refill, registerMemory, writeModules } from './memory.ts';
 import { untapWhere } from './mechanics/tapping.ts';
 import { discardCards, discardObj, discardValue, drawCards } from './mechanics/draw.ts';
 import { cardTokens, createArtifactToken, createTreasure, makeToken, tokenCard, tokenCopy } from './mechanics/tokens.ts';
 export { drawCards } from './mechanics/draw.ts';
-import type { Action, Attack, Bag11, Block, CardObject, Choice, GameState, Permanent, PlayerId, PlayerState, StackItem, StopStep, TargetRef } from './types.ts';
+import type { Action, AiLevel, Attack, Bag11, Block, CardObject, Choice, GameState, Permanent, PlayerId, PlayerState, StackItem, StopStep, TargetRef } from './types.ts';
+import { newRecap, noteHarm, noteLife } from './recap.ts';
 import { B32 } from './mechanics/w32-b-hook.ts';
 
 export const STARTING_LIFE = 40;
@@ -74,6 +76,20 @@ export interface PlayerSetup {
   cards: Card[];
   /** Illustrazione scelta: nome della carta → id della stampa. */
   art?: Record<string, string>;
+  /** Difficoltà dell'IA che lo gioca. */
+  level?: AiLevel;
+  /** Punti vita iniziali, se non sono 40. */
+  life?: number;
+  /** Non fa mai niente (Prova da solo). */
+  passive?: boolean;
+  /** Il mazzo salvato da cui viene. */
+  deck?: { id: string; name: string };
+}
+
+/** Come si gioca questa partita. */
+export interface GameOptions {
+  practice?: boolean;
+  aiMs?: number;
 }
 
 // ————— utilità —————
@@ -206,7 +222,7 @@ export function saveRng(state: GameState, r: Rng) {
 
 // ————— creazione —————
 
-export function createGame(setups: PlayerSetup[], seed = Date.now()): GameState {
+export function createGame(setups: PlayerSetup[], seed = Date.now(), options: GameOptions = {}): GameState {
   const r = new Rng(seed);
   let nextId = 1;
   const players: PlayerState[] = setups.map((s, i) => {
@@ -229,7 +245,7 @@ export function createGame(setups: PlayerSetup[], seed = Date.now()): GameState 
       id: i,
       name: s.name,
       isHuman: s.isHuman,
-      life: STARTING_LIFE,
+      life: s.life ?? STARTING_LIFE,
       library,
       hand: library.splice(0, 7),
       graveyard: [],
@@ -246,6 +262,9 @@ export function createGame(setups: PlayerSetup[], seed = Date.now()): GameState 
       kept: false,
       poison: 0,
       ...(attrDeck32 && { x11: { attr32: attrDeck32 } }),
+      ...(s.level && { level: s.level }),
+      ...(s.passive && { passive: true }),
+      ...(s.deck && { deck: s.deck }),
     };
   });
   const first = r.int(players.length);
@@ -263,6 +282,9 @@ export function createGame(setups: PlayerSetup[], seed = Date.now()): GameState 
     nextId,
     rngState: r.state,
     log: [],
+    recap: newRecap(players, seed),
+    ...(options.practice && { practice: true }),
+    ...(options.aiMs && { aiMs: options.aiMs }),
   };
   primo32(state);
   log(state, `Inizia ${players[state.active].name}. Ognuno decide se tenere la mano o fare mulligan.`);
@@ -617,6 +639,7 @@ export function nextTurn(state: GameState) {
     log(state, `${state.players[next].name} gioca un turno extra.`, next);
     st11(state).xturn30 = state.turn + 1;
   }
+  noteLife(state);
   state.turn++;
   st11(state).ls22 = { t: state.turn, l: state.players.map((q) => q.life) };
   startTurn(state, next);
@@ -2634,6 +2657,7 @@ export function perform(state: GameState, player: PlayerId, action: Action): voi
   try { perform0(state, player, action); } finally { TAPS.depth = 0; }
   sospese33(state);
   afterReveal(state);
+  noteLife(state);
 }
 /** I permanenti STAPpati all'inizio dell'azione in corso, quelli di cui si è già detto che sono stati TAPpati, e le carte che erano nei grimori. */
 const TAPS = { depth: 0, up: new Set<Permanent>(), told: new Set<Permanent>(), lib: new Set<number>() };
@@ -2997,6 +3021,21 @@ function perform0(state: GameState, player: PlayerId, action: Action): void {
       if (state.step !== 'attack') throw new IllegalAction('Non è il momento di attaccare.');
       declareAttackers(state, player, action.attacks);
       { const k = `atkO23:${player}`; const pv = st11(state)[k] as { t: number; d: number[] } | undefined; st11(state)[k] = { t: state.turn, d: [...(pv?.t === state.turn ? pv.d : []), ...state.attacks.map((a) => a.defender).filter((d): d is PlayerId => typeof d === 'number' && d !== player)] }; }
+      break;
+    }
+    case 'practice': {
+      if (!state.practice) throw new IllegalAction('Questo aiuto esiste solo nella prova da solo.');
+      if (state.step === 'mulligan' || state.step === 'discard' || state.stack.length) throw new IllegalAction('Prima finisci quello che è in corso.');
+      if (action.tool === 'draw') {
+        drawCards(state, player, 1);
+        log(state, `Prova: ${p.name} pesca una carta.`, player);
+      } else if (action.tool === 'mana') {
+        p.manaPool.push(action.color);
+        log(state, `Prova: ${p.name} aggiunge {${action.color}}.`, player);
+      } else {
+        for (const x of state.battlefield) if (x.controller === player) x.tapped = false;
+        log(state, `Prova: ${p.name} STAPpa tutto.`, player);
+      }
       break;
     }
     case 'declareBlockers': {
@@ -5431,8 +5470,10 @@ export function dealDamage(state: GameState, source: CardObject, target: TargetR
     if (!infect && !nl31) lifeLost(state, pl.id);
     if (infect) {
       pl.poison += n;
+      noteHarm(state, nm(state, source), srcCtl28(state, source), pl.id, n, 'poison');
       log(state, `${nm(state, source)} dà ${n} segnalini veleno a ${pl.name}.`);
     } else {
+      noteHarm(state, nm(state, source), srcCtl28(state, source), pl.id, n, 'damage');
       if (st11(state).noLoss30 !== state.turn && !nl31) pl.life -= floor31(state, pl.id, n);
       if (pl.life < 1 && n > 0 && w9Perms(state, pl.id, (f) => !!f.life1_23).length > 0) pl.life = Math.min(Math.max(1, pl.life), pl.life + n);
       log(state, `${nm(state, source)} infligge ${n} danni a ${pl.name}.`);
@@ -5981,6 +6022,7 @@ function dealCombatToPlayer(state: GameState, atk: Permanent, defender: PlayerId
   const toxic = halveOpp25(state, atk.controller, tx0 ? tx0 + w9Perms(state, atk.controller, (f) => !!f.toxPlus26).length : 0);
   if (n > 0 && toxic) {
     state.players[defender].poison += toxic;
+    noteHarm(state, nm(state, atk.obj), atk.controller, defender, toxic, 'poison');
     log(state, `Tossico: ${state.players[defender].name} prende ${toxic} segnalini veleno.`);
   }
   if (n > 0 && state.monarch === defender && atk.controller !== defender) {
@@ -18704,6 +18746,11 @@ function comboFits(prod: ManaSymbol[][], combo: ManaSymbol[]): boolean {
 
 /** Mappe del motore indicizzate per id: durante una prova si riempiono con oggetti che nella partita vera non esistono. */
 const MEMO_SIM: Map<never, never>[] = [FOF10, LOST11, CTL16, STACKOBJ17, LKI17, LKI18, LASTN23, ATT23, BATCH_SEEN23] as never;
+/** Le variabili sciolte della memoria interna (l'elenco vale per le prove e per la partita salvata). */
+const readVars = () => ({ ST11, LAST_CTRL, LAST_MV, LASTZ22, EXW22, CD10, LAST_SAC10, LAST16, CHCOL23, LAST_SAC17, AMT17, DESTROYED21, LIFE18, ENT23, WAY23, INSTN22, THP20, XPAY21, NT21, ITEM21, DL21, REVMV23, BATCH23, RES28, IF28, TARGETS15, REV21, EXP20, COST13, SRC17, COIN21, DIG21 });
+function writeVars(v: ReturnType<typeof readVars>): void {
+  ({ ST11, LAST_CTRL, LAST_MV, LASTZ22, EXW22, CD10, LAST_SAC10, LAST16, CHCOL23, LAST_SAC17, AMT17, DESTROYED21, LIFE18, ENT23, WAY23, INSTN22, THP20, XPAY21, NT21, ITEM21, DL21, REVMV23, BATCH23, RES28, IF28, TARGETS15, REV21, EXP20, COST13, SRC17, COIN21, DIG21 } = v);
+}
 /**
  * Esegue `fn` (mosse provate su una copia della partita) e poi rimette a posto la memoria interna del motore,
  * così la partita vera prosegue come se la prova non ci fosse mai stata.
@@ -18712,7 +18759,7 @@ export function sandbox<T>(fn: () => T): T {
   const maps = MEMO_SIM.map((m) => [...m]);
   const sacl = SACL23.slice();
   const unt = UNT21.slice();
-  const s = { ST11, LAST_CTRL, LAST_MV, LASTZ22, EXW22, CD10, LAST_SAC10, LAST16, CHCOL23, LAST_SAC17, AMT17, DESTROYED21, LIFE18, ENT23, WAY23, INSTN22, THP20, XPAY21, NT21, ITEM21, DL21, REVMV23, BATCH23, RES28, IF28, TARGETS15, REV21, EXP20, COST13, SRC17, COIN21, DIG21 };
+  const s = readVars();
   const taps = { ...TAPS };
   TAPS.depth = 0;
   try {
@@ -18722,6 +18769,29 @@ export function sandbox<T>(fn: () => T): T {
     MEMO_SIM.forEach((m, i) => { m.clear(); for (const [k, v] of maps[i]) m.set(k, v); });
     SACL23.splice(0, SACL23.length, ...sacl);
     UNT21.splice(0, UNT21.length, ...unt);
-    ({ ST11, LAST_CTRL, LAST_MV, LASTZ22, EXW22, CD10, LAST_SAC10, LAST16, CHCOL23, LAST_SAC17, AMT17, DESTROYED21, LIFE18, ENT23, WAY23, INSTN22, THP20, XPAY21, NT21, ITEM21, DL21, REVMV23, BATCH23, RES28, IF28, TARGETS15, REV21, EXP20, COST13, SRC17, COIN21, DIG21 } = s);
+    writeVars(s);
   }
+}
+
+// ———————————————————————— partita salvata ————————————————————————
+
+registerMemory('sacMay10', () => new Map(SAC_MAY10), (v) => refill(SAC_MAY10, v));
+
+/**
+ * La memoria interna del motore, da salvare insieme allo stato (tra un'azione e l'altra).
+ * Contiene gli stessi oggetti dello stato: va copiata nella stessa copia, così i riferimenti restano giusti.
+ */
+export function exportMemory(state: GameState) {
+  return { maps: MEMO_SIM.map((m) => new Map(m)) as Map<unknown, unknown>[], sacl: SACL23.slice(), unt: UNT21.slice(), vars: readVars(), taps: TAP_WAIT.get(state), modules: readModules() };
+}
+export type EngineMemory = ReturnType<typeof exportMemory>;
+
+/** Rimette la memoria salvata; quello che manca (salvataggio di una versione precedente) riparte vuoto. */
+export function importMemory(state: GameState, mem: Partial<EngineMemory>): void {
+  MEMO_SIM.forEach((m, i) => refill(m as Map<unknown, unknown>, mem.maps?.[i]));
+  SACL23.splice(0, SACL23.length, ...(mem.sacl ?? []));
+  UNT21.splice(0, UNT21.length, ...(mem.unt ?? []));
+  writeVars({ ...readVars(), ...mem.vars, ST11: state });
+  if (mem.taps) TAP_WAIT.set(state, mem.taps); else TAP_WAIT.delete(state);
+  writeModules(mem.modules ?? {});
 }

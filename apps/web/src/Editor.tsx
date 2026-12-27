@@ -3,6 +3,8 @@ import type { Card, CardIndex } from '@iac/cards';
 import { arePartners, canBeCommander, canBeInCommandZone, canHavePartner, frontTypeLine, hasAnyType, maxCopies } from '@iac/cards';
 import type { Deck } from '@iac/deck';
 import { addCard, exportDeckList, rename, setCommanders, setQty, validateDeck } from '@iac/deck';
+import { DeckAnalysisPanel } from './DeckAnalysis.tsx';
+import { Playtest } from './Playtest.tsx';
 import { CardPreview, Identity, ManaCost } from './Mana.tsx';
 
 const GROUPS = ['Creature', 'Planeswalker', 'Battle', 'Instant', 'Sorcery', 'Artifact', 'Enchantment', 'Land'] as const;
@@ -21,16 +23,20 @@ function groupOf(c: Card | undefined): string {
 
 interface Props {
   deck: Deck;
+  /** Tutti i mazzi salvati: possono fare da avversari nelle prove. */
+  decks: Deck[];
+  onPractice: () => void;
   index: CardIndex;
   onChange: (d: Deck) => void;
   onBack: () => void;
 }
 
-export function Editor({ deck, index, onChange, onBack }: Props) {
+export function Editor({ deck, decks, onPractice, index, onChange, onBack }: Props) {
   const [query, setQuery] = useState('');
   const [type, setType] = useState('');
   const [onlyIdentity, setOnlyIdentity] = useState(true);
   const [hover, setHover] = useState<Card>();
+  const [panel, setPanel] = useState<'analysis' | 'test'>();
   const [copied, setCopied] = useState(false);
   /** Stampa indicata nella lista importata, se c'è. L'immagine si cambia dal menù Immagini. */
   const artOf = (c: Card | undefined) => (c ? deck.art?.[c.name] : undefined);
@@ -87,7 +93,12 @@ export function Editor({ deck, index, onChange, onBack }: Props) {
         <Identity colors={v.identity} />
         <span className={v.legal ? 'ok' : 'warn'}>{v.size}/100{v.rules.noMaxSize && '+'}</span>
         <button onClick={copy}>{copied ? 'Copiata!' : 'Copia lista'}</button>
+        <button aria-expanded={panel === 'analysis'} onClick={() => setPanel(panel === 'analysis' ? undefined : 'analysis')}>Analisi</button>
+        <button aria-expanded={panel === 'test'} onClick={() => setPanel(panel === 'test' ? undefined : 'test')}>Prova contro l'IA</button>
+        <button disabled={!cmdCards.length || !deck.cards.length} title="Gioca il mazzo contro un avversario che non fa niente" onClick={onPractice}>Prova da solo</button>
       </div>
+      {panel === 'analysis' && <DeckAnalysisPanel deck={deck} index={index} />}
+      {panel === 'test' && <Playtest key={deck.id} deck={deck} decks={decks} index={index} />}
 
       <div className="columns">
         <div className="col deck-col">

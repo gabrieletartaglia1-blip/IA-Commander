@@ -94,11 +94,23 @@ import {
   ante32,
   canale32,
   livello32,
+  canKeepMana,
+  keepManaLost,
+  toggleKeepMana,
 } from '@iac/engine';
+import { ForecastLine, useForecast } from './ForecastLine.tsx';
+import { SavedNotice } from './SavedNotice.tsx';
+import { useAutosave, type SavedGame } from './savegame.ts';
+import { next, SpaceHint, useSpaceNext } from './space.tsx';
+import { AI_SPEEDS, SpeedSelect, useAiSpeed } from './speed.tsx';
 import { ReportButton, setReportGame } from './Report.tsx';
-import type { ActivatedAbility, Attack, Block, CardObject, Choice, Effect, GameState, ManaSymbol, Permanent, PlayerId, PlayerSetup, StackItem, StopStep, TargetRef } from '@iac/engine';
+import type { Action, ActivatedAbility, Attack, Block, CardObject, CombatForecast, Choice, Effect, GameState, ManaSymbol, Permanent, PlayerId, PlayerSetup, StackItem, StopStep, TargetRef } from '@iac/engine';
 import { CardPreview, ManaCost } from './Mana.tsx';
 import { playSound, useMuted } from './sound.ts';
+import { dummySetup, type AiLevel } from '@iac/engine';
+import { Recap } from './Recap.tsx';
+import { LEVEL_IT } from './Stats.tsx';
+import { TableExtras, VolumeSlider } from './TableExtras.tsx';
 
 const RANDOM = 'random';
 /** Il mazzo dell'ultima partita iniziata. */
@@ -109,48 +121,81 @@ const ME: PlayerId = 0;
 interface Props {
   decks: Deck[];
   index: CardIndex;
+  /** Partita in sospeso da riprendere subito. */
+  saved?: SavedGame;
   onExit: () => void;
+  /** Parte subito una prova da solo con questo mazzo. */
+  practiceDeck?: Deck;
 }
 
-export function Play({ decks, index, onExit }: Props) {
-  const [game, setGame] = useState<GameState>();
+/** La difficoltà scelta l'ultima volta. */
+const LEVEL_KEY = 'iac.aiLevel';
+const loadLevel = (): AiLevel => {
+  const v = localStorage.getItem(LEVEL_KEY);
+  return v === 'facile' || v === 'difficile' ? v : 'normale';
+};
+const LEVEL_HELP: Record<AiLevel, string> = {
+  facile: "L'IA gioca a istinto, senza provare le mosse, e ogni tanto si distrae.",
+  normale: "L'IA prova le mosse migliori prima di scegliere.",
+  difficile: "L'IA prova più mosse e guarda avanti fino al suo turno successivo, quindi ci pensa un po' di più. Non guarda le tue carte.",
+};
+
+export function Play({ decks, index, saved, onExit, practiceDeck }: Props) {
+  const [game, setGame] = useState<GameState | undefined>(saved?.game);
   /** Il tuo mazzo e i comandanti avversari dell'ultima partita: per giocarne subito un'altra. */
-  const last = useRef<PlayerSetup[]>([]);
+  const last = useRef<PlayerSetup[]>(saved?.setups ?? []);
+  /** La partita viene da un salvataggio: non si risorteggia chi inizia. */
+  const [resumed, setResumed] = useState(!!saved);
+  const resume = (g: SavedGame) => {
+    last.current = g.setups;
+    played.current++;
+    setResumed(true);
+    setGame(g.game);
+  };
   /** Quante partite sono iniziate: ogni partita ha un tavolo nuovo. */
   const played = useRef(0);
-  const start = (setups: PlayerSetup[], seed: number) => {
+  const practice = useRef(false);
+  const start = (setups: PlayerSetup[], seed: number, solo = false) => {
+    practice.current = solo;
     // Le immagini scelte nel menù Immagini valgono per tutti i giocatori; senza una scelta resta la stampa indicata nel mazzo.
-    const g = createGame(setups.map((s) => ({ ...s, art: { ...s.art, ...index.art.cards } })), seed);
+    const g = createGame(setups.map((s) => ({ ...s, art: { ...s.art, ...index.art.cards } })), seed, { practice: solo });
     last.current = setups;
     played.current++;
+    setResumed(false);
     setGame(g);
   };
   /** Un'altra partita con il tuo stesso mazzo, contro tre mazzi casuali con comandanti mai visti in quella appena finita. */
   const again = () => {
     const seed = Date.now() >>> 0;
+    if (practice.current) return start(last.current, seed, true);
     const [mine, ...before] = last.current;
     const seen = new Set(before.flatMap((x) => x.commanders.map((c) => c.name)));
     const opps = AI_NAMES.map((name, i) => {
       let d = randomDeck(index, seed + (i + 1) * 7919, name);
       for (let k = 1; k < 20 && d.commanders.some((c) => seen.has(c.name)); k++) d = randomDeck(index, seed + (i + 1) * 7919 + k * 104729, name);
       d.commanders.forEach((c) => seen.add(c.name));
-      return { ...d, isHuman: false };
+      return { ...d, isHuman: false, ...(before[0]?.level && { level: before[0].level }) };
     });
     start([mine, ...opps], seed);
   };
-  if (game) return <Table key={played.current} game={game} index={index} onExit={() => setGame(undefined)} onAgain={again} onQuit={onExit} />;
-  return <Setup decks={decks} index={index} onStart={start} onBack={onExit} />;
+  useEffect(() => {
+    if (practiceDeck) start([setupFromDeck(practiceDeck, index, 'Tu', true), dummySetup(index)], Date.now() >>> 0, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  if (game) return <Table key={played.current} game={game} index={index} setups={last.current} resumed={resumed} onExit={() => setGame(undefined)} onAgain={again} onQuit={onExit} />;
+  return <Setup decks={decks} index={index} onStart={start} onResume={resume} onBack={onExit} />;
 }
 
 // ————— preparazione —————
 
-function Setup({ decks, index, onStart, onBack }: { decks: Deck[]; index: CardIndex; onStart: (setups: PlayerSetup[], seed: number) => void; onBack: () => void }) {
+function Setup({ decks, index, onStart, onResume, onBack }: { decks: Deck[]; index: CardIndex; onResume: (g: SavedGame) => void; onStart: (setups: PlayerSetup[], seed: number, solo?: boolean) => void; onBack: () => void }) {
   const legal = decks.filter((d) => d.commanders.length > 0);
   const [mine, setMine] = useState<string>(() => {
     const last = localStorage.getItem(LAST_DECK_KEY);
     return last && (last === RANDOM || legal.some((d) => d.id === last)) ? last : legal[0]?.id ?? RANDOM;
   });
   const [opps, setOpps] = useState<string[]>([RANDOM, RANDOM, RANDOM]);
+  const [level, setLevel] = useState<AiLevel>(loadLevel);
   const [query, setQuery] = useState('');
   /** Ricerca per nome del mazzo o del comandante; il mazzo già scelto resta sempre nella lista. */
   const shown = (keep: string) => legal.filter((d) => d.id === keep || deckMatches(d, query));
@@ -177,9 +222,16 @@ function Setup({ decks, index, onStart, onBack }: { decks: Deck[]; index: CardIn
     const seed = Date.now() >>> 0;
     const setups = [
       mine === RANDOM ? setupFor(RANDOM, 0, 'Tu', true, seed) : mySetup,
-      ...opps.map((id, i) => setupFor(id, i + 1, AI_NAMES[i], false, seed)),
+      ...opps.map((id, i) => ({ ...setupFor(id, i + 1, AI_NAMES[i], false, seed), level })),
     ];
     onStart(setups, seed);
+    localStorage.setItem(LAST_DECK_KEY, mine);
+    localStorage.setItem(LEVEL_KEY, level);
+  };
+  /** Il tuo mazzo contro un avversario che non fa niente. */
+  const solo = () => {
+    const seed = Date.now() >>> 0;
+    onStart([mine === RANDOM ? setupFor(RANDOM, 0, 'Tu', true, seed) : mySetup, dummySetup(index)], seed, true);
     localStorage.setItem(LAST_DECK_KEY, mine);
   };
 
@@ -189,6 +241,7 @@ function Setup({ decks, index, onStart, onBack }: { decks: Deck[]; index: CardIn
         <button onClick={onBack}>← Mazzi</button>
         <h2>Nuova partita</h2>
       </div>
+      <SavedNotice index={index} note="Se inizi una nuova partita, questa va persa." onResume={onResume} />
       <input className="deck-search" type="search" placeholder="🔍 Cerca un mazzo per nome o comandante" value={query} onChange={(e) => searchDecks(e.target.value)} />
       {query.trim() && <span className="muted small"> {((n) => (n === 1 ? '1 mazzo trovato' : `${n} mazzi trovati`))(legal.filter((d) => deckMatches(d, query)).length)}</span>}
       <div className="setup-grid">
@@ -212,10 +265,18 @@ function Setup({ decks, index, onStart, onBack }: { decks: Deck[]; index: CardIn
             </label>
           ))}
           <p className="muted small">I mazzi casuali usano carte popolari che il motore sa giocare.</p>
+          <h3>Difficoltà</h3>
+          <div className="row level-pick" role="radiogroup" aria-label="Difficoltà dell'IA">
+            {(['facile', 'normale', 'difficile'] as const).map((l) => (
+              <label key={l} className={l === level ? 'on' : ''}><input type="radio" name="level" checked={l === level} onChange={() => { setLevel(l); localStorage.setItem(LEVEL_KEY, l); }} /> {LEVEL_IT[l]}</label>
+            ))}
+          </div>
+          <p className="muted small">{LEVEL_HELP[level]}</p>
         </div>
       </div>
       <div className="row" style={{ marginTop: 16 }}>
         <button className="primary" onClick={start}>Inizia la partita</button>
+        <button onClick={solo} title="Il tuo mazzo contro un avversario che non fa niente, con qualche aiuto. Non conta nelle statistiche.">Prova da solo</button>
       </div>
     </section>
   );
@@ -370,9 +431,13 @@ function loadStops(): StopStep[] {
   }
 }
 
-export function Table({ game, index, onExit, onAgain = onExit, onQuit }: { game: GameState; index?: CardIndex; onExit: () => void; /** Un'altra partita subito, con lo stesso mazzo. */ onAgain?: () => void; onQuit: () => void }) {
+export function Table({ game, index, setups, resumed = false, onExit, onAgain = onExit, onQuit }: { game: GameState; index?: CardIndex; /** I mazzi della partita: servono per salvarla. */ setups?: PlayerSetup[]; resumed?: boolean; onExit: () => void; /** Un'altra partita subito, con lo stesso mazzo. */ onAgain?: () => void; onQuit: () => void }) {
   CARD_INDEX = index;
-  const [, tick] = useReducer((x: number) => x + 1, 0);
+  const [moves, tick] = useReducer((x: number) => x + 1, 0);
+  // La prova da solo non si salva: lascia stare una partita vera in sospeso.
+  const saveNow = useAutosave(game, game.practice ? undefined : setups, moves);
+  const [aiSpeed, setAiSpeed] = useAiSpeed();
+  useSpaceNext();
   const [mode, setMode] = useState<Mode>({ kind: 'idle' });
   const [error, setError] = useState<string>();
   const [hover, setHoverObj] = useState<CardObject>();
@@ -447,7 +512,6 @@ export function Table({ game, index, onExit, onAgain = onExit, onQuit }: { game:
     setReportGame(game);
     return () => setReportGame(undefined);
   }, [game]);
-  const seenStack = useRef(new Set<number>());
   const logRef = useRef<HTMLOListElement>(null);
   const s = game;
   const myTurnToAct = s.step !== 'gameOver' && s.waitingFor === ME;
@@ -458,7 +522,7 @@ export function Table({ game, index, onExit, onAgain = onExit, onQuit }: { game:
   const revealed = (s.reveals ?? []).filter((r) => r.id > seenReveal);
   const revealOpen = revealed.length > 0;
   // Partita appena creata: prima delle mani si sorteggia chi inizia.
-  const [drawing, setDrawing] = useState(() => s.step === 'mulligan' && s.turn === 1 && s.players.every((p) => !p.kept && !p.mulligans));
+  const [drawing, setDrawing] = useState(() => !resumed && s.step === 'mulligan' && s.turn === 1 && s.players.every((p) => !p.kept && !p.mulligans));
 
   // I bersagli delle abilità delle IA si decidono appena l'abilità è in cima alla pila: le frecce li indicano prima che si risolva.
   useEffect(() => {
@@ -480,7 +544,7 @@ export function Table({ game, index, onExit, onAgain = onExit, onQuit }: { game:
         setError(`Errore dell'IA: ${(e as Error).message}`);
       }
       tick();
-    }, fast || autoStack ? 0 : s.stack.length ? STACK_DELAY : AI_DELAY);
+    }, fast || autoStack ? 0 : (s.stack.length ? STACK_DELAY : AI_DELAY) * AI_SPEEDS[aiSpeed]);
     return () => clearTimeout(t);
   });
 
@@ -523,15 +587,6 @@ export function Table({ game, index, onExit, onAgain = onExit, onQuit }: { game:
     return () => clearTimeout(t);
   }, [paid]);
 
-  // Un suono per ogni carta non terra che entra in pila (lanciata o che si attiva).
-  useEffect(() => {
-    for (const it of s.stack) {
-      if (seenStack.current.has(it.id)) continue;
-      seenStack.current.add(it.id);
-      if (!muted && !isLand(it.source)) playSound(it.kind === 'spell' ? 'cast' : 'trigger');
-    }
-  });
-
   // Quando tocca a me, preparo la modalità giusta.
   useEffect(() => {
     if (!myTurnToAct) return;
@@ -556,8 +611,17 @@ export function Table({ game, index, onExit, onAgain = onExit, onQuit }: { game:
     logRef.current?.scrollTo({ top: logRef.current.scrollHeight });
   }, [s.log.length]);
 
-  const act = (a: Parameters<typeof perform>[2]) => {
+  /** Una mossa che toglierebbe il mana tenuto da parte per una carta: si chiede prima di farla. */
+  const [keepAsk, setKeepAsk] = useState<{ action: Action; cards: CardObject[]; at: number; mode: Mode }>();
+  const asking = keepAsk && keepAsk.at === moves && keepAsk.mode === mode ? keepAsk : undefined;
+  const act = (a: Parameters<typeof perform>[2], sure = false) => {
     setError(undefined);
+    const lost = sure ? [] : keepManaLost(s, ME, a);
+    if (lost.length) {
+      setKeepAsk({ action: a, cards: lost, at: moves, mode });
+      return;
+    }
+    setKeepAsk(undefined);
     try {
       perform(s, ME, a);
       setMode({ kind: 'idle' });
@@ -772,6 +836,8 @@ export function Table({ game, index, onExit, onAgain = onExit, onQuit }: { game:
   };
   const isChosen = (ch: typeof handChoice, id: number) => !!ch && choiceIds.includes(ch.byIndex ? ch.ids.indexOf(id) : id);
 
+  const forecast = useForecast(s, ME, !myTurnToAct ? undefined : mode.kind === 'block' ? { blocks: mode.blocks } : mode.kind === 'attack' ? { attacks: mode.attacks } : undefined);
+
   const clickPerm = (p: Permanent) => {
     if (optBoard && chooseCard(optBoard, p.obj.id)) return;
     if (boardChoice) {
@@ -854,6 +920,7 @@ export function Table({ game, index, onExit, onAgain = onExit, onQuit }: { game:
       if (incoming.some((a) => a.attacker === p.obj.id)) c.push('attacking');
       else if (myTurnToAct && p.controller === ME && isCreature(p.obj) && !p.tapped) c.push('can-act');
     }
+    if (forecast?.dies.includes(p.obj.id)) c.push('doomed');
     return c;
   };
 
@@ -888,11 +955,22 @@ export function Table({ game, index, onExit, onAgain = onExit, onQuit }: { game:
   const handCards = mulligan ? me.hand : [...me.commandZone, ...me.hand, ...me.graveyard.filter((o) => castable.has(o.id) || unearthIds.has(o.id) || graveIds.has(o.id) || lands.has(o.id) || faceIds.has(o.id)), ...me.exile.filter((o) => castable.has(o.id) || lands.has(o.id) || graveIds.has(o.id)), ...impulseCards10(s, ME).filter((o) => !me.exile.includes(o)), ...shown32(s, ME, (o) => castable.has(o.id) || lands.has(o.id)), ...(me.library[0] && (castable.has(me.library[0].id) || lands.has(me.library[0].id) || canSeeTop(s, ME)) ? [me.library[0]] : [])];
   const lastLog = [...s.log].reverse().find((l) => !l.text.startsWith('—'))?.text;
 
+  const leave = async () => {
+    if (s.practice) {
+      if (!confirm('Finire la prova? Non si può riprendere.')) return;
+    } else if (s.step !== 'gameOver') {
+      if (!confirm('Lasciare il tavolo? La partita resta in sospeso: la puoi riprendere quando vuoi, anche dopo aver chiuso l\'app.')) return;
+      if (!(await saveNow()) && !confirm('Non riesco a salvare la partita: se esci adesso la perdi. Uscire lo stesso?')) return;
+    }
+    onExit();
+  };
+  const kept = new Set(s.keepMana?.[ME] ?? []);
+
   return (
     <HoverCtx.Provider value={setHover}>
     <section className={['table', 'pg', mulligan ? 'mulligan' : '', logOpen ? 'log-open' : ''].join(' ')} onMouseMove={(e) => setPreviewSide(e.clientX > window.innerWidth / 2 ? 'left' : 'right')}>
       <div className="pg-top">
-        <button className="pg-exit" onClick={() => (s.step === 'gameOver' || confirm('Abbandonare la partita?')) && onExit()}>← Esci</button>
+        <button className="pg-exit" title={s.practice ? 'Finisci la prova' : 'Lascia il tavolo: la partita resta in sospeso e la puoi riprendere'} onClick={() => void leave()}>← Esci</button>
         <div className="pg-turn">
           <b>Turno {s.turn}</b>
           <span className="muted">
@@ -909,10 +987,13 @@ export function Table({ game, index, onExit, onAgain = onExit, onQuit }: { game:
             </button>
           )}
           {!myTurnToAct && s.step !== 'gameOver' && <button className="small" onClick={() => setFast(true)} title="Fai giocare l'IA senza pause fino al tuo prossimo turno">Avanti veloce ⏩</button>}
+          <SpeedSelect speed={aiSpeed} onChange={setAiSpeed} />
           <button className="small icon" onClick={() => setMuted(!muted)} title={muted ? 'Attiva i suoni' : 'Disattiva i suoni'}>{muted ? '🔇' : '🔊'}</button>
+          <VolumeSlider muted={muted} />
           <button className={`small icon${logOpen ? ' on' : ''}`} onClick={() => setLogOpen(!logOpen)} title={logOpen ? 'Nascondi il registro della partita' : 'Mostra il registro della partita'}>📜</button>
         </div>
       </div>
+      <TableExtras s={s} me={ME} muted={muted} fast={fast} act={act} onRestart={onAgain} />
       {paid.length > 0 && (
         <div className="pg-paid" role="status" onClick={() => setPaid([])} title="Clicca per chiudere">
           {paid.map((x) => <p key={x.id}><b>{x.who}</b> ha pagato {x.cost} per <b>{x.card}</b></p>)}
@@ -979,6 +1060,7 @@ export function Table({ game, index, onExit, onAgain = onExit, onQuit }: { game:
                   <button className="primary" onClick={onAgain} title="Il tuo stesso mazzo contro tre mazzi avversari diversi">Nuova partita</button>
                   <button onClick={onQuit}>Torna ai mazzi</button>
                 </span>
+                <Recap s={s} />
               </div>
             )}
           </div>
@@ -1016,7 +1098,8 @@ export function Table({ game, index, onExit, onAgain = onExit, onQuit }: { game:
               // Le carte in mano si riordinano trascinandole (con il puntatore: funziona anche nell'app desktop).
               const drag = inHand ? { 'data-hand-id': o.id, onPointerDown: (e: React.PointerEvent) => startHandDrag(e, o) } : {};
               return (
-                <button key={o.id} className={cls + (img ? ' with-image' : '')} onClick={() => !handDrag.current?.moved && clickHand(o)} onMouseEnter={() => !dragging && setHover(o)} onMouseLeave={() => setHover(undefined)} title={o.card.name + (inHand ? ' · trascinala per riordinare la mano' : '')} {...drag}>
+                <div key={o.id} className={`hand-slot${img ? ' with-image' : ''}`}>
+                <button className={cls + (img ? ' with-image' : '')} onClick={() => !handDrag.current?.moved && clickHand(o)} onMouseEnter={() => !dragging && setHover(o)} onMouseLeave={() => setHover(undefined)} title={o.card.name + (inHand ? ' · trascinala per riordinare la mano' : '')} {...drag}>
                   {img ? (
                     <img src={img} alt={o.card.name} loading="lazy" draggable={false} />
                   ) : (
@@ -1039,12 +1122,24 @@ export function Table({ game, index, onExit, onAgain = onExit, onQuit }: { game:
                   {me.exile.includes(o) && <span className="tile-badge">{impulseCards10(s, ME).includes(o) ? 'Esiliata: giocala in questo turno' : o.prepCopyOf !== undefined ? 'Preparata: copia della magia' : (s.warped ?? []).some((w) => w.obj === o.id) ? 'Curvatura: lanciala dall\'esilio' : altCast(s, o) === 'foretold' ? `Predetta: ${scriptFor(o.card).foretell}` : 'Complottata: gratis'}</span>}
                   {!scriptFor(o.card).fullySupported && <span className="tile-warn" title="Alcune abilità di questa carta non sono ancora gestite">⚠</span>}
                 </button>
+                {inHand && !mulligan && canKeepMana(o) && (
+                  <button className={`keep-mana${kept.has(o.id) ? ' on' : ''}`} aria-pressed={kept.has(o.id)} onClick={() => { toggleKeepMana(s, ME, o.id); setKeepAsk(undefined); tick(); }} title={kept.has(o.id) ? `Tengo da parte il mana per ${o.card.name}. Clicca per non farlo più.` : `Tieni mana per ${o.card.name}: quando paghi altro uso, se si può, le terre che non servono a lei.`}>
+                    💧{kept.has(o.id) && <span>Tieni mana</span>}
+                  </button>
+                )}
+                </div>
               );
             })}
           </div>
         </div>
         <div className={`controls pg-controls${myTurnToAct ? ' mine' : ''}`}>
-          <Controls s={s} mode={mode} myTurn={myTurnToAct} act={act} setMode={setMode} skipTarget={skipTarget} resolveTop={resolveTop} resolveWithMode={resolveWithMode} activate={activate} castWith={castWith} chosen={choiceIds} setChosen={setChoiceIds} />
+          {asking ? (
+            <>
+              <span>Così non potrai più lanciare <b>{asking.cards.map((o) => o.card.name).join(', ')}</b>, per cui stai tenendo il mana.</span>
+              <button className="primary" onClick={() => act(asking.action, true)}>Continua</button>
+              <button onClick={() => { setKeepAsk(undefined); setMode({ kind: 'idle' }); }}>Annulla</button>
+            </>
+          ) : <Controls s={s} forecast={forecast} mode={mode} myTurn={myTurnToAct} act={act} setMode={setMode} skipTarget={skipTarget} resolveTop={resolveTop} resolveWithMode={resolveWithMode} activate={activate} castWith={castWith} chosen={choiceIds} setChosen={setChoiceIds} />}
         </div>
       </div>
       {drawing && <StarterDraw s={s} seatOf={seatOf} muted={muted} onDone={() => setDrawing(false)} />}
@@ -1153,7 +1248,7 @@ function StarterDraw({ s, seatOf, muted, onDone }: { s: GameState; seatOf: Map<P
           );
         })}
       </div>
-      <span className="muted small">{over ? 'Clicca per continuare' : 'Clicca per saltare'}</span>
+      <span className="muted small" {...next(over ? 'inizia' : 'sorteggio')}>{over ? 'Clicca per continuare' : 'Clicca per saltare'} <SpaceHint /></span>
     </div>
   );
 }
@@ -1195,7 +1290,7 @@ function RevealWindow({ s, reveals, onClose }: { s: GameState; reveals: NonNulla
             </section>
           ))}
         </div>
-        <button className="primary" autoFocus onClick={onClose}>Chiudi</button>
+        <button className="primary" autoFocus {...next(`rivelate:${reveals.at(-1)?.id}`, 600)} onClick={onClose}>Chiudi <SpaceHint /></button>
       </div>
     </div>
   );
@@ -1241,6 +1336,9 @@ function ChoicePanel({ s, text, c, act, chosen, setChosen }: { s: GameState; tex
   const me = s.players[ME];
   const pick = (p: (number | string)[]) => act({ type: 'resolve', pick: p });
   const toggle = (id: number, max: number) => setChosen((ch) => (ch.includes(id) ? ch.filter((x) => x !== id) : ch.length < max ? [...ch, id] : ch));
+  /** Lo spazio conferma solo se hai già scelto qualcosa: "nessuna" va sempre cliccato. */
+  const go = chosen.length ? next(`scelta:${chosen.join()}`) : {};
+  const hint = chosen.length > 0 && <> <SpaceHint /></>;
   const onBoard = c.kind === 'sacrifice' ? ' Puoi anche cliccarle sul campo.' : '';
   switch (c.kind) {
     case 'type': {
@@ -1282,7 +1380,7 @@ function ChoicePanel({ s, text, c, act, chosen, setChosen }: { s: GameState; tex
         <>
           <span><b>{text}</b>{max > 1 && ` (${chosen.length}${exact !== undefined ? `/${exact}` : ''} scelte)`}{c.ordered && chosen.length > 0 && ` · ordine: ${chosen.map((id) => cards.find((o) => o.id === id)?.card.name).join(' → ')}`}</span>
           <CardList cards={cards} chosen={chosen} onToggle={(id) => (max === 1 ? setChosen(() => [id]) : toggle(id, max))} />
-          <button className="primary" disabled={!chosen.length || (exact !== undefined && chosen.length !== exact)} onClick={() => pick(chosen)}>{c.dest === 'battlefield' ? 'Metti sul campo' : c.dest === 'discard' ? (c.anyGrave ? 'Esilia' : 'Scarta') : c.dest === 'top' ? 'Metti in cima' : c.dest === 'graveyard' ? 'Metti nel cimitero' : 'Prendi'}</button>
+          <button className="primary" disabled={!chosen.length || (exact !== undefined && chosen.length !== exact)} {...go} onClick={() => pick(chosen)}>{c.dest === 'battlefield' ? 'Metti sul campo' : c.dest === 'discard' ? (c.anyGrave ? 'Esilia' : 'Scarta') : c.dest === 'top' ? 'Metti in cima' : c.dest === 'graveyard' ? 'Metti nel cimitero' : 'Prendi'}{hint}</button>
           {(c.optional || !cards.length) && <button onClick={() => pick([])}>Nessuna</button>}
         </>
       );
@@ -1293,7 +1391,7 @@ function ChoicePanel({ s, text, c, act, chosen, setChosen }: { s: GameState; tex
         <>
           <span><b>{text}</b> ({chosen.length}/{need}). Puoi anche cliccarle nella mano.</span>
           <CardList cards={me.hand} chosen={chosen} onToggle={(id) => toggle(id, need)} />
-          <button className="primary" disabled={chosen.length !== need} onClick={() => pick(chosen)}>Scarta</button>
+          <button className="primary" disabled={chosen.length !== need} {...go} onClick={() => pick(chosen)}>Scarta{hint}</button>
         </>
       );
     }
@@ -1304,7 +1402,7 @@ function ChoicePanel({ s, text, c, act, chosen, setChosen }: { s: GameState; tex
           <>
             <span><b>{text}</b> ({chosen.length} scelti).{onBoard}</span>
             <CardList cards={cards} chosen={chosen} onToggle={(id) => toggle(id, cards.length)} />
-            <button className="primary" onClick={() => pick(chosen)}>{chosen.length ? 'Conferma' : 'Nessuno'}</button>
+            <button className="primary" {...go} onClick={() => pick(chosen)}>{chosen.length ? 'Conferma' : 'Nessuno'}{hint}</button>
           </>
         );
       }
@@ -1313,7 +1411,7 @@ function ChoicePanel({ s, text, c, act, chosen, setChosen }: { s: GameState; tex
           <>
             <span><b>{text}</b> ({chosen.length} scelte).{onBoard}</span>
             <CardList cards={cards} chosen={chosen} onToggle={(id) => toggle(id, cards.length)} />
-            <button className="primary" onClick={() => pick(chosen)}>{chosen.length ? 'Divora' : 'Nessuna'}</button>
+            <button className="primary" {...go} onClick={() => pick(chosen)}>{chosen.length ? 'Divora' : 'Nessuna'}{hint}</button>
           </>
         );
       }
@@ -1322,7 +1420,7 @@ function ChoicePanel({ s, text, c, act, chosen, setChosen }: { s: GameState; tex
         <>
           <span><b>{text}</b>{need > 1 && ` (${chosen.length}/${need})`}.{onBoard}</span>
           <CardList cards={cards} chosen={chosen} onToggle={(id) => (need === 1 ? setChosen(() => [id]) : toggle(id, need))} />
-          <button className="primary" disabled={chosen.length !== need} onClick={() => pick(chosen)}>Sacrifica</button>
+          <button className="primary" disabled={chosen.length !== need} {...go} onClick={() => pick(chosen)}>Sacrifica{hint}</button>
           {c.why !== 'edict' && <button onClick={() => pick([])}>Nessuna</button>}
         </>
       );
@@ -1336,12 +1434,12 @@ function ChoicePanel({ s, text, c, act, chosen, setChosen }: { s: GameState; tex
         const ids = c.ids!;
         const inHand = ids.some((id) => me.hand.some((o) => o.id === id));
         const onBf = ids.some((id) => !!findPerm(s, id));
-        const hint = inHand ? ' Puoi anche cliccarle nella mano.' : onBf ? ' Puoi anche cliccarle sul campo.' : '';
+        const where = inHand ? ' Puoi anche cliccarle nella mano.' : onBf ? ' Puoi anche cliccarle sul campo.' : '';
         return (
           <>
-            <span><b>{text}</b>{c.max > 1 && ` (${chosen.length} scelte)`}.{hint}</span>
+            <span><b>{text}</b>{c.max > 1 && ` (${chosen.length} scelte)`}.{where}</span>
             <CardList cards={cards} chosen={chosen.map((i) => ids[i])} onToggle={(id) => (c.max === 1 ? pick([ids.indexOf(id)]) : toggle(ids.indexOf(id), c.max))} />
-            {c.max > 1 && <button className="primary" disabled={chosen.length < Math.min(c.min, c.options.length)} onClick={() => pick(chosen)}>Conferma</button>}
+            {c.max > 1 && <button className="primary" disabled={chosen.length < Math.min(c.min, c.options.length)} {...go} onClick={() => pick(chosen)}>Conferma{hint}</button>}
             {c.min === 0 && c.max === 1 && <button onClick={() => pick([])}>Nessuna</button>}
           </>
         );
@@ -1360,7 +1458,7 @@ function ChoicePanel({ s, text, c, act, chosen, setChosen }: { s: GameState; tex
         <>
           <span><b>{text}</b> ({chosen.length} scelte){ordered && chosen.length > 0 && ` · ${c.why === 'dmgOrd21' ? 'ordine' : 'in cima'}: ${chosen.map((i) => c.options[i]).join(' → ')}`}</span>
           {c.options.map((o, i) => <button key={i} className={chosen.includes(i) ? 'primary' : ''} onClick={() => toggle(i, c.max)} {...hoverOpt(i)}>{ordered && chosen.includes(i) ? `${chosen.indexOf(i) + 1}. ` : ''}{o}</button>)}
-          <button className="primary" disabled={chosen.length < Math.min(c.min, c.options.length)} onClick={() => pick(chosen)}>Conferma</button>
+          <button className="primary" disabled={chosen.length < Math.min(c.min, c.options.length)} {...go} onClick={() => pick(chosen)}>Conferma{hint}</button>
         </>
       );
     }
@@ -1391,6 +1489,7 @@ function shortType(o: CardObject): string {
 
 function Controls({
   s,
+  forecast,
   mode,
   myTurn,
   act,
@@ -1404,6 +1503,7 @@ function Controls({
   setChosen,
 }: {
   s: GameState;
+  forecast: CombatForecast | undefined;
   mode: Mode;
   myTurn: boolean;
   act: (a: Parameters<typeof perform>[2]) => void;
@@ -1636,8 +1736,8 @@ function Controls({
           {!mode.cands.length && ' Non hai niente di adatto.'}
         </span>
         {mode.power !== undefined && (
-          <button className="primary" disabled={tot < mode.power} onClick={() => mode.done(mode.chosen)}>
-            Conferma
+          <button className="primary" disabled={tot < mode.power} {...next('equipaggio')} onClick={() => mode.done(mode.chosen)}>
+            Conferma <SpaceHint />
           </button>
         )}
         {mode.skip && <button onClick={mode.skip}>Nessuno</button>}
@@ -1665,7 +1765,7 @@ function Controls({
       <>
         <span><b>{mode.title}</b> ({mode.chosen.length}/{mode.n})</span>
         <CardList cards={mode.cards} chosen={mode.chosen} onToggle={(id) => setMode({ ...mode, chosen: mode.chosen.includes(id) ? mode.chosen.filter((x) => x !== id) : mode.chosen.length < mode.n ? [...mode.chosen, id] : mode.chosen })} />
-        <button className="primary" disabled={mode.chosen.length !== mode.n} onClick={() => mode.done(mode.chosen)}>Conferma</button>
+        <button className="primary" disabled={mode.chosen.length !== mode.n} {...next(`carte:${mode.title}`)} onClick={() => mode.done(mode.chosen)}>Conferma <SpaceHint /></button>
         <button onClick={() => setMode({ kind: 'idle' })}>Annulla</button>
       </>
     );
@@ -1677,7 +1777,7 @@ function Controls({
         <span>
           In pila: <b>{top.faceDown ? 'una creatura a faccia in giù' : top.source.card.name}</b> di {s.players[top.controller].name}. Puoi rispondere con un istantaneo (o una carta con lampo) evidenziato in mano, oppure passare.
         </span>
-        <button className="primary" onClick={() => act({ type: 'pass' })}>Passa</button>
+        <button className="primary" {...next(`passa:${top.id}`)} onClick={() => act({ type: 'pass' })}>Passa <SpaceHint /></button>
       </>
     );
   }
@@ -1731,7 +1831,7 @@ function Controls({
           In cima alla pila: <b>{top.source.card.name}</b> ({top.kind === 'spell' ? 'magia' : 'abilità innescata'}).
           {top.unsupported && ' Questa abilità non è ancora gestita: si risolverà senza effetto.'}
         </span>
-        <button className="primary" onClick={resolveTop}>Risolvi</button>
+        <button className="primary" {...next(`risolvi:${top.id}`)} onClick={resolveTop}>Risolvi <SpaceHint /></button>
       </>
     );
   }
@@ -1755,7 +1855,7 @@ function Controls({
         <span>
           Checkpoint · <b>{STOP_LABEL[s.stepWin.step]}</b> di {s.players[s.active].name}: puoi giocare un istantaneo, una carta con lampo o un'abilità, oppure passare.
         </span>
-        <button className="primary" onClick={() => act({ type: 'pass' })}>Passa</button>
+        <button className="primary" {...next(`passa:${s.turn}:${s.step}:${s.stepWin?.key}:${s.combatWindow?.stage}`)} onClick={() => act({ type: 'pass' })}>Passa <SpaceHint /></button>
       </>
     );
   }
@@ -1774,21 +1874,24 @@ function Controls({
             </button>
           );
         })}
-        <button className="primary" onClick={() => act({ type: 'pass' })}>Passa</button>
+        <button className="primary" {...next(`passa:${s.turn}:${s.step}:${s.stepWin?.key}:${s.combatWindow?.stage}`)} onClick={() => act({ type: 'pass' })}>Passa <SpaceHint /></button>
       </>
     );
   }
   switch (s.step) {
     case 'main1':
-    case 'main2':
+    case 'main2': {
+      // Con creature che possono attaccare, lo spazio porta al combattimento invece di finire il turno.
+      const fight = s.step === 'main1' && possibleAttackers(s, ME).length > 0;
       return (
         <>
           <span className="muted">Clicca una terra o una carta evidenziata in mano per giocarla; clicca un tuo permanente per TAPparlo per mana o usarne le abilità.</span>
-          {s.step === 'main1' && <button onClick={() => act({ type: 'goToCombat' })}>Vai al combattimento</button>}
+          {s.step === 'main1' && <button {...(fight && next(`combatti:${s.turn}`, 600))} onClick={() => act({ type: 'goToCombat' })}>Vai al combattimento{fight && <> <SpaceHint /></>}</button>}
           {s.step === 'main2' && extraCombats11(s) > 0 && <button onClick={() => act({ type: 'goToCombat' })}>Combattimento aggiuntivo ({extraCombats11(s)})</button>}
-          <button className="primary" onClick={() => act({ type: 'endTurn' })}>Fine turno</button>
+          <button className="primary" {...(!fight && next(`fine:${s.turn}`, 600))} onClick={() => act({ type: 'endTurn' })}>Fine turno{!fight && <> <SpaceHint /></>}</button>
         </>
       );
+    }
     case 'attack':
       if (mode.kind !== 'attack') return null;
       return (
@@ -1796,32 +1899,37 @@ function Controls({
           <span>
             Clicca un avversario (ora <b>{s.players[mode.defender].name}</b>), poi le creature che attaccano lui. Puoi cambiare avversario e scegliere altre creature: ognuna attacca chi era scelto quando l'hai cliccata.
           </span>
-          <button className="primary" onClick={() => act({ type: 'declareAttackers', attacks: mode.attacks })}>
-            {mode.attacks.length ? `Attacca con ${mode.attacks.length}` : 'Non attaccare'}
+          {mode.attacks.length > 0 && <ForecastLine s={s} me={ME} f={forecast} mode="attack" chosen />}
+          <button className="primary" {...next(`attacca:${s.turn}`)} onClick={() => act({ type: 'declareAttackers', attacks: mode.attacks })}>
+            {mode.attacks.length ? `Attacca con ${mode.attacks.length}` : 'Non attaccare'} <SpaceHint />
           </button>
         </>
       );
-    case 'block':
+    case 'block': {
       if (mode.kind !== 'block') return null;
+      const lose = !!forecast?.players.some((p) => p.player === ME && p.out);
       return (
         <>
           <span>
             Ti attaccano! {mode.selected === undefined ? 'Clicca una tua creatura stappata, poi la creatura attaccante che deve bloccare.' : 'Ora clicca la creatura attaccante da bloccare.'}
           </span>
+          <ForecastLine s={s} me={ME} f={forecast} mode="block" chosen={mode.blocks.length > 0} />
           {mode.blocks.length > 0 && <button onClick={() => setMode({ kind: 'block', blocks: [] })}>Azzera</button>}
-          <button className="primary" onClick={() => act({ type: 'declareBlockers', blocks: mode.blocks })}>
-            {mode.blocks.length ? `Blocca (${mode.blocks.length})` : 'Non bloccare'}
+          {/* Se così si perde, lo spazio non basta: bisogna cliccare. */}
+          <button className={`primary${lose ? ' lose' : ''}`} {...(!lose && next(`blocca:${s.turn}`))} onClick={() => act({ type: 'declareBlockers', blocks: mode.blocks })}>
+            {mode.blocks.length ? `Blocca (${mode.blocks.length})` : 'Non bloccare'}{lose ? ': perdi la partita' : <> <SpaceHint /></>}
           </button>
         </>
       );
+    }
     case 'discard': {
       if (mode.kind !== 'discard') return null;
       const need = s.players[ME].hand.length - maxHand20(s, ME);
       return (
         <>
           <span>Hai troppe carte: scegline {need} da scartare.</span>
-          <button className="primary" disabled={mode.cards.length !== need} onClick={() => act({ type: 'discard', cards: mode.cards })}>
-            Scarta ({mode.cards.length}/{need})
+          <button className="primary" disabled={mode.cards.length !== need} {...next('scarta')} onClick={() => act({ type: 'discard', cards: mode.cards })}>
+            Scarta ({mode.cards.length}/{need}) <SpaceHint />
           </button>
         </>
       );
@@ -2154,6 +2262,7 @@ function Perm({ p, cls, info, onClick, onHover, protector }: { p: Permanent; cls
       {p.chosenColor && <span className="perm-info">colore: {p.chosenColor}</span>}
       {protector && <span className="perm-info">{protector}</span>}
       {info && <span className="perm-info">{info}</span>}
+      {cls.includes('doomed') && <span className="doom" title="Così muore, se nessuno risponde">💀</span>}
       {creature && (
         <span className="pt">
           <span className={statCls(power(p), basePT(p).p)}>{power(p)}</span>/<span className={statCls(toughness(p), basePT(p).t)}>{toughness(p)}</span>

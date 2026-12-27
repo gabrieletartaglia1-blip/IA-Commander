@@ -46,9 +46,13 @@ export function cloneState(state: GameState, hide = true): GameState {
   // Il registro e le carte già mostrate non servono alla prova.
   seen.set(state.log, []);
   if (state.reveals) seen.set(state.reveals, []);
+  const empty = {};
+  if (state.recap) seen.set(state.recap, empty);
   const s = copy(state, seen) as GameState;
+  delete s.recap;
   for (const p of s.players) p.isHuman = false;
   delete s.stops;
+  delete s.keepMana;
   if (hide) {
     const r = new Rng(state.turn * 7919 + state.nextId);
     for (const p of s.players) r.shuffle(p.library);

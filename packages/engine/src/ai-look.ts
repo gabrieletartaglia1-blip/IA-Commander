@@ -15,6 +15,9 @@ import type { Action, CardObject, GameState, PlayerId, TargetRef } from './types
 
 /** Tempo massimo per una decisione: poi si sceglie fra le mosse già provate. */
 const BUDGET_MS = 300;
+/** Lo stesso a Difficile. */
+export const HARD_MS = 900;
+const budgetOf = (state: GameState, me: PlayerId) => state.aiMs ?? (state.players[me].level === 'difficile' ? HARD_MS : BUDGET_MS);
 /** Azioni per svuotare la pila in una prova. */
 const DEPTH = 40;
 
@@ -41,7 +44,7 @@ function finish(s: GameState, end: number): void {
 /** Il valore di una situazione; prima di attaccare conta anche l'attacco che si potrà fare. */
 function worth(s: GameState, me: PlayerId): number {
   let v = evaluate(s, me);
-  if (s.step === 'main1' && s.active === me && !s.players[me].lost) v += planAttacks(s, me, 25).gain * 0.8;
+  if (s.step === 'main1' && s.active === me && !s.players[me].lost) v += planAttacks(s, me, Math.min(25, s.aiMs ?? 25)).gain * 0.8;
   return v;
 }
 
@@ -51,7 +54,7 @@ export function idleValue(state: GameState, me: PlayerId): number {
 }
 
 /** Prova le mosse, in ordine, finché c'è tempo. */
-export function tryActions(state: GameState, me: PlayerId, actions: Action[], hide = true, budget = BUDGET_MS): Tried[] {
+export function tryActions(state: GameState, me: PlayerId, actions: Action[], hide = true, budget = budgetOf(state, me)): Tried[] {
   return sandbox(() => {
     const out: Tried[] = [];
     const end = performance.now() + budget;
@@ -68,6 +71,46 @@ export function tryActions(state: GameState, me: PlayerId, actions: Action[], hi
     }
     return out;
   });
+}
+
+/**
+ * Difficile: gioca la mossa in una copia e poi manda avanti la partita fino al prossimo turno di `me`.
+ * Il resto del proprio turno si gioca a regole; degli avversari si prevedono solo gli attacchi e i blocchi con quello
+ * che hanno già sul campo, perché le loro mani non si conoscono (nella copia non lanciano niente).
+ */
+export function lookAhead(state: GameState, me: PlayerId, actions: Action[], budget: number): Tried[] {
+  return sandbox(() => {
+    const out: Tried[] = [];
+    const end = performance.now() + budget;
+    for (const action of actions) {
+      if (out.length && performance.now() > end) break;
+      try {
+        const s = cloneState(state);
+        // Il tempo per pensare dentro la prova è pochissimo.
+        s.aiMs = 8;
+        perform(s, me, structuredClone(action));
+        const turn = s.turn;
+        for (let i = 0; i < 160 && s.step !== 'gameOver' && !s.players[me].lost && performance.now() < end + budget; i++) {
+          if (s.turn !== turn && s.active === me && s.step !== 'upkeep') break;
+          const who = s.waitingFor;
+          const a = foresee(s, who, me);
+          try { perform(s, who, a); } catch { perform(s, who, s.stack.length ? (s.stack[s.stack.length - 1].controller === who ? { type: 'resolve' } : { type: 'pass' }) : s.step === 'block' ? { type: 'declareBlockers', blocks: [] } : s.step === 'attack' ? { type: 'declareAttackers', attacks: [] } : { type: 'endTurn' }); }
+        }
+        out.push({ action, value: evaluate(s, me) });
+      } catch {
+        // Come sopra: non si considera.
+      }
+    }
+    return out;
+  });
+}
+
+/** Che cosa farebbe `who` durante una previsione. */
+function foresee(s: GameState, who: PlayerId, me: PlayerId): Action {
+  const top = s.stack[s.stack.length - 1];
+  if (top ? top.controller !== who : s.combatWindow || s.stepWin?.open) return { type: 'pass' };
+  if (who === me || top || (s.step !== 'main1' && s.step !== 'main2')) return quickDecide(s, who);
+  return s.step === 'main1' ? { type: 'goToCombat' } : { type: 'endTurn' };
 }
 
 /** Altri bersagli possibili per una magia o abilità con un solo bersaglio (il primo è quello scelto a regole). */

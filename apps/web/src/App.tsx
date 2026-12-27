@@ -5,6 +5,9 @@ import { DeckList } from './DeckList.tsx';
 import { Editor } from './Editor.tsx';
 import { Images } from './Images.tsx';
 import { Play } from './Play.tsx';
+import { SavedNotice } from './SavedNotice.tsx';
+import type { SavedGame } from './savegame.ts';
+import { Stats } from './Stats.tsx';
 import { playSound, useMuted } from './sound.ts';
 import { desktop, useAppUpdate, useArt, useCardData, useDecks } from './data.ts';
 
@@ -14,7 +17,12 @@ export function App() {
   const update = useAppUpdate();
   const [openId, setOpenId] = useState<string>();
   const [playing, setPlaying] = useState(false);
+  /** Partita in sospeso da riprendere: vale finché si resta al tavolo. */
+  const [saved, setSaved] = useState<SavedGame>();
   const [images, setImages] = useState(false);
+  const [stats, setStats] = useState(false);
+  /** Il mazzo da provare da solo, se si parte da lì. */
+  const [solo, setSolo] = useState(false);
   const { art, choose } = useArt();
   if (data) data.index.art = art;
   const [muted] = useMuted();
@@ -54,7 +62,8 @@ export function App() {
           </span>
         )}
         {data && !playing && <button className="primary" onClick={() => setPlaying(true)}>Gioca una partita</button>}
-        {data && !playing && !images && !open && <button onClick={() => setImages(true)}>Immagini</button>}
+        {data && !playing && !images && !stats && !open && <button onClick={() => setImages(true)}>Immagini</button>}
+        {data && !playing && !images && !stats && !open && <button onClick={() => setStats(true)}>Statistiche</button>}
         <button onClick={reload} disabled={loading}>{loading ? 'Aggiorno…' : 'Aggiorna carte'}</button>
       </header>
       {update.status.state === 'ready' && (
@@ -98,10 +107,12 @@ export function App() {
         </div>
       )}
       {error && <p className="notice warn">{error}</p>}
-      {data && playing && <Play decks={decks} index={data.index} onExit={() => setPlaying(false)} />}
+      {data && playing && <Play decks={decks} index={data.index} saved={saved} practiceDeck={solo ? open : undefined} onExit={() => { setPlaying(false); setSaved(undefined); setSolo(false); }} />}
       {data && !playing && !open && images && <Images index={data.index} art={art} onChoose={choose} onBack={() => setImages(false)} />}
-      {data && !playing && !open && !images && <DeckList decks={decks} index={data.index} onOpen={(d) => setOpenId(d.id)} onSave={save} onRemove={remove} />}
-      {data && !playing && open && <Editor deck={open} index={data.index} onChange={save} onBack={() => setOpenId(undefined)} />}
+      {data && !playing && !open && stats && <Stats onBack={() => setStats(false)} />}
+      {data && !playing && !open && !images && !stats && <SavedNotice index={data.index} onResume={(g) => { setSaved(g); setPlaying(true); }} />}
+      {data && !playing && !open && !images && !stats && <DeckList decks={decks} index={data.index} onOpen={(d) => setOpenId(d.id)} onSave={save} onRemove={remove} />}
+      {data && !playing && open && <Editor deck={open} decks={decks} index={data.index} onPractice={() => { setSolo(true); setPlaying(true); }} onChange={save} onBack={() => setOpenId(undefined)} />}
       <footer className="muted">
         Dati delle carte da <a href="https://scryfall.com" target="_blank" rel="noreferrer">Scryfall</a>. IA Commander è un progetto non ufficiale e gratuito,
         non affiliato a Wizards of the Coast. Magic: The Gathering è un marchio di Wizards of the Coast LLC.

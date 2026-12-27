@@ -136,6 +136,7 @@ export function inizia32(state: GameState): void {
       id: q.id, name: q.name, isHuman: q.isHuman, life: q.lost ? 0 : STARTING_LIFE, library, hand: library.splice(0, 7), graveyard: [], exile: [],
       commandZone: q.lost ? [] : q.commandZone.filter((o) => o.isCommander).map(copia), commanderCasts: {}, commanderDamage: {}, landsPlayed: 0,
       lost: q.lost, ...(q.lostReason && { lostReason: q.lostReason }), drewFromEmpty: false, colorIdentity: q.colorIdentity, manaPool: [], mulligans: 0, kept: q.lost, poison: 0,
+      ...(q.level && { level: q.level }), ...(q.passive && { passive: true }), ...(q.deck && { deck: q.deck }),
     };
   });
   log(state, `Comincia una sotto-partita (${carta}): i grimori fanno da mazzi. Chi non la vince perde metà dei punti vita nella partita principale.`);
@@ -145,7 +146,7 @@ export function inizia32(state: GameState): void {
   const primo = vivi.length ? r.pick(vivi) : main.active;
   scambia(state, {
     players, battlefield: [], turn: 1, active: primo, step: 'mulligan', waitingFor: primo, attacks: [], pendingBlockers: [], blocks: [], stack: [],
-    nextId: main.nextId, rngState: r.state, log: righe, ...(main.stops && { stops: main.stops }), x11: { sub32: { main, carta } as never },
+    nextId: main.nextId, rngState: r.state, log: righe, ...(main.stops && { stops: main.stops }), ...(main.practice && { practice: true }), ...(main.aiMs && { aiMs: main.aiMs }), x11: { sub32: { main, carta } as never },
   });
   if (vivi.length > 1) log(state, `Inizia ${players[primo].name}. Ognuno decide se tenere la mano o fare mulligan.`);
 }

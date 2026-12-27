@@ -4,6 +4,7 @@ import type { CardScript } from '../abilities.ts';
 import {
   askOpt10, bag, castSpec16, cmcOf, colorsOf, costOf, counterItem, creatureTypesFor, dealDamage, enterBattlefield, exiledWith25, findPerm, hasSubtype, isCreature, isLand, isType, lifeLost, log, nm, opponents, permSpec18, permValue0, pay, power, refreshAttachments, removePermanent, resolveEffects, sacrifice, scriptX29, toughness,
 } from '../game.ts';
+import { refill, registerMemory } from '../memory.ts';
 import { planPayment } from '../mana.ts';
 import type { CardObject, GameState, Permanent, PlayerId, StackItem } from '../types.ts';
 import { drawCards } from './draw.ts';
@@ -178,6 +179,7 @@ L('Prevent all damage that would be dealt to a creature by another creature if t
 const bronze = D31('bronze31', (x) => { if (x.np || !x.w || x.tp !== x.w || !x.state.battlefield.some((y) => y !== x.w && y.controller === x.me && isCreature(y.obj))) return; const it = x.state.stack.find((i) => i.source.id === x.src.id) ?? (!findPerm(x.state, x.src.id) ? ({ targets: LASTT.get(x.src.id) } as Partial<StackItem>) : undefined); return it?.targets?.some((t) => t.kind === 'perm' && t.id === x.w!.obj.id) ? 0 : undefined; }, 1);
 /** I bersagli dell'ultima magia lanciata, per quando si sta risolvendo e non è più in pila. */
 const LASTT = new Map<number, StackItem['targets']>();
+registerMemory('lastTargets31', () => new Map(LASTT), (v) => refill(LASTT, v));
 CAST31.push((state, ev) => { const it = state.stack.find((i) => i.source.id === ev.o); if (it?.targets) { if (LASTT.size > 50) LASTT.clear(); LASTT.set(it.source.id, it.targets); } });
 L('As long as you control another creature, prevent all damage that would be dealt to ~ by spells that target it', (s) => bronze(s));
 S('All creatures lose trample until end of turn. If a creature would deal combat damage to a creature this turn, it deals double that damage to that creature instead.', 'All creatures lose trample until end of turn.', (c) => time31(c.s, { ...me31(c), id: 'fury31', k: 'dmg', until: 'turn' }));

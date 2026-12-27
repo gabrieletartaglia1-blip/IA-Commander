@@ -138,7 +138,7 @@ export function manaSources(state: GameState, player: PlayerId, exclude?: Perman
 
 function manaSources0(state: GameState, player: PlayerId, exclude: Permanent | undefined, out: Source[]) {
   for (const perm of state.battlefield) {
-    if ((perm.controller !== player && !MANA32.foreign?.(state, player, perm, FOR_OBJ)) || perm === exclude || !canTapForMana(state, perm)) continue;
+    if ((perm.controller !== player && !MANA32.foreign?.(state, player, perm, FOR_OBJ)) || perm === exclude || HOLD?.has(perm) || !canTapForMana(state, perm)) continue;
     if (NO_ACT21?.(state, perm)) continue;
     // Una sola abilità per permanente (serve un solo {T}): la più flessibile.
     const options = manaAbilitiesOf(state, perm)
@@ -265,7 +265,9 @@ export function spendOk10(state: GameState, obj: CardObject | undefined, only0: 
 
 export function planPayment(state: GameState, player: PlayerId, cost: ManaCost, exclude?: Permanent, opts: PaymentOptions = {}): PaymentPlan | undefined {
   const go = (c: ManaCost) => planPayment0(state, player, c, exclude, opts);
-  return MANA32.plan ? MANA32.plan(state, player, cost, opts, go) : go(cost);
+  const run = () => (MANA32.plan ? MANA32.plan(state, player, cost, opts, go) : go(cost));
+  const plan = run();
+  return plan && !HOLD && state.keepMana?.[player]?.length ? keepPlan(state, player, exclude, opts, plan, run) : plan;
 }
 export const forKind29 = () => FOR_KIND29;
 function planPayment0(state: GameState, player: PlayerId, cost: ManaCost, exclude: Permanent | undefined, opts: PaymentOptions): PaymentPlan | undefined {
@@ -296,7 +298,7 @@ function planPayment0(state: GameState, player: PlayerId, cost: ManaCost, exclud
 function convokeSources(state: GameState, player: PlayerId, already: Source[], exclude?: Permanent): Source[] {
   const out: Source[] = [];
   for (const perm of state.battlefield) {
-    if (perm.controller !== player || perm.tapped || perm === exclude || already.some((s) => s.perm === perm)) continue;
+    if (perm.controller !== player || perm.tapped || perm === exclude || HOLD?.has(perm) || already.some((s) => s.perm === perm)) continue;
     if (!/\bCreature\b/.test(perm.obj.card.typeLine) && !perm.obj.token && !perm.obj.crewed) continue;
     const colors = (perm.obj.token ? perm.obj.token.colors : perm.obj.card.colors) as ManaSymbol[];
     out.push({ perm, ability: { genericCost: 0, produces: [[...colors, 'C']] }, produces: [[...colors, 'C']], convoke: true });
@@ -323,7 +325,7 @@ function tryPlan(state: GameState, player: PlayerId, cost: ManaCost, filtersFirs
   let sources = opts.convoke ? [...base, ...convokeSources(state, player, base, exclude)] : base;
   if (opts.improvise) {
     for (const perm of state.battlefield) {
-      if (perm.controller !== player || perm.tapped || perm === exclude || sources.some((s) => s.perm === perm) || !/\bArtifact\b/.test(perm.obj.card.typeLine)) continue;
+      if (perm.controller !== player || perm.tapped || perm === exclude || HOLD?.has(perm) || sources.some((s) => s.perm === perm) || !/\bArtifact\b/.test(perm.obj.card.typeLine)) continue;
       sources = [...sources, { perm, ability: { genericCost: 0, produces: [['C']] }, produces: [['C']], convoke: true }];
     }
   }
@@ -687,4 +689,81 @@ export function painLandsHurt(state: GameState, player: PlayerId, tap: Permanent
   let matched = 0;
   for (let i = 0; i < colored.length; i++) if (tryPip(i, new Array<boolean>(slots.length).fill(false))) matched++;
   return pain.slice(0, Math.max(0, Math.min(pain.length, colored.length - matched)));
+}
+
+// ————— mana tenuto da parte —————
+
+/** Permanenti messi da parte: per il pagamento in corso è come se non ci fossero. */
+let HOLD: Set<Permanent> | undefined;
+/** Quante fonti di mana si prova a scambiare cercando un pagamento che lasci il mana tenuto da parte. */
+const KEEP_TRIES = 8;
+
+function holding<T>(held: Set<Permanent>, fn: () => T): T {
+  const prev = HOLD;
+  HOLD = held;
+  try {
+    return fn();
+  } finally {
+    HOLD = prev;
+  }
+}
+
+/** Il costo stampato di una carta (X vale 0). */
+export const printedCost = (o: CardObject): ManaCost => parseCost(o.card.faces?.[0]?.manaCost ?? (o.card.manaCost ?? '').split(' // ')[0]);
+
+/** Le carte in mano per cui il giocatore tiene da parte il mana, nell'ordine in cui le ha segnate. */
+export function keptCards(state: GameState, player: PlayerId): CardObject[] {
+  const hand = state.players[player].hand;
+  return (state.keepMana?.[player] ?? []).map((id) => hand.find((o) => o.id === id)).filter((o): o is CardObject => !!o && costValue(printedCost(o)) > 0);
+}
+
+/** Le fonti per pagare queste carte una dopo l'altra, senza usare `busy` né il mana della riserva. */
+function reserve(state: GameState, player: PlayerId, cards: CardObject[], busy: Iterable<Permanent>, exclude?: Permanent): { ok: CardObject[]; taps: Permanent[] } {
+  const held = new Set(busy);
+  const ok: CardObject[] = [];
+  const taps: Permanent[] = [];
+  const prev = [FOR_OBJ, FOR_AB20, FOR_KIND29] as const;
+  FOR_AB20 = FOR_KIND29 = undefined;
+  try {
+    for (const o of cards) {
+      FOR_OBJ = o;
+      const cost = printedCost(o);
+      const plan = holding(held, () => tryPlan(state, player, cost, false, exclude, {}) ?? tryPlan(state, player, cost, true, exclude, {}));
+      if (!plan) continue;
+      ok.push(o);
+      for (const x of plan.tap) { held.add(x); taps.push(x); }
+    }
+  } finally {
+    [FOR_OBJ, FOR_AB20, FOR_KIND29] = prev;
+  }
+  return { ok, taps };
+}
+
+/**
+ * Un pagamento che lascia stappate le fonti per le carte segnate con "Tieni mana". Se non esiste resta quello
+ * normale: segnare una carta non cambia mai che cosa si può pagare, solo con quali terre.
+ */
+function keepPlan(state: GameState, player: PlayerId, exclude: Permanent | undefined, opts: PaymentOptions, plan: PaymentPlan, run: () => PaymentPlan | undefined): PaymentPlan {
+  const cards = keptCards(state, player).filter((o) => o.id !== opts.forObj?.id);
+  const want = cards.length && plan.tap.length ? reserve(state, player, cards, [], exclude).ok : [];
+  if (!want.length) return plan;
+  // Quante delle prime carte segnate restano già pagabili con il pagamento normale.
+  const left = reserve(state, player, want, plan.tap, exclude).ok;
+  const already = want.findIndex((o) => !left.includes(o));
+  if (already < 0) return plan;
+  // Prima tutte le carte segnate, poi rinunciando alle ultime.
+  for (let n = want.length; n > already; n--) {
+    const some = want.slice(0, n);
+    const first = reserve(state, player, some, [], exclude).taps;
+    const tries = [first];
+    for (const x of first.slice(0, KEEP_TRIES)) {
+      const r = reserve(state, player, some, [x], exclude);
+      if (r.ok.length === n) tries.push(r.taps);
+    }
+    for (const taps of tries) {
+      const p = holding(new Set(taps), run);
+      if (p && !(p.life29 && !plan.life29)) return p;
+    }
+  }
+  return plan;
 }

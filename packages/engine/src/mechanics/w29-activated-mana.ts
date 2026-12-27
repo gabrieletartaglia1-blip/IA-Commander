@@ -6,6 +6,7 @@
 import { wave31 } from './registry.ts';
 import { cnt19, parseEffects, scriptFor, spec16Ok } from '../abilities.ts';
 import type { Effect, Keyword, ManaAbility, ManaSymbol } from '../abilities.ts';
+import { registerMemory } from '../memory.ts';
 import type { PaymentPlan } from '../mana.ts';
 import { abilityProduces, manaAbilitiesOf } from '../mana.ts';
 import {
@@ -140,6 +141,7 @@ HOOKS29.locked = (state, player, pool, obj, abil, kind) => {
   return pool.flatMap((c, i) => ((bad[c] ?? 0) > 0 ? (bad[c]--, [i]) : []));
 };
 let UID = 0;
+registerMemory('manaUid29', () => UID, (v) => { UID = Number(v ?? 0); });
 /** Ondata 31: mana aggiunto da un effetto, con quello che succede quando lo si spende (`rider`) e per cosa si può spendere (`rule`). */
 export function tagMana31(state: GameState, player: PlayerId, src: CardObject, made: ManaSymbol[], x: { rider?: object[]; rule?: object }) {
   const p = state.players[player];

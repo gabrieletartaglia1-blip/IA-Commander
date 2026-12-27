@@ -3,9 +3,10 @@
  * ragiona sul tavolo a quattro (chi è la minaccia, chi è più debole).
  */
 import { planAttacks, planBlocks } from './ai-combat.ts';
-import { idleValue, otherTargets, tryActions } from './ai-look.ts';
+import { HARD_MS, idleValue, lookAhead, otherTargets, tryActions } from './ai-look.ts';
 import { fixColors } from './decks.ts';
 import { HAND } from './ai-value.ts';
+import { Rng } from './rng.ts';
 import { AIM29 } from './mechanics/w29-triggers-lib.ts';
 import type { Effect } from './abilities.ts';
 import { X_N, effectNeedsTarget, scriptFor, withX } from './abilities.ts';
@@ -683,7 +684,7 @@ export function quickDecide(state: GameState, me: PlayerId): Action {
       return { type: 'endTurn' };
     }
     case 'attack':
-      return { type: 'declareAttackers', attacks: forcedAttacks30(state, me, planAttacks(state, me).attacks) };
+      return { type: 'declareAttackers', attacks: forcedAttacks30(state, me, planAttacks(state, me, Math.min(ATTACK_MS, state.aiMs ?? ATTACK_MS)).attacks) };
     case 'block':
       return { type: 'declareBlockers', blocks: planBlocks(state, me) };
     case 'discard':
@@ -693,13 +694,80 @@ export function quickDecide(state: GameState, me: PlayerId): Action {
   }
 }
 
+/** Tempo massimo per scegliere gli attacchi. */
+const ATTACK_MS = 150;
+
+/** Quante mosse si provano: a Difficile di più. */
+const NORMAL = { cast: 9, act: 7, targets: 2, replyCast: 5, replyAct: 4 };
+const HARD: typeof NORMAL = { cast: 16, act: 14, targets: 5, replyCast: 9, replyAct: 8 };
+/** Nelle partite automatiche, con pochissimo tempo per decisione, solo le mosse più promettenti. */
+const QUICK: typeof NORMAL = { cast: 4, act: 3, targets: 1, replyCast: 2, replyAct: 2 };
+const width = (state: GameState, me: PlayerId) => (state.players[me].level === 'difficile' ? HARD : (state.aiMs ?? 300) <= 20 ? QUICK : NORMAL);
+
+/** L'avversario della prova da solo: tiene la mano, passa sempre e risolve solo quello che lo riguarda. */
+function idleDecide(state: GameState, me: PlayerId): Action {
+  const top = state.stack[state.stack.length - 1];
+  if (top) return top.controller === me ? quickDecide(state, me) : { type: 'pass' };
+  if (state.combatWindow || state.stepWin?.open) return { type: 'pass' };
+  if (state.step === 'mulligan') return { type: 'keep', bottom: [] };
+  if (state.step === 'attack') return { type: 'declareAttackers', attacks: forcedAttacks30(state, me, []) };
+  if (state.step === 'block') return { type: 'declareBlockers', blocks: [] };
+  if (state.step === 'discard') return quickDecide(state, me);
+  return { type: 'endTurn' };
+}
+
+/**
+ * Difficoltà Facile: solo le regole, senza provare le mosse, e qualche disattenzione (magie tenute in mano,
+ * attaccanti lasciati a casa, blocchi dimenticati). Le mosse sono sempre fra quelle permesse.
+ */
+function easyDecide(state: GameState, me: PlayerId): Action {
+  // Il caso dipende dalla situazione e non tocca quello della partita: la stessa situazione dà la stessa scelta.
+  const roll = (salt: number) => new Rng(state.turn * 7919 + me * 104729 + salt * 31337).next();
+  const quick = quickDecide(state, me);
+  const top = state.stack[state.stack.length - 1];
+  if (top) return top.controller !== me && roll(top.id) < 0.6 ? { type: 'pass' } : quick;
+  if (state.combatWindow) return roll(1) < 0.6 ? { type: 'pass' } : quick;
+  if (quick.type === 'declareAttackers') {
+    const keep = quick.attacks.filter((a) => { const p = findPerm(state, a.attacker); return (p && mustAttack(p)) || roll(a.attacker) >= 0.3; });
+    return { type: 'declareAttackers', attacks: forcedAttacks30(state, me, keep) };
+  }
+  // Un blocco si dimentica tutto intero: così chi va bloccato da due creature non resta con una sola.
+  if (quick.type === 'declareBlockers') return { type: 'declareBlockers', blocks: quick.blocks.filter((b) => roll(b.attacker) >= 0.35) };
+  if (quick.type !== 'cast' && quick.type !== 'activate') return quick;
+  const go: Action = state.step === 'main1' ? { type: 'goToCombat' } : { type: 'endTurn' };
+  const used = log28(state).ev.filter((v) => v.e === 'activate' && v.p === me).length;
+  if (quick.type === 'activate') return used >= 12 || roll(quick.perm) < 0.4 ? go : quick;
+  if (roll(state.step === 'main1' ? 2 : 3) < 0.3) return go;
+  // Non sempre la magia migliore: una delle prime tre.
+  const options = castOptions(state, me).slice(0, 3);
+  return options[Math.floor(roll(state.nextId) * options.length)]?.action ?? quick;
+}
+
+/** Difficile: il piano d'attacco delle regole si confronta anche con non attaccare e con attaccare in meno, guardando fino al proprio turno. */
+function hardAttack(state: GameState, me: PlayerId, plan: Action & { type: 'declareAttackers' }): Action {
+  const must = (as: Attack[]) => forcedAttacks30(state, me, as);
+  const forced = plan.attacks.filter((a) => { const p = findPerm(state, a.attacker); return !!p && mustAttack(p); });
+  const all = possibleAttackers(state, me);
+  if (!all.length) return plan;
+  const options: Attack[][] = [plan.attacks];
+  if (plan.attacks.length > forced.length) options.push(must(forced));
+  for (const o of opponents(state, me)) options.push(must(all.map((p) => ({ attacker: p.obj.id, defender: o.id }))));
+  if (plan.attacks.length > 1) for (const a of plan.attacks) if (!forced.includes(a)) options.push(must(plan.attacks.filter((x) => x !== a)));
+  const actions = options.slice(0, 9).map((attacks): Action => ({ type: 'declareAttackers', attacks }));
+  const seen = lookAhead(state, me, actions, state.aiMs ?? HARD_MS);
+  const base = seen.find((t) => t.action === actions[0]);
+  const best = seen.sort((a, b) => b.value - a.value)[0];
+  return best && base && best.value > base.value + 1 ? best.action : plan;
+}
+
 /** Che cosa una mossa consuma o rischia, oltre a quello che la prova vede. */
 const MIN_GAIN = 0.4;
 
 /** Prova le mosse possibili e tiene la migliore, se è meglio di non fare niente. */
 function bestMain(state: GameState, me: PlayerId): Action | undefined {
-  const cast = castOptions(state, me, true).slice(0, 9);
-  const act = activationOptions(state, me, true).slice(0, 7);
+  const w = width(state, me);
+  const cast = castOptions(state, me, true).slice(0, w.cast);
+  const act = activationOptions(state, me, true).slice(0, w.act);
   const options: Option[] = [];
   for (const o of [...cast, ...act]) {
     options.push(o);
@@ -709,7 +777,7 @@ function bestMain(state: GameState, me: PlayerId): Action | undefined {
     if (!src) continue;
     const effs = a.type === 'activate' ? scriptFor(src.card).activated[a.ability]?.effects ?? [] : withX(spellEffectsOf(castView(state, src), a.mode, !!a.kicked), a.x ?? 0);
     const e = effs.find(effectNeedsTarget);
-    if (e) for (const t of otherTargets(state, me, e, src, a.targets[0], 2)) options.push({ action: { ...a, targets: [t] }, score: o.score - 1 });
+    if (e) for (const t of otherTargets(state, me, e, src, a.targets[0], w.targets)) options.push({ action: { ...a, targets: [t] }, score: o.score - 1 });
   }
   if (!options.length) return undefined;
   const from = new Map(options.map((o) => [o.action, o]));
@@ -726,7 +794,8 @@ function bestMain(state: GameState, me: PlayerId): Action | undefined {
       return { ...t, gain: seen + Math.max(-1, Math.min(2.5, o.score * 0.12)) };
     })
     .filter((t) => t.gain > MIN_GAIN);
-  if (tried.length < 2) return tried[0]?.action;
+  const hard = state.players[me].level === 'difficile';
+  if (!tried.length || (tried.length < 2 && !hard)) return tried[0]?.action;
   // Due magie economiche possono valere più di una sola costosa: si sceglie l'insieme migliore che il mana permette.
   const mana = freeMana(state, me);
   const items = tried.map((t) => ({ ...t, ...actionCost(state, me, t.action) }));
@@ -738,7 +807,15 @@ function bestMain(state: GameState, me: PlayerId): Action | undefined {
     for (const x of best.values()) for (let m = left; m >= x.cost; m--) dp[m] = Math.max(dp[m], dp[m - x.cost] + x.gain);
     return first.gain + dp[left] * 0.95 + (first.ramp ? 0.6 : 0);
   };
-  return items.map((x) => ({ x, v: total(x) })).sort((a, b) => b.v - a.v || b.x.gain - a.x.gain)[0].x.action;
+  const ranked = items.map((x) => ({ x, v: total(x) })).sort((a, b) => b.v - a.v || b.x.gain - a.x.gain);
+  if (!hard) return ranked[0].x.action;
+  // Difficile: le più promettenti, e anche il non fare niente, si giocano fino al proprio turno successivo.
+  const skip: Action = state.step === 'main1' ? { type: 'goToCombat' } : { type: 'endTurn' };
+  const plans = ranked.slice(0, 4);
+  const seen = lookAhead(state, me, [...plans.map((p) => p.x.action), skip], state.aiMs ?? HARD_MS);
+  const value = (t: (typeof seen)[number]) => t.value + (plans.find((p) => p.x.action === t.action)?.v ?? 0) * 0.5;
+  const best = seen.sort((p, q) => value(q) - value(p))[0];
+  return best ? (best.action === skip ? undefined : best.action) : ranked[0].x.action;
 }
 
 /** Il mana che si può ancora produrre in questo momento. */
@@ -769,8 +846,9 @@ const MIN_REPLY = { cast: 1, activate: 0.5 };
 
 /** Nella finestra per rispondere (pila o combattimento): confronta passare con le magie e abilità istantanee. */
 function bestResponse(state: GameState, me: PlayerId, quick: Action): Action {
-  const cast = castOptions(state, me, true).slice(0, 5);
-  const act = activationOptions(state, me, true).filter((o) => o.action.type === 'activate' && !abilityOf(state, o.action)?.sorcery).slice(0, 4);
+  const w = width(state, me);
+  const cast = castOptions(state, me, true).slice(0, w.replyCast);
+  const act = activationOptions(state, me, true).filter((o) => o.action.type === 'activate' && !abilityOf(state, o.action)?.sorcery).slice(0, w.replyAct);
   const pass: Action = { type: 'pass' };
   const options = [...cast, ...act].map((o) => o.action);
   if (!options.length) return quick;
@@ -851,10 +929,13 @@ export function planTargets(state: GameState): boolean {
 
 /** La prossima azione dell'IA per il giocatore `me`: prova le mosse che contano, per le altre bastano le regole. */
 export function decide(state: GameState, me: PlayerId): Action {
+  if (state.players[me].passive) return idleDecide(state, me);
   // Carte che decidono al posto del giocatore (chi controlla il turno di un altro…): non si discute.
   const forced = ACT31.decide?.(state, me);
   if (forced) return forced as Action;
+  if (state.players[me].level === 'facile') return easyDecide(state, me);
   const quick = quickDecide(state, me);
+  if (quick.type === 'declareAttackers' && state.players[me].level === 'difficile') return hardAttack(state, me, quick);
   const top = state.stack[state.stack.length - 1];
   if ((top && top.controller !== me) || (!top && state.combatWindow)) return quick.type === 'ninjutsu' ? quick : bestResponse(state, me, quick);
   if (top) {

@@ -6,6 +6,7 @@
  */
 import { copyPlus30 } from './w30-statics-more.ts';
 import { notePerm } from './turn-log.ts';
+import { refill, registerMemory } from '../memory.ts';
 import type { TargetRef } from '../types.ts';
 import { effectNeedsTarget, isPlayable, spec16Ok } from '../abilities.ts';
 import { parseCost, planPayment } from '../mana.ts';
@@ -298,6 +299,7 @@ defineTypedEffect<{ what: string; upToOne: boolean; whose: 'you' | 'opp' | 'any'
 
 /** Le scelte in sospeso di "retarget": la magia e i nuovi bersagli possibili. */
 const RETARGET = new Map<number, { item: number; opts: TargetRef[] }>();
+registerMemory('retarget', () => new Map(RETARGET), (v) => refill(RETARGET, v));
 
 /** "Change the target of target spell (or ability) with a single target" (loseLife: e perdi punti vita pari al suo valore di mana). */
 export const changeTarget = defineTypedEffect<{ spellsOnly: boolean; loseLife: boolean }>({
