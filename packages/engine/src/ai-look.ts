@@ -74,7 +74,7 @@ export function tryActions(state: GameState, me: PlayerId, actions: Action[], hi
 }
 
 /**
- * Difficile: gioca la mossa in una copia e poi manda avanti la partita fino al prossimo turno di `me`.
+ * Gioca la mossa in una copia e poi manda avanti la partita fino al prossimo turno di `me`.
  * Il resto del proprio turno si gioca a regole; degli avversari si prevedono solo gli attacchi e i blocchi con quello
  * che hanno già sul campo, perché le loro mani non si conoscono (nella copia non lanciano niente).
  */
@@ -90,13 +90,16 @@ export function lookAhead(state: GameState, me: PlayerId, actions: Action[], bud
         s.aiMs = 8;
         perform(s, me, structuredClone(action));
         const turn = s.turn;
-        for (let i = 0; i < 160 && s.step !== 'gameOver' && !s.players[me].lost && performance.now() < end + budget; i++) {
-          if (s.turn !== turn && s.active === me && s.step !== 'upkeep') break;
+        let done = false;
+        for (let i = 0; i < 160 && performance.now() < end + budget; i++) {
+          done = s.step === 'gameOver' || s.players[me].lost || (s.turn !== turn && s.active === me && s.step !== 'upkeep');
+          if (done) break;
           const who = s.waitingFor;
           const a = foresee(s, who, me);
           try { perform(s, who, a); } catch { perform(s, who, s.stack.length ? (s.stack[s.stack.length - 1].controller === who ? { type: 'resolve' } : { type: 'pass' }) : s.step === 'block' ? { type: 'declareBlockers', blocks: [] } : s.step === 'attack' ? { type: 'declareAttackers', attacks: [] } : { type: 'endTurn' }); }
         }
-        out.push({ action, value: evaluate(s, me) });
+        // Una previsione interrotta a metà non si può confrontare con quelle complete: sembrerebbe migliore, perché mancano gli attacchi degli altri.
+        if (done) out.push({ action, value: evaluate(s, me) });
       } catch {
         // Come sopra: non si considera.
       }
