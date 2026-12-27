@@ -55,6 +55,7 @@ import { cloneCard29, cloned29, cloneGy29, cloneOk29, cycleCost29, cycleX29, ent
 import { extrasOk28, payExtras28, spellExtras28 } from './mechanics/extra-costs.ts';
 import { revertBecome } from './mechanics/become-copy.ts';
 import { abilityDiscount, damagePlus, damageToCounters, extraCascade, fistOfSuns, freeSpell, groupUnblockable, keptMana, limitAttacks, millAmount, oneSpellLimit, spellDiscount } from './mechanics/rules.ts';
+import { readModules, refill, registerMemory, writeModules } from './memory.ts';
 import { untapWhere } from './mechanics/tapping.ts';
 import { discardCards, discardObj, discardValue, drawCards } from './mechanics/draw.ts';
 import { cardTokens, createArtifactToken, createTreasure, makeToken, tokenCard, tokenCopy } from './mechanics/tokens.ts';
@@ -18704,6 +18705,11 @@ function comboFits(prod: ManaSymbol[][], combo: ManaSymbol[]): boolean {
 
 /** Mappe del motore indicizzate per id: durante una prova si riempiono con oggetti che nella partita vera non esistono. */
 const MEMO_SIM: Map<never, never>[] = [FOF10, LOST11, CTL16, STACKOBJ17, LKI17, LKI18, LASTN23, ATT23, BATCH_SEEN23] as never;
+/** Le variabili sciolte della memoria interna (l'elenco vale per le prove e per la partita salvata). */
+const readVars = () => ({ ST11, LAST_CTRL, LAST_MV, LASTZ22, EXW22, CD10, LAST_SAC10, LAST16, CHCOL23, LAST_SAC17, AMT17, DESTROYED21, LIFE18, ENT23, WAY23, INSTN22, THP20, XPAY21, NT21, ITEM21, DL21, REVMV23, BATCH23, RES28, IF28, TARGETS15, REV21, EXP20, COST13, SRC17, COIN21, DIG21 });
+function writeVars(v: ReturnType<typeof readVars>): void {
+  ({ ST11, LAST_CTRL, LAST_MV, LASTZ22, EXW22, CD10, LAST_SAC10, LAST16, CHCOL23, LAST_SAC17, AMT17, DESTROYED21, LIFE18, ENT23, WAY23, INSTN22, THP20, XPAY21, NT21, ITEM21, DL21, REVMV23, BATCH23, RES28, IF28, TARGETS15, REV21, EXP20, COST13, SRC17, COIN21, DIG21 } = v);
+}
 /**
  * Esegue `fn` (mosse provate su una copia della partita) e poi rimette a posto la memoria interna del motore,
  * così la partita vera prosegue come se la prova non ci fosse mai stata.
@@ -18712,7 +18718,7 @@ export function sandbox<T>(fn: () => T): T {
   const maps = MEMO_SIM.map((m) => [...m]);
   const sacl = SACL23.slice();
   const unt = UNT21.slice();
-  const s = { ST11, LAST_CTRL, LAST_MV, LASTZ22, EXW22, CD10, LAST_SAC10, LAST16, CHCOL23, LAST_SAC17, AMT17, DESTROYED21, LIFE18, ENT23, WAY23, INSTN22, THP20, XPAY21, NT21, ITEM21, DL21, REVMV23, BATCH23, RES28, IF28, TARGETS15, REV21, EXP20, COST13, SRC17, COIN21, DIG21 };
+  const s = readVars();
   const taps = { ...TAPS };
   TAPS.depth = 0;
   try {
@@ -18722,6 +18728,29 @@ export function sandbox<T>(fn: () => T): T {
     MEMO_SIM.forEach((m, i) => { m.clear(); for (const [k, v] of maps[i]) m.set(k, v); });
     SACL23.splice(0, SACL23.length, ...sacl);
     UNT21.splice(0, UNT21.length, ...unt);
-    ({ ST11, LAST_CTRL, LAST_MV, LASTZ22, EXW22, CD10, LAST_SAC10, LAST16, CHCOL23, LAST_SAC17, AMT17, DESTROYED21, LIFE18, ENT23, WAY23, INSTN22, THP20, XPAY21, NT21, ITEM21, DL21, REVMV23, BATCH23, RES28, IF28, TARGETS15, REV21, EXP20, COST13, SRC17, COIN21, DIG21 } = s);
+    writeVars(s);
   }
+}
+
+// ———————————————————————— partita salvata ————————————————————————
+
+registerMemory('sacMay10', () => new Map(SAC_MAY10), (v) => refill(SAC_MAY10, v));
+
+/**
+ * La memoria interna del motore, da salvare insieme allo stato (tra un'azione e l'altra).
+ * Contiene gli stessi oggetti dello stato: va copiata nella stessa copia, così i riferimenti restano giusti.
+ */
+export function exportMemory(state: GameState) {
+  return { maps: MEMO_SIM.map((m) => new Map(m)) as Map<unknown, unknown>[], sacl: SACL23.slice(), unt: UNT21.slice(), vars: readVars(), taps: TAP_WAIT.get(state), modules: readModules() };
+}
+export type EngineMemory = ReturnType<typeof exportMemory>;
+
+/** Rimette la memoria salvata; quello che manca (salvataggio di una versione precedente) riparte vuoto. */
+export function importMemory(state: GameState, mem: Partial<EngineMemory>): void {
+  MEMO_SIM.forEach((m, i) => refill(m as Map<unknown, unknown>, mem.maps?.[i]));
+  SACL23.splice(0, SACL23.length, ...(mem.sacl ?? []));
+  UNT21.splice(0, UNT21.length, ...(mem.unt ?? []));
+  writeVars({ ...readVars(), ...mem.vars, ST11: state });
+  if (mem.taps) TAP_WAIT.set(state, mem.taps); else TAP_WAIT.delete(state);
+  writeModules(mem.modules ?? {});
 }

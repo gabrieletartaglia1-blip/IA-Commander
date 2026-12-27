@@ -494,6 +494,8 @@ export interface GameState {
    * vuole fermarsi per giocare istantanei o carte con lampo ('upkeep', 'main1', 'combat', 'main2', 'end').
    */
   stops?: Partial<Record<PlayerId, StopStep[]>>;
+  /** Carte in mano per cui il giocatore vuole tenere da parte il mana (id), nell'ordine in cui le ha segnate. */
+  keepMana?: Partial<Record<PlayerId, number[]>>;
   /** La finestra di un checkpoint: in che fase e turno, chi ha già passato, se aspetta qualcuno. */
   stepWin?: { key: string; step: StopStep; passed: PlayerId[]; open: boolean };
   /** La finestra dopo i bloccanti è già stata aperta in questo combattimento. */

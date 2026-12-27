@@ -49,6 +49,7 @@ export function cloneState(state: GameState, hide = true): GameState {
   const s = copy(state, seen) as GameState;
   for (const p of s.players) p.isHuman = false;
   delete s.stops;
+  delete s.keepMana;
   if (hide) {
     const r = new Rng(state.turn * 7919 + state.nextId);
     for (const p of s.players) r.shuffle(p.library);

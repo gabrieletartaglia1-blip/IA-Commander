@@ -468,7 +468,40 @@ body:has(.pg) .report.floating { display: none; }
 @keyframes arrow-march { to { stroke-dashoffset: -16; } }
 
 /* ————— menù Immagini ————— */
-.images .art-grid { overflow: visible; }
+.images > .art-grid { overflow: visible; }
+/* Con una finestra aperta scorre lei, non la pagina sotto. */
+html:has(.modal-backdrop) { overflow: hidden; }
+html:has(.images .modal-backdrop) { scrollbar-gutter: stable; }
+.modal .art-grid { min-height: 0; overscroll-behavior: contain; }
 .images .tabs { display: flex; gap: 6px; }
 .images-changed { display: flex; align-items: center; gap: 6px; cursor: pointer; }
 .art-reset { align-self: flex-start; padding: 0; font-size: 12px; }
+
+/* Avviso della partita in sospeso */
+.saved-game { margin: 12px 0; }
+.play-setup .saved-game { margin-top: 0; }
+
+/* ————— tavolo: velocità, spazio, previsione, mana tenuto ————— */
+.pg-tools .speed { padding: 2px 4px; font-size: 13px; }
+.space-hint { font: 600 10px/1.5 system-ui, sans-serif; margin-left: 4px; padding: 1px 5px; border-radius: 4px; border: 1px solid currentColor; opacity: .6; vertical-align: 1px; }
+button:disabled .space-hint { display: none; }
+.pg-controls > .forecast { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; padding: 5px 10px; border-radius: 8px; background: rgba(0, 0, 0, .3); border-left: 3px solid var(--accent); }
+.forecast-head { color: var(--muted); }
+.lethal { padding: 0 7px; border-radius: 4px; background: #c8372d; color: #fff; }
+.lethal.good { background: #2f8f55; }
+.pg-controls button.primary.lose { background: linear-gradient(180deg, #e0564a, #b22d24); border-color: #ff8a7d; color: #fff; }
+.pg .perm .doom { position: absolute; left: 42%; bottom: 2px; transform: translateX(-50%); z-index: 3; font-size: 20px; line-height: 1; padding: 3px; border-radius: 999px; background: rgba(0, 0, 0, .6); pointer-events: none; }
+/* Senza immagine il teschio sta sull'angolo, per non coprire il testo. */
+.pg .perm:not(.with-image) .doom { left: auto; bottom: auto; right: -9px; top: -9px; transform: none; font-size: 18px; padding: 2px; }
+.pg .perm.with-image.doomed img { filter: brightness(.6) saturate(.6); }
+/* La carta in mano e, fuori dalla carta stessa (è già un tasto), il comando "Tieni mana". */
+.pg-hand-cards .hand-slot { position: relative; flex: none; display: flex; align-items: flex-end; transition: transform .12s ease; }
+.pg-hand-cards .hand-slot + .hand-slot { margin-left: 6px; }
+.pg-hand-cards .hand-slot.with-image + .hand-slot.with-image { margin-left: -14px; }
+.pg-hand-cards .hand-slot:hover { z-index: 3; }
+.pg.mulligan .pg-hand-cards .hand-slot { margin-left: 0; }
+.keep-mana { position: absolute; z-index: 4; left: 3px; top: 3px; display: flex; gap: 3px; align-items: center; padding: 0 4px; border-radius: 999px; font-size: 11px; line-height: 18px; white-space: nowrap; opacity: 0; transition: opacity .12s ease, transform .12s ease; }
+.hand-slot.with-image:hover .keep-mana { transform: translateY(-10px); }
+.hand-slot:hover .keep-mana, .keep-mana:focus-visible, .keep-mana.on { opacity: 1; }
+.pg button.keep-mana.on { background: #14526b; border-color: #6ac3e0; color: #fff; }
+.keep-mana span { font-size: 9px; font-weight: 700; }

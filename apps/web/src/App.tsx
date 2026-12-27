@@ -5,6 +5,8 @@ import { DeckList } from './DeckList.tsx';
 import { Editor } from './Editor.tsx';
 import { Images } from './Images.tsx';
 import { Play } from './Play.tsx';
+import { SavedNotice } from './SavedNotice.tsx';
+import type { SavedGame } from './savegame.ts';
 import { playSound, useMuted } from './sound.ts';
 import { desktop, useAppUpdate, useArt, useCardData, useDecks } from './data.ts';
 
@@ -14,6 +16,8 @@ export function App() {
   const update = useAppUpdate();
   const [openId, setOpenId] = useState<string>();
   const [playing, setPlaying] = useState(false);
+  /** Partita in sospeso da riprendere: vale finché si resta al tavolo. */
+  const [saved, setSaved] = useState<SavedGame>();
   const [images, setImages] = useState(false);
   const { art, choose } = useArt();
   if (data) data.index.art = art;
@@ -98,8 +102,9 @@ export function App() {
         </div>
       )}
       {error && <p className="notice warn">{error}</p>}
-      {data && playing && <Play decks={decks} index={data.index} onExit={() => setPlaying(false)} />}
+      {data && playing && <Play decks={decks} index={data.index} saved={saved} onExit={() => { setPlaying(false); setSaved(undefined); }} />}
       {data && !playing && !open && images && <Images index={data.index} art={art} onChoose={choose} onBack={() => setImages(false)} />}
+      {data && !playing && !open && !images && <SavedNotice index={data.index} onResume={(g) => { setSaved(g); setPlaying(true); }} />}
       {data && !playing && !open && !images && <DeckList decks={decks} index={data.index} onOpen={(d) => setOpenId(d.id)} onSave={save} onRemove={remove} />}
       {data && !playing && open && <Editor deck={open} index={data.index} onChange={save} onBack={() => setOpenId(undefined)} />}
       <footer className="muted">
