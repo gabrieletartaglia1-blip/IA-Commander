@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { BanListChanges, CardDbFile } from '@iac/cards';
+import type { ArtChoices, BanListChanges, CardDbFile } from '@iac/cards';
 import { applyBanList, CardIndex, fetchCommanderBanList, needsBanListCheck, needsRefresh } from '@iac/cards';
 import type { Deck } from '@iac/deck';
 
@@ -127,6 +127,31 @@ export function useDecks() {
   const save = (d: Deck) => setDecks((ds) => (ds.some((x) => x.id === d.id) ? ds.map((x) => (x.id === d.id ? d : x)) : [d, ...ds]));
   const remove = (id: string) => setDecks((ds) => ds.filter((x) => x.id !== id));
   return { decks, save, remove };
+}
+
+const ART_KEY = 'iac.art.v1';
+
+function loadArt(): ArtChoices {
+  try {
+    const v = JSON.parse(localStorage.getItem(ART_KEY) ?? '{}') as Partial<ArtChoices> | null;
+    return { cards: v?.cards ?? {}, tokens: v?.tokens ?? {} };
+  } catch {
+    return { cards: {}, tokens: {} };
+  }
+}
+
+/** Le immagini di carte e pedine scelte nel menù Immagini. Senza `value` si torna a quella predefinita. */
+export function useArt() {
+  const [art, setArt] = useState<ArtChoices>(loadArt);
+  useEffect(() => {
+    localStorage.setItem(ART_KEY, JSON.stringify(art));
+  }, [art]);
+  const choose = (kind: keyof ArtChoices, key: string, value: string | undefined) =>
+    setArt((a) => {
+      const { [key]: _old, ...rest } = a[kind];
+      return { ...a, [kind]: value ? { ...rest, [key]: value } : rest };
+    });
+  return { art, choose };
 }
 
 /** Stato dell'aggiornamento automatico dell'app desktop. */

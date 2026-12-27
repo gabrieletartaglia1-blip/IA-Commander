@@ -399,7 +399,7 @@ export function upkeepStep(state: GameState, player: PlayerId) {
     pushStack(state, { id: state.nextId++, kind: 'trigger', source: o, controller: player, effects: withX(sc.spellEffects, ep.x), text: `Copia di ${ep.card.name} (epico)`, copy: true, castFree: true });
   }
   fireTriggers(state, 'upkeep', [...state.battlefield, ...emblemPerms(state), ...graveWatchers17(state)].filter((x) => x.controller === player));
-  for (const x of state.battlefield.filter((y) => y.controller === player && y.obj.isCommander && isCreature(y.obj))) nobleH23(state, x);
+  for (const x of state.battlefield.filter((y) => y.controller === player && y.obj.isCommander && isCreature(y.obj))) nobleH23(state, x, 'upkeep');
   openTurn30(state, player, 'upkeep');
   note(state, { e: 'mantiene31', p: player });
   fireTriggers(state, 'eachUpkeep', [...state.battlefield, ...emblemPerms(state), ...graveWatchers17(state)], undefined, player);
@@ -979,6 +979,8 @@ export function syncDayNight(state: GameState) {
 }
 
 /** I tipi di creatura di una carta (dopo il trattino); cangiante = tutti. */
+/** Sottotipi che non sono di creatura: chi è "ogni tipo di creatura" (Changeling) non li ha. */
+const NOT_CREATURE_TYPES = new Set('Plains Island Swamp Mountain Forest Cave Desert Gate Lair Locus Mine Planet Power-Plant Sphere Tower Town Urza\'s Attraction Blood Bobblehead Clue Contraption Equipment Food Fortification Gold Incubator Infinity Junk Lander Map Powerstone Spacecraft Stone Treasure Vehicle Aura Background Cartouche Case Class Curse Plan Role Room Rune Saga Shard Shrine Adventure Arcane Lesson Omen Trap Siege'.split(' '));
 export function hasSubtype(o: CardObject, t?: string): boolean {
   if (!t) return false;
   if (t === 'Chosentype') { t = ST11 ? String(st11(ST11).ct22 ?? '') : ''; if (!t) return false; }
@@ -987,7 +989,7 @@ export function hasSubtype(o: CardObject, t?: string): boolean {
     const lt = x ? landType21(ST11, x) : undefined;
     if (lt) return t === lt;
   }
-  if (hasKw(o, 'changeling')) return true;
+  if (!NOT_CREATURE_TYPES.has(t) && hasKw(o, 'changeling')) return true;
   // Ondata 26: "Creatures you control are the chosen type in addition to their other types" (Xenograft, Arcane Adaptation).
   if (ST11) for (const w of ST11.battlefield) {
     if (w.chosenType !== t) continue;
@@ -996,7 +998,7 @@ export function hasSubtype(o: CardObject, t?: string): boolean {
     const x = findPerm(ST11, o.id);
     if (x ? x.controller === w.controller : f === 'all' && (ST11.stack.find((it) => it.source === o)?.controller ?? o.owner) === w.controller) return true;
   }
-  if (o.x11?.everyType && /\bCreature\b/.test(typeLine(o))) return true;
+  if (o.x11?.everyType && !NOT_CREATURE_TYPES.has(t) && /\bCreature\b/.test(typeLine(o))) return true;
   if (t === 'Phyrexian' && o.x11?.phyrexian) return true;
   if (scriptFor(o.card).statics.alsoSub22?.includes(t)) return true;
   if (o.x11?.sub20 && /\bCreature\b/.test(typeLine(o))) return o.x11.sub20 === t;
@@ -2414,8 +2416,11 @@ export function legalTargets(state: GameState, player: PlayerId, e: Effect, sour
 
 /** Ondata 23: Noble Heritage dà al comandante "When ~ enters and at the beginning of your upkeep, …". */
 const NOBLE23 = 'When ~ enters and at the beginning of your upkeep, each player may put two +1/+1 counters on a creature they control. For each opponent who does, you gain protection from that player until your next turn.';
-function nobleH23(state: GameState, x: Permanent) {
-  for (const _w of w9Perms(state, x.obj.owner, (f) => !!f.nobleH23)) pushStack(state, { id: state.nextId++, kind: 'trigger', source: x.obj, controller: x.controller, effects: [{ kind: 'c9', id: 'nobleH23' } as Effect], text: NOBLE23 });
+function nobleH23(state: GameState, x: Permanent, event: 'etb' | 'upkeep') {
+  for (const _w of w9Perms(state, x.obj.owner, (f) => !!f.nobleH23)) {
+    pushStack(state, { id: state.nextId++, kind: 'trigger', source: x.obj, controller: x.controller, effects: [{ kind: 'c9', id: 'nobleH23' } as Effect], text: NOBLE23 });
+    double10(state, state.stack[state.stack.length - 1], event, x.obj);
+  }
 }
 
 /** Ondata 23: il giocatore ha protezione da `from` (Noble Heritage)? */
@@ -3259,7 +3264,7 @@ export function enterBattlefield(state: GameState, obj: CardObject, controller: 
       log(state, `${state.players[controller].name} sceglie il tipo ${perm.chosenType} per ${obj.card.name}.`, controller);
     }
   }
-  if (obj.isCommander && isCreature(obj)) nobleH23(state, perm);
+  if (obj.isCommander && isCreature(obj)) nobleH23(state, perm, 'etb');
   if (!obj.token && s.siege23) askOpt10(state, controller, obj, { why: 'siege23', options: s.siege23, min: 1, max: 1, ai: [state.nextId % 2] }, `${obj.card.name}: scegli ${s.siege23.join(' o ')}.`);
   if (!obj.token && s.chooseName21 !== undefined) {
     const names = names21(state, controller, s.chooseName21, !!s.noAct21);
@@ -5831,7 +5836,7 @@ function declareBlockers(state: GameState, player: PlayerId, blocks0: Block[]) {
   for (const a of state.attacks) { const x = a.defender === player && !blocks.some((b) => b.attacker === a.attacker) ? findPerm(state, a.attacker) : undefined; if (x) notePerm(state, 'unblk', x, { q: player }); }
   fireTriggers(state, 'unblocked18', state.attacks.filter((a) => a.defender === player && !blocks.some((b) => b.attacker === a.attacker)).map((a) => findPerm(state, a.attacker)).filter((x): x is Permanent => !!x));
   { const un = state.attacks.filter((a) => a.defender === player && a.planeswalker === undefined && !blocks.some((b) => b.attacker === a.attacker)).map((a) => findPerm(state, a.attacker)).filter((x): x is Permanent => !!x && x.controller !== player);
-    if (un.length) for (const w of state.battlefield.filter((x) => x.controller === player && !x.obj.token)) for (const t of scriptFor(w.obj.card).triggers) if (t.event === 'unblkYou23') pushStack(state, { id: state.nextId++, kind: 'trigger', source: w.obj, controller: w.controller, effects: t.effects, text: t.text, subject: w.obj.id, subjectPlayer: un[0].controller, ...(!t.supported && { unsupported: true }) }); }
+    if (un.length) for (const w of state.battlefield.filter((x) => x.controller === player && !x.obj.token)) for (const t of scriptFor(w.obj.card).triggers) if (t.event === 'unblkYou23') pushTrig(state, t, { id: state.nextId++, kind: 'trigger', source: w.obj, controller: w.controller, effects: t.effects, text: t.text, subject: w.obj.id, subjectPlayer: un[0].controller, ...(!t.supported && { unsupported: true }) }); }
   state.pendingBlockers.shift();
   // settle() passa al prossimo difensore o risolve il combattimento.
 }
@@ -6046,12 +6051,12 @@ function att22Check(state: GameState) {
     (x.x11 ??= {}).att22 = now;
     if (x.obj.token) continue;
     const ts = scriptFor(x.obj.card).triggers;
-    const push = (t: Trigger, subject: number) => pushStack(state, { id: state.nextId++, kind: 'trigger', source: x.obj, controller: x.controller, effects: t.effects, text: triggerText(t), subject });
+    const push = (t: Trigger, subject: number) => pushTrig(state, t, { id: state.nextId++, kind: 'trigger', source: x.obj, controller: x.controller, effects: t.effects, text: triggerText(t), subject });
     if (was !== undefined) for (const t of ts.filter((y) => y.event === 'unatt22')) push(t, was);
     const host = now !== undefined ? findPerm(state, now) : undefined;
     if (host) notePerm(state, 'attach', x, { to: host.obj.id, toC: host.obj.card, q: host.controller });
     if (host && isCreature(host.obj)) for (const t of ts.filter((y) => y.event === 'att22')) push(t, host.obj.id);
-    if (host && !host.obj.token && hasSubtype(x.obj, 'Aura')) for (const t of scriptFor(host.obj.card).triggers.filter((y) => y.event === 'auraAtt22')) pushStack(state, { id: state.nextId++, kind: 'trigger', source: host.obj, controller: host.controller, effects: t.effects, text: triggerText(t), subject: x.obj.id });
+    if (host && !host.obj.token && hasSubtype(x.obj, 'Aura')) for (const t of scriptFor(host.obj.card).triggers.filter((y) => y.event === 'auraAtt22')) pushTrig(state, t, { id: state.nextId++, kind: 'trigger', source: host.obj, controller: host.controller, effects: t.effects, text: triggerText(t), subject: x.obj.id });
   }
 }
 
@@ -6550,7 +6555,7 @@ export function opponentSearched(state: GameState, player: PlayerId) {
     if (w.controller === player || w.obj.token) continue;
     for (const t of scriptFor(w.obj.card).triggers) {
       if (t.event !== 'oppSearch') continue;
-      pushStack(state, { id: state.nextId++, kind: 'trigger', source: w.obj, controller: w.controller, effects: t.effects, text: t.text, ...(t.modal && { modal: t.modal }), subjectPlayer: player });
+      pushTrig(state, t, { id: state.nextId++, kind: 'trigger', source: w.obj, controller: w.controller, effects: t.effects, text: t.text, ...(t.modal && { modal: t.modal }), subjectPlayer: player });
     }
   }
 }
@@ -7190,7 +7195,7 @@ function lifeWatch9(state: GameState) {
         if (t.filter.w16?.firstLoss20 && was20 === state.turn) continue;
         if (t.filter.whose === 'opponent' && x.controller === p.id) continue;
         if (t.filter.whose === 'you' && x.controller !== p.id) continue;
-        pushStack(state, { id: state.nextId++, kind: 'trigger', source: x.obj, controller: x.controller, effects: t.effects, text: t.text, ...(t.modal && { modal: t.modal }), subjectPlayer: p.id, amount: total, ...(!t.supported && { unsupported: true }) });
+        pushTrig(state, t, { id: state.nextId++, kind: 'trigger', source: x.obj, controller: x.controller, effects: t.effects, text: t.text, ...(t.modal && { modal: t.modal }), subjectPlayer: p.id, amount: total, ...(!t.supported && { unsupported: true }) });
       }
     }
   }
@@ -7876,7 +7881,7 @@ function oneOrMoreCombat10(state: GameState, hits: { atk: Permanent; defender: P
         const who = t.filter?.spell?.startsWith('sub22:') ? mine.filter((h) => hasSubtype(h.atk.obj, t.filter!.spell!.slice(6))) : t.filter?.spell === 'artifact' ? mine.filter((h) => isType(h.atk.obj, 'Artifact')) : t.filter?.spell === 'boosted11' ? mine.filter((h) => power(h.atk) > pt(h.atk.obj.card.power)) : mine;
         if (!who.length) continue;
         if (t.filter?.spell === 'players25') { const k25 = `${x.obj.id}:${t.text}`; if (once25.has(k25)) continue; once25.add(k25); }
-        pushStack(state, { id: state.nextId++, kind: 'trigger', source: x.obj, controller: ctrl, effects: t.effects, text: t.text, ...(t.modal && { modal: t.modal }), subjectPlayer: def, amount: who.reduce((a, h) => a + h.n, 0) });
+        pushTrig(state, t, { id: state.nextId++, kind: 'trigger', source: x.obj, controller: ctrl, effects: t.effects, text: t.text, ...(t.modal && { modal: t.modal }), subjectPlayer: def, amount: who.reduce((a, h) => a + h.n, 0) });
       }
     }
   }
@@ -8149,6 +8154,15 @@ function double10(state: GameState, item: StackItem | undefined, event: TriggerE
   n += extra31(state, item, event, cause);
   for (let i = 0; i < n; i++) pushStack(state, { ...item, id: state.nextId++ });
   if (n) log(state, `L'abilità di ${src.card.name} si innesca ${n === 1 ? 'una volta in più' : `${n} volte in più`}.`, item.controller);
+}
+
+/** Mette in pila l'innesco `t` di una carta, con le volte in più (Harmonic Prodigy, Isshin…): vale anche per gli eventi che non passano da fireTriggers. */
+function pushTrig(state: GameState, t: Trigger, item: StackItem) {
+  const n = state.stack.length;
+  pushStack(state, item);
+  if (!t.supported || state.stack.length === n) return;
+  const cause = item.subject !== undefined ? findPerm(state, item.subject)?.obj : undefined;
+  double10(state, state.stack[state.stack.length - 1], t.event, cause ?? item.source);
 }
 
 // ───────────────────────── Ondata 11 ─────────────────────────
@@ -12238,7 +12252,7 @@ function blocked15(state: GameState, blocks: Block[]) {
         if (w.controller !== a.controller && t.filter?.whose !== 'any') continue;
         if (t.filter?.w16?.spec && !permSpec18(a, t.filter.w16.spec)) continue;
         if (!once16(state, w.obj, t)) continue;
-        pushStack(state, { id: state.nextId++, kind: 'trigger', source: w.obj, controller: w.controller, effects: t.effects, text: t.text, ...(t.modal && { modal: t.modal }), subject: a.obj.id, ...(!t.supported && { unsupported: true }) });
+        pushTrig(state, t, { id: state.nextId++, kind: 'trigger', source: w.obj, controller: w.controller, effects: t.effects, text: t.text, ...(t.modal && { modal: t.modal }), subject: a.obj.id, ...(!t.supported && { unsupported: true }) });
       }
     }
   }
@@ -12310,7 +12324,7 @@ function leave15(state: GameState, perm: Permanent, to: 'graveyard' | 'exile' | 
     for (const w of state.battlefield) if (w !== perm && ids.includes(w.obj.id)) fireTriggers(state, 'dmgDies15', [w]);
     for (const w of state.battlefield) if (w !== perm) for (const t of scriptFor(w.obj.card).triggers) {
       if (t.event !== 'dmgByDies26' || !state.battlefield.some((y) => y.controller === w.controller && ids.includes(y.obj.id) && castSpec16(y.obj, t.filter?.w16?.spec ?? 'creature'))) continue;
-      pushStack(state, { id: state.nextId++, kind: 'trigger', source: w.obj, controller: w.controller, effects: t.effects, text: t.text, subject: o.id, subjectPlayer: perm.controller, ...(!t.supported && { unsupported: true }) });
+      pushTrig(state, t, { id: state.nextId++, kind: 'trigger', source: w.obj, controller: w.controller, effects: t.effects, text: t.text, subject: o.id, subjectPlayer: perm.controller, ...(!t.supported && { unsupported: true }) });
     }
   }
   const mut = perm.x11?.mut15 as Mut15 | undefined;
@@ -13122,7 +13136,7 @@ function dmg16b(state: GameState, source: CardObject, target: TargetRef, n: numb
     if (sp && tp && isCreature(tp.obj)) pairTrig17(state, sp, 'dmgAnyCr18', tp);
     if (sp && tp && isCreature(tp.obj)) for (const w of state.battlefield) if (w.controller === sp.controller) for (const t of scriptFor(w.obj.card).triggers) {
       if (t.event !== 'yourDmgCr26' || (t.filter?.w16?.spec && !castSpec16(sp.obj, t.filter.w16.spec)) || !once16(state, w.obj, t)) continue;
-      pushStack(state, { id: state.nextId++, kind: 'trigger', source: w.obj, controller: w.controller, effects: t.effects, text: t.text, subject: sp.obj.id, subjectPlayer: sp.controller, ...(!t.supported && { unsupported: true }) });
+      pushTrig(state, t, { id: state.nextId++, kind: 'trigger', source: w.obj, controller: w.controller, effects: t.effects, text: t.text, subject: sp.obj.id, subjectPlayer: sp.controller, ...(!t.supported && { unsupported: true }) });
     }
     if (tp) fireTriggers(state, 'enchDealt18', state.battlefield.filter((a) => a.attachedTo === tp.obj.id && hasSubtype(a.obj, 'Aura')));
     if (sp && COMBAT_DMG && tp && isType(tp.obj, 'Planeswalker')) fireTriggers(state, 'dmgPw18', [sp], undefined, tp.controller);
@@ -13198,7 +13212,7 @@ function attack16(state: GameState, attacks: Attack[]) {
             if (!ap || a.defender === w.controller || a.planeswalker !== undefined || seen.has(`${ap.controller}:${a.defender}`)) continue;
             seen.add(`${ap.controller}:${a.defender}`);
             if (t.gate9 && !gate9Open(state, w.controller, t.gate9, w)) continue;
-            pushStack(state, { id: state.nextId++, kind: 'trigger', source: w.obj, controller: w.controller, effects: t.effects.map((e) => (e.kind === 'c9' && e.id === 'ellie23' ? { ...e, n: a.defender } : e)), text: t.text, subject: ap.obj.id, subjectPlayer: ap.controller, ...(!t.supported && { unsupported: true }) });
+            pushTrig(state, t, { id: state.nextId++, kind: 'trigger', source: w.obj, controller: w.controller, effects: t.effects.map((e) => (e.kind === 'c9' && e.id === 'ellie23' ? { ...e, n: a.defender } : e)), text: t.text, subject: ap.obj.id, subjectPlayer: ap.controller, ...(!t.supported && { unsupported: true }) });
           }
           continue;
         }
@@ -13208,7 +13222,7 @@ function attack16(state: GameState, attacks: Attack[]) {
           if (f2.spec && !castSpec16(ap.obj, f2.spec)) continue;
           if (t.filter?.whose === 'opponent' && ap.controller === w.controller) continue;
           if (t.gate9 && !gate9Open(state, w.controller, t.gate9, w)) continue;
-          pushStack(state, { id: state.nextId++, kind: 'trigger', source: w.obj, controller: w.controller, effects: t.effects, text: t.text, subject: ap.obj.id, subjectPlayer: ap.controller, ...(t.modal && { modal: t.modal }), ...(!t.supported && { unsupported: true }) });
+          pushTrig(state, t, { id: state.nextId++, kind: 'trigger', source: w.obj, controller: w.controller, effects: t.effects, text: t.text, subject: ap.obj.id, subjectPlayer: ap.controller, ...(t.modal && { modal: t.modal }), ...(!t.supported && { unsupported: true }) });
         }
         continue;
       }
@@ -13218,7 +13232,7 @@ function attack16(state: GameState, attacks: Attack[]) {
       if (f.atkOpp21 && pl === w.controller) continue;
       if (!mine.length || mine.length < (f.attackN ?? 1) || !once16(state, w.obj, t)) continue;
       if (t.gate9 && !gate9Open(state, w.controller, t.gate9, w)) continue;
-      pushStack(state, { id: state.nextId++, kind: 'trigger', source: w.obj, controller: w.controller, effects: t.effects, text: t.text, subjectPlayer: pl, ...(t.modal && { modal: t.modal }), ...(!t.supported && { unsupported: true }) });
+      pushTrig(state, t, { id: state.nextId++, kind: 'trigger', source: w.obj, controller: w.controller, effects: t.effects, text: t.text, subjectPlayer: pl, ...(t.modal && { modal: t.modal }), ...(!t.supported && { unsupported: true }) });
     }
   }
   note(state, { e: 'youAtk', p: pl, n: attacks.length });
@@ -13233,7 +13247,7 @@ function attack16(state: GameState, attacks: Attack[]) {
         if (t.filter?.w16?.gate18 && !gate9Open(state, pl, t.filter.w16.gate18, w)) continue;
         const sp21 = t.filter?.w16?.spec;
         if ((sp21 ? attacks.filter((a) => castSpec16(findPerm(state, a.attacker)?.obj ?? ({ card: {} } as CardObject), sp21)).length : attacks.length) < (t.filter?.w16?.attackN ?? 1) || !once16(state, w.obj, t)) continue;
-        pushStack(state, { id: state.nextId++, kind: 'trigger', source: w.obj, controller: pl, effects: t.effects, text: t.text, ...(t.modal && { modal: t.modal }), ...(!t.supported && { unsupported: true }) });
+        pushTrig(state, t, { id: state.nextId++, kind: 'trigger', source: w.obj, controller: pl, effects: t.effects, text: t.text, ...(t.modal && { modal: t.modal }), ...(!t.supported && { unsupported: true }) });
       }
       if (t.event === 'alone16' && attacks.length === 1) {
         const a = findPerm(state, attacks[0].attacker);
@@ -13242,7 +13256,7 @@ function attack16(state: GameState, attacks: Attack[]) {
         if (t.filter?.w16?.eq21 && w.attachedTo !== a.obj.id) continue;
         if (t.filter?.w16?.spec && !castSpec16(a.obj, t.filter.w16.spec)) continue;
         if (t.gate9 && !gate9Open(state, pl, t.gate9, w)) continue;
-        pushStack(state, { id: state.nextId++, kind: 'trigger', source: w.obj, controller: pl, effects: t.effects, text: t.text, ...(t.modal && { modal: t.modal }), subject: a.obj.id });
+        pushTrig(state, t, { id: state.nextId++, kind: 'trigger', source: w.obj, controller: pl, effects: t.effects, text: t.text, ...(t.modal && { modal: t.modal }), subject: a.obj.id });
       }
     }
   }
@@ -14470,7 +14484,7 @@ function graveEnter21(state: GameState) {
         for (const o of each ? objs : [objs[0]]) {
           if (t.gate9 && !gate9Open(state, w.controller, t.gate9, w)) continue;
           if (!once16(state, w.obj, t)) continue;
-          pushStack(state, { id: state.nextId++, kind: 'trigger', source: w.obj, controller: w.controller, effects: t.effects, text: t.text, subject: o.id, subjectPlayer: q.id, ...(t.modal && { modal: t.modal }), ...(!t.supported && { unsupported: true }) });
+          pushTrig(state, t, { id: state.nextId++, kind: 'trigger', source: w.obj, controller: w.controller, effects: t.effects, text: t.text, subject: o.id, subjectPlayer: q.id, ...(t.modal && { modal: t.modal }), ...(!t.supported && { unsupported: true }) });
         }
       }
     }
@@ -14623,7 +14637,7 @@ function pairTrig17(state: GameState, perm: Permanent, event: TriggerEvent, othe
     const sp = t.filter?.w16?.spec ?? '';
     if (sp && !spec17Pair(other, sp)) continue;
     if (!once16(state, perm.obj, t)) continue;
-    pushStack(state, { id: state.nextId++, kind: 'trigger', source: perm.obj, controller: perm.controller, effects: t.effects, text: t.text, ...(t.modal && { modal: t.modal }), subject: other.obj.id, subjectPlayer: other.controller, ...(!t.supported && { unsupported: true }) });
+    pushTrig(state, t, { id: state.nextId++, kind: 'trigger', source: perm.obj, controller: perm.controller, effects: t.effects, text: t.text, ...(t.modal && { modal: t.modal }), subject: other.obj.id, subjectPlayer: other.controller, ...(!t.supported && { unsupported: true }) });
   }
 }
 function spec17Pair(x: Permanent, sp: string): boolean {
@@ -15422,7 +15436,7 @@ function graveLeave18(state: GameState) {
         if (f?.myTurn18 && state.active !== q.id) continue;
         if (t.gate9 && !gate9Open(state, q.id, t.gate9, w)) continue;
         if (!once16(state, w.obj, t)) continue;
-        pushStack(state, { id: state.nextId++, kind: 'trigger', source: w.obj, controller: q.id, effects: t.effects, text: t.text, ...(t.modal && { modal: t.modal }), ...(!t.supported && { unsupported: true }) });
+        pushTrig(state, t, { id: state.nextId++, kind: 'trigger', source: w.obj, controller: q.id, effects: t.effects, text: t.text, ...(t.modal && { modal: t.modal }), ...(!t.supported && { unsupported: true }) });
       }
     }
   }
@@ -15531,7 +15545,7 @@ function attacksYou18(state: GameState, attacks: Attack[]) {
         } else if (f.spec && !attSpec18(att, f.spec)) continue;
         if (t.gate9 && !gate9Open(state, w.controller, t.gate9, w)) continue;
         if (!once16(state, w.obj, t)) continue;
-        pushStack(state, { id: state.nextId++, kind: 'trigger', source: w.obj, controller: w.controller, effects: t.effects, text: t.text, ...(t.modal && { modal: t.modal }), subject: att.obj.id, subjectPlayer: att.controller, ...(!t.supported && { unsupported: true }) });
+        pushTrig(state, t, { id: state.nextId++, kind: 'trigger', source: w.obj, controller: w.controller, effects: t.effects, text: t.text, ...(t.modal && { modal: t.modal }), subject: att.obj.id, subjectPlayer: att.controller, ...(!t.supported && { unsupported: true }) });
       }
     }
   }
@@ -18276,7 +18290,7 @@ function plDealt21(state: GameState, srcObj: CardObject, srcCtl: PlayerId, pid: 
       if (d.combat !== undefined && d.combat !== !!COMBAT_DMG) continue;
       if (d.src && (d.src === 'you') !== (srcCtl === x.controller)) continue;
       if (d.cr && !(findPerm(state, srcObj.id) && isCreature(srcObj))) continue;
-      pushStack(state, { id: state.nextId++, kind: 'trigger', source: x.obj, controller: x.controller, effects: t.effects, text: t.text, ...(t.modal && { modal: t.modal }), subjectPlayer: pid, amount: AMT17, ...(!t.supported && { unsupported: true }) });
+      pushTrig(state, t, { id: state.nextId++, kind: 'trigger', source: x.obj, controller: x.controller, effects: t.effects, text: t.text, ...(t.modal && { modal: t.modal }), subjectPlayer: pid, amount: AMT17, ...(!t.supported && { unsupported: true }) });
     }
   }
 }
@@ -18574,7 +18588,7 @@ function stateTrig23(state: GameState) {
       if (!gate9Open(state, x.controller, t.gate9, x)) { if (x.obj.x11?.[k]) delete x.obj.x11[k]; continue; }
       if (x.obj.x11?.[k] || state.stack.some((it) => it.source.id === x.obj.id && it.text === t.text)) continue;
       bag(x.obj)[k] = 1;
-      pushStack(state, { id: state.nextId++, kind: 'trigger', source: x.obj, controller: x.controller, effects: t.effects, text: t.text, ...(!t.supported && { unsupported: true }) });
+      pushTrig(state, t, { id: state.nextId++, kind: 'trigger', source: x.obj, controller: x.controller, effects: t.effects, text: t.text, ...(!t.supported && { unsupported: true }) });
     }
   }
 }
@@ -18589,7 +18603,7 @@ function attackPlayer28(state: GameState, p: PlayerId, d: PlayerId, xs: Permanen
       if (k.toP === 'you' ? d !== w.controller : k.toP === 'opp' && d === w.controller) continue;
       const n = xs.filter((x) => !k.sp || permSpec18(x, k.sp)).length;
       if (n < (k.min ?? 1)) continue;
-      pushStack(state, { id: state.nextId++, kind: 'trigger', source: w.obj, controller: w.controller, effects: t.effects, text: t.text, ...(t.modal && { modal: t.modal }), subjectPlayer: d, amount: n });
+      pushTrig(state, t, { id: state.nextId++, kind: 'trigger', source: w.obj, controller: w.controller, effects: t.effects, text: t.text, ...(t.modal && { modal: t.modal }), subjectPlayer: d, amount: n });
     }
   }
 }

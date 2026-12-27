@@ -38,6 +38,22 @@ export interface Printing {
   back?: true | string;
 }
 
+/** Una stampa di una pedina. */
+export interface TokenPrinting {
+  /** Id Scryfall della stampa ("id#back" per il retro) o l'URL completo dell'immagine: come i valori di `CardDbFile.tokens`. */
+  img: string;
+  set: string;
+  num: string;
+}
+
+/** Immagini scelte dal giocatore al posto di quelle predefinite, per tutte le partite. */
+export interface ArtChoices {
+  /** Nome della carta → id della stampa. */
+  cards: Record<string, string>;
+  /** Chiave della pedina (vedi `CardDbFile.tokens`) → immagine (`TokenPrinting.img`). */
+  tokens: Record<string, string>;
+}
+
 /** Una carta "oracle": una voce per ogni carta distinta, indipendente dalle ristampe. */
 export interface Card {
   /** Scryfall oracle_id */
@@ -85,6 +101,8 @@ export interface CardDbFile {
    * valore = id Scryfall della stampa (immagine standard) o l'URL completo.
    */
   tokens?: Record<string, string>;
+  /** Tutte le stampe di ogni pedina (stesse chiavi di `tokens`), dalla più recente, per scegliere l'illustrazione. */
+  tokenPrints?: Record<string, TokenPrinting[]>;
   cards: Card[];
 }
 
@@ -135,8 +153,8 @@ export interface ScryfallCard {
   edhrec_rank?: number;
 }
 
-/** Sale quando cambiano le regole di generazione (2: carte legali degli Un-set; 3: difesa e colori delle facce; 4: immagini delle pedine). */
-export const CARD_DB_BUILDER_VERSION = 4;
+/** Sale quando cambiano le regole di generazione (2: carte legali degli Un-set; 3: difesa e colori delle facce; 4: immagini delle pedine; 5: tutte le stampe delle pedine). */
+export const CARD_DB_BUILDER_VERSION = 5;
 
 /** Il database va rigenerato? Sì se è uscito un set nuovo o se è più vecchio di `maxAgeDays`. */
 export function needsRefresh(db: Pick<CardDbFile, 'asOf' | 'nextRelease' | 'builderVersion'>, today: string, maxAgeDays = 14): boolean {

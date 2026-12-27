@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildCardDb, CardIndex } from '@iac/cards';
 import { SAMPLE, sc } from '../../cards/test/fixtures.ts';
-import { addCard, deckFromList, exportDeckList, newDeck, parseDeckList, setArt, setCommanders, setQty, validateDeck } from '../src/index.ts';
+import { addCard, deckFromList, exportDeckList, newDeck, parseDeckList, setCommanders, setQty, validateDeck } from '../src/index.ts';
 
 const idx = new CardIndex(buildCardDb(SAMPLE, '2026-12-06'));
 
@@ -114,11 +114,9 @@ describe('illustrazioni scelte', () => {
     expect(deckFromList(newDeck('y', 'y'), parseDeckList(text), artIdx).art).toEqual(d.art);
   });
 
-  it('setArt sceglie e azzera; togliere la carta toglie la scelta', () => {
-    let d = addCard(newDeck('x', 'x'), 'Sol Ring');
-    d = setArt(d, 'Sol Ring', pid);
-    expect(d.art).toEqual({ 'Sol Ring': pid });
-    expect(setArt(d, 'Sol Ring', undefined).art).toBeUndefined();
+  it('togliere la carta toglie la stampa indicata', () => {
+    const d = { ...addCard(newDeck('x', 'x'), 'Sol Ring'), art: { 'Sol Ring': pid } };
+    expect(setQty(d, 'Sol Ring', 2).art).toEqual({ 'Sol Ring': pid });
     expect(setQty(d, 'Sol Ring', 0).art).toBeUndefined();
   });
 });

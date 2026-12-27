@@ -119,7 +119,8 @@ export function Play({ decks, index, onExit }: Props) {
   /** Quante partite sono iniziate: ogni partita ha un tavolo nuovo. */
   const played = useRef(0);
   const start = (setups: PlayerSetup[], seed: number) => {
-    const g = createGame(setups, seed);
+    // Le immagini scelte nel menù Immagini valgono per tutti i giocatori; senza una scelta resta la stampa indicata nel mazzo.
+    const g = createGame(setups.map((s) => ({ ...s, art: { ...s.art, ...index.art.cards } })), seed);
     last.current = setups;
     played.current++;
     setGame(g);
@@ -331,7 +332,7 @@ const PAID_MS = 4000;
 /** Indice delle carte della partita in corso: serve per le immagini delle pedine. */
 let CARD_INDEX: CardIndex | undefined;
 /** Nomi italiani delle pedine create dal motore → nome inglese delle pedine Scryfall. */
-const TOKEN_EN: Record<string, string> = { Tesoro: 'Treasure', Cibo: 'Food', Indizio: 'Clue', Oro: 'Gold', Scheletro: 'Skeleton', Spirito: 'Spirit', Ribelle: 'Rebel', Insetto: 'Insect', Germe: 'Phyrexian Germ', Eroe: 'Hero' };
+export const TOKEN_EN: Record<string, string> = { Tesoro: 'Treasure', Cibo: 'Food', Indizio: 'Clue', Oro: 'Gold', Scheletro: 'Skeleton', Spirito: 'Spirit', Ribelle: 'Rebel', Insetto: 'Insect', Germe: 'Phyrexian Germ', Eroe: 'Hero' };
 
 /**
  * L'immagine di un oggetto: la stampa scelta; per le pedine copia l'immagine della carta copiata;
@@ -340,6 +341,9 @@ const TOKEN_EN: Record<string, string> = { Tesoro: 'Treasure', Cibo: 'Food', Ind
 function imageOf(o: CardObject): string | undefined {
   if (o.image) return o.image;
   const token = !!o.token || !!o.isToken || o.card.layout === 'token';
+  // Le copie e le carte create in partita non hanno `o.image`: vale l'immagine scelta nel menù Immagini.
+  const known = CARD_INDEX && CARD_INDEX.art.cards[o.card.name] ? CARD_INDEX.get(o.card.name) : undefined;
+  if (known && known.name === o.card.name) return CARD_INDEX!.image(known);
   if (!token) return o.card.image;
   if (o.card.image) return o.card.image;
   if (!CARD_INDEX) return undefined;

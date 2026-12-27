@@ -26,7 +26,8 @@ L'app si aggiorna da sola: quando esce una versione nuova la scarica e propone *
 
 ### Mazzi
 
-- Crea, modifica e salva i mazzi, e scegli l'illustrazione di ogni carta.
+- Crea, modifica e salva i mazzi.
+- Scegli l'immagine di ogni carta e di ogni pedina dal menù Immagini.
 - Importa una lista di testo o i mazzi pubblici di un profilo [Archidekt](https://archidekt.com), e copia la lista per usarla altrove.
 - Controllo di legalità: comandante, coppie di comandanti (Partner, Background, Doctor's companion…), 100 carte, copie singole, identità di colore, carte bandite.
 

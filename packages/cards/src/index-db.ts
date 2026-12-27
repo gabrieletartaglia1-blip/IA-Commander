@@ -1,5 +1,5 @@
 import { printingImage, tokenImageUrl, tokenKey } from './build.ts';
-import type { Card, CardDbFile, Color, Printing } from './types.ts';
+import type { ArtChoices, Card, CardDbFile, Color, Printing } from './types.ts';
 
 /** Normalizza un nome per la ricerca: minuscole, senza accenti né punteggiatura. */
 export function normalizeName(s: string): string {
@@ -28,6 +28,8 @@ export class CardIndex {
   private readonly searchKeys: { key: string; card: Card }[] = [];
 
   readonly db: CardDbFile;
+  /** Le immagini scelte dal giocatore: valgono in tutti i mazzi e in tutte le partite. */
+  art: ArtChoices = { cards: {}, tokens: {} };
 
   constructor(db: CardDbFile) {
     this.db = db;
@@ -53,7 +55,7 @@ export class CardIndex {
     const t = this.db.tokens;
     if (!t) return undefined;
     const exact = t[tokenKey(name, power, toughness, colors)];
-    if (exact) return tokenImageUrl(exact);
+    if (exact) return this.tokenArt(tokenKey(name, power, toughness, colors));
     if (!this.tokenByName) {
       this.tokenByName = new Map();
       for (const k of Object.keys(t)) {
@@ -67,7 +69,18 @@ export class CardIndex {
     if (!keys?.length) return undefined;
     const col = [...colors].sort().join('');
     const sameColor = keys.find((k) => k.split('|')[2].split('').sort().join('') === col);
-    return tokenImageUrl(t[sameColor ?? keys[0]]);
+    return this.tokenArt(sameColor ?? keys[0]);
+  }
+
+  /** Immagine di una pedina del database: quella scelta dal giocatore, altrimenti la predefinita. */
+  tokenArt(key: string): string | undefined {
+    const v = this.art.tokens[key] ?? this.db.tokens?.[key];
+    return v ? tokenImageUrl(v) : undefined;
+  }
+
+  /** Il database contiene tutte le stampe delle pedine? (quelli di una versione precedente no) */
+  get hasTokenPrints(): boolean {
+    return !!this.db.tokenPrints;
   }
 
   get size(): number {
@@ -98,9 +111,9 @@ export class CardIndex {
     return (num && inSet.find((p) => p.num.toLowerCase() === num.toLowerCase())) || inSet[0];
   }
 
-  /** Immagine della carta: della stampa scelta se c'è, altrimenti quella predefinita. */
+  /** Immagine della carta: della stampa scelta nel menù Immagini, altrimenti di quella indicata, altrimenti la predefinita. */
   image(card: Card, printingId?: string, face: 0 | 1 = 0): string | undefined {
-    const p = this.printing(card, printingId);
+    const p = this.printing(card, this.art.cards[card.name]) ?? this.printing(card, printingId);
     if (p) return printingImage(p, face) ?? (face === 0 ? card.image : undefined);
     if (face === 1) return card.faces?.[1]?.image;
     return card.image;
