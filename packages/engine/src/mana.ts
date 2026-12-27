@@ -446,6 +446,17 @@ function genericScore(s: Source): number {
   return colorless - s.produces.length * 2 + baseScore(s) + s.ability.genericCost * 3;
 }
 
+/** Il numero più alto che si può ancora pagare. Prova uno per volta, poi a salti: con tanto mana una X non ha un tetto fisso. */
+export function highest(ok: (n: number) => boolean): number {
+  let n = 0;
+  while (n < 40 && ok(n + 1)) n++;
+  if (n < 40) return n;
+  let hi = 2 * n;
+  while (hi < 1e6 && ok(hi)) { n = hi; hi *= 2; }
+  while (hi - n > 1) { const mid = (n + hi) >> 1; if (ok(mid)) n = mid; else hi = mid; }
+  return n;
+}
+
 export function canPay(state: GameState, player: PlayerId, cost: ManaCost): boolean {
   return !!planPayment(state, player, cost);
 }

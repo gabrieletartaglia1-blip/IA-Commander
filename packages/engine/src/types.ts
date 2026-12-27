@@ -218,7 +218,10 @@ export type Choice =
   /** Un permanente da sacrificare (facoltativo): Sfruttare. */
   | { kind: 'sacrifice'; perm: number; ids: number[]; why: 'exploit' | 'edict' | 'vraska' | 'devour' | 'flickerEnd' | 'phaseOut' | 'proliferate'; n?: number }
   /** Ondata 10: una o più opzioni a parole (`options`), tra `min` e `max`; `ai` = la scelta dell'IA. */
-  | { kind: 'opt'; perm: number; why: string; options: string[]; min: number; max: number; ai?: number[]; n?: number; ids?: number[] }
+  | { kind: 'opt'; perm: number; why: string; options: string[]; min: number; max: number; ai?: number[]; n?: number; ids?: number[];
+      /** Un numero da dividere: `pick` dice quanto a ciascuna opzione, e la somma dev'essere `tot`. `need`: quanto serve a ucciderla.
+       * `over`: l'opzione che prende qualcosa solo se tutte le altre hanno almeno `need` (travolgere). */
+      div?: { tot: number; need: number[]; over?: number } }
   /** Sì o no. */
   | { kind: 'yesno'; perm: number; why: 'unleash' | 'explore' | 'extort' | 'riot' | 'graft' | 'tax' | 'shuffle' | 'mayDraw' | 'search' | 'may' | 'cmdZone'; other?: number; cost?: number; then?: string; owner?: PlayerId; effects?: Effect[] };
 

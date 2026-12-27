@@ -5,6 +5,7 @@
 import { scriptFor } from './abilities.ts';
 import { boardValue, lifeValue } from './ai-value.ts';
 import { canBlock, creaturesOf, findPerm, hasKw, isType, mustAttack, opponents, possibleAttackers, power, toughness, toxicOf } from './game.ts';
+import { Rng } from './rng.ts';
 import type { Attack, Block, GameState, Permanent, PlayerId } from './types.ts';
 
 interface Unit {
@@ -260,7 +261,7 @@ export function planAttacks(state: GameState, me: PlayerId, ms = 150): { attacks
       }
       const w = weight.get(f.id)!;
       if (doom(f.side, dmg, poison, cmd)) v += 60 + f.units.reduce((s, u) => s + u.val, 0) * 0.5 + (opps.length === 1 ? 5000 : 0);
-      else v += (lifeValue(f.side.life) - lifeValue(f.side.life - dmg)) * w + ((f.side.poison + poison) ** 2 - f.side.poison ** 2) * 0.3 + dmg * 0.12;
+      else v += hurt(f.side.life, dmg) * w + ((f.side.poison + poison) ** 2 - f.side.poison ** 2) * 0.3 + dmg * 0.12;
     }
     v += (lifeValue(myLife + gained) - lifeValue(myLife)) * 0.8;
     const gone = new Set(all.filter(([u]) => !u.vigil || dead.has(u.id)).map(([u]) => u.id));
@@ -272,9 +273,10 @@ export function planAttacks(state: GameState, me: PlayerId, ms = 150): { attacks
   };
 
   const forced = lead.map((u) => mustAttack(u.p));
-  const strongest = [...opps].sort((a, b) => weight.get(b.id)! - weight.get(a.id)!)[0].id;
+  const foesFirst = [...opps].sort((a, b) => weight.get(b.id)! - weight.get(a.id)!);
+  const strongest = foesFirst[0].id;
   const none: Plan = lead.map((_, i) => (forced[i] ? strongest : -1));
-  const starts: Plan[] = [none, ...opps.map((o) => lead.map(() => o.id))];
+  const starts: Plan[] = [none, ...foesFirst.map((o) => lead.map(() => o.id))];
   const base = score(none);
   let best = none;
   let bestV = base;
@@ -285,7 +287,7 @@ export function planAttacks(state: GameState, me: PlayerId, ms = 150): { attacks
     for (let round = 0; round < 4; round++) {
       let better = false;
       for (let i = 0; i < lead.length && performance.now() < end; i++) {
-        for (const to of [-1, ...opps.map((o) => o.id)] as Plan) {
+        for (const to of [-1, ...foesFirst.map((o) => o.id)] as Plan) {
           if (to === cur[i] || (forced[i] && to === -1)) continue;
           const next = cur.slice();
           next[i] = to;
@@ -302,12 +304,20 @@ export function planAttacks(state: GameState, me: PlayerId, ms = 150): { attacks
   return { attacks: aimWalkers(state, me, attacks), gain: bestV - base };
 }
 
+/**
+ * Quanto vale togliere `dmg` punti vita a un avversario senza eliminarlo. Chi è già basso vale un po' di più, ma non molto:
+ * altrimenti tutti si accaniscono sullo stesso giocatore, e chi sta vincendo resta tranquillo.
+ */
+const hurt = (life: number, dmg: number) => (lifeValue(life) - lifeValue(life - dmg)) * 0.3 + dmg * 0.35;
+
 /** Quanto conviene colpire ciascun avversario: chi è più avanti conta di più. */
 function weights(state: GameState, me: PlayerId): Map<PlayerId, number> {
   const opps = opponents(state, me);
   const str = opps.map((o) => ({ id: o.id, v: lifeValue(o.life) * 0.5 + state.battlefield.filter((p) => p.controller === o.id).reduce((s, p) => s + boardValue(p), 0) + o.hand.length }));
   const top = Math.max(1, ...str.map((x) => x.v));
-  return new Map(str.map((x) => [x.id, opps.length === 1 ? 0.95 : 0.36 + 0.24 * (x.v / top)]));
+  // A situazioni quasi pari il bersaglio cambia di turno in turno: non è sempre il primo posto al tavolo.
+  const mood = (id: PlayerId) => 0.88 + 0.24 * new Rng(state.turn * 7919 + me * 104729 + id * 31337).next();
+  return new Map(str.map((x) => [x.id, opps.length === 1 ? 0.95 : (0.2 + 0.45 * (x.v / top)) * mood(x.id)]));
 }
 
 /** Se nessuno muore per questo attacco, gli attaccanti più piccoli abbattono i planeswalker (o le Battaglie) dei difensori. */

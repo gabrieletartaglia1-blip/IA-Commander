@@ -22,7 +22,7 @@ import { H, L, hook, rules30, x30 } from './w31-statics2-lib.ts';
 import { K, L30, S, T, compile, eff30, type Ctx, type Part } from './w30-trigother-lib.ts';
 import { W, outOfCombat, payNow, canPay, watch } from './w31-trigself-lib.ts';
 import { B32 } from './w32-b-hook.ts';
-import { altri32, bande32, daAtt32, daBlo32, danni32, dopoAttacchi32 } from './w32-b2.ts';
+import { bande32, daAtt32, daBlo32, danni32, dopoAttacchi32 } from './w32-b2.ts';
 
 const vivo = (x: Permanent | undefined): x is Permanent => !!x;
 const difende = (state: GameState, p: PlayerId) => state.attacks.filter((a) => a.defender === p).map((a) => findPerm(state, a.attacker)).filter(vivo);
@@ -464,4 +464,4 @@ for (const m of ['−', '-', '–']) {
 const saldo = (s: GameState, me: PlayerId, v: (x: Permanent) => number) => Math.max(0, ...[0, 1, 2].map((i) => s.battlefield.filter((x) => isCreature(x.obj) && settore(x) === i).reduce((n, x) => n + v(x) * (x.controller === me ? 1 : -1), 0)));
 vale({ 'Space Beleren|+1': 1, 'Space Beleren|−1': (s, me) => saldo(s, me, () => 1) * 1.2, 'Space Beleren|−5': (s, me) => Math.max(0, ...[0, 1, 2].map((i) => s.battlefield.filter((x) => isCreature(x.obj) && settore(x) === i).reduce((n, x) => n + permValue0(x) * (x.controller === me ? -1.2 : 1), 0))) });
 
-Object.assign(B32, { attacchi: attacchi32, torna: torna32, dichiarati: dichiarati32, blocchi: blocchi32, obblighi: obblighi32, bande: bande32, danni: danni32, altri: altri32, daAtt: daAtt32, daBlo: daBlo32, saltare: saltare32, tettoX: tettoX32, bersagli: bersagli32 } satisfies typeof B32);
+Object.assign(B32, { attacchi: attacchi32, torna: torna32, dichiarati: dichiarati32, blocchi: blocchi32, obblighi: obblighi32, bande: bande32, danni: danni32, daAtt: daAtt32, daBlo: daBlo32, saltare: saltare32, tettoX: tettoX32, bersagli: bersagli32 } satisfies typeof B32);

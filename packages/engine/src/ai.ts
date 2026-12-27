@@ -213,7 +213,8 @@ function bestTarget(state: GameState, me: PlayerId, e: Effect, source?: CardObje
     } else if (t.kind === 'player') {
       if (t.id === me || e.kind !== 'damage') continue;
       const o = state.players[t.id];
-      v = e.n >= o.life ? 100 : e.n * 0.5 + (40 - o.life) * 0.05;
+      // Se non lo elimina, meglio colpire chi è più pericoloso che accanirsi su chi è già basso.
+      v = e.n >= o.life ? 100 : e.n * 0.5 + (40 - o.life) * 0.02 + threat(state, me, t.id) * 0.03;
     } else {
       const p = findPerm(state, t.id)!;
       const mine = p.controller === me;

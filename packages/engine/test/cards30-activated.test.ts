@@ -166,7 +166,9 @@ describe('ondata 30: limiti e trasformazioni', () => {
     mana(t, 3);
     use(t, r);
     const b = t.field(bear, 1); const h = t.field(creature('Lampo', 2, 2, 'Haste'), 1);
-    perform(t.g, 0, { type: 'attack', attackers: [{ attacker: r.id, defender: 1 }] } as never);
+    perform(t.g, 0, { type: 'goToCombat' });
+    for (let i = 0; i < 20 && t.g.step !== 'attack'; i++) step(t.g);
+    perform(t.g, 0, { type: 'declareAttackers', attacks: [{ attacker: r.id, defender: 1 }] });
     for (let i = 0; i < 20 && t.g.step !== 'block'; i++) step(t.g);
     const go = (x: CardObject) => perform(t.g, 1, { type: 'declareBlockers', blocks: [{ blocker: x.id, attacker: r.id }] } as never);
     expect(() => go(b)).toThrow();

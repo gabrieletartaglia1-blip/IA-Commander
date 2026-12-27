@@ -433,6 +433,20 @@ body:has(.pg) .report.floating { display: none; }
 .reveal-box { display: flex; flex-direction: column; gap: 12px; width: min(980px, 92vw); max-height: 86vh; padding: 16px 18px; border-radius: 14px; background: rgba(16, 18, 23, .98); border: 1px solid var(--accent); box-shadow: 0 20px 60px rgba(0, 0, 0, .7); }
 .reveal-box h3 { margin: 0; }
 .reveal-box > button { align-self: flex-end; }
+.split-backdrop { z-index: 35; }
+.split-head { display: flex; gap: 12px; align-items: center; }
+.split-head img { width: 64px; border-radius: 5px; }
+.split-head p { margin: 4px 0 0; }
+.split-list { overflow-y: auto; display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
+.split-card { width: 158px; padding: 10px 8px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel2); display: flex; flex-direction: column; align-items: center; gap: 5px; text-align: center; }
+.split-card.dies { border-color: #e06c5f; }
+.split-count { display: flex; gap: 4px; align-items: center; }
+.split-count input { width: 52px; text-align: center; font-size: 18px; }
+.split-count button { min-width: 32px; }
+.split-quick { display: flex; gap: 8px; font-size: 13px; }
+.split-end { min-height: 1.3em; }
+.split-foot { display: flex; gap: 10px; align-items: center; }
+.split-foot > span { margin-right: auto; }
 .reveal-body { overflow-y: auto; display: flex; flex-direction: column; gap: 14px; }
 .reveal-source { color: var(--accent); font-weight: 700; margin-bottom: 6px; }
 .reveal-player + .reveal-player { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
@@ -568,3 +582,7 @@ button:disabled .space-hint { display: none; }
 .pg .practice-bar button.pip { border: 0; padding: 0; width: 24px; height: 24px; cursor: pointer; color: #1a1406; }
 .pg .practice-bar .pip-W { background: var(--W); } .pg .practice-bar .pip-U { background: var(--U); } .pg .practice-bar .pip-B { background: var(--B); } .pg .practice-bar .pip-R { background: var(--R); } .pg .practice-bar .pip-G { background: var(--G); } .pg .practice-bar .pip-C { background: var(--C); } 
 .practice-bar button.pip:disabled { opacity: .4; cursor: default; }
+
+/* Cerca tra le carte del mazzo */
+.deck-search { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }
+.deck-search input { flex: 1; min-width: 0; }

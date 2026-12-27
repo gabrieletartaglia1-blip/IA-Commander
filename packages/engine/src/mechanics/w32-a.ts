@@ -6,7 +6,7 @@ import { type ActivatedAbility, cond18, list27, scriptFor } from '../abilities.t
 import {
   alivePlayers, askOpt10, bag, castableCards, castFreeAsAbility, castSpell, castSpec16, cmcOf, colorsOf, costOf, findPerm, isCreature, isInstantSpeed, isLand, isType, landsAllowed, legalTargets, log, maxX, modeCount, modeLabel, nm, pay, power, pushStack, refreshAttachments, removePermanent, shuffle16, st11, targetedEffects, enterBattlefield, x11Perms,
 } from '../game.ts';
-import { manaAbilitiesOf, parseCost, planPayment } from '../mana.ts';
+import { manaAbilitiesOf, parseCost, highest, planPayment } from '../mana.ts';
 import type { CardObject, GameState, Permanent, PlayerId, TargetRef } from '../types.ts';
 import { ACT30, ACT31 } from './registry.ts';
 import { addZone31 } from './w30-activated-zone.ts';
@@ -323,8 +323,7 @@ S('Copia Q32.', (c) => {
   c.v.cost = base.faces?.[0]?.manaCost ?? base.manaCost;
   const k = (String(c.v.cost).match(/\{X\}/g) ?? []).length;
   if (!k) return;
-  let n = 0;
-  while (n < 40 && planPayment(c.s, c.me, parseCost(String(c.v.cost).replaceAll('{X}', `{${n + 1}}`)))) n++;
+  const n = highest((x) => !!planPayment(c.s, c.me, parseCost(String(c.v.cost).replaceAll('{X}', `{${x}}`))));
   c.amount('x', n, `quanto vale X per la copia di ${base.name}?`);
 }, (c) => {
   const o = c.src, base = (o.x11?.q32 as unknown as CardObject['card'] | undefined) ?? o.card;

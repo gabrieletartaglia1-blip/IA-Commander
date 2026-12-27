@@ -3,7 +3,7 @@ import type { Card, Color } from '@iac/cards';
 import { COLORS, frontTypeLine, printingImage } from '@iac/cards';
 import type { ActivatedAbility, CardScript, Cost17, MayCost17, Prev19, Effect, EquipBonus, Face15, FilterSpec, Gate, Keyword, ManaSymbol, Modal, PermanentFilter, SpellFilter, Trigger, TriggerEvent } from './abilities.ts';
 import { KWLINE20, X_N, SUF20, CUSTOM_TARGETS, NAMED_TOKENS16, parseEffects, effectNeedsTarget, faceSpell, faceCards15, filterSpec, gateOpenFor, isPlayable, scriptFor, tierValueOf, withX } from './abilities.ts';
-import { painLandsHurt, setLandType21, setManaGate20, setNoAct21, abilityProduces, costValue, availableMana, canTapForMana, manaAbilitiesOf, manaAbilityCost, parseCost, planPayment, spendOk10, type ManaCost, type PaymentPlan } from './mana.ts';
+import { painLandsHurt, setLandType21, setManaGate20, setNoAct21, abilityProduces, costValue, availableMana, canTapForMana, manaAbilitiesOf, manaAbilityCost, parseCost, highest, planPayment, spendOk10, type ManaCost, type PaymentPlan } from './mana.ts';
 import { Rng } from './rng.ts';
 import { counter29Ok, ctSource29 } from './mechanics/w29-activated-more.ts';
 import { wantX29 } from './mechanics/w29-activated-fx.ts';
@@ -1308,6 +1308,14 @@ function resolveChoice0(state: GameState, player: PlayerId, item: StackItem, pic
   const p = state.players[player];
   switch (c.kind) {
     case 'opt': {
+      if (c.div) {
+        const n = c.options.map((_, i) => Number(pick[i] ?? 0));
+        if (n.some((k) => !Number.isInteger(k) || k < 0) || n.reduce((a, k) => a + k, 0) !== c.div.tot) throw new IllegalAction(`Devi assegnare in tutto ${c.div.tot} danni.`);
+        const over = c.div.over;
+        if (over !== undefined && n[over] > 0 && n.some((k, i) => i !== over && k < c.div!.need[i])) throw new IllegalAction('Con travolgere, prima ogni bloccante deve ricevere danno letale.');
+        resolveOpt10(state, player, item, c, n);
+        return;
+      }
       const picks = [...new Set(pick.map(Number))].filter((i) => Number.isInteger(i) && i >= 0 && i < c.options.length);
       if (picks.length < Math.min(c.min, c.options.length) || picks.length > c.max) throw new IllegalAction(c.min === c.max ? `Scegli ${c.min === 1 ? "un'opzione" : `${c.min} opzioni`}.` : `Scegli da ${c.min} a ${c.max} opzioni.`);
       resolveOpt10(state, player, item, c, picks);
@@ -1850,8 +1858,6 @@ function settle(state: GameState) {
           state.waitingFor = state.pendingBlockers[0];
           return;
         }
-        // Attaccante umano bloccato da più creature: sceglie lui l'ordine in cui assegnare il danno.
-        if (askDmgOrder21(state)) continue;
         if (!state.blockersWindowDone) {
           state.blockersWindowDone = true;
           state.combatWindow = { stage: 'blockers', passed: [] };
@@ -2166,8 +2172,7 @@ export function maxX(state: GameState, player: PlayerId, obj: CardObject, kicked
   if (s.xLife) return Math.max(0, state.players[player].life - 1);
   if (s.xDisc23) return state.players[player].hand.filter((o) => o.id !== obj.id).length;
   if (!s.xCount) return 0;
-  let x = 0;
-  while (x < 40 && planCast(state, player, obj, { x: x + 1, kicked, ...(kicks11 && { kicks11 }) })) x++;
+  const x = highest((k) => !!planCast(state, player, obj, { x: k, kicked, ...(kicks11 && { kicks11 }) }));
   return B32.tettoX(state, player, obj, x);
 }
 
@@ -5910,20 +5915,6 @@ function combatDamageStep(state: GameState, strikes: (p: Permanent) => boolean) 
   }
 }
 
-/** Chiede al giocatore umano l'ordine dei bloccanti per ogni sua creatura bloccata da due o più creature. */
-function askDmgOrder21(state: GameState): boolean {
-  for (const a of state.attacks) {
-    const atk = findPerm(state, a.attacker);
-    if (!atk || !state.players[atk.controller].isHuman || atk.x11?.dmgOrd21T === state.turn || B32.altri(state, a)) continue;
-    const bl = state.blocks.filter((b) => b.attacker === a.attacker).map((b) => findPerm(state, b.blocker)).filter((x): x is Permanent => !!x);
-    if (bl.length < 2 || power(atk) <= 0) continue;
-    bag(atk).dmgOrd21T = state.turn;
-    askOpt10(state, atk.controller, atk.obj, { why: 'dmgOrd21', options: bl.map((x) => nm(state, x.obj)), min: bl.length, max: bl.length, ai: bl.map((_, i) => i), ids: bl.map((x) => x.obj.id) }, `scegli in che ordine assegnare il danno ai bloccanti (la prima riceve danno letale per prima, il resto passa alla successiva).`);
-    return true;
-  }
-  return false;
-}
-
 function combatDamageStep0(state: GameState, strikes: (p: Permanent) => boolean) {
   maskCombat32(state);
   // Chi blocca più creature divide il suo danno tra loro (letale al primo, poi al successivo).
@@ -5943,9 +5934,6 @@ function combatDamageStep0(state: GameState, strikes: (p: Permanent) => boolean)
   for (const a of state.attacks) {
     const atk = findPerm(state, a.attacker);
     const blockers = state.blocks.filter((b) => b.attacker === a.attacker).map((b) => findPerm(state, b.blocker)).filter((x): x is Permanent => !!x);
-    // Ordine scelto dal giocatore (askDmgOrder21).
-    const ord = atk?.x11?.dmgOrd21T === state.turn ? String(atk.x11.dmgOrd21 ?? '').split(',').map(Number) : [];
-    if (ord.length) blockers.sort((x, y) => (ord.indexOf(x.obj.id) + 1 || 99) - (ord.indexOf(y.obj.id) + 1 || 99));
     const wasBlocked = state.blocks.some((b) => b.attacker === a.attacker);
     // I bloccanti colpiscono l'attaccante.
     if (atk) {
@@ -5959,7 +5947,7 @@ function combatDamageStep0(state: GameState, strikes: (p: Permanent) => boolean)
     // Attacco a un planeswalker: il danno va a lui (se c'è ancora).
     const pw = a.planeswalker !== undefined ? findPerm(state, a.planeswalker) : undefined;
     const div32 = B32.daAtt(state, atk, dmg);
-    if (div32) { for (const [k, n] of div32) if (k < 0) dealCombatToPlayer(state, atk, -1 - k, n, ll); else dealDamage(state, atk.obj, { kind: 'perm', id: k }, n, dt, ll); continue; }
+    if (div32) { for (const [k, n0] of div32) { let n = n0; if (pw && k === pw.obj.id) { const o = overPw312(atk, pw, n, dt); if (o) { n -= o; dealCombatToPlayer(state, atk, a.defender, o, ll); } } if (k < 0) dealCombatToPlayer(state, atk, -1 - k, n, ll); else dealDamage(state, atk.obj, { kind: 'perm', id: k }, n, dt, ll); } continue; }
     if (!wasBlocked || atk.x11?.unblockedDmg15 === state.turn) {
       const over312 = pw ? overPw312(atk, pw, dmg, dt) : 0;
       if (over312) { dmg -= over312; dealCombatToPlayer(state, atk, a.defender, over312, ll); }
@@ -10109,14 +10097,11 @@ function equipCost11(state: GameState, perm: Permanent, ab: ActivatedAbility): s
 
 /** La X più alta pagabile per un'abilità con {X}. */
 export function maxActX11(state: GameState, player: PlayerId, perm: Permanent, ab: ActivatedAbility): number {
-  let x = 0;
-  const ok = (k: number) => {
+  return highest((k) => {
     const c = parseCost(ab.mana);
     c.generic += k * (ab.x3 ? 3 : ab.x2 ? 2 : 1);
     return !!planPayment(state, player, actCost29(state, perm, ab, ACT_T29, c), ab.tap ? perm : undefined, { forAbil20: perm.obj, ...(ab.wb21 && { convoke: true, improvise: !(ab as { conv31?: boolean }).conv31 }) });
-  };
-  while (x < 30 && ok(x + 1)) x++;
-  return x;
+  });
 }
 
 /** Prima che un permanente lasci il campo: 'done' se è già andato altrove. */
@@ -11495,11 +11480,9 @@ function resolveOpt13(state: GameState, player: PlayerId, c: Choice & { kind: 'o
     return;
   }
   switch (c.why) {
-    case 'dmgOrd21': {
-      const sp = findPerm(state, src.id);
-      if (sp) bag(sp).dmgOrd21 = [...pickedIds, ...ids.filter((id) => !pickedIds.includes(id))].join(',');
+    // Le partite salvate prima della 1.1.1 possono essere ferme su questa domanda: ora il danno si divide più avanti.
+    case 'dmgOrd21':
       return;
-    }
     case 'scry13':
     case 'surveil13': {
       const top = ids.map((id) => p.library.find((o) => o.id === id)).filter((o): o is CardObject => !!o);
@@ -18370,7 +18353,7 @@ function top21Do(state: GameState, player: PlayerId, o: CardObject, k: string) {
 }
 
 /** Ondata 21: il danno da combattimento che assegna (forza, o costituzione se un effetto lo dice). */
-function cdPow21(state: GameState, x: Permanent): number {
+export function cdPow21(state: GameState, x: Permanent): number {
   for (const w of state.battlefield) {
     if (w.obj.token && !w.obj.card.oracleText) continue;
     const k = scriptFor(w.obj.card).tDmg21;
