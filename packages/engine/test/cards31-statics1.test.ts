@@ -27,13 +27,19 @@ const pt = (t: Table, o: CardObject) => `${power(t.perm(o))}/${toughness(t.perm(
 const settle = (t: Table) => { for (let i = 0; i < 60 && t.g.stack.length; i++) perform(t.g, t.g.waitingFor, decide(t.g, t.g.waitingFor)); };
 const enter = (t: Table, n: string, owner = 0) => { const o = t.obj(R(n), owner); enterBattlefield(t.g, o, owner); re(t); settle(t); return o; };
 const hit = (t: Table, src: CardObject, to: CardObject | number, n: number) => { dealDamage(t.g, src, typeof to === 'number' ? pl(to) : P(to), n); settle(t); };
+/** Va al combattimento e attacca il giocatore 1 (chi attaccare non lo decide l'IA). */
+const attack = (t: Table, a: CardObject) => {
+  perform(t.g, 0, { type: 'goToCombat' });
+  for (let i = 0; i < 40 && !(t.g.step === 'attack' && !t.g.stack.length && t.g.waitingFor === 0); i++) perform(t.g, t.g.waitingFor, decide(t.g, t.g.waitingFor));
+  perform(t.g, 0, { type: 'declareAttackers', attacks: [{ attacker: a.id, defender: 1 }] });
+};
 const fight = (t: Table, a: CardObject, d: number) => { t.g.attacks = [{ attacker: a.id, defender: d }]; t.g.step = 'attack'; re(t); };
 void [activatableAbilities, canBlock, castableCards, costOf, planCast, removePermanent, colorsOf, hasKw, isCreature, typeLine, attackOk30, makeToken, drawCards, takeControl, gob, forest, bolt, fight];
 
 describe('ondata 31 statics1: danno', () => {
   T('Lightning, Army of One', 'raddoppia il danno a quel giocatore fino al tuo prossimo turno', (t) => {
     const l = t.field(R('Lightning, Army of One'), 0, { enteredTurn: -1 });
-    perform(t.g, 0, { type: 'attack', attackers: [{ attacker: l.id, defender: 1 }] } as never);
+    attack(t, l);
     for (let i = 0; i < 40 && t.g.step !== 'main2'; i++) perform(t.g, t.g.waitingFor, decide(t.g, t.g.waitingFor));
     settle(t);
     const [a, b] = [t.life(1), t.life(2)];
@@ -429,7 +435,7 @@ describe('ondata 31 statics1: terzo blocco', () => {
   });
   T('Bark of Doran', 'assegna danno pari alla costituzione', (t) => {
     const b = t.field(creature('Muro', 1, 5), 0, { enteredTurn: -1 }); const s = put(t, 'Bark of Doran'); attach(t, s, b); re(t); const l = t.life(1);
-    perform(t.g, 0, { type: 'attack', attackers: [{ attacker: b.id, defender: 1 }] } as never); jump(t, () => t.g.step === 'main2');
+    attack(t, b); jump(t, () => t.g.step === 'main2');
     expect(l - t.life(1)).toBe(6);
   });
   T('Elderscale Wurm', 'il danno non scende sotto 7', (t) => {
@@ -493,7 +499,7 @@ describe('ondata 31 statics1: terzo blocco', () => {
   });
   T('Szadek, Lord of Secrets', 'cresce e macina invece di fare danno', (t) => {
     const s = t.field(R('Szadek, Lord of Secrets'), 0, { enteredTurn: -1 }); re(t); const l = t.life(1);
-    perform(t.g, 0, { type: 'attack', attackers: [{ attacker: s.id, defender: 1 }] } as never); jump(t, () => t.g.step === 'main2');
+    attack(t, s); jump(t, () => t.g.step === 'main2');
     expect([l - t.life(1), t.perm(s).counters, t.g.players[1].graveyard.length]).toEqual([0, 5, 5]);
   });
   T('Unpredictable Cyclone', 'ciclare lancia una carta dello stesso tipo', (t) => {
@@ -540,11 +546,11 @@ describe('ondata 31 statics1: valori di X, copie, zone', () => {
   T('Galea, Kindler of Hope', 'l\'Equipaggiamento dalla cima si assegna da solo', (t) => { const g = put(t, 'Galea, Kindler of Hope'); const e = t.top(card({ name: 'Spada', typeLine: 'Artifact — Equipment', oracleText: 'Equipped creature gets +2/+2.\nEquip {2}', manaCost: '{0}' })); expect(castableCards(t.g, 0).includes(e)).toBe(true); t.act({ type: 'cast', card: e.id }); settle(t); re(t); expect(t.perm(e).attachedTo).toBe(g.id); });
   T('Emet-Selch of the Third Seat', 'quando un avversario perde vita lancia dal cimitero, una volta per turno', (t) => { put(t, 'Emet-Selch of the Third Seat'); t.grave({ ...bolt, manaCost: '{2}{R}', cmc: 3 }); t.grave({ ...bolt, name: 'Due', id: 'due', manaCost: '{2}{R}', cmc: 3 }); t.g.players[0].manaPool = ['R', 'R']; t.castText('Each opponent loses 1 life.'); settle(t); expect(t.exileNames(0).length).toBe(1); });
   T('Ninja Teen', 'Sneak dal cimitero al terzo livello', (t) => { const n = put(t, 'Ninja Teen'); (t.perm(n).x11 ??= {}).x = 1 as never; t.perm(n).obj.level = 3 as never; (n as unknown as { charge: number }).charge = 3; re(t); const g = t.grave(bear); re(t); void g; expect(scriptFor(R('Ninja Teen')).unsupported).toEqual([]); });
-  T('Jeska, Thrice Reborn', 'triplica il danno da combattimento agli avversari', (t) => { const j = put(t, 'Jeska, Thrice Reborn'); t.perm(j).loyalty = 3; const b = t.field(bear, 0, { enteredTurn: -1 }); t.activate(j, 0, { targets: [P(b)] } as never); settle(t); const l = t.life(1); perform(t.g, 0, { type: 'attack', attackers: [{ attacker: b.id, defender: 1 }] } as never); jump(t, () => t.g.step === 'main2'); expect(l - t.life(1)).toBe(6); });
+  T('Jeska, Thrice Reborn', 'triplica il danno da combattimento agli avversari', (t) => { const j = put(t, 'Jeska, Thrice Reborn'); t.perm(j).loyalty = 3; const b = t.field(bear, 0, { enteredTurn: -1 }); t.activate(j, 0, { targets: [P(b)] } as never); settle(t); const l = t.life(1); attack(t, b); jump(t, () => t.g.step === 'main2'); expect(l - t.life(1)).toBe(6); });
   T('Welcome to . . . // Jurassic Park', 'l\'artefatto è un Muro finché controlli la Saga', (t) => { const a = t.field(card({ name: 'Anello', typeLine: 'Artifact', oracleText: '{T}: Add {C}.' }), 1); const s = enter(t, 'Welcome to . . . // Jurassic Park'); re(t); expect([isCreature(a), pt(t, a), hasKw(a, 'defender')]).toEqual([true, '0/4', true]); removePermanent(t.g, t.perm(s), 'exile'); re(t); expect(isCreature(a)).toBe(false); });
-  T('Kylox\'s Voltstrider', 'lancia una carta esiliata con lui e poi la mette in fondo', (t) => { const k = put(t, 'Kylox\'s Voltstrider', 0, { enteredTurn: -1 }); t.grave({ ...bolt, manaCost: '{0}', cmc: 6 }); t.activate(k, 0); settle(t); re(t); expect(t.exileNames(0)).toEqual(['Fulmine']); perform(t.g, 0, { type: 'attack', attackers: [{ attacker: k.id, defender: 1 }] } as never); jump(t, () => t.g.step === 'main2'); expect([t.exileNames(0), t.g.players[0].library.at(-1)?.card.name]).toEqual([[], 'Fulmine']); });
+  T('Kylox\'s Voltstrider', 'lancia una carta esiliata con lui e poi la mette in fondo', (t) => { const k = put(t, 'Kylox\'s Voltstrider', 0, { enteredTurn: -1 }); t.grave({ ...bolt, manaCost: '{0}', cmc: 6 }); t.activate(k, 0); settle(t); re(t); expect(t.exileNames(0)).toEqual(['Fulmine']); attack(t, k); jump(t, () => t.g.step === 'main2'); expect([t.exileNames(0), t.g.players[0].library.at(-1)?.card.name]).toEqual([[], 'Fulmine']); });
   T('Intellect Devourer', 'gioca le carte prese dalle mani', (t) => { const b = t.hand(bolt, 1); enter(t, 'Intellect Devourer'); expect(t.exileNames(1)).toEqual(['Fulmine']); t.g.players[0].manaPool = ['C']; expect(castableCards(t.g, 0).includes(b)).toBe(true); });
-  T('Sokrates, Athenian Teacher', 'il danno da combattimento diventa carte', (t) => { const s = put(t, 'Sokrates, Athenian Teacher', 0, { enteredTurn: -1 }); const b = t.field(creature('Quattro', 4, 4), 0, { enteredTurn: -1 }); t.activate(s, 0, { targets: [P(b)] } as never); settle(t); re(t); const [l, h0, h1] = [t.life(1), t.handNames(0).length, t.handNames(1).length]; perform(t.g, 0, { type: 'attack', attackers: [{ attacker: b.id, defender: 1 }] } as never); jump(t, () => t.g.step === 'main2'); expect([l - t.life(1), t.handNames(0).length - h0, t.handNames(1).length - h1]).toEqual([0, 2, 2]); });
+  T('Sokrates, Athenian Teacher', 'il danno da combattimento diventa carte', (t) => { const s = put(t, 'Sokrates, Athenian Teacher', 0, { enteredTurn: -1 }); const b = t.field(creature('Quattro', 4, 4), 0, { enteredTurn: -1 }); t.activate(s, 0, { targets: [P(b)] } as never); settle(t); re(t); const [l, h0, h1] = [t.life(1), t.handNames(0).length, t.handNames(1).length]; attack(t, b); jump(t, () => t.g.step === 'main2'); expect([l - t.life(1), t.handNames(0).length - h0, t.handNames(1).length - h1]).toEqual([0, 2, 2]); });
   T('The Parting of the Ways', 'viaggia nel tempo due volte senza fermarsi', (t) => { t.castText('Time travel, then time travel.'); settle(t); R('The Parting of the Ways'); expect(t.g.stack.length).toBe(0); });
   T('Pollen Lullaby', 'se vinci lo scontro le sue creature non si stappano', (t) => { const b = t.field(bear, 1); t.perm(b).tapped = true; t.top({ ...gob('Cara'), cmc: 9, manaCost: '{9}' }); t.g.players[0].manaPool = ['W', 'C']; t.cast(R('Pollen Lullaby')); settle(t); for (let i = 0; i < 300 && !(t.g.active === 1 && t.g.step === 'main1'); i++) perform(t.g, t.g.waitingFor, decide(t.g, t.g.waitingFor)); expect(t.perm(b).tapped).toBe(true); });
 });

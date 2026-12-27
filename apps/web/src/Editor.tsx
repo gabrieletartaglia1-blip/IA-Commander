@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { Card, CardIndex } from '@iac/cards';
-import { arePartners, canBeCommander, canBeInCommandZone, canHavePartner, frontTypeLine, hasAnyType, maxCopies } from '@iac/cards';
+import { arePartners, canBeCommander, canBeInCommandZone, canHavePartner, frontTypeLine, hasAnyType, maxCopies, normalizeName } from '@iac/cards';
 import type { Deck } from '@iac/deck';
 import { addCard, exportDeckList, rename, setCommanders, setQty, validateDeck } from '@iac/deck';
 import { DeckAnalysisPanel } from './DeckAnalysis.tsx';
@@ -35,6 +35,8 @@ export function Editor({ deck, decks, onPractice, index, onChange, onBack }: Pro
   const [query, setQuery] = useState('');
   const [type, setType] = useState('');
   const [onlyIdentity, setOnlyIdentity] = useState(true);
+  /** Cerca tra le carte già nel mazzo. */
+  const [mine, setMine] = useState('');
   const [hover, setHover] = useState<Card>();
   const [panel, setPanel] = useState<'analysis' | 'test'>();
   const [copied, setCopied] = useState(false);
@@ -67,6 +69,11 @@ export function Editor({ deck, decks, onPractice, index, onChange, onBack }: Pro
   const qtyOf = (name: string) => deck.cards.find((e) => e.name === name)?.qty ?? 0;
   const issuesFor = (name: string) => v.issues.filter((i) => i.card === name);
 
+  const words = normalizeName(mine).split(' ').filter(Boolean);
+  const matches = (name: string, card: Card | undefined) => {
+    const text = normalizeName([name, card?.typeLine, card?.oracleText, ...(card?.faces ?? []).flatMap((f) => [f.typeLine, f.oracleText]), GROUP_IT[groupOf(card)]].filter(Boolean).join(' '));
+    return words.every((w) => text.includes(w));
+  };
   const grouped = useMemo(() => {
     const m = new Map<string, { name: string; qty: number; card?: Card }[]>();
     for (const e of deck.cards) {
@@ -78,6 +85,9 @@ export function Editor({ deck, decks, onPractice, index, onChange, onBack }: Pro
     for (const list of m.values()) list.sort((a, b) => (a.card?.cmc ?? 0) - (b.card?.cmc ?? 0) || a.name.localeCompare(b.name));
     return [...GROUPS, 'Other', 'Unknown'].filter((g) => m.has(g)).map((g) => ({ group: g, entries: m.get(g)! }));
   }, [deck.cards, index]);
+
+  const shown = grouped.map((g) => ({ ...g, entries: g.entries.filter((e) => matches(e.name, e.card)) })).filter((g) => g.entries.length);
+  const found = shown.reduce((n, g) => n + g.entries.reduce((k, e) => k + e.qty, 0), 0);
 
   const copy = async () => {
     await navigator.clipboard?.writeText(exportDeckList(deck, index));
@@ -102,6 +112,12 @@ export function Editor({ deck, decks, onPractice, index, onChange, onBack }: Pro
 
       <div className="columns">
         <div className="col deck-col">
+          {deck.cards.length > 0 && (
+            <div className="deck-search">
+              <input type="search" aria-label="Cerca nel mazzo" placeholder="Cerca nel mazzo per nome, tipo o testo…" value={mine} onChange={(e) => setMine(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') setMine(''); }} />
+              {words.length > 0 && <span className="muted small" role="status">{found === 1 ? '1 carta' : `${found} carte`}</span>}
+            </div>
+          )}
           <h3>Comandante</h3>
           {deck.commanders.length === 0 && <p className="muted">Cerca a destra e scegli il comandante.</p>}
           {deck.commanders.map((n) => (
@@ -121,7 +137,7 @@ export function Editor({ deck, decks, onPractice, index, onChange, onBack }: Pro
           )}
           {v.legal && <p className="ok">Mazzo legale per Commander.</p>}
 
-          {grouped.map(({ group, entries }) => (
+          {shown.map(({ group, entries }) => (
             <div key={group} className="group">
               <h4>{GROUP_IT[group] ?? group} ({entries.reduce((s, e) => s + e.qty, 0)})</h4>
               {entries.map((e) => (

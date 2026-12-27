@@ -12,12 +12,12 @@ import type { Effect } from './abilities.ts';
 import { X_N, effectNeedsTarget, scriptFor, withX } from './abilities.ts';
 import {
   extraCombats11, alt10Usable, additionalSacrifice, pitchCards10, canBlock, castView, casualtyCandidates, bargainCandidates, creatureTypesFor, ninjutsuOptions, canPayUpkeep, canTurnFaceUp, sacrificeCandidates, unearthable, suspendable, graveReturnable, castableCards, colorsOf, costOf, creaturesOf, crewPick, morphCastable, stationCrew, findPerm, hasKw, isCreature, isLand, isType, typeLine, legalTargets,
-  forcedAttacks30, MAX_HAND, maxHand20, faceOptions15, withFace15, activatableAbilities, maxX, modalEffects, modeCount, mulliganBottom, mustAttack, opponents, perform, planCast, playableLands,
+  forcedAttacks30, MAX_HAND, maxHand20, isInstantSpeed, faceOptions15, withFace15, activatableAbilities, maxX, modalEffects, modeCount, mulliganBottom, mustAttack, opponents, perform, planCast, playableLands,
   possibleAttackers, chargeOf, bothOk21, power, spellEffectsOf, stackTargetsNeeded, toughness,
   emblemPerms,
 } from './game.ts';
 import { ACT31, withTaken29 } from './mechanics/registry.ts';
-import { parseCost, planPayment } from './mana.ts';
+import { costValue, parseCost, planPayment } from './mana.ts';
 import { log28 } from './mechanics/turn-log.ts';
 import type { Action, Attack, Block, CardObject, Choice, GameState, Permanent, PlayerId, StackItem, TargetRef } from './types.ts';
 
@@ -213,7 +213,8 @@ function bestTarget(state: GameState, me: PlayerId, e: Effect, source?: CardObje
     } else if (t.kind === 'player') {
       if (t.id === me || e.kind !== 'damage') continue;
       const o = state.players[t.id];
-      v = e.n >= o.life ? 100 : e.n * 0.5 + (40 - o.life) * 0.05;
+      // Se non lo elimina, meglio colpire chi è più pericoloso che accanirsi su chi è già basso.
+      v = e.n >= o.life ? 100 : e.n * 0.5 + (40 - o.life) * 0.02 + threat(state, me, t.id) * 0.03;
     } else {
       const p = findPerm(state, t.id)!;
       const mine = p.controller === me;
@@ -697,6 +698,8 @@ export function quickDecide(state: GameState, me: PlayerId): Action {
 /** Tempo massimo per scegliere gli attacchi. */
 const ATTACK_MS = 150;
 
+/** Tempo per guardare fino al proprio turno successivo a Normale. */
+const LOOK_MS = 250;
 /** Quante mosse si provano: a Difficile di più. */
 const NORMAL = { cast: 9, act: 7, targets: 2, replyCast: 5, replyAct: 4 };
 const HARD: typeof NORMAL = { cast: 16, act: 14, targets: 5, replyCast: 9, replyAct: 8 };
@@ -763,6 +766,21 @@ function hardAttack(state: GameState, me: PlayerId, plan: Action & { type: 'decl
 /** Che cosa una mossa consuma o rischia, oltre a quello che la prova vede. */
 const MIN_GAIN = 0.4;
 
+/** Le magie da tenere pronte nel turno degli altri: contromagie e rimozioni istantanee, con quanto contano. */
+function answers(state: GameState, me: PlayerId): { id: number; cost: number; v: number }[] {
+  const p = state.players[me];
+  const out: { id: number; cost: number; v: number }[] = [];
+  for (const o of p.hand) {
+    if (!isInstantSpeed(o) || isCreature(o)) continue;
+    const effs = spellEffectsOf(o);
+    const v = effs.some((e) => e.kind === 'counter' || e.kind === 'counterSpecial') ? 2 : effs.some((e) => e.kind === 'destroy' || e.kind === 'exile' || (e.kind === 'damage' && effectNeedsTarget(e))) ? 1 : 0;
+    if (!v) continue;
+    const c = costOf(state, o);
+    if (costValue(c) > 0 && planPayment(state, me, c, undefined, { forObj: o })) out.push({ id: o.id, cost: costValue(c), v });
+  }
+  return out;
+}
+
 /** Prova le mosse possibili e tiene la migliore, se è meglio di non fare niente. */
 function bestMain(state: GameState, me: PlayerId): Action | undefined {
   const w = width(state, me);
@@ -789,13 +807,14 @@ function bestMain(state: GameState, me: PlayerId): Action | undefined {
       // Effetti che si vedranno solo dopo (aprire la strada a un'altra magia, scegliere gli attacchi…): la prova vede
       // solo la carta spesa. Se le regole li riconoscono e li ritengono buoni, ci si fida delle regole.
       const spent = o.action.type === 'cast' ? -HAND : 0;
-      if (Math.abs(seen - spent) < 0.2 && (o.known ?? 0) >= 2 && o.score > (o.action.type === 'cast' ? 2.5 : 1.5)) return { ...t, gain: Math.min(4, o.known! * 0.4) };
+      if (Math.abs(seen - spent) < 0.2 && (o.known ?? 0) >= 2 && o.score > (o.action.type === 'cast' ? 2.5 : 1.5)) return { ...t, gain: Math.min(4, o.known! * 0.4), trust: true };
       // Per il resto le regole pesano un poco (conoscono gli effetti nel tempo).
-      return { ...t, gain: seen + Math.max(-1, Math.min(2.5, o.score * 0.12)) };
+      return { ...t, gain: seen + Math.max(-1, Math.min(2.5, o.score * 0.12)), trust: false };
     })
     .filter((t) => t.gain > MIN_GAIN);
   const hard = state.players[me].level === 'difficile';
-  if (!tried.length || (tried.length < 2 && !hard)) return tried[0]?.action;
+  if (!tried.length) return undefined;
+  if (tried.length < 2 && w === QUICK) return tried[0].action;
   // Due magie economiche possono valere più di una sola costosa: si sceglie l'insieme migliore che il mana permette.
   const mana = freeMana(state, me);
   const items = tried.map((t) => ({ ...t, ...actionCost(state, me, t.action) }));
@@ -805,16 +824,21 @@ function bestMain(state: GameState, me: PlayerId): Action | undefined {
     const left = Math.max(0, mana - first.cost);
     const dp: number[] = new Array(left + 1).fill(0);
     for (const x of best.values()) for (let m = left; m >= x.cost; m--) dp[m] = Math.max(dp[m], dp[m - x.cost] + x.gain);
-    return first.gain + dp[left] * 0.95 + (first.ramp ? 0.6 : 0);
+    return first.gain + (first.ramp ? 0.6 : 0) + dp[left] * 0.95;
   };
   const ranked = items.map((x) => ({ x, v: total(x) })).sort((a, b) => b.v - a.v || b.x.gain - a.x.gain);
-  if (!hard) return ranked[0].x.action;
-  // Difficile: le più promettenti, e anche il non fare niente, si giocano fino al proprio turno successivo.
+  // Nelle partite automatiche, con pochissimo tempo, ci si ferma qui. A Normale anche quando ci si è fidati delle regole:
+  // nemmeno la previsione vede quegli effetti.
+  if (w === QUICK || (!hard && ranked[0].x.trust)) return ranked[0].x.action;
+  // Le più promettenti, e anche il non fare niente, si giocano fino al proprio turno successivo.
   const skip: Action = state.step === 'main1' ? { type: 'goToCombat' } : { type: 'endTurn' };
-  const plans = ranked.slice(0, 4);
-  const seen = lookAhead(state, me, [...plans.map((p) => p.x.action), skip], state.aiMs ?? HARD_MS);
+  const plans = ranked.slice(0, hard ? 4 : 3);
+  const seen = lookAhead(state, me, [...plans.map((p) => p.x.action), skip], state.aiMs ?? (hard ? HARD_MS : LOOK_MS));
   const value = (t: (typeof seen)[number]) => t.value + (plans.find((p) => p.x.action === t.action)?.v ?? 0) * 0.5;
   const best = seen.sort((p, q) => value(q) - value(p))[0];
+  // A Normale la previsione è meno precisa: cambia la mossa solo se la differenza è netta.
+  const first = seen.find((t) => t.action === plans[0].x.action);
+  if (!hard && best && first && value(best) < value(first) + 1) return first.action;
   return best ? (best.action === skip ? undefined : best.action) : ranked[0].x.action;
 }
 
@@ -963,7 +987,10 @@ export function runAI(state: GameState, maxActions = 2000): number {
     const me = state.waitingFor;
     let action = decide(state, me);
     try {
-      perform(state, me, action);
+      // Pagando nel proprio turno lascia libere, se può, le fonti giuste per la risposta che vuole tenere.
+      const keep = (action.type === 'cast' || action.type === 'activate') && state.active === me && !state.stack.length ? answers(state, me).filter((k) => !('card' in action) || k.id !== action.card) : [];
+      if (keep.length) state.keepMana = { ...state.keepMana, [me]: [keep.sort((a, b) => b.v - a.v)[0].id] };
+      try { perform(state, me, action); } finally { if (keep.length && state.keepMana) delete state.keepMana[me]; }
     } catch {
       // Se una scelta risulta illegale, ripiega su un'azione sempre valida.
       action = state.step === 'mulligan' ? { type: 'keep', bottom: state.players[me].hand.slice(0, mulliganBottom(state.players[me])).map((o) => o.id) } : state.stack.length ? (state.stack[state.stack.length - 1].controller === me ? { type: 'resolve' } : { type: 'pass' }) : state.combatWindow ? { type: 'pass' } : state.step === 'attack' ? { type: 'declareAttackers', attacks: [] } : state.step === 'block' ? { type: 'declareBlockers', blocks: [] } : state.step === 'discard' ? { type: 'discard', cards: chooseDiscard(state, me) } : { type: 'endTurn' };

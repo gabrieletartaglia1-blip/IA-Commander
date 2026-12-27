@@ -9,7 +9,7 @@ import { cur29, with31 } from '../abilities.ts';
 import { bag, cmcOf, log, pay } from '../game.ts';
 import { askCards, cardVal } from './w30-spellrest-ops.ts';
 import type { CardObject } from '../types.ts';
-import { parseCost, planPayment } from '../mana.ts';
+import { parseCost, highest, planPayment } from '../mana.ts';
 import type { Run } from './w29-spells-run.ts';
 import { COSTI31, SCONTI31 } from './w31-spells-ganci.ts';
 import type { Come31, Ok31, Sconto31 } from './w31-spells-ganci.ts';
@@ -80,8 +80,7 @@ export const SCONTO = (name: string, re: RegExp, f: Sconto31, flashback?: string
 };
 /** Una X pagata in mana mentre si lancia (un costo alternativo con {X} che la carta non ha nel costo normale): `v` = X, `per` = quante {X}. */
 export const pagaX = (v: string, per = 1): S[] => [run((r) => {
-  let k = 0;
-  while (k < 30 && planPayment(r.state, r.player, { generic: (k + 1) * per, pips: [] })) k++;
+  const k = highest((n) => !!planPayment(r.state, r.player, { generic: n * per, pips: [] }));
   r.c.n[v] = 0;
   if (k) next(r, { op: 'numopt', v, max: k, txt: `quanto vale X?${per > 1 ? ` (paghi ${per} mana per ogni punto)` : ''}`, ai: 'max' });
 }), run((r) => {
@@ -92,8 +91,7 @@ export const pagaX = (v: string, per = 1): S[] => [run((r) => {
 export const pagaVolte = (v: string, mana: string, vuole?: (r: Run) => number): S[] => [run((r) => {
   const c = parseCost(mana);
   const costo = (n: number) => ({ generic: c.generic * n, pips: Array.from({ length: n }, () => c.pips).flat() });
-  let k = 0;
-  while (k < 20 && planPayment(r.state, r.player, costo(k + 1))) k++;
+  const k = highest((n) => !!planPayment(r.state, r.player, costo(n)));
   r.c.n[v] = 0;
   if (!k) return;
   const ai = Math.max(0, Math.min(k, vuole ? vuole(r) : k));

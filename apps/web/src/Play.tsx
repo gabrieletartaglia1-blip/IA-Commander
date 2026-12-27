@@ -47,6 +47,10 @@ import {
   keywords,
   effectNeedsTarget,
   maxX,
+  hasKw,
+  highest,
+  costOf,
+  costValue,
   modeLabel,
   mustAttack,
   morphCastable,
@@ -108,6 +112,7 @@ import type { Action, ActivatedAbility, Attack, Block, CardObject, CombatForecas
 import { CardPreview, ManaCost } from './Mana.tsx';
 import { playSound, useMuted } from './sound.ts';
 import { dummySetup, type AiLevel } from '@iac/engine';
+import { DamageSplit, type DamageTarget } from './DamageSplit.tsx';
 import { Recap } from './Recap.tsx';
 import { LEVEL_IT } from './Stats.tsx';
 import { TableExtras, VolumeSlider } from './TableExtras.tsx';
@@ -1296,6 +1301,31 @@ function RevealWindow({ s, reveals, onClose }: { s: GameState; reveals: NonNulla
   );
 }
 
+/** Quanto si paga con la X scelta: gli sconti (affinità, "costano {1} in meno") valgono anche sulla parte di X. */
+function xPrice(s: GameState, obj: CardObject, opts: CastOpts): string {
+  const x = opts.x ?? 0;
+  const pays = costValue(costOf(s, obj, opts));
+  const full = costValue(parseCost(obj.card.faces?.[0]?.manaCost ?? obj.card.manaCost.split(' // ')[0])) + x * scriptFor(obj.card).xCount;
+  return `, ${pays < full ? `costa ${full} meno ${full - pays} di sconti: ` : ''}paghi ${pays} mana`;
+}
+
+/** Una quantità scelta da un elenco lungo. */
+function AmountPick({ text, options, onDone }: { text: string; options: string[]; onDone: (i: number) => void }) {
+  const low = Number(options[0]);
+  const top = low + options.length - 1;
+  const [n, setN] = useState(top);
+  return (
+    <>
+      <span><b>{text}</b></span>
+      <label className="x-pick">
+        <input type="number" min={low} max={top} value={n} onChange={(e) => setN(Math.max(low, Math.min(top, Math.floor(Number(e.target.value)) || low)))} />
+        <span className="muted small">(max {top})</span>
+      </label>
+      <button className="primary" onClick={() => onDone(n - low)}>Conferma</button>
+    </>
+  );
+}
+
 function CardList({ cards, chosen, onToggle }: { cards: CardObject[]; chosen: number[]; onToggle: (id: number) => void }) {
   const [q, setQ] = useState('');
   const shown = cards.filter((o) => !q || o.card.name.toLowerCase().includes(q.toLowerCase()));
@@ -1426,8 +1456,18 @@ function ChoicePanel({ s, text, c, act, chosen, setChosen }: { s: GameState; tex
       );
     }
     case 'opt': {
+      if (c.div) {
+        const src = findObj(s, c.perm);
+        const targets = c.ids!.map((id, i): DamageTarget => {
+          const x = id < 0 ? undefined : findPerm(s, id);
+          if (!x) return { key: id, name: c.options[i], info: `${s.players[-1 - id]?.life ?? 0} punti vita` };
+          const info = isCreature(x.obj) ? `${power(x)}/${toughness(x)}${x.damage ? `, ha già ${x.damage} ${x.damage === 1 ? 'danno' : 'danni'}` : ''}` : `fedeltà ${x.loyalty ?? 0}`;
+          return { key: id, name: x.obj.card.name, image: imageOf(x.obj), info, safe: hasKw(x.obj, 'indestructible') };
+        });
+        return <DamageSplit key={c.perm} text={text} source={{ name: src?.card.name ?? '', image: src && imageOf(src) }} targets={targets} div={c.div} start={c.ai!} onDone={pick} />;
+      }
       // Opzioni che sono carte (in mano, nel grimorio, al cimitero, sul campo): le mostro con l'immagine e l'anteprima.
-      const ordered0 = c.why === 'scry13' || c.why === 'surveil13' || c.why === 'dmgOrd21';
+      const ordered0 = c.why === 'scry13' || c.why === 'surveil13';
       const objs = !ordered0 && c.ids?.length === c.options.length ? c.ids.map((id) => findObj(s, id)) : [];
       if (objs.length && objs.every((o) => !!o)) {
         const cards = objs as CardObject[];
@@ -1444,6 +1484,10 @@ function ChoicePanel({ s, text, c, act, chosen, setChosen }: { s: GameState; tex
           </>
         );
       }
+      // Tante quantità possibili (una X alta): una casella invece di una fila di tasti.
+      if (c.max === 1 && c.min === 1 && c.options.length > 12 && c.options.every((o, i) => Number(o) === i + Number(c.options[0]))) {
+        return <AmountPick key={text} text={text} options={c.options} onDone={(i) => pick([i])} />;
+      }
       if (c.max === 1) {
         return (
           <>
@@ -1456,7 +1500,7 @@ function ChoicePanel({ s, text, c, act, chosen, setChosen }: { s: GameState; tex
       const ordered = ordered0;
       return (
         <>
-          <span><b>{text}</b> ({chosen.length} scelte){ordered && chosen.length > 0 && ` · ${c.why === 'dmgOrd21' ? 'ordine' : 'in cima'}: ${chosen.map((i) => c.options[i]).join(' → ')}`}</span>
+          <span><b>{text}</b> ({chosen.length} scelte){ordered && chosen.length > 0 && ` · in cima: ${chosen.map((i) => c.options[i]).join(' → ')}`}</span>
           {c.options.map((o, i) => <button key={i} className={chosen.includes(i) ? 'primary' : ''} onClick={() => toggle(i, c.max)} {...hoverOpt(i)}>{ordered && chosen.includes(i) ? `${chosen.indexOf(i) + 1}. ` : ''}{o}</button>)}
           <button className="primary" disabled={chosen.length < Math.min(c.min, c.options.length)} {...go} onClick={() => pick(chosen)}>Conferma{hint}</button>
         </>
@@ -1569,13 +1613,15 @@ function Controls({
     const top = maxX(s, ME, mode.obj, mode.kicked, mode.kicks ?? 0);
     const opts: CastOpts = { ...((sc.xCount || sc.xLife || sc.xDisc23) && { x: Math.min(mode.x, top) }), ...(mode.kicked && { kicked: true }), ...(mode.kicks && { kicks11: mode.kicks }), ...(mode.buyback && { buyback: true }), ...(mode.offspring && { offspring: true }), ...(mode.casualty && { askCasualty: true }), ...(mode.bargain && { askBargain: true }) };
     const inHand = s.players[ME].hand.includes(mode.obj);
+    const topKicks = sc.x11?.multikicker ? highest((k) => !!planCast(s, ME, mode.obj, { kicks11: k })) : 0;
+    const xCost = sc.xCount > 0 ? xPrice(s, mode.obj, opts) : '';
     return (
       <>
         <span><b>{mode.obj.card.name}</b>:</span>
         {mode.castable && (sc.xCount > 0 || !!sc.xLife || !!sc.xDisc23) && (
           <label className="x-pick">
-            X{sc.xLife ? ' (punti vita)' : sc.xDisc23 ? ' (carte da scartare)' : ''} = <input type="number" min={0} max={top} value={Math.min(mode.x, top)} onChange={(e) => setMode({ ...mode, x: Math.max(0, Math.min(top, Number(e.target.value) || 0)) })} />
-            <span className="muted small">(max {top})</span>
+            X{sc.xLife ? ' (punti vita)' : sc.xDisc23 ? ' (carte da scartare)' : ''} = <input type="number" min={0} max={top} value={Math.min(mode.x, top)} onChange={(e) => setMode({ ...mode, x: Math.max(0, Math.min(top, Math.floor(Number(e.target.value)) || 0)) })} />
+            <span className="muted small">(max {top}{xCost})</span>
           </label>
         )}
         {mode.castable && sc.kicker && sc.x11?.andOr22 && (
@@ -1586,7 +1632,7 @@ function Controls({
         )}
         {mode.castable && sc.kicker && sc.x11?.multikicker && !sc.x11?.andOr22 && (
           <label className="x-pick">
-            {sc.x11?.squad14 ? 'Squadra' : sc.x11?.replicate15 ? 'Replicare' : 'Multikicker'} {sc.kicker} × <input type="number" min={0} max={10} value={mode.kicks ?? 0} onChange={(e) => setMode({ ...mode, kicks: Math.max(0, Math.min(10, Number(e.target.value) || 0)) })} />
+            {sc.x11?.squad14 ? 'Squadra' : sc.x11?.replicate15 ? 'Replicare' : 'Multikicker'} {sc.kicker} × <input type="number" min={0} max={topKicks} value={mode.kicks ?? 0} onChange={(e) => setMode({ ...mode, kicks: Math.max(0, Math.min(topKicks, Math.floor(Number(e.target.value)) || 0)) })} />
           </label>
         )}
         {mode.castable && sc.kicker && !sc.x11?.multikicker && (

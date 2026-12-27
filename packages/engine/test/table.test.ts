@@ -537,7 +537,7 @@ describe('punti da sistemare del 23 dicembre', () => {
     expect(g.players[0].hand.map((x) => x.id)).toEqual([elves.id]);
   });
 
-  it('più bloccanti: il giocatore sceglie l\'ordine in cui assegna il danno', () => {
+  it('più bloccanti: il giocatore divide il danno come vuole', () => {
     const g = start();
     const big = put(g, 0, card({ name: 'Grosso', typeLine: 'Creature — Beast', power: '5', toughness: '5', oracleText: '' }));
     const bears = put(g, 1, c('Grizzly Bears'));
@@ -547,13 +547,14 @@ describe('punti da sistemare del 23 dicembre', () => {
     for (let i = 0; i < 12 && g.step === 'block'; i++) {
       const w = g.waitingFor;
       const top = g.stack.at(-1);
-      if (top?.choice?.kind === 'opt' && top.choice.why === 'dmgOrd21') {
+      if (top?.choice?.kind === 'opt' && top.choice.div) {
         expect(top.choice.ids).toEqual([bears.obj.id, wall.obj.id]);
-        perform(g, 0, { type: 'resolve', pick: [1, 0] });
+        expect(top.choice.div).toEqual({ tot: 5, need: [2, 4] });
+        perform(g, 0, { type: 'resolve', pick: [1, 4] });
       } else if (w === 1 && g.pendingBlockers[0] === 1) perform(g, 1, { type: 'declareBlockers', blocks: [{ blocker: bears.obj.id, attacker: big.obj.id }, { blocker: wall.obj.id, attacker: big.obj.id }] });
       else perform(g, w, g.players[w].isHuman ? { type: 'pass' } : decide(g, w)!);
     }
-    // Prima il muro (4 letali), poi 1 all'orso, che sopravvive.
+    // 4 al muro, 1 all'orso, che sopravvive.
     expect(g.battlefield.includes(wall)).toBe(false);
     expect(g.battlefield.includes(bears)).toBe(true);
   });

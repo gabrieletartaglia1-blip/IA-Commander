@@ -3,7 +3,7 @@ import type { CardScript, ManaSymbol } from '../abilities.ts';
 import { cond18, scriptFor } from '../abilities.ts';
 import type { CardObject, GameState, Permanent, PlayerId, TargetRef } from '../types.ts';
 import { addTemp, askOpt10, bag, castSpec16, colorsOf, enterBattlefield, findPerm, hasKw, hasSubtype, legalTargets, log, refreshAttachments, st11, turnFaceUp, typeLine } from '../game.ts';
-import { parseCost, planPayment } from '../mana.ts';
+import { parseCost, highest, planPayment } from '../mana.ts';
 import { ACT30, ACT31, effectDef } from './registry.ts';
 import { become29 } from './w29-activated-become.ts';
 import { lk30 } from './w30-activated-lib.ts';
@@ -26,7 +26,7 @@ riga('Morph {X}{X}{R}', (s) => { s.morph = { mana: '{X}{X}{R}' }; });
 const mx = (c: Ctx) => Number(c.src.x11?.morphX31 ?? 0);
 L('Bane of the Living|When ~ is turned', `When ~ is turned face up, ${P((c) => { for (const x of c.perms('creature')) c.pump(x, -mx(c), -mx(c)); })}`);
 L('Warbreak Trumpeter|When ~ is turned', `When ~ is turned face up, ${P((c) => { if (mx(c)) c.do(`Create ${mx(c) === 1 ? 'a' : 'X'} 1/1 red Goblin creature token${mx(c) === 1 ? '' : 's'}.`, { x: mx(c) }); })}`);
-const maxMX = (state: GameState, p: PlayerId, cost: string) => { let n = -1; while (n < 30 && planPayment(state, p, parseCost(cost.replaceAll('{X}', `{${n + 1}}`)))) n++; return n; };
+const maxMX = (state: GameState, p: PlayerId, cost: string) => { const ok = (n: number) => !!planPayment(state, p, parseCost(cost.replaceAll('{X}', `{${n}}`))); return ok(0) ? highest(ok) : -1; };
 ACT31.morphX = (state, p, x, cost) => {
   const m = maxMX(state, p, cost);
   if (m < 0) return;

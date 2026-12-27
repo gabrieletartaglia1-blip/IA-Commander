@@ -4,7 +4,7 @@
  * Le bande si formano appena dichiarati gli attaccanti (`dopoAttacchi32`); chi blocca una creatura della banda le blocca tutte
  * (`bande32`). Il danno si divide appena prima di infliggerlo (`danni32`), e `daAtt32`/`daBlo32` lo danno al motore già diviso.
  */
-import { askOpt10, bag, creaturesOf, findPerm, hasKw, isCreature, log, nm, permSpec18, permValue0, power, st11, toughness } from '../game.ts';
+import { askOpt10, bag, cdPow21, creaturesOf, findPerm, hasKw, isCreature, log, nm, permSpec18, permValue0, power, st11, toughness } from '../game.ts';
 import type { Attack, Block, GameState, Permanent, PlayerId } from '../types.ts';
 import { defineEffect } from './w31-reg-statics.ts';
 import { A, vale } from './w31-activated-lib.ts';
@@ -113,9 +113,6 @@ const difende = (state: GameState, a: Attack, bs: Permanent[]): boolean => {
   const mie = bs.filter((b) => b.controller === a.defender);
   return divide(state, mie) || (a.planeswalker === undefined && rules30<object>(state, 'dif32').some(([w]) => w.controller === a.defender));
 };
-/** Per questo attaccante l'ordine dei bloccanti non serve: il danno si divide liberamente. */
-export function altri32(state: GameState, a: Attack): boolean { const x = findPerm(state, a.attacker), bs = bloccanti(state, a); return !!x && bs.length > 1 && (difende(state, a, bs) || ha(state, x, 'orgg32')); }
-
 /** Destinatari: un numero ≥ 0 è un permanente, −1−p è il giocatore p. `n`: quanto a ciascuno. */
 interface Div { to: number[]; n: number[]; tot: number; by: PlayerId }
 interface Piano { k: string; m: Record<string, Div | 0> }
@@ -133,6 +130,18 @@ function orggIA(state: GameState, a: Attack, l: Permanent[], n: number, dt: bool
   if (!to.length && !state.blocks.some((b) => b.attacker === a.attacker)) return 0;
   return { to: [...to, p], n: [...q, r], tot: n, by: me };
 }
+/** Quanto danno basta a uccidere `x`, contando quello che ha già. */
+const letale = (x: Permanent, dt: boolean) => { const k = Math.max(0, toughness(x) - x.damage); return dt ? Math.min(1, k) : k; };
+/** Una divisione sensata, da cui parte il giocatore: uccide ciò che vale di più, il resto va a `over` o alla prima rimasta viva. */
+function proposta(l: Permanent[], tot: number, dt: boolean, over: boolean): number[] {
+  const n = l.map(() => 0);
+  let r = tot;
+  const ord = l.map((x, i) => ({ i, k: letale(x, dt), v: hasKw(x.obj, 'indestructible') ? 0 : permValue0(x) })).sort((a, b) => b.v - a.v || a.k - b.k);
+  for (const o of ord) if (o.k <= r) { n[o.i] = o.k; r -= o.k; }
+  if (over && l.every((x, i) => n[i] >= letale(x, dt))) return [...n, r];
+  n[(ord.find((o) => n[o.i] < o.k) ?? ord[0]).i] += r;
+  return over ? [...n, 0] : n;
+}
 const nome = (state: GameState, i: number) => (i < 0 ? state.players[-1 - i].name : (() => { const x = findPerm(state, i); return x ? `${nm(state, x.obj)}${isCreature(x.obj) ? ` (${power(x)}/${Math.max(0, toughness(x) - x.damage)})` : ''}` : '—'; })());
 /** Prima del danno da combattimento: chi deve dividerlo lo divide. `true` se si aspetta una risposta. */
 export function danni32(state: GameState): boolean {
@@ -142,8 +151,18 @@ export function danni32(state: GameState): boolean {
     askOpt10(state, by, x.obj, { why: 'danno32', n: x.obj.id, options: ids.map((i) => nome(state, i)), ids, min, max, ai: [0] }, txt);
     return true;
   };
+  /** Una finestra sola: quanto a ciascuno. `over`: chi prende ciò che avanza (travolgere). */
+  const dividi = (x: Permanent, by: PlayerId, l: Permanent[], tot: number, txt: string, over?: number) => {
+    const dt = hasKw(x.obj, 'deathtouch'), ids = [...l.map((y) => y.obj.id), ...(over === undefined ? [] : [over])];
+    askOpt10(state, by, x.obj, {
+      why: 'danno32:div', n: x.obj.id, options: ids.map((i) => nome(state, i)), ids, min: 0, max: ids.length, ai: proposta(l, tot, dt, over !== undefined),
+      div: { tot, need: ids.map((_, i) => (l[i] ? letale(l[i], dt) : 0)), ...(over !== undefined && { over: l.length }) },
+    }, txt);
+    return true;
+  };
+  const fermo = (x: Permanent) => x.x11?.noCombatDmg === state.turn || state.preventCombatTurn === state.turn;
   for (const a of state.attacks) {
-    const x = findPerm(state, a.attacker), n = x ? power(x) : 0;
+    const x = findPerm(state, a.attacker), n = x ? cdPow21(state, x) : 0;
     if (!x || n <= 0) continue;
     const bs = bloccanti(state, a), dt = hasKw(x.obj, 'deathtouch'), bl = state.blocks.some((b) => b.attacker === a.attacker), me = x.controller, human = state.players[me].isHuman;
     if (x.x11?.gurz32 === state.turn && bl && !(P ??= piano(state)).m[`g${a.attacker}`]) {
@@ -157,7 +176,7 @@ export function danni32(state: GameState): boolean {
       // Un bloccante solo: non c'è niente da dividere, ma con travolgere il difensore non è tenuto a far passare il resto.
       if (bs.length < 2) { if (hasKw(x.obj, 'trample')) (P ??= piano(state)).m[a.attacker] = { to: [bs[0].obj.id], n: [n], tot: n, by: a.defender }; continue; }
       P ??= piano(state);
-      if (state.players[a.defender].isHuman) return chiedi(x, a.defender, bs.map((b) => b.obj.id), 1, bs.length, `scegli tu come divide i suoi ${n} danni tra i bloccanti: a chi?`);
+      if (state.players[a.defender].isHuman) return dividi(x, a.defender, bs, n, `scegli tu come divide i suoi ${n} danni tra i bloccanti.`);
       P.m[a.attacker] = { to: [sulleMie(bs, n, dt)], n: [n], tot: n, by: a.defender };
       continue;
     }
@@ -172,18 +191,27 @@ export function danni32(state: GameState): boolean {
       if (human) return chiedi(x, me, sue.map((y) => y.obj.id), 0, 1, `non è bloccata: puoi assegnare i suoi ${n} danni a una creatura del difensore (nessuna = danno normale).`);
       const v = sue.filter((y) => resta(y, dt) <= n && permValue0(y) > n * 1.5).sort((y, z) => permValue0(z) - permValue0(y))[0];
       P.m[a.attacker] = v && state.players[a.defender].life > n ? { to: [v.obj.id], n: [n], tot: n, by: me } : 0;
+    } else if (human && bs.length > 1 && !fermo(x)) {
+      // Bloccata da più creature: chi attacca divide il danno come vuole; con travolgere, l'eccesso va al giocatore o al planeswalker.
+      const pw = a.planeswalker !== undefined ? findPerm(state, a.planeswalker) : undefined;
+      const over = !hasKw(x.obj, 'trample') ? undefined : a.planeswalker === undefined ? -1 - a.defender : pw?.obj.id;
+      return dividi(x, me, bs, n, `come divide i suoi ${n} danni?`, over);
     }
   }
   // Il danno di chi blocca una banda (o due creature con "bands with other") lo divide chi attacca.
   for (const id of new Set(state.blocks.map((b) => b.blocker))) {
-    const y = findPerm(state, id), n = y ? power(y) : 0;
+    const y = findPerm(state, id), n = y ? cdPow21(state, y) : 0;
     if (!y || n <= 0) continue;
     const l = state.blocks.filter((b) => b.blocker === id).map((b) => findPerm(state, b.attacker)).filter(vivo);
-    if (l.length < 2 || !divide(state, l)) continue;
+    if (l.length < 2 || (P?.m ?? piano0(state)?.m)?.[id] !== undefined) continue;
+    if (!divide(state, l)) {
+      // Chi blocca più creature divide il suo danno tra loro.
+      if (state.players[y.controller].isHuman && !fermo(y)) return dividi(y, y.controller, l, n, `come divide i suoi ${n} danni tra le creature che blocca?`);
+      continue;
+    }
     P ??= piano(state);
-    if (P.m[id] !== undefined) continue;
     const by = l[0].controller;
-    if (state.players[by].isHuman) return chiedi(y, by, l.map((x) => x.obj.id), 1, l.length, `scegli tu come divide i suoi ${n} danni tra le creature che blocca: a chi?`);
+    if (state.players[by].isHuman) return dividi(y, by, l, n, `scegli tu come divide i suoi ${n} danni tra le creature che blocca.`);
     P.m[id] = { to: [sulleMie(l, n, hasKw(y.obj, 'deathtouch'))], n: [n], tot: n, by };
   }
   return false;
@@ -200,6 +228,7 @@ defineEffect({ id: 'danno32', resolve: () => true, pick: ({ state, choice, picks
   const x = findPerm(state, choice.n as number), P = piano(state);
   if (!x) return true;
   if (choice.why === 'danno32:n') { const d = P.m[x.obj.id]; if (d) { d.n.push(picks[0] ?? 0); quanto(state, x, d); } return true; }
+  if (choice.div) { P.m[x.obj.id] = { to: [...choice.ids!], n: picks, tot: choice.div.tot, by: player }; return true; }
   if (!picks.length) { P.m[x.obj.id] = 0; return true; }
   const d: Div = { to: picks.map((i) => choice.ids![i]), n: [], tot: power(x), by: player };
   P.m[x.obj.id] = d;

@@ -15,7 +15,7 @@ import {
   fireTriggers, fireWatchers, bestColor11, manaChoices, newTargets13, pushStack, addTemp, alivePlayers, askOpt10, bag, castFreeAsAbility, castSpec16, cmcOf, counterItem, creaturesOf, dealDamage, destroy, enterBattlefield, exc23Card, exiledWith25, findPerm, gate9Open, hasKw, isCreature, isLand, isType, legalTargets,
   lifeLost, log, millCards, nm, noTarget29, opponents, pay, permSpec18, permValue0, power, refreshAttachments, removePermanent, resolveEffects, rng, sacrifice, sameTarget, saveRng, shuffle16, st11, toughness, w9st, initiative12, opponentSearched, typeLine, hasSubtype,
 } from '../game.ts';
-import { parseCost, planPayment } from '../mana.ts';
+import { parseCost, highest, planPayment } from '../mana.ts';
 import type { CardObject, GameState, Permanent, PlayerId, StackItem, TargetRef } from '../types.ts';
 import { phaseOut } from './blink.ts';
 import { takeControl } from './control.ts';
@@ -178,7 +178,7 @@ export class Ctx {
     log(this.s, `${this.name(d.p)} paga ${d.cost} (${nm(this.s, this.src)}).`, d.p);
     return true;
   }
-  maxMana(p = this.me): number { let n = 0; while (n < 40 && planPayment(this.s, p, { generic: n + 1, pips: [] })) n++; return n; }
+  maxMana(p = this.me): number { return highest((n) => !!planPayment(this.s, p, { generic: n, pips: [] })); }
   /** Una modalità fra quelle non ancora scelte (in questo turno, o mai): poi `mode`. */
   fresh(tag: string, labels: string[], per: 'turn' | 'game' = 'turn', ai: number[] = []) {
     const m = (((st11(this.s).k30m ??= {}) as Record<string, { t: number; l: number[] }>)[`${this.src.id}:${this.f.k}`] ??= { t: this.s.turn, l: [] });

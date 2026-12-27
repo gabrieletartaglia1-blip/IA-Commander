@@ -15,6 +15,12 @@ const attack = (t: Table, ids: number[], defender = 1) => { if (t.g.step === 'ma
 /** Turno di un altro giocatore. */
 const turno = (t: Table, p: number) => { t.g.active = p; t.g.waitingFor = p; };
 /** Risponde alla domanda in cima: id delle carte, oppure un pezzo del testo. */
+/** Divide il danno: coppie [chi, quanto]; agli altri 0. */
+const danni = (t: Table, ...x: [number, number][]) => {
+  const c = t.choice();
+  if (c?.kind !== 'opt' || !c.div) throw new Error('Nessun danno da dividere');
+  perform(t.g, t.g.waitingFor, { type: 'resolve', pick: c.ids!.map((id) => x.find(([i]) => i === id)?.[1] ?? 0) });
+};
 const di = (t: Table, ...x: (number | string)[]) => {
   const c = t.choice();
   if (c?.kind !== 'opt') throw new Error(`Nessuna domanda (step ${t.g.step}, tocca a ${t.g.waitingFor}): ${t.g.log.slice(-4).map((l) => l.text).join(' | ')}`);
@@ -218,8 +224,8 @@ describe('ondata 32 b: bande e danno diviso', () => {
     expect(t.perm(a).tempBonus?.keywords).toContain('first strike'); expect(t.perm(z).tempBonus?.keywords ?? []).not.toContain('first strike');
     t.act({ type: 'declareBlockers', blocks: [{ blocker: x.id, attacker: a.id }] });
     expect(blocchi(t)).toEqual([[x.id, i.id], [x.id, a.id]]);
-    expect(why(t)).toBe('danno32'); expect(t.g.waitingFor).toBe(0);
-    di(t, a.id, i.id); di(t, '2');
+    expect(why(t)).toBe('danno32:div'); expect(t.g.waitingFor).toBe(0);
+    danni(t, [a.id, 2]);
     until(t.g, () => t.g.step === 'main2');
     expect(t.perm(a).damage).toBe(2); expect(t.onField(i)).toBe(true); expect(t.life(1)).toBe(39); expect(t.perm(x).damage).toBe(4);
   }, H);
@@ -233,7 +239,7 @@ describe('ondata 32 b: bande e danno diviso', () => {
     const i = t.field(vera('Icatian Skirmishers')), m = t.field(orso('Muro', 0, 6)), a = t.field(orso('A', 4, 9), 1);
     turno(t, 1); attack(t, [a.id], 0);
     t.act({ type: 'declareBlockers', blocks: [{ blocker: i.id, attacker: a.id }, { blocker: m.id, attacker: a.id }] });
-    di(t, m.id);
+    danni(t, [m.id, 4]);
     expect(t.onField(i)).toBe(true); expect(t.perm(m).damage).toBe(4);
   }, H);
   cardTest("Urza's Engine", 'prende fasciare e dà travolgere alla sua banda', (t) => {
@@ -256,8 +262,8 @@ describe('ondata 32 b: bande e danno diviso', () => {
     expect(t.choice()).toMatchObject({ why: 'banda32:1/', ids: [v.id, b.id] });
     di(t, v.id, b.id);
     t.act({ type: 'declareBlockers', blocks: [{ blocker: x.id, attacker: b.id }] });
-    expect(why(t)).toBe('danno32');
-    di(t, v.id);
+    expect(why(t)).toBe('danno32:div');
+    danni(t, [v.id, 2]);
     expect(t.onField(b)).toBe(true); expect(t.onField(v)).toBe(false); expect(t.life(1)).toBe(38);
   }, H);
   cardTest('Unholy Citadel', 'senza una leggendaria nera non si forma nessuna banda', (t) => {
@@ -283,7 +289,7 @@ describe('ondata 32 b: bande e danno diviso', () => {
     turno(t, 1); attack(t, [a.id], 0);
     t.act({ type: 'declareBlockers', blocks: [{ blocker: x.id, attacker: a.id }, { blocker: y.id, attacker: a.id }] });
     expect(t.g.waitingFor).toBe(0);
-    di(t, y.id, x.id); di(t, '5');
+    danni(t, [y.id, 5]);
     expect(t.onField(x)).toBe(true); expect(t.onField(y)).toBe(false);
     // Con travolgere il difensore può lasciare tutto il danno sul bloccante.
     const u = table(); u.field(vera('Defensive Formation'), 1); const b = u.field(orso('B', 1, 1), 1), k = u.field(orso('K', 6, 6, 'Trample', { keywords: ['Trample'] }));

@@ -6,7 +6,7 @@ import {
   addTemp, bag, castFreeAsAbility, castSpec16, cmcOf, creaturesOf, enterBattlefield, findPerm, fireTriggers, isCreature, isLand, isType, lifeLost, log, nm, opponents, pay, permValue0, power, pushStack,
   refreshAttachments, removePermanent, resolveEffects, rng, sacrifice, saveRng, shuffle16, st11, toughness, colorsOf, hasSubtype, setLastZ22, legalTargets, dealDamage, hasKw,
 } from '../game.ts';
-import { parseCost, planPayment } from '../mana.ts';
+import { parseCost, highest, planPayment } from '../mana.ts';
 import { X_N } from '../text.ts';
 import type { CardObject, Permanent, PlayerId, TargetRef } from '../types.ts';
 import { CAN30, NUMFX, anyObj, ask, bestCards, cardOk, groupOf, ids, num, objOf, pls, snap30, stat, zoneCards } from './w29-spells-run.ts';
@@ -170,7 +170,7 @@ defineFx('copyOf', (r, s) => {
 defineFx('payMana', (r, s) => { const p = pls(r, s.pv)[0]; const plan = p === undefined ? undefined : planPayment(r.state, p, manaOf(s.m, s.x ? r.c.x : 0)); if (plan) { pay(r.state, p!, plan); log(r.state, `${r.state.players[p!].name} paga ${s.m}${s.x ? ` (X = ${r.c.x})` : ''}.`, p); } });
 const manaOf = (m: string, x: number) => { const c = parseCost(m.replace(/\{X\}/g, '') || '{0}'); c.generic += x * (m.match(/\{X\}/g)?.length ?? 0); return c; };
 /** Quanto si può pagare al massimo per X (o quante volte lo stesso costo). */
-const maxPay = (r: Run, p: PlayerId, m: string, times = false) => { let n = 0; while (n < 40 && planPayment(r.state, p, times ? parseCost(m.repeat(n + 1)) : manaOf(m, n + 1))) n++; return n; };
+const maxPay = (r: Run, p: PlayerId, m: string, times = false) => highest((n) => !!planPayment(r.state, p, times ? parseCost(m.repeat(n)) : manaOf(m, n)));
 defineFx('chooseX', (r, s) => {
   const p = pls(r, s.pv)[0] ?? r.player;
   const hi = Math.min(s.top ?? 99, s.e ? r.state.players[p].energy ?? 0 : s.life ? Math.max(0, r.state.players[p].life - 1) : maxPay(r, p, s.m, s.times));

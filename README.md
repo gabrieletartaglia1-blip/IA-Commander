@@ -18,7 +18,7 @@ L'app si aggiorna da sola: quando esce una versione nuova la scarica e propone *
 
 ### Partita
 
-- Quattro giocatori: tu e tre IA. Per te e per ogni avversario scegli un mazzo salvato oppure uno casuale.
+- Quattro giocatori: tu e tre IA. Per te e per ogni avversario scegli un mazzo salvato oppure uno casuale, costruito attorno al suo comandante.
 - Le regole di Commander: zona di comando, danno da comandante, mulligan, pila con risposte, combattimento fra più giocatori.
 - Le scelte delle tue carte le fai tu: bersagli, modi, costi, ordine.
 - Le IA provano le mosse su una copia della partita prima di farle, senza guardare le carte nascoste.

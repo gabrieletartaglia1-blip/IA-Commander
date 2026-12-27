@@ -2,6 +2,7 @@ import type { Card, CardIndex, Color } from '@iac/cards';
 import { canBeCommander, COLORS, isBasicLand, frontTypeLine } from '@iac/cards';
 import type { Deck } from '@iac/deck';
 import { isPlayable, scriptFor } from './abilities.ts';
+import { plainText, planFor, subtypesOf } from './deck-themes.ts';
 import type { PlayerSetup } from './game.ts';
 import { Rng } from './rng.ts';
 
@@ -33,8 +34,8 @@ export function deckSupport(setup: PlayerSetup): { playable: number; full: numbe
 }
 
 /**
- * Un mazzo casuale ma sensato: un comandante, 36-37 terre, ramp, rimozioni,
- * creature e pescate nei suoi colori, preferendo carte popolari e che il motore sa giocare.
+ * Un mazzo casuale ma sensato: un comandante, 36-37 terre, ramp, rimozioni, pescate e un cuore di carte
+ * che servono al comandante (vedi deck-themes.ts), preferendo quelle popolari e che il motore sa giocare.
  *
  * Le carte vengono analizzate (scriptFor) solo quando servono, scorrendole dalla più giocata:
  * analizzare tutto il pool richiede decine di secondi e rendeva lento l'avvio della partita.
@@ -59,28 +60,48 @@ export function randomDeck(index: CardIndex, seed: number, name: string): Player
   const isLandCard = (c: Card) => /\bLand\b/.test(frontTypeLine(c));
   const isCreatureCard = (c: Card) => /\bCreature\b/.test(frontTypeLine(c));
   const effectsOf = (c: Card) => [...scriptFor(c).spellEffects, ...scriptFor(c).etbEffects];
-  const isRamp = (c: Card) => scriptFor(c).manaAbilities.length > 0 || effectsOf(c).some((e) => e.kind === 'searchBasics');
+  const isRamp = (c: Card) => (scriptFor(c).manaAbilities.length > 0 || effectsOf(c).some((e) => e.kind === 'searchBasics'));
   const isRemoval = (c: Card) => effectsOf(c).some((e) => ['destroy', 'exile', 'damage', 'bounce', 'destroyAll'].includes(e.kind));
   const isDraw = (c: Card) => effectsOf(c).some((e) => e.kind === 'draw');
 
+  // Il mazzo gira attorno al comandante: a parità di ruolo passano avanti le carte che gli servono.
+  const plan = planFor(commander, creatureTypes(index), (t) => base.filter((c) => subtypesOf(c).includes(t)).length);
+  const syn = new Map(base.map((c) => [c, plan.synergy(c)]));
+  const fit = (c: Card) => key.get(c)! - 2500 * Math.min(4, syn.get(c)!);
+  const spells = base.filter((c) => !isLandCard(c)).sort((a, b) => fit(a) - fit(b));
+
   const chosen: Card[] = [];
   const picked = new Set<Card>();
-  // Per ramp, rimozioni, pescate e creature basta guardare le carte più giocate: se mancano, le completa il resto.
-  const take = (want: (c: Card) => boolean, n: number, depth = base.length) => {
-    for (const c of base.slice(0, depth)) {
+  /** Non troppe carte costose: con la mano piena di magie da sei mana non si gioca. */
+  const heavy = { 5: 0, 6: 0 };
+  const roomFor = (c: Card) => (c.cmc < 5 ? true : c.cmc < 6 ? heavy[5] < 7 : heavy[6] < 6);
+  const take = (want: (c: Card) => boolean, n: number, list = spells) => {
+    for (const c of list) {
       if (chosen.length >= 63 || n <= 0) break;
-      if (picked.has(c) || isLandCard(c) || !usable(c) || !want(c)) continue;
+      if (picked.has(c) || !want(c) || !roomFor(c) || !usable(c)) continue;
       chosen.push(c);
       picked.add(c);
+      if (c.cmc >= 6) heavy[6]++; else if (c.cmc >= 5) heavy[5]++;
       n--;
     }
+    return n;
   };
+  // Ramp, rimozioni e pescate: prima tra le carte che servono al comandante, ma guardandone poche (analizzarle costa);
+  // quelle che mancano si prendono tra le più giocate.
+  const popular = base.filter((c) => !isLandCard(c)).slice(0, 5000);
+  const role = (want: (c: Card) => boolean, says: RegExp, n: number) => {
+    const near = spells.filter((c) => syn.get(c)! >= 1 && says.test(plainText(c))).slice(0, 2 * n);
+    take(want, take(want, n, near), popular);
+  };
+  const MANA = /\badds? |search your library for [^.]*land/;
   // Con tre o più colori il mana di ogni colore viene prima di tutto.
-  if (many) take((c) => isRamp(c) && c.cmc <= 3 && fixes(c, identity) >= 2, 7, 5000);
-  take(isRamp, many ? 4 : 10, 5000);
-  take(isRemoval, 9, 5000);
-  take(isDraw, 6, 5000);
-  take(isCreatureCard, 28, 5000);
+  if (many) take((c) => c.cmc <= 3 && isRamp(c) && fixes(c, identity) >= 2, 7, popular);
+  role((c) => c.cmc <= 4 && isRamp(c), MANA, many ? 4 : 10);
+  role(isRemoval, /(?:destroy|exile) (?:up to|target|all|each)|deals? [^.]*damage|return target/, 7);
+  role(isDraw, /\bdraws? (?:a card|two|three|four|x|cards|that many)/, 6);
+  // Il cuore del mazzo: le carte che servono al comandante, purché non siano troppo di nicchia.
+  take((c) => syn.get(c)! >= 1 && rank(c) <= 16000, 24);
+  take(isCreatureCard, Math.max(0, plan.creatures - chosen.filter(isCreatureCard).length));
   take(() => true, 63 - chosen.length);
   // Terre: prima quelle che danno più colori del mazzo, poi le base divise secondo i simboli di mana delle carte.
   const lands: Card[] = [];
@@ -155,6 +176,14 @@ function tooDemanding(c: Card, colors: number): boolean {
   const most = Math.max(...COLORS.map((x) => c.manaCost.split(`{${x}}`).length - 1));
   return most >= 3 || (colors >= 4 && most >= 2 && c.cmc <= 3);
 }
+
+/** Tutti i tipi di creatura del pool. */
+function creatureTypes(index: CardIndex): ReadonlySet<string> {
+  let hit = TYPES.get(index);
+  if (!hit) TYPES.set(index, (hit = new Set(index.db.cards.filter((c) => /\bCreature\b/.test(frontTypeLine(c))).flatMap(subtypesOf))));
+  return hit;
+}
+const TYPES = new WeakMap<CardIndex, ReadonlySet<string>>();
 
 /** Le carte che possono essere comandante, dalla più giocata. */
 function commanderOrder(index: CardIndex): Card[] {

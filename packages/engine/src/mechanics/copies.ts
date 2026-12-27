@@ -38,12 +38,15 @@ import { c9, data, defineEffect, defineSentence, defineTypedEffect } from './reg
 const isInstantOrSorcery = (o: CardObject) => isType(o, 'Instant') || isType(o, 'Sorcery');
 const stackTarget = (state: GameState, target: TargetRef | undefined) => (target?.kind === 'stack' ? state.stack.find((x) => x.id === target.id) : undefined);
 
+/** Una copia non è lanciata: se la carta ha "When you cast this spell", il registro dice perché non si innesca di nuovo. */
+const notCast = (it: StackItem) => (/\bwhen you cast this spell\b/i.test(it.source.card.oracleText) ? ' La copia non è lanciata: "quando lanci questa magia" non si innesca di nuovo.' : '');
+
 /** Copia la magia `it` per `player` (stesso oggetto carta, lanciata gratis), poi nuovi bersagli. */
 export function copySpell(state: GameState, player: PlayerId, source: CardObject, it: StackItem) {
   if (scriptX29(it.source, 'nocopy30')) { log(state, `${it.source.card.name} non si può copiare.`, player); return; }
   const cp: StackItem = { ...it, id: state.nextId++, controller: player, copy: true, castFree: true, text: `Copia di ${it.source.card.name}`, ...(it.targets && { targets: [...it.targets] }) };
   pushStack(state, cp);
-  log(state, `${state.players[player].name} copia ${it.source.card.name}.`, player);
+  log(state, `${state.players[player].name} copia ${it.source.card.name}.${notCast(it)}`, player);
   notePerm(state, 'copy', { obj: it.source, controller: player });
   newTargets13(state, player, source, cp);
 }
@@ -55,7 +58,7 @@ export function copyStackItem(state: GameState, player: PlayerId, it: StackItem)
   if (!isInstantOrSorcery(it.source)) copy.isToken = true;
   const cp: StackItem = { ...it, id: state.nextId++, source: copy, controller: player, ...(it.targets && { targets: [...it.targets] }) };
   pushStack(state, cp);
-  log(state, `${state.players[player].name} copia ${it.source.card.name}.`, player);
+  log(state, `${state.players[player].name} copia ${it.source.card.name}.${notCast(it)}`, player);
   notePerm(state, 'copy', { obj: copy, controller: player });
   newTargets13(state, player, it.source, cp);
   if (!CP30) { CP30 = true; try { for (let k = copyPlus30(state, player); k > 0; k--) copyStackItem(state, player, it); } finally { CP30 = false; } }

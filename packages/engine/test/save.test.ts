@@ -4,7 +4,7 @@ import { cloneable, createGame, randomDeck, restoreSnapshot, runAI, takeSnapshot
 import { cardTest, table } from './harness.ts';
 import { testIndex } from './test-cards.ts';
 
-const newGame = (seed: number) => createGame([0, 1, 2, 3].map((i) => randomDeck(testIndex, seed + i, `IA ${i}`)), seed);
+const newGame = (seed: number, aiMs?: number) => createGame([0, 1, 2, 3].map((i) => randomDeck(testIndex, seed + i, `IA ${i}`)), seed, { aiMs });
 /** Salva e riprende, come fa IndexedDB. */
 const roundtrip = (g: GameState) => restoreSnapshot(structuredClone(takeSnapshot(g)));
 
@@ -21,7 +21,8 @@ function findFunction(v: unknown, path = 'stato', seen = new Set<unknown>()): st
 describe('partita salvata', () => {
   for (const seed of [11, 230, 4100]) {
     it(`una partita fra IA salvata e ripresa ogni 7 azioni va avanti senza errori (seme ${seed})`, () => {
-      let g = newGame(seed);
+      // Qui conta il salvataggio, non quanto pensa l'IA: poco tempo per mossa.
+      let g = newGame(seed, 30);
       for (let i = 0; i < 420 && g.step !== 'gameOver'; i++) {
         runAI(g, 1);
         if (i % 7) continue;
