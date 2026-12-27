@@ -3,9 +3,10 @@ import { ReportButton } from './Report.tsx';
 import { prepareRandomDecks } from '@iac/engine';
 import { DeckList } from './DeckList.tsx';
 import { Editor } from './Editor.tsx';
+import { Images } from './Images.tsx';
 import { Play } from './Play.tsx';
 import { playSound, useMuted } from './sound.ts';
-import { desktop, useAppUpdate, useCardData, useDecks } from './data.ts';
+import { desktop, useAppUpdate, useArt, useCardData, useDecks } from './data.ts';
 
 export function App() {
   const { data, error, loading, progress, reload, banNews, dismissBanNews } = useCardData();
@@ -13,6 +14,9 @@ export function App() {
   const update = useAppUpdate();
   const [openId, setOpenId] = useState<string>();
   const [playing, setPlaying] = useState(false);
+  const [images, setImages] = useState(false);
+  const { art, choose } = useArt();
+  if (data) data.index.art = art;
   const [muted] = useMuted();
   const open = decks.find((d) => d.id === openId);
 
@@ -50,6 +54,7 @@ export function App() {
           </span>
         )}
         {data && !playing && <button className="primary" onClick={() => setPlaying(true)}>Gioca una partita</button>}
+        {data && !playing && !images && !open && <button onClick={() => setImages(true)}>Immagini</button>}
         <button onClick={reload} disabled={loading}>{loading ? 'Aggiorno…' : 'Aggiorna carte'}</button>
       </header>
       {update.status.state === 'ready' && (
@@ -94,7 +99,8 @@ export function App() {
       )}
       {error && <p className="notice warn">{error}</p>}
       {data && playing && <Play decks={decks} index={data.index} onExit={() => setPlaying(false)} />}
-      {data && !playing && !open && <DeckList decks={decks} index={data.index} onOpen={(d) => setOpenId(d.id)} onSave={save} onRemove={remove} />}
+      {data && !playing && !open && images && <Images index={data.index} art={art} onChoose={choose} onBack={() => setImages(false)} />}
+      {data && !playing && !open && !images && <DeckList decks={decks} index={data.index} onOpen={(d) => setOpenId(d.id)} onSave={save} onRemove={remove} />}
       {data && !playing && open && <Editor deck={open} index={data.index} onChange={save} onBack={() => setOpenId(undefined)} />}
       <footer className="muted">
         Dati delle carte da <a href="https://scryfall.com" target="_blank" rel="noreferrer">Scryfall</a>. IA Commander è un progetto non ufficiale e gratuito,

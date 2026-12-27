@@ -1,4 +1,4 @@
-import type { Card, CardDbFile, CardFace, Color, Printing, ScryfallCard, ScryfallFace } from './types.ts';
+import type { Card, CardDbFile, CardFace, Color, Printing, ScryfallCard, ScryfallFace, TokenPrinting } from './types.ts';
 import { CARD_DB_BUILDER_VERSION, COLORS } from './types.ts';
 
 /** Layout che non sono carte da mazzo. */
@@ -107,8 +107,8 @@ export class CardDbBuilder {
   /** Prima data di uscita futura vista: quando arriva, conviene risincronizzare. */
   private nextRelease: string | undefined;
   private sets = new Map<string, string>();
-  /** Pedine: chiave → immagine e data della stampa (si tiene la più recente in inglese). */
-  private tokens = new Map<string, { img: string; date: string }>();
+  /** Pedine: chiave → stampe in inglese già uscite. */
+  private tokens = new Map<string, { p: TokenPrinting; date: string }[]>();
   readonly asOf: string;
   constructor(asOf: string) {
     this.asOf = asOf;
@@ -145,8 +145,11 @@ export class CardDbBuilder {
       if (!url || !f.name) continue;
       const key = tokenKey(f.name, f.power, f.toughness, f.colors ?? (side === 'front' ? c.colors : undefined) ?? []);
       const img = url.split('?')[0] === standardImageUrl(c.id, side) ? (side === 'front' ? c.id : `${c.id}#back`) : url;
-      const old = this.tokens.get(key);
-      if (!old || c.released_at > old.date) this.tokens.set(key, { img, date: c.released_at });
+      const list = this.tokens.get(key) ?? [];
+      this.tokens.set(key, list);
+      // Le pedine con le due facce uguali hanno due immagini diverse: contano tutte e due.
+      if (!list.some((x) => x.p.img === img)) list.push({ p: { img, set: c.set, num: c.collector_number ?? '' }, date: c.released_at });
+      if (c.set_name) this.sets.set(c.set, c.set_name);
     }
   }
 
@@ -160,6 +163,7 @@ export class CardDbBuilder {
       cards.push(card);
     }
     cards.sort((a, b) => a.name.localeCompare(b.name));
+    const tokens = [...this.tokens].sort(([a], [b]) => a.localeCompare(b)).map(([k, l]) => [k, l.sort((a, b) => b.date.localeCompare(a.date)).map((x) => x.p)] as const);
     return {
       format: 1,
       builderVersion: CARD_DB_BUILDER_VERSION,
@@ -168,7 +172,10 @@ export class CardDbBuilder {
       sourceUpdatedAt: meta.sourceUpdatedAt,
       ...(this.nextRelease && { nextRelease: this.nextRelease }),
       sets: Object.fromEntries([...this.sets].sort(([a], [b]) => a.localeCompare(b))),
-      ...(this.tokens.size && { tokens: Object.fromEntries([...this.tokens].sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => [k, v.img])) }),
+      ...(tokens.length && {
+        tokens: Object.fromEntries(tokens.map(([k, l]) => [k, l[0].img])),
+        tokenPrints: Object.fromEntries(tokens),
+      }),
       cards,
     };
   }

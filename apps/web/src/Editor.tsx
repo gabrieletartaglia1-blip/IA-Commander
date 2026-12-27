@@ -228,6 +228,7 @@ export function Editor({ deck, index, onChange, onBack }: Props) {
         <ArtPicker
           card={picking}
           index={index}
+          defaultImage={index.image(picking)}
           current={artOf(picking)}
           onPick={(id) => onChange(setArt(deck, picking.name, id))}
           onClose={() => setPicking(undefined)}

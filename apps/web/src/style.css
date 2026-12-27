@@ -470,3 +470,9 @@ body:has(.pg) .report.floating { display: none; }
 .target-arrows path { fill: none; stroke: #ff5a4f; stroke-width: 3; stroke-linecap: round; opacity: .55; filter: drop-shadow(0 0 4px rgba(255, 90, 79, .7)); }
 .target-arrows path.top { opacity: .95; stroke-width: 4; stroke-dasharray: 10 6; animation: arrow-march 0.8s linear infinite; }
 @keyframes arrow-march { to { stroke-dashoffset: -16; } }
+
+/* ————— menù Immagini ————— */
+.images .art-grid { overflow: visible; }
+.images .tabs { display: flex; gap: 6px; }
+.images-changed { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.art-reset { align-self: flex-start; padding: 0; font-size: 12px; }

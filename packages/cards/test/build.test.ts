@@ -53,6 +53,22 @@ describe('buildCardDb', () => {
     expect(idx.tokenImage('Soldier', 3, 3, ['W', 'R'])).toBe('https://img.test/Soldier-2022-01-01.jpg');
     expect(idx.tokenImage('Treasure')).toBe('https://img.test/Treasure-2021-01-01.jpg');
     expect(idx.tokenImage('Dragon', 5, 5, ['R'])).toBeUndefined();
+    // Tutte le stampe uscite, dalla più recente, per scegliere l'immagine.
+    expect(db.tokenPrints?.['Soldier|1/1|W'].map((p) => p.img)).toEqual(['https://img.test/Soldier-2023-01-01.jpg', 'https://img.test/Soldier-2019-01-01.jpg']);
+    idx.art = { cards: {}, tokens: { 'Soldier|1/1|W': 'https://img.test/Soldier-2019-01-01.jpg' } };
+    expect(idx.tokenImage('Soldier', 1, 1, ['W'])).toBe('https://img.test/Soldier-2019-01-01.jpg');
+    expect(idx.tokenImage('Soldier', 3, 3, ['W', 'R'])).toBe('https://img.test/Soldier-2022-01-01.jpg');
+  });
+
+  it("l'immagine scelta per tutte le partite vale se il mazzo non ne ha una sua", () => {
+    const [a, b] = ['aa000000-0000-0000-0000-000000000001', 'bb000000-0000-0000-0000-000000000002'];
+    const p = (id: string, date: string) => sc({ id, name: 'Sol Ring', oracle_id: 'sol', released_at: date, image_uris: { normal: `https://img.test/${id}.jpg` } });
+    const i = new CardIndex(buildCardDb([p(a, '2020-01-01'), p(b, '2022-01-01')], AS_OF));
+    const c = i.get('Sol Ring')!;
+    expect(i.image(c)).toBe(`https://img.test/${b}.jpg`);
+    i.art = { cards: { 'Sol Ring': a }, tokens: {} };
+    expect(i.image(c)).toBe(`https://img.test/${a}.jpg`);
+    expect(i.image(c, b)).toBe(`https://img.test/${b}.jpg`);
   });
 
   it('una carta che esce oggi è valida', () => {
