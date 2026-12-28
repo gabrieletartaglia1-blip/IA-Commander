@@ -964,6 +964,9 @@ export function transformPerm(state: GameState, perm: Permanent) {
   if (!flipObj(perm.obj)) return;
   if (isType(perm.obj, 'Planeswalker') && perm.loyalty === undefined) perm.loyalty = parseInt(perm.obj.card.loyalty ?? '0', 10) || 0;
   log(state, `${was} si trasforma in ${perm.obj.card.name}.`, perm.controller);
+  // "As ~ transforms into ~, …" (mechanics/transform.ts): succede subito, senza passare dalla pila.
+  const asXf = perm.obj.faceDown ? undefined : scriptX29(perm.obj, 'xfAs');
+  if (asXf) resolveEffects(state, perm.controller, perm.obj, JSON.parse(String(asXf)) as Effect[], []);
   refreshAttachments(state);
   fireTriggers(state, 'xform20', [perm]);
   fireWatchers(state, 'xformAny23', perm);

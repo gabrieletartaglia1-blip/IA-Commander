@@ -85,6 +85,8 @@ Moduli presenti:
 - `become-copy.ts` — Diventare una copia o un'altra creatura, per sempre o fino a fine turno:
   `becomeCard` è l'unica strada e rimette tutto a posto da sola.
 
+- `transform.ts` — "As ~ transforms into ~, …": effetti che succedono mentre un permanente si trasforma
+  (Sephiroth), senza passare dalla pila.
 - `reveal.ts` — Carte rivelate, mostrate dall'interfaccia in una finestra: chi rivela passa le carte a `log`
   (quarto argomento) o a `reveal`; una rete confronta grimori e mani per gli effetti che non lo fanno.
 - `turn-log.ts` — Registro degli eventi del turno (`note`, `notePerm`): chi ha lanciato, perso, scartato,
