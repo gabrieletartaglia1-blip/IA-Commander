@@ -3,7 +3,7 @@
  * ragiona sul tavolo a quattro (chi è la minaccia, chi è più debole).
  */
 import { planAttacks, planBlocks } from './ai-combat.ts';
-import { HARD_MS, idleValue, lookAhead, otherTargets, tryActions } from './ai-look.ts';
+import { HARD_MS, idleValue, lookAhead, otherTargets, wastesToken, tryActions } from './ai-look.ts';
 import { fixColors } from './decks.ts';
 import { HAND } from './ai-value.ts';
 import { Rng } from './rng.ts';
@@ -143,7 +143,7 @@ export function stackThreat(state: GameState, me: PlayerId, it: StackItem): numb
 
 /** Sceglie il bersaglio migliore per un effetto mirato. */
 function bestTarget(state: GameState, me: PlayerId, e: Effect, source?: CardObject): { t: TargetRef; v: number } | undefined {
-  const opts = legalTargets(state, me, e, source);
+  const opts = legalTargets(state, me, e, source).filter((t) => !wastesToken(state, me, e, source, t));
   if (e.kind === 'c9') return bestTarget9(state, me, e, opts);
   if (e.kind === 'counter' || e.kind === 'counterSpecial') {
     let best: { t: TargetRef; v: number } | undefined;
@@ -229,7 +229,7 @@ function bestTarget(state: GameState, me: PlayerId, e: Effect, source?: CardObje
         v = mine ? -permValue(p) : permValue(p) * 0.6 + threat(state, me, p.controller) * 0.05;
       } else if (e.kind === 'destroy' || e.kind === 'exile' || e.kind === 'bounce' || e.kind === 'exileUntil') {
         if (e.kind === 'destroy' && hasKw(p.obj, 'indestructible')) continue;
-        v = mine ? -permValue(p) : permValue(p) * (e.kind === 'bounce' ? 0.4 : 1) + threat(state, me, p.controller) * 0.05;
+        v = mine ? -permValue(p) : permValue(p) * (e.kind === 'bounce' && !p.obj.token && !p.obj.isToken ? 0.4 : 1) + threat(state, me, p.controller) * 0.05;
         if (isLand(p.obj) && !mine) v = 0.5;
       }
     }

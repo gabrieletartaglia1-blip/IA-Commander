@@ -9,6 +9,8 @@ export interface ManaCost {
   generic: number;
   /** Simboli colorati; un simbolo ibrido ha più colori tra cui scegliere. */
   pips: ManaSymbol[][];
+  /** Quanta parte del generico è {S}: la paga solo mana di permanenti neve. */
+  snow?: number;
   /** Ondata 32: terre da sacrificare in più (Drought, Brutal Suppression). */
   sac32?: Sac32[];
 }
@@ -20,6 +22,7 @@ export function parseCost(cost: string): ManaCost {
     const s = m[1];
     if (/^\d+$/.test(s)) out.generic += Number(s);
     else if (s === 'X') continue;
+    else if (s === 'S') { out.generic += 1; out.snow = (out.snow ?? 0) + 1; }
     else if (/^[WUBRGC]$/.test(s)) out.pips.push([s as ManaSymbol]);
     else if (/^[WUBRG]\/P$/.test(s)) out.pips.push([s[0] as ManaSymbol]); // phyrexiano: paghiamo col colore
     else if (/^2\/[WUBRG]$/.test(s)) out.pips.push([s[2] as ManaSymbol]);
@@ -187,6 +190,8 @@ export interface PaymentPlan {
   /** Ondata 32: terre da sacrificare; il mana vale come di ogni tipo (North Star). */
   sac32?: Sac32[];
   star32?: boolean;
+  /** Mana neve per i simboli {S}: quanto in tutto, quanto dalla riserva, e per quale carta. */
+  snow?: { n: number; pool: number; name?: string };
 }
 
 /** Usa prima il mana già nella riserva; restituisce il costo che resta. */
@@ -272,7 +277,12 @@ export function planPayment(state: GameState, player: PlayerId, cost: ManaCost, 
 export const forKind29 = () => FOR_KIND29;
 function planPayment0(state: GameState, player: PlayerId, cost: ManaCost, exclude: Permanent | undefined, opts: PaymentOptions): PaymentPlan | undefined {
   const pool29 = state.players[player].manaPool ?? [];
-  const { rest, used } = applyPool(pool29, cost, pool29.length ? HOOKS29.locked?.(state, player, pool29, opts.forObj, opts.forAbil20, opts.kind29) : undefined, pool29.length ? MANA32.noGen?.(state, player) : undefined);
+  // {S}: dalla riserva vale solo il mana prodotto da permanenti neve; il resto lo danno le fonti neve ancora stappate.
+  const snow = Math.min(cost.snow ?? 0, cost.generic);
+  const snowPool = Math.min(snow, Number(state.players[player].x11?.sn30 ?? 0), pool29.length);
+  const { rest, used } = applyPool(pool29, snow ? { ...cost, generic: cost.generic - snow + snowPool } : cost, pool29.length ? HOOKS29.locked?.(state, player, pool29, opts.forObj, opts.forAbil20, opts.kind29) : undefined, pool29.length ? MANA32.noGen?.(state, player) : undefined);
+  if (snow > snowPool) { rest.generic += snow - snowPool; rest.snow = snow - snowPool; }
+  const snowPaid = snow ? { snow: { n: snow, pool: snowPool, name: (opts.forObj ?? opts.forAbil20)?.card.name } } : {};
   // Due tentativi golosi: prima risparmiando le fonti con costo di attivazione, poi usandole per prime.
   const prev = FOR_OBJ;
   const prev20 = FOR_AB20;
@@ -285,8 +295,8 @@ function planPayment0(state: GameState, player: PlayerId, cost: ManaCost, exclud
       // Ondata 32: con Jegantha, il suo mana ai simboli colorati e il resto al generico.
       ?? (rest.generic && state.battlefield.some((x) => x.controller === player && !x.tapped && scriptFor(x.obj.card).manaAbilities.some((a) => a.noGen32)) ? tryPlan(state, player, rest, false, exclude, opts, true) : undefined);
     const vita32 = plan ? undefined : pianoCanale32(state, player, rest, opts.forObj, (c) => tryPlan(state, player, c, false, exclude, opts) ?? tryPlan(state, player, c, true, exclude, opts));
-    if (vita32) return { tap: vita32.tap, pool: used, spent: costValue(cost), pips: rest.pips, life29: vita32.vita };
-    return plan && { tap: plan.tap, pool: used, spent: costValue(cost), pips: rest.pips };
+    if (vita32) return { tap: vita32.tap, pool: used, spent: costValue(cost), pips: rest.pips, life29: vita32.vita, ...snowPaid };
+    return plan && { tap: plan.tap, pool: used, spent: costValue(cost), pips: rest.pips, ...snowPaid };
   } finally {
     FOR_OBJ = prev;
     FOR_AB20 = prev20;
@@ -380,6 +390,19 @@ function tryPlan(state: GameState, player: PlayerId, cost: ManaCost, filtersFirs
     return s;
   };
 
+  // {S}: prima di tutto, con le fonti neve che servono meno ai simboli colorati.
+  const isSnow = (s: Source) => !s.convoke && /\bSnow\b/.test(tl(s.perm));
+  for (let k = 0; k < Math.min(cost.snow ?? 0, cost.generic); k++) {
+    const i = floating.findIndex((f) => isSnow(f.from));
+    if (i >= 0) floating.splice(i, 1);
+    else {
+      const wanted = (s: Source) => pips.filter((pip) => s.produces.some((opt) => opt.some((c) => pip.includes(c)))).length;
+      const pick = sources.filter((s) => !used.has(s) && isSnow(s) && !s.ability.noGen32).sort((a, b) => wanted(a) - wanted(b) || score(a) - score(b))[0];
+      if (!pick) return undefined;
+      useSource(pick, 0);
+    }
+    generic--;
+  }
   for (const pip of pips) {
     if (takeFloating((opt) => opt.some((c) => pip.includes(c)))) continue;
     const candidates = sources

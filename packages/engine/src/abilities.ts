@@ -63,6 +63,8 @@ export interface ManaAbility {
   perCount?: string;
   /** Danno a chi la usa (Ancient Tomb) o vita da pagare. */
   selfDamage?: number;
+  /** Punti vita che si guadagnano usandola (The Great Henge). */
+  gain?: number;
   /** Costo ibrido da pagare oltre al generico (terre filtro {B/R}). */
   costPip?: ManaSymbol[];
   /** Terre di Urza: {C}{C}{C} o {C}{C} con le altre due. */
@@ -3327,7 +3329,7 @@ function scriptFor0(card: Card): CardScript {
     if ((sm = /^Cumulative upkeep ((?:\{(?:\d+|[WUBRGC]|[WUBRG]\/P|2\/[WUBRG]|[WUBRG]\/[WUBRG])\})+)$/.exec(l0))) { script.cumulativeUpkeep = sm[1]; return; }
     if ((sm = /^Cumulative upkeep—Pay (\d+) life$/.exec(l0))) { script.cumLife21 = Number(sm[1]); return; }
     if ((sm = /^Cumulative upkeep \{([WUBRG])\} or \{([WUBRG])\}$/.exec(l0))) { script.cumulativeUpkeep = `{${sm[1]}/${sm[2]}}`; return; }
-    if (l0 === 'Cumulative upkeep {S}') { script.cumulativeUpkeep = '{1}'; return; }
+    if (l0 === 'Cumulative upkeep {S}') { script.cumulativeUpkeep = '{S}'; return; }
     if ((sm = /^At the beginning of your upkeep, sacrifice ~ unless you pay ((?:\{(?:\d+|[WUBRGC]|[WUBRG]\/P|2\/[WUBRG]|[WUBRG]\/[WUBRG])\})+)$/.exec(l0))) { script.upkeepUnless = sm[1]; return; }
     if ((sm = /^Buyback ((?:\{(?:\d+|[WUBRGC]|[WUBRG]\/P|2\/[WUBRG]|[WUBRG]\/[WUBRG])\})+)$/.exec(l0))) { script.buyback = sm[1]; return; }
     if (l0 === 'Improvise') { script.improvise = true; return; }
@@ -3850,6 +3852,8 @@ function parseMana9(l: string): ManaAbility | undefined {
     }
   }
   if ((m = /^\{T\}: Add ((?:\{[WUBRGC]\})+)\. ~ deals ([2-9]) damage to you$/.exec(line))) return { genericCost: 0, produces: parseManaSymbols(m[1])!, selfDamage: Number(m[2]) };
+  // The Great Henge: resta un'abilità di mana anche se fa guadagnare vita.
+  if ((m = /^\{T\}: Add ((?:\{[WUBRGC]\})+)\. You gain (\d+) life$/.exec(line))) return { genericCost: 0, produces: parseManaSymbols(m[1])!, gain: Number(m[2]) };
   if ((m = /^\{T\}: Add (.+?)\. ~ deals ([2-9]) damage to you$/.exec(line))) {
     const a = parseManaWhat(m[1], 0);
     return a && { ...a, selfDamage: Number(m[2]) };
@@ -6916,7 +6920,7 @@ function cost17p(ab: ActivatedAbility, pt: string): boolean {
   let m: RegExpExecArray | null;
   if ((m = /^Blight (\d+)$/.exec(pt))) return add({ k: 'blight21', n: Number(m[1]), spec: 'creature' });
   const n = (s: string) => (s === 'X' ? 1 : num(s));
-  if (/^(?:\{(?:\d+|[WUBRGC]|[WUBRG]\/P|2\/[WUBRG]|[WUBRG]\/[WUBRG]|S)\})+$/.test(pt) && pt.includes('{S}')) { ab.mana += pt.replace(/\{S\}/g, '{1}'); return true; }
+  if (/^(?:\{(?:\d+|[WUBRGC]|[WUBRG]\/P|2\/[WUBRG]|[WUBRG]\/[WUBRG]|S)\})+$/.test(pt) && pt.includes('{S}')) { ab.mana += pt; return true; }
   if ((m = new RegExp(`^Pay ${W17} \\{E\\}$`).exec(pt))) { ab.energy = (ab.energy ?? 0) + n(m[1]); return true; }
   if ((m = /^Sacrifice (an? [A-Za-z]+) and (an? [A-Za-z]+)$/.exec(pt))) { const n0 = (ab.cost17 ?? []).length; if (cost17p(ab, `Sacrifice ${m[1]}`) && cost17p(ab, `Sacrifice ${m[2]}`)) return true; if (ab.cost17) ab.cost17.length = n0; return false; }
   if ((m = /^Sacrifice X (.+)$/.exec(pt))) { const sp = specSing17(m[1]); if (sp) { ab.xSac24 = true; return add({ k: 'sac', n: 0, spec: sp, x24: true }); } }

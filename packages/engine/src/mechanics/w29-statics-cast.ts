@@ -222,7 +222,7 @@ defineLine((script, line, isSpell) => {
 /** Il costo di un'abilità attivata dopo gli aumenti e gli sconti. `targets` = i bersagli scelti, se già noti. */
 export function abilityCost29(state: GameState, perm: Permanent, ab: ActivatedAbility, cost: ManaCost, targets: TargetRef[] | undefined, legal: () => TargetRef[]): ManaCost {
   const rs = x11Perms(state, 'act29').flatMap((w) => rules28<Act29>(w, 'act29').map((r) => [w, r] as const));
-  const c = { generic: cost.generic, pips: [...cost.pips] };
+  const c = { ...cost, pips: [...cost.pips] };
   if (rs.length) {
     const equip = /^(?:[A-Z][^—]* — )?Equip\b/.test(ab.text);
     for (const [w, r] of rs) {
