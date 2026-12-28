@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Card, CardIndex } from '@iac/cards';
 import type { Deck } from '@iac/deck';
 import { deckSupport, PLAYTEST_DEFAULTS, randomDeck, setupFromDeck, stuckCards, wilson, type PlayerSetup, type PlaytestGame } from '@iac/engine';
+import { studyAuto } from './study.ts';
 import PlaytestWorker from './playtest.worker.ts?worker&inline';
 
 const RANDOM = 'random';
@@ -85,6 +86,7 @@ export function Playtest({ deck, decks, index }: { deck: Deck; decks: Deck[]; in
         w.onmessage = (e: MessageEvent<PlaytestGame>) => {
           if (stopped) return;
           results.push(e.data);
+          if (e.data.end !== 'error') void studyAuto(deck.id, base + results.length, e.data.report);
           setGames([...results]);
           if (results.length >= total) stop();
           else void feed(w);
@@ -104,7 +106,7 @@ export function Playtest({ deck, decks, index }: { deck: Deck; decks: Deck[]; in
   return (
     <div className="col playtest">
       <h3>Prova contro l'IA</h3>
-      <p className="muted small">L'IA gioca il tuo mazzo in partite intere a quattro, senza di te. Decide in fretta, quindi gioca un po' peggio che al tavolo. Queste partite non entrano nelle statistiche.</p>
+      <p className="muted small">L'IA gioca il tuo mazzo in partite intere a quattro, senza di te. Decide in fretta, quindi gioca un po' peggio che al tavolo. Queste partite non entrano nelle statistiche, ma aiutano i Consigli a conoscere il mazzo.</p>
       <div className="row playtest-opts">
         <label>Partite{' '}
           <select value={count} disabled={!!running} onChange={(e) => setCount(Number(e.target.value))}>{COUNTS.map((n) => <option key={n} value={n}>{n}</option>)}</select>

@@ -4,6 +4,7 @@ import { arePartners, canBeCommander, canBeInCommandZone, canHavePartner, frontT
 import type { Deck } from '@iac/deck';
 import { addCard, exportDeckList, rename, setCommanders, setQty, validateDeck } from '@iac/deck';
 import { DeckAnalysisPanel } from './DeckAnalysis.tsx';
+import { Advice } from './Advice.tsx';
 import { Playtest } from './Playtest.tsx';
 import { CardPreview, Identity, ManaCost } from './Mana.tsx';
 
@@ -38,7 +39,7 @@ export function Editor({ deck, decks, onPractice, index, onChange, onBack }: Pro
   /** Cerca tra le carte già nel mazzo. */
   const [mine, setMine] = useState('');
   const [hover, setHover] = useState<Card>();
-  const [panel, setPanel] = useState<'analysis' | 'test'>();
+  const [panel, setPanel] = useState<'analysis' | 'test' | 'advice'>();
   const [copied, setCopied] = useState(false);
   /** Stampa indicata nella lista importata, se c'è. L'immagine si cambia dal menù Immagini. */
   const artOf = (c: Card | undefined) => (c ? deck.art?.[c.name] : undefined);
@@ -105,10 +106,12 @@ export function Editor({ deck, decks, onPractice, index, onChange, onBack }: Pro
         <button onClick={copy}>{copied ? 'Copiata!' : 'Copia lista'}</button>
         <button aria-expanded={panel === 'analysis'} onClick={() => setPanel(panel === 'analysis' ? undefined : 'analysis')}>Analisi</button>
         <button aria-expanded={panel === 'test'} onClick={() => setPanel(panel === 'test' ? undefined : 'test')}>Prova contro l'IA</button>
+        <button aria-expanded={panel === 'advice'} onClick={() => setPanel(panel === 'advice' ? undefined : 'advice')}>Consigli <span className="beta">beta</span></button>
         <button disabled={!cmdCards.length || !deck.cards.length} title="Gioca il mazzo contro un avversario che non fa niente" onClick={onPractice}>Prova da solo</button>
       </div>
       {panel === 'analysis' && <DeckAnalysisPanel deck={deck} index={index} />}
       {panel === 'test' && <Playtest key={deck.id} deck={deck} decks={decks} index={index} />}
+      {panel === 'advice' && <Advice key={deck.id} deck={deck} index={index} onChange={onChange} onHover={setHover} />}
 
       <div className="columns">
         <div className="col deck-col">

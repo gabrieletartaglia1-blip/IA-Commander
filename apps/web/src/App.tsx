@@ -8,6 +8,7 @@ import { Play } from './Play.tsx';
 import { SavedNotice } from './SavedNotice.tsx';
 import type { SavedGame } from './savegame.ts';
 import { Stats } from './Stats.tsx';
+import { forgetDeck } from './study.ts';
 import { playSound, useMuted } from './sound.ts';
 import { desktop, useAppUpdate, useArt, useCardData, useDecks } from './data.ts';
 
@@ -111,7 +112,7 @@ export function App() {
       {data && !playing && !open && images && <Images index={data.index} art={art} onChoose={choose} onBack={() => setImages(false)} />}
       {data && !playing && !open && stats && <Stats index={data.index} onBack={() => setStats(false)} />}
       {data && !playing && !open && !images && !stats && <SavedNotice index={data.index} onResume={(g) => { setSaved(g); setPlaying(true); }} />}
-      {data && !playing && !open && !images && !stats && <DeckList decks={decks} index={data.index} onOpen={(d) => setOpenId(d.id)} onSave={save} onRemove={remove} />}
+      {data && !playing && !open && !images && !stats && <DeckList decks={decks} index={data.index} onOpen={(d) => setOpenId(d.id)} onSave={save} onRemove={(id) => { remove(id); void forgetDeck(id); }} />}
       {data && !playing && open && <Editor deck={open} decks={decks} index={data.index} onPractice={() => { setSolo(true); setPlaying(true); }} onChange={save} onBack={() => setOpenId(undefined)} />}
       <footer className="muted">
         Dati delle carte da <a href="https://scryfall.com" target="_blank" rel="noreferrer">Scryfall</a>. IA Commander è un progetto non ufficiale e gratuito,

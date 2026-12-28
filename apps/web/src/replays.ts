@@ -6,6 +6,7 @@ import { readReplay, type GameState, type ReplayChunk } from '@iac/engine';
 import { inStore, REPLAYS, transact } from './db.ts';
 import type { Recording } from './savegame.ts';
 import { loadStats } from './stats.ts';
+import { studyExpiring } from './study.ts';
 
 /** Da aumentare se cambia la forma della registrazione: i replay vecchi non si aprono più. */
 const VERSION = 1;
@@ -45,6 +46,7 @@ export async function finishReplay({ rec, id }: Recording): Promise<void> {
         s.put({ v: VERSION, gz } satisfies Stored, [id, 0]);
       });
     }
+    await studyExpiring();
     await pruneReplays([...loadStats().map((r) => r.id), id]);
   } catch (e) {
     console.warn('Replay non salvato:', e);

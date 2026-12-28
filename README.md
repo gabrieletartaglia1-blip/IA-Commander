@@ -37,6 +37,7 @@ L'app si aggiorna da sola: quando esce una versione nuova la scarica e propone *
 - Importa una lista di testo o i mazzi pubblici di un profilo [Archidekt](https://archidekt.com), e copia la lista per usarla altrove.
 - **Analisi**: curva di mana, colori, ruoli delle carte, mano di prova e bracket stimato.
 - **Prova contro l'IA** gioca tante partite automatiche con il tuo mazzo; **Prova da solo** te lo fa giocare senza avversari attivi.
+- **Consigli** (beta): quando ha studiato abbastanza partite con un mazzo, propone quali carte sostituire e con che cosa.
 - Controllo di legalità: comandante, coppie di comandanti (Partner, Background, Doctor's companion…), 100 carte, copie singole, identità di colore, carte bandite.
 
 ### Carte

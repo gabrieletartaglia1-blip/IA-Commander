@@ -1,5 +1,6 @@
 /** Partite automatiche per provare un mazzo contro l'IA: una partita alla volta, con un limite di turni e di tempo. */
 import { runAI } from './ai.ts';
+import { DeckWatcher, type DeckReport } from './deck-watch.ts';
 import { createGame, type PlayerSetup } from './game.ts';
 
 export interface PlaytestOptions {
@@ -23,6 +24,8 @@ export interface PlaytestGame {
   error?: string;
   /** Le carte del mazzo provato passate dalla mano: usate, o rimaste in mano per almeno quattro suoi turni. */
   cards: { name: string; used: boolean; stuck: boolean }[];
+  /** Com'è andato il mazzo: serve ai consigli. */
+  report: DeckReport;
 }
 
 export const PLAYTEST_DEFAULTS = { aiMs: 20, maxTurns: 100, maxMs: 60000 } satisfies PlaytestOptions;
@@ -32,31 +35,18 @@ export function playtestGame(setups: PlayerSetup[], seed: number, options: Playt
   const o = { ...PLAYTEST_DEFAULTS, ...options };
   const t0 = performance.now();
   const g = createGame(setups.map((s) => ({ ...s, isHuman: false })), seed, { aiMs: o.aiMs });
-  const seen = new Map<number, { name: string; since: number; used: boolean }>();
-  let mine = 0;
-  let turn = 0;
+  const watch = new DeckWatcher(0);
   let error: string | undefined;
-  const look = () => {
-    // Durante una sotto-partita (Shahrazad) le carte non sono quelle della partita vera.
-    if (!g.recap) return;
-    if (g.turn !== turn) {
-      turn = g.turn;
-      if (g.active === 0) mine++;
-    }
-    if (g.step === 'mulligan') return;
-    for (const c of g.players[0].hand) if (!seen.has(c.id)) seen.set(c.id, { name: c.card.name, since: mine, used: false });
-    for (const x of g.battlefield) { const s = seen.get(x.obj.id); if (s) s.used = true; }
-    for (const x of g.stack) { const s = x.kind === 'spell' ? seen.get(x.source.id) : undefined; if (s) s.used = true; }
-  };
+  watch.look(g);
   try {
     while (g.step !== 'gameOver' && g.turn <= o.maxTurns && performance.now() - t0 < o.maxMs) {
       runAI(g, 1);
-      look();
+      watch.look(g);
     }
   } catch (e) {
     error = String((e as Error).message ?? e);
   }
-  const hand = new Set(g.players[0].hand.map((c) => c.id));
+  const report = watch.report();
   const out = g.recap?.out.find((x) => x.p === 0);
   return {
     won: g.step === 'gameOver' && g.winner === 0,
@@ -65,7 +55,7 @@ export function playtestGame(setups: PlayerSetup[], seed: number, options: Playt
     ...(out && { lost: { why: out.why, turn: out.turn } }),
     ms: performance.now() - t0,
     ...(error !== undefined && { error }),
-    cards: [...seen].map(([id, c]) => ({ name: c.name, used: c.used, stuck: !c.used && hand.has(id) && mine - c.since >= 4 })),
+    cards: report.cards, report,
   };
 }
 
@@ -80,7 +70,7 @@ export function wilson(wins: number, n: number, z = 1.96): { low: number; high: 
 }
 
 /** Le carte rimaste spesso in mano: solo quelle viste abbastanza volte da dire qualcosa. */
-export function stuckCards(games: PlaytestGame[], minSeen = 8, share = 0.5): { name: string; seen: number; stuck: number }[] {
+export function stuckCards(games: Pick<PlaytestGame, 'cards'>[], minSeen = 8, share = 0.5): { name: string; seen: number; stuck: number }[] {
   const m = new Map<string, { seen: number; stuck: number }>();
   for (const g of games) for (const c of g.cards) {
     const x = m.get(c.name) ?? { seen: 0, stuck: 0 };

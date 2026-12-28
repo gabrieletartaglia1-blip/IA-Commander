@@ -178,7 +178,7 @@ function tooDemanding(c: Card, colors: number): boolean {
 }
 
 /** Tutti i tipi di creatura del pool. */
-function creatureTypes(index: CardIndex): ReadonlySet<string> {
+export function creatureTypes(index: CardIndex): ReadonlySet<string> {
   let hit = TYPES.get(index);
   if (!hit) TYPES.set(index, (hit = new Set(index.db.cards.filter((c) => /\bCreature\b/.test(frontTypeLine(c))).flatMap(subtypesOf))));
   return hit;
