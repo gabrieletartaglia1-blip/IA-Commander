@@ -294,6 +294,10 @@ export function restart32(state: GameState, p: PlayerId, keep: CardObject[]): vo
   for (const q of fresh.players) {
     const was = state.players[q.id];
     q.colorIdentity = was.colorIdentity;
+    // Chi gioca resta lo stesso: difficoltà dell'IA, avversario fermo della prova, mazzo per le statistiche.
+    if (was.level) q.level = was.level;
+    if (was.passive) q.passive = true;
+    if (was.deck) q.deck = was.deck;
     if (lost[q.id].lost) { q.lost = true; q.lostReason = lost[q.id].why; q.kept = true; q.life = was.life; }
     for (const o of [...q.library, ...q.hand, ...q.commandZone]) { const i = img.get(o.card); if (i) o.image = i; }
   }
@@ -307,6 +311,11 @@ export function restart32(state: GameState, p: PlayerId, keep: CardObject[]): vo
   fresh.active = p;
   fresh.waitingFor = p;
   fresh.log = state.log;
+  if (state.practice) fresh.practice = true;
+  if (state.aiMs) fresh.aiMs = state.aiMs;
+  // Nelle prove dell'IA il riepilogo non c'è; altrimenti ricorda chi era già fuori.
+  if (state.recap && fresh.recap) fresh.recap.out = state.recap.out;
+  else delete fresh.recap;
   // Gli id restano crescenti: niente di vecchio può essere scambiato per una carta nuova.
   const s = state as unknown as Record<string, unknown>;
   for (const k of Object.keys(s)) delete s[k];
