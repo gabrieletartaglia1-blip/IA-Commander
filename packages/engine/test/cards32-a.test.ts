@@ -490,6 +490,25 @@ describe('ondata 32 a: controllare gli altri, ricominciare', () => {
     t.cast(K.word, { targets: [P(1)], noResolve: true }); settle(t);
     expect(t.perm(l).controller).toBe(1); expect(t.g.players[1].landsPlayed).toBe(1);
   });
+  cardTest('Karn Liberated', 'ricominciando spariscono emblemi, segnalini e effetti, ma restano difficoltà e mazzi', (t) => {
+    const k = put(t, K.karn); t.perm(k).loyalty = 20;
+    t.castText('You get an emblem with "Whenever a creature dies, target opponent loses 1 life and you gain 1 life."');
+    t.castText('You get an emblem with "Creatures you control get +1/+1."');
+    expect(t.g.emblems).toHaveLength(2);
+    t.g.monarch = 1; t.g.players[1].energy = 4; t.g.players[1].commanderDamage = { 1: 5 };
+    t.g.players[1].level = 'difficile'; t.g.players[0].deck = { id: 'm1', name: 'Il mio' };
+    t.activate(k, 2, { noResolve: true });
+    for (let i = 0; i < 10 && t.g.step !== 'mulligan'; i++) step(t);
+    expect(t.g.step).toBe('mulligan');
+    expect(t.g.emblems ?? []).toHaveLength(0);
+    expect(t.g.monarch).toBeUndefined();
+    expect([t.g.players[1].energy ?? 0, t.g.players[1].commanderDamage]).toEqual([0, {}]);
+    expect([t.g.players[1].level, t.g.players[0].deck?.id]).toEqual(['difficile', 'm1']);
+    // Nella partita nuova una creatura che muore non fa scattare più niente.
+    for (let i = 0; i < 10 && t.g.step === 'mulligan'; i++) step(t);
+    settle(t);
+    expect(t.g.emblems ?? []).toHaveLength(0);
+  });
   cardTest('Karn Liberated', 'ricomincia la partita: le carte esiliate entrano dopo i mulligan', (t) => {
     const k = put(t, K.karn); t.perm(k).loyalty = 20; const g = t.field(big, 1), h = t.hand(draw3, 2), aura = t.field(card({ name: 'Velo', typeLine: 'Enchantment — Aura', oracleText: 'Enchant creature\nEnchanted creature gets +1/+1.' }), 1);
     t.perm(aura).attachedTo = g.id; const g2 = t.field(bear, 1); t.perm(aura).attachedTo = g2.id;
