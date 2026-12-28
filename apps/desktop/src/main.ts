@@ -7,6 +7,7 @@ import { applyBanList, fetchCommanderBanList } from '../../../packages/cards/src
 import type { CardDbFile } from '../../../packages/cards/src/types.ts';
 import { fetchArchidektDeck, fetchArchidektDecks } from '../../../packages/deck/src/archidekt.ts';
 import { fetchDeckCombos, type ComboDeckList } from '../../../packages/deck/src/spellbook.ts';
+import { prepareBeta } from './beta.ts';
 import { setupAutoUpdate } from './updater.ts';
 
 const cardsPath = () => join(app.getPath('userData'), 'cards.json');
@@ -104,6 +105,8 @@ function createWindow() {
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
+} else if (!prepareBeta()) {
+  app.exit(1);
 } else {
   app.on('second-instance', () => {
     const w = BrowserWindow.getAllWindows()[0];

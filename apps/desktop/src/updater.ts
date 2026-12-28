@@ -1,5 +1,6 @@
 import { app, ipcMain, type WebContents } from 'electron';
 import { autoUpdater } from 'electron-updater';
+import { isBeta } from './beta.ts';
 import type { UpdateStatus } from './bridge.ts';
 
 const CHECK_EVERY_MS = 4 * 60 * 60 * 1000;
@@ -19,13 +20,14 @@ export function setupAutoUpdate(getTarget: () => WebContents | undefined): void 
   ipcMain.handle('update:get', () => last);
   ipcMain.handle('update:install', () => autoUpdater.quitAndInstall());
   ipcMain.handle('update:check', async () => {
-    if (!app.isPackaged && !process.env.IAC_UPDATE_TEST) return send({ state: 'latest' });
+    if (isBeta() || (!app.isPackaged && !process.env.IAC_UPDATE_TEST)) return send({ state: 'latest' });
     await autoUpdater.checkForUpdates().catch(() => undefined); // l'errore arriva dall'evento 'error'
   });
 
   // In sviluppo non c'è nulla da aggiornare, salvo il test (IAC_UPDATE_TEST + dev-app-update.yml).
   const testing = !!process.env.IAC_UPDATE_TEST;
-  if (!app.isPackaged && !testing) return;
+  // La beta non si aggiorna: la versione pubblicata prenderebbe il suo posto.
+  if (isBeta() || (!app.isPackaged && !testing)) return;
   if (testing) autoUpdater.forceDevUpdateConfig = true;
 
   autoUpdater.autoDownload = true;
