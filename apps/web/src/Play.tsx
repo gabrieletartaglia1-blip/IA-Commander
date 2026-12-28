@@ -2088,7 +2088,12 @@ export function PlayerArea({
   // Fuori fase: restano visibili, sbiaditi, ma non esistono finché non tornano.
   const phasedOut = (s.phased ?? []).filter((x) => x.controller === id);
   // Le congiure a faccia in su stanno fra gli emblemi del motore, ma si vedono già nella zona di comando.
-  const emblems = (s.emblems ?? []).filter((e) => !infoCongiura32(e.obj));
+  // Gli emblemi veri si vedono accanto ad artefatti e incantesimi, ma non sono permanenti: niente li bersaglia o li distrugge.
+  // Le regole "fino a fine turno" o "fino al tuo prossimo turno", che il motore tiene allo stesso modo, restano nella riga del nome.
+  const mine = emblemPerms(s).filter((x) => x.controller === id && !infoCongiura32(x.obj));
+  const isTimed = (x: Permanent) => s.emblems!.some((e) => e.obj.id === x.obj.id && (!!e.eot23 || e.nt24 !== undefined || !!e.unt30 || e.nt30 !== undefined));
+  const timed = mine.filter(isTimed);
+  const emblems = mine.filter((x) => !isTimed(x));
   const ghost = (x: Permanent) => <Perm key={`ph${x.obj.id}`} p={x} cls={['phased']} info="fuori fase" onClick={() => {}} onHover={onHover} />;
   const cmdDmg = Object.entries(p.commanderDamage).filter(([, v]) => v > 0);
   const art = commanderArt(s, id);
@@ -2154,9 +2159,9 @@ export function PlayerArea({
         {s.monarch === id && <span className="hud-badge monarch" title="Il monarca pesca una carta in più alla fine del suo turno">♛ Monarca</span>}
         {(p.energy ?? 0) > 0 && <span className="hud-badge" title="Segnalini energia">⚡ {p.energy}</span>}
         {(p.speed ?? 0) > 0 && <span className="hud-badge" title="Velocità (massima 4)">🏁 {p.speed}/4</span>}
-        {emblems.some((e) => e.player === id) && (
-          <span className="hud-badge" title={emblems.filter((e) => e.player === id).map((e) => e.obj.card.oracleText).join('\n')} onClick={(e) => { const x = emblemPerms(s).find((y) => y.controller === id && activatableAbilities(s, ME, y).length > 0); if (x) { e.stopPropagation(); onPerm(x); } }}>
-            ✦ {emblems.filter((e) => e.player === id).length === 1 ? 'Emblema' : `${emblems.filter((e) => e.player === id).length} emblemi`}
+        {timed.length > 0 && (
+          <span className="hud-badge" title={timed.map((e) => e.obj.card.oracleText).join('\n')} onClick={(e) => { const x = timed.find((y) => activatableAbilities(s, ME, y).length > 0); if (x) { e.stopPropagation(); onPerm(x); } }}>
+            ✦ {timed.length === 1 ? 'Effetto a tempo' : `${timed.length} effetti a tempo`}
           </span>
         )}
         {p.blessing && <span className="hud-badge" title="Benedizione della città">🏙</span>}
@@ -2170,7 +2175,7 @@ export function PlayerArea({
       <div className="mat-body">
         <div className="mat-field">
           <div className="perms creatures" data-band="Creature">{grouped(creatures)}{phasedOut.filter((x) => isCreature(x.obj)).map(ghost)}</div>
-          <div className="perms others" data-band="Artefatti e incantesimi">{grouped(noncreatures)}{phasedOut.filter((x) => !isCreature(x.obj) && !isLand(x.obj)).map(ghost)}</div>
+          <div className="perms others" data-band="Artefatti e incantesimi">{grouped(noncreatures)}{emblems.map((x) => <Emblem key={`em${x.obj.id}`} p={x} cls={permState(x)} onClick={() => onPerm(x)} onHover={onHover} />)}{phasedOut.filter((x) => !isCreature(x.obj) && !isLand(x.obj)).map(ghost)}</div>
           <div className="perms lands" data-band="Terre">{grouped(landPerms, (l, i) => (sameAsPrev(l, i) ? 'stacked' : ''))}{phasedOut.filter((x) => isLand(x.obj) && !isCreature(x.obj)).map(ghost)}</div>
         </div>
         <div className="mat-zones">
@@ -2295,6 +2300,19 @@ export function PhaseBar({ s, stops, setStops }: { s: GameState; stops: StopStep
         );
       })}
     </div>
+  );
+}
+
+/** Un emblema: sta sul tavolo accanto ai permanenti, ma non è uno di loro. */
+function Emblem({ p, cls, onClick, onHover }: { p: Permanent; cls: string[]; onClick: () => void; onHover: (o?: CardObject) => void }) {
+  const from = /^Emblema \((.+)\)$/.exec(p.obj.card.name)?.[1] ?? p.obj.card.name;
+  const text = p.obj.card.oracleText ?? '';
+  return (
+    <button className={['perm', 'emblem', ...cls].join(' ')} onClick={onClick} onMouseEnter={() => onHover(p.obj)} onMouseLeave={() => onHover(undefined)} title={`Emblema di ${from}\n${text}`} data-perm={p.obj.id}>
+      <span className="emblem-tag">✦ Emblema</span>
+      <span className="emblem-from">{from}</span>
+      <span className="emblem-text">{text}</span>
+    </button>
   );
 }
 

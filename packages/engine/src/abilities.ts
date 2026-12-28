@@ -3782,7 +3782,7 @@ function parseEffect9(s: string): Effect[] | undefined {
   if ((m = /^(Each opponent|Target opponent|Target player|Each player) sacrifices an? (creature|creature or planeswalker|artifact|nonland permanent) (?:they control )?with the (greatest|least) (power|mana value|toughness) among (?:creatures|creatures and planeswalkers|artifacts|nonland permanents) they control$/.exec(s))) {
     return [{ kind: 'edict', who: m[1] === 'Each player' ? 'each' : m[1] === 'Each opponent' ? 'eachOpponent' : 'target', n: 1, filter: `${m[2]}|gp23:${m[3] === 'least' ? '-' : ''}${m[4] === 'power' ? 'pow' : m[4] === 'toughness' ? 'tgh' : 'mv'}` }];
   }
-  if ((m = /^Each player sacrifices a (nontoken creature|creature or planeswalker) of their choice$/.exec(s))) return [{ kind: 'edict', who: 'each', n: 1, filter: m[1] === 'nontoken creature' ? 'nontoken creature' : 'creature' }];
+  if ((m = /^Each player sacrifices a (nontoken creature|creature or planeswalker) of their choice$/.exec(s))) return [{ kind: 'edict', who: 'each', n: 1, filter: m[1] }];
   if ((m = /^Each opponent loses X life\. You gain life equal to the life lost this way$/.exec(s))) return [{ kind: 'eachOpponentLoses', n: X_N }, C9('gainLostX')];
   if (/^Look at target player's hand$/.test(s)) return [C9('lookHand', { target: 'player' })];
   if (/^Put your commander into your hand from the command zone$/.test(s)) return [C9('commanderToHand')];
@@ -4434,7 +4434,7 @@ function handleLine10(script: CardScript, l0: string, isSpell: boolean): boolean
     return true;
   }
   if (/^When ~ enters, each player sacrifices a creature or planeswalker of their choice\. Each player who can't discards a card$/.test(l0)) {
-    script.triggers.push({ event: 'etb', effects: [C9('plagueDiscard'), { kind: 'edict', who: 'each', n: 1, filter: 'creature' }], text: l0, supported: true });
+    script.triggers.push({ event: 'etb', effects: [C9('plagueDiscard')], text: l0, supported: true });
     return true;
   }
   if ((m = /^Whenever another creature you control with power (\d+) or less enters, you may pay \{(\d+)\}\. If you do, draw a card$/.exec(l0))) {

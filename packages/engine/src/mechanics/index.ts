@@ -53,4 +53,5 @@ import './w31-spells.ts';
 import './w31-statics1.ts';
 import './w31-statics2.ts';
 import './w31-activated.ts';
+import './transform.ts';
 import './w32.ts';

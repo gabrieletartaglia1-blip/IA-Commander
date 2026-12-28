@@ -964,6 +964,9 @@ export function transformPerm(state: GameState, perm: Permanent) {
   if (!flipObj(perm.obj)) return;
   if (isType(perm.obj, 'Planeswalker') && perm.loyalty === undefined) perm.loyalty = parseInt(perm.obj.card.loyalty ?? '0', 10) || 0;
   log(state, `${was} si trasforma in ${perm.obj.card.name}.`, perm.controller);
+  // "As ~ transforms into ~, …" (mechanics/transform.ts): succede subito, senza passare dalla pila.
+  const asXf = perm.obj.faceDown ? undefined : scriptX29(perm.obj, 'xfAs');
+  if (asXf) resolveEffects(state, perm.controller, perm.obj, JSON.parse(String(asXf)) as Effect[], []);
   refreshAttachments(state);
   fireTriggers(state, 'xform20', [perm]);
   fireWatchers(state, 'xformAny23', perm);
@@ -2652,6 +2655,24 @@ export function mustAttack(p: Permanent): boolean {
 
 export class IllegalAction extends Error {}
 
+/**
+ * Chi deve ancora sacrificare o scartare lo fa durante la risoluzione, prima degli inneschi nati dai sacrifici e dagli
+ * scarti degli altri (Plaguecrafter): quegli inneschi vanno sotto la scelta, e sotto il resto dell'effetto se c'è.
+ */
+function choicesFirst(state: GameState, before: Set<StackItem>) {
+  const pending = (i: StackItem) => i.choice?.kind === 'discard' || (i.choice?.kind === 'sacrifice' && i.choice.why === 'edict');
+  const born = state.stack.filter((i) => !before.has(i));
+  const at = born.findIndex(pending);
+  if (at < 0) return;
+  const late = born.slice(at + 1).filter((i) => i.kind === 'trigger' && !i.choice);
+  if (!late.length) return;
+  const to = born.findIndex((i) => pending(i) || i.text.endsWith("il resto dell'effetto"));
+  const first = born[to];
+  const others = state.stack.filter((i) => !late.includes(i));
+  others.splice(others.indexOf(first), 0, ...late);
+  state.stack = others;
+}
+
 export function perform(state: GameState, player: PlayerId, action: Action): void {
   if (TAPS.depth) return perform0(state, player, action);
   TAPS.up = new Set(state.battlefield.filter((x) => !x.tapped));
@@ -2976,11 +2997,13 @@ function perform0(state: GameState, player: PlayerId, action: Action): void {
         break;
       }
       IN_RES21 = true;
+      const before = new Set(state.stack);
       try {
         resolveTop(state, player, action.targets, action.mode);
       } finally {
         IN_RES21 = false;
       }
+      choicesFirst(state, before);
       break;
     }
     case 'pass': {
@@ -4996,6 +5019,10 @@ function resolveSame(state: GameState, player: PlayerId, source: CardObject, e: 
   void source;
   void player;
 }
+
+/** I permanenti che `victim` può sacrificare per un editto semplice. */
+export const edictCandidates = (state: GameState, victim: PlayerId, filter: string, source: CardObject): Permanent[] =>
+  state.battlefield.filter((x) => x.controller === victim && castSpec16(x.obj, filter) && !noSac30(state, x, srcCtl28(state, source)));
 
 /** Le persone a cui tocca scegliere cosa sacrificare (editti): umani con una scelta, l'IA i meno preziosi. */
 export function edictFor(state: GameState, victim: PlayerId, n: number, filter: string, source: CardObject) {

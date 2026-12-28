@@ -28,6 +28,8 @@ import {
   dredgeDraw12,
   drew11,
   drew14,
+  edictCandidates,
+  edictFor,
   findPerm,
   fireTriggers,
   fireWatchers,
@@ -254,14 +256,15 @@ defineEffect({
   },
 });
 
-/** The Rack of Plague / "each player without creatures or planeswalkers discards a card". */
+/** Plaguecrafter: ognuno sacrifica una creatura o un planeswalker; scarta una carta solo chi non può farlo. */
 defineEffect({
   id: 'plagueDiscard',
-  resolve: ({ state }) => {
-    for (const q of alivePlayers(state)) {
-      if (state.battlefield.some((x) => x.controller === q.id && (isCreature(x.obj) || isType(x.obj, 'Planeswalker')))) continue;
-      if (q.hand.length) discardCards(state, q.id, 1);
-    }
+  resolve: ({ state, source }) => {
+    // Chi non può si decide prima che i sacrifici cambino il campo.
+    const players = alivePlayers(state).map((q) => q.id);
+    const cant = players.filter((id) => !edictCandidates(state, id, 'creature or planeswalker', source).length);
+    for (const id of players) edictFor(state, id, 1, 'creature or planeswalker', source);
+    for (const id of cant) if (state.players[id].hand.length) discardCards(state, id, 1);
     return true;
   },
 });
