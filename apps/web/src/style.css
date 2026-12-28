@@ -562,6 +562,8 @@ button:disabled .space-hint { display: none; }
 .count { display: inline-block; margin-right: 14px; }
 .role summary { cursor: pointer; padding: 2px 0; }
 .bracket { font-size: 26px; margin-right: 4px; }
+.criteria { margin: 6px 0 10px; }
+.combos { max-height: 260px; overflow: auto; } .combos li { margin-bottom: 6px; }
 .test-hand { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 12px; }
 .test-hand h3 { margin: 0 6px 0 0; }
 .test-hand > .row { flex-wrap: wrap; }
