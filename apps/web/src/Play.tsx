@@ -101,10 +101,11 @@ import {
   canKeepMana,
   keepManaLost,
   toggleKeepMana,
+  ReplayRecorder,
 } from '@iac/engine';
 import { ForecastLine, useForecast } from './ForecastLine.tsx';
 import { SavedNotice } from './SavedNotice.tsx';
-import { useAutosave, type SavedGame } from './savegame.ts';
+import { useAutosave, type Recording, type SavedGame } from './savegame.ts';
 import { next, SpaceHint, useSpaceNext } from './space.tsx';
 import { AI_SPEEDS, SpeedSelect, useAiSpeed } from './speed.tsx';
 import { ReportButton, setReportGame } from './Report.tsx';
@@ -121,7 +122,7 @@ const RANDOM = 'random';
 /** Il mazzo dell'ultima partita iniziata. */
 const LAST_DECK_KEY = 'iac.lastDeck';
 const AI_NAMES = ['Aurora', 'Brando', 'Cora'];
-const ME: PlayerId = 0;
+export const ME: PlayerId = 0;
 
 interface Props {
   decks: Deck[];
@@ -397,6 +398,7 @@ const PAID_MS = 4000;
 
 /** Indice delle carte della partita in corso: serve per le immagini delle pedine. */
 let CARD_INDEX: CardIndex | undefined;
+export const useCardIndex = (index: CardIndex | undefined) => { CARD_INDEX = index; };
 /** Nomi italiani delle pedine create dal motore → nome inglese delle pedine Scryfall. */
 export const TOKEN_EN: Record<string, string> = { Tesoro: 'Treasure', Cibo: 'Food', Indizio: 'Clue', Oro: 'Gold', Scheletro: 'Skeleton', Spirito: 'Spirit', Ribelle: 'Rebel', Insetto: 'Insect', Germe: 'Phyrexian Germ', Eroe: 'Hero' };
 
@@ -404,7 +406,7 @@ export const TOKEN_EN: Record<string, string> = { Tesoro: 'Treasure', Cibo: 'Foo
  * L'immagine di un oggetto: la stampa scelta; per le pedine copia l'immagine della carta copiata;
  * per le altre pedine l'immagine Scryfall della pedina con lo stesso nome, forza/costituzione e colori.
  */
-function imageOf(o: CardObject): string | undefined {
+export function imageOf(o: CardObject): string | undefined {
   if (o.image) return o.image;
   const token = !!o.token || !!o.isToken || o.card.layout === 'token';
   // Le copie e le carte create in partita non hanno `o.image`: vale l'immagine scelta nel menù Immagini.
@@ -437,10 +439,23 @@ function loadStops(): StopStep[] {
 }
 
 export function Table({ game, index, setups, resumed = false, onExit, onAgain = onExit, onQuit }: { game: GameState; index?: CardIndex; /** I mazzi della partita: servono per salvarla. */ setups?: PlayerSetup[]; resumed?: boolean; onExit: () => void; /** Un'altra partita subito, con lo stesso mazzo. */ onAgain?: () => void; onQuit: () => void }) {
-  CARD_INDEX = index;
+  useCardIndex(index);
   const [moves, tick] = useReducer((x: number) => x + 1, 0);
   // La prova da solo non si salva: lascia stare una partita vera in sospeso.
-  const saveNow = useAutosave(game, game.practice ? undefined : setups, moves);
+  // Il replay: si registra ogni mossa, da rivedere poi dalle Statistiche.
+  const [replay] = useState<Recording | undefined>(() => (game.practice || !setups ? undefined : { rec: new ReplayRecorder() }));
+  const note = () => {
+    if (!replay) return;
+    // In una sotto-partita (Shahrazad) il riepilogo non c'è: vale l'id già visto.
+    replay.id ??= game.recap?.id;
+    try {
+      replay.rec.add(game);
+    } catch (e) {
+      console.warn('Mossa non registrata nel replay:', e);
+    }
+  };
+  useEffect(note, []);
+  const saveNow = useAutosave(game, game.practice ? undefined : setups, moves, replay);
   const [aiSpeed, setAiSpeed] = useAiSpeed();
   useSpaceNext();
   const [mode, setMode] = useState<Mode>({ kind: 'idle' });
@@ -533,7 +548,10 @@ export function Table({ game, index, setups, resumed = false, onExit, onAgain = 
   useEffect(() => {
     if (drawing || revealOpen || fast || s.step === 'gameOver') return;
     try {
-      if (planTargets(s)) tick();
+      if (planTargets(s)) {
+        note();
+        tick();
+      }
     } catch {
       // Nessuna freccia: i bersagli si decideranno alla risoluzione.
     }
@@ -544,7 +562,7 @@ export function Table({ game, index, setups, resumed = false, onExit, onAgain = 
     if (drawing || revealOpen || s.step === 'gameOver' || s.players[s.waitingFor].isHuman) return;
     const t = setTimeout(() => {
       try {
-        runAI(s, fast ? 2000 : 1);
+        runAI(s, fast ? 2000 : 1, note);
       } catch (e) {
         setError(`Errore dell'IA: ${(e as Error).message}`);
       }
@@ -562,6 +580,7 @@ export function Table({ game, index, setups, resumed = false, onExit, onAgain = 
     if (t.controller === ME && (t.choice || t.modal || t.madness || t.upkeep || stackTargetsNeeded(t).length)) return setAutoStack(false);
     try {
       perform(s, ME, t.controller === ME ? { type: 'resolve' } : { type: 'pass' });
+      note();
     } catch (e) {
       setError((e as Error).message);
       setAutoStack(false);
@@ -629,6 +648,7 @@ export function Table({ game, index, setups, resumed = false, onExit, onAgain = 
     setKeepAsk(undefined);
     try {
       perform(s, ME, a);
+      note();
       setMode({ kind: 'idle' });
     } catch (e) {
       setError((e as Error).message);
@@ -1168,7 +1188,7 @@ function congiuraBadge(o: CardObject, canAct = false): string {
   return `${c.giu ? 'Congiura segreta' : 'Congiura'}${what ? `: ${what}` : ''}${canAct ? (c.giu ? ' · clicca per rivelarla' : ' · clicca per attivarla') : ''}`;
 }
 
-function stepLabel(s: GameState): string {
+export function stepLabel(s: GameState): string {
   switch (s.step) {
     case 'main1':
       return 'prima fase principale';
@@ -1208,7 +1228,7 @@ function graveBadge(s: GameState, o: CardObject): string {
 }
 
 /** Chi mostra l'anteprima della carta sotto il mouse (il tavolo); le liste di scelta la usano. */
-const HoverCtx = createContext<(o: CardObject | undefined) => void>(() => {});
+export const HoverCtx = createContext<(o: CardObject | undefined) => void>(() => {});
 
 /** Elenco di carte da scegliere (cimitero, grimorio, mano). */
 /** Quanti giri di nomi fa il sorteggio, e i tempi (ms) del primo e dell'ultimo passo e della pausa sul nome scelto. */
@@ -1526,7 +1546,7 @@ function ChoicePanel({ s, text, c, act, chosen, setChosen }: { s: GameState; tex
   }
 }
 
-function shortType(o: CardObject): string {
+export function shortType(o: CardObject): string {
   const t = o.card.faces?.[0]?.typeLine ?? o.card.typeLine.split(' // ')[0];
   return t.replace(/^Legendary /, 'Leggendaria ').split(' — ')[0];
 }
@@ -2012,9 +2032,9 @@ function effectLabel(e: Effect | undefined): string {
   }
 }
 
-type Seat = 'tl' | 'tr' | 'bl' | 'br';
+export type Seat = 'tl' | 'tr' | 'bl' | 'br';
 /** Posti degli avversari, in senso orario dopo di te. */
-const SEATS: Seat[] = ['tl', 'tr', 'br'];
+export const SEATS: Seat[] = ['tl', 'tr', 'br'];
 
 /** L'illustrazione del comandante, ritagliata, da usare come tappetino del giocatore. */
 /** L'ultima illustrazione nota di ogni comandante: resta sul tappetino anche mentre è in pila o altrove. */
@@ -2032,7 +2052,7 @@ function commanderArt(s: GameState, id: PlayerId): string | undefined {
   return seen.get(id);
 }
 
-function PlayerArea({
+export function PlayerArea({
   s,
   id,
   seat,
@@ -2217,6 +2237,9 @@ function commanderName(s: GameState, id: number): string {
     const o = [...p.commandZone, ...p.graveyard, ...p.exile, ...p.hand].find((x) => x.id === id) ?? s.battlefield.find((x) => x.obj.id === id)?.obj;
     if (o) return `${o.card.name.split(',')[0]} di ${s.players[o.owner].name}`;
   }
+  // Il proprietario è stato eliminato e le sue carte non ci sono più: il nome resta nel riepilogo.
+  const c = s.recap?.commanders.find((x) => x.id === id);
+  if (c) return `${c.name.split(',')[0]} di ${s.players[c.owner].name}`;
   return '?';
 }
 
@@ -2244,7 +2267,7 @@ const STOP_HELP: Record<StopStep, string> = {
 };
 
 /** Le fasi del turno, con la fase e la sottofase attuali evidenziate, e i checkpoint (🚩). */
-function PhaseBar({ s, stops, setStops }: { s: GameState; stops: StopStep[]; setStops: (v: StopStep[]) => void }) {
+export function PhaseBar({ s, stops, setStops }: { s: GameState; stops: StopStep[]; /** Senza, le fasi si guardano e basta (replay). */ setStops?: (v: StopStep[]) => void }) {
   if (s.step === 'mulligan' || s.step === 'gameOver') return null;
   const subOf: Record<string, string> = { upkeep: 'Mantenimento', attack: 'Attaccanti', block: 'Bloccanti', end: 'Fine turno', discard: 'Cancellazione' };
   return (
@@ -2258,9 +2281,9 @@ function PhaseBar({ s, stops, setStops }: { s: GameState; stops: StopStep[]; set
           <div
             key={ph.label}
             className={`phase ${on ? 'on' : ''} ${flagged ? 'stop' : ''}`}
-            role="button"
-            onClick={() => setStops(flagged ? stops.filter((x) => x !== stop) : [...stops, stop])}
-            title={flagged ? `Checkpoint attivo: nei turni degli avversari ti fermi ${STOP_HELP[stop]} se hai un istantaneo, una carta con lampo o un'abilità da giocare. Clicca per toglierlo.` : `Clicca per mettere un checkpoint: nei turni degli avversari ti fermi ${STOP_HELP[stop]} per giocare istantanei o carte con lampo.`}
+            role={setStops && 'button'}
+            onClick={() => setStops?.(flagged ? stops.filter((x) => x !== stop) : [...stops, stop])}
+            title={!setStops ? undefined : flagged ? `Checkpoint attivo: nei turni degli avversari ti fermi ${STOP_HELP[stop]} se hai un istantaneo, una carta con lampo o un'abilità da giocare. Clicca per toglierlo.` : `Clicca per mettere un checkpoint: nei turni degli avversari ti fermi ${STOP_HELP[stop]} per giocare istantanei o carte con lampo.`}
           >
             <span className="phase-name">{flagged && <span className="phase-flag">🚩</span>}{ph.label}</span>
             {ph.sub && (
@@ -2320,7 +2343,7 @@ function Perm({ p, cls, info, onClick, onHover, protector }: { p: Permanent; cls
   );
 }
 
-function StackPanel({ s, onHover, isTarget, onPick }: { s: GameState; onHover: (o?: CardObject) => void; isTarget: (id: number) => boolean; onPick: (id: number) => void }) {
+export function StackPanel({ s, onHover, isTarget, onPick }: { s: GameState; onHover: (o?: CardObject) => void; isTarget: (id: number) => boolean; onPick: (id: number) => void }) {
   return (
     <div className={`stack ${s.stack.length ? 'busy' : ''}`}>
       <div className="stack-title">Pila {s.stack.length ? `(${s.stack.length})` : '· vuota'}</div>
@@ -2360,7 +2383,7 @@ function chargeTotal(p: Permanent): number {
   return (p.obj.charge ?? 0) + Math.max(0, Number(p.named?.charge ?? 0));
 }
 /** Tutti i segnalini del permanente, per l'anteprima. */
-function counterList(p: Permanent): string[] {
+export function counterList(p: Permanent): string[] {
   const l: string[] = [];
   const c = p.counters ?? 0;
   if (c > 0) l.push(`${c} +1/+1`);
@@ -2419,7 +2442,7 @@ export function deckMatches(d: Deck, q: string): boolean {
 const targetsOf = (it: StackItem): TargetRef[] => (it.targets?.length ? it.targets : it.plan?.targets ?? []);
 
 /** Frecce dalla pila ai bersagli; `picking`: quelli che stai scegliendo per la tua abilità in cima alla pila. */
-function TargetArrows({ s, picking }: { s: GameState; picking?: TargetRef[] }) {
+export function TargetArrows({ s, picking }: { s: GameState; picking?: TargetRef[] }) {
   const [lines, setLines] = useState<{ k: string; x1: number; y1: number; x2: number; y2: number; top: boolean }[]>([]);
   useLayoutEffect(() => {
     const calc = () => {

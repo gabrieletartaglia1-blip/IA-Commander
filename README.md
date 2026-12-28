@@ -28,6 +28,7 @@ L'app si aggiorna da sola: quando esce una versione nuova la scarica e propone *
 - Puoi segnare una carta in mano con **Tieni mana**: il pagamento automatico cerca di lasciarti il mana per lanciarla.
 - La partita si salva da sola e si riprende anche dopo aver chiuso l'app.
 - Alla fine c'è un riepilogo con i punti vita turno per turno e le fonti di danno; **Statistiche** raccoglie i risultati per mazzo.
+- Dalle **Statistiche** rivedi le partite finite sul tavolo, mossa per mossa: avanti, indietro, pausa e velocità. Si tengono gli ultimi 100 replay.
 
 ### Mazzi
 

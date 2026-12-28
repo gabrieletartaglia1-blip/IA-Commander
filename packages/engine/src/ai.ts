@@ -980,8 +980,8 @@ export function decide(state: GameState, me: PlayerId): Action {
   return quick;
 }
 
-/** Fa giocare l'IA finché tocca a un umano o la partita finisce. Restituisce il numero di azioni eseguite. */
-export function runAI(state: GameState, maxActions = 2000): number {
+/** Fa giocare l'IA finché tocca a un umano o la partita finisce. Restituisce il numero di azioni eseguite. `onAction` è chiamata dopo ognuna. */
+export function runAI(state: GameState, maxActions = 2000, onAction?: () => void): number {
   let n = 0;
   while (state.step !== 'gameOver' && !state.players[state.waitingFor].isHuman && n < maxActions) {
     const me = state.waitingFor;
@@ -1005,6 +1005,7 @@ export function runAI(state: GameState, maxActions = 2000): number {
       }
     }
     n++;
+    onAction?.();
   }
   return n;
 }

@@ -16,8 +16,8 @@ function niceStep(max: number): number {
   return [1, 2, 5, 10].map((k) => k * p).find((s) => s >= raw) ?? 10 * p;
 }
 
-export function Recap({ s }: { s: GameState }) {
-  const [open, setOpen] = useState(true);
+export function Recap({ s, closed = false }: { s: GameState; /** All'inizio si vede solo il tasto per aprirlo. */ closed?: boolean }) {
+  const [open, setOpen] = useState(!closed);
   const r = s.recap;
   if (!r) return null;
   return (

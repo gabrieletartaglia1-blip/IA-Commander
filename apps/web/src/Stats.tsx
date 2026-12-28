@@ -1,5 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import type { CardIndex } from '@iac/cards';
 import { wilson } from '@iac/engine';
+import { Replay } from './Replay.tsx';
+import { MAX_REPLAYS, pruneReplays, replayIds } from './replays.ts';
+import { savedInfo } from './savegame.ts';
 import { byDeck, FEW_GAMES, loadStats, saveStats, summary, type GameRecord, type Summary } from './stats.ts';
 
 export const LEVEL_IT = { facile: 'Facile', normale: 'Normale', difficile: 'Difficile' } as const;
@@ -17,21 +21,35 @@ function WinRate({ s }: { s: Summary }) {
   );
 }
 
-export function Stats({ onBack }: { onBack: () => void }) {
+export function Stats({ index, onBack }: { index: CardIndex; onBack: () => void }) {
   const [list, setList] = useState<GameRecord[]>(loadStats);
   const [recent, setRecent] = useState(20);
+  /** Le partite di cui c'è il replay, e quella che si sta rivedendo. */
+  const [replays, setReplays] = useState<Set<string>>(new Set());
+  const [watching, setWatching] = useState<GameRecord>();
   const change = (l: GameRecord[]) => {
     saveStats(l);
     setList(l);
   };
+  // I replay seguono le partite dell'elenco: quelle cancellate perdono anche il loro.
+  useEffect(() => {
+    let on = true;
+    void (async () => {
+      await pruneReplays(list.map((x) => x.id), (await savedInfo())?.id);
+      const ids = await replayIds();
+      if (on) setReplays(ids);
+    })();
+    return () => { on = false; };
+  }, [list]);
   const all = summary(list);
   const levels = (['facile', 'normale', 'difficile'] as const).map((level) => ({ level, sum: summary(list.filter((x) => x.level === level)) })).filter((x) => x.sum.games);
+  if (watching) return <Replay id={watching.id} index={index} onExit={() => setWatching(undefined)} />;
   return (
     <section className="stats">
       <div className="toolbar">
         <button onClick={onBack}>← Mazzi</button>
         <h2>Statistiche</h2>
-        {list.length > 0 && <button className="danger" onClick={() => confirm('Cancellare tutte le statistiche? Non si possono recuperare.') && change([])}>Cancella tutto</button>}
+        {list.length > 0 && <button className="danger" onClick={() => confirm('Cancellare tutte le statistiche e i replay? Non si possono recuperare.') && change([])}>Cancella tutto</button>}
       </div>
       {!list.length ? (
         <p className="muted">Ancora nessuna partita finita. Contano le partite vere, vinte o perse; le prove da solo, le partite automatiche e quelle abbandonate no.</p>
@@ -63,7 +81,7 @@ export function Stats({ onBack }: { onBack: () => void }) {
           <div className="col">
             <h3>Ultime partite</h3>
             <table className="plain-table">
-              <thead><tr><th>Data</th><th>Esito</th><th>Mazzo</th><th>Avversari</th><th>Difficoltà</th><th className="n">Turno</th><th /></tr></thead>
+              <thead><tr><th>Data</th><th>Esito</th><th>Mazzo</th><th>Avversari</th><th>Difficoltà</th><th className="n">Turno</th><th>Replay</th><th /></tr></thead>
               <tbody>
                 {[...list].reverse().slice(0, recent).map((r) => (
                   <tr key={r.id}>
@@ -73,6 +91,7 @@ export function Stats({ onBack }: { onBack: () => void }) {
                     <td className="small">{r.opponents.map((o) => o.join(' + ')).join(' · ')}</td>
                     <td>{LEVEL_IT[r.level] ?? r.level}</td>
                     <td className="n">{r.turns}</td>
+                    <td>{replays.has(r.id) ? <button className="small" title="Rivedi questa partita mossa per mossa" onClick={() => setWatching(r)}>▶ Rivedi</button> : <span className="muted" title="Il replay di questa partita non c'è">—</span>}</td>
                     <td className="n"><button className="link danger" title="Cancella questa partita" onClick={() => change(list.filter((x) => x.id !== r.id))}>✕</button></td>
                   </tr>
                 ))}
@@ -80,7 +99,7 @@ export function Stats({ onBack }: { onBack: () => void }) {
             </table>
             {list.length > recent && <button onClick={() => setRecent(recent + 50)}>Mostra altre partite</button>}
           </div>
-          <p className="muted small">Contano le partite finite o in cui sei stato eliminato. Le prove da solo, le partite automatiche e quelle abbandonate non contano. I dati restano su questo computer.</p>
+          <p className="muted small">Contano le partite finite o in cui sei stato eliminato. Le prove da solo, le partite automatiche e quelle abbandonate non contano. Il replay c'è per le partite giocate dalla versione 1.2.0 in poi, e si tengono gli ultimi {MAX_REPLAYS}. I dati restano su questo computer.</p>
         </>
       )}
     </section>
