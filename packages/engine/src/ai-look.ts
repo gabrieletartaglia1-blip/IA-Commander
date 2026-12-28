@@ -77,35 +77,55 @@ export function tryActions(state: GameState, me: PlayerId, actions: Action[], hi
  * Gioca la mossa in una copia e poi manda avanti la partita fino al prossimo turno di `me`.
  * Il resto del proprio turno si gioca a regole; degli avversari si prevedono solo gli attacchi e i blocchi con quello
  * che hanno già sul campo, perché le loro mani non si conoscono (nella copia non lanciano niente).
+ * `rounds`: quante volte rifarlo con pescate diverse; il valore è la media, così conta meno la fortuna.
  */
-export function lookAhead(state: GameState, me: PlayerId, actions: Action[], budget: number): Tried[] {
+export function lookAhead(state: GameState, me: PlayerId, actions: Action[], budget: number, rounds = 1): Tried[] {
   return sandbox(() => {
-    const out: Tried[] = [];
     const end = performance.now() + budget;
-    for (const action of actions) {
-      if (out.length && performance.now() > end) break;
-      try {
-        const s = cloneState(state);
-        // Il tempo per pensare dentro la prova è pochissimo.
-        s.aiMs = 8;
-        perform(s, me, structuredClone(action));
-        const turn = s.turn;
-        let done = false;
-        for (let i = 0; i < 160 && performance.now() < end + budget; i++) {
-          done = s.step === 'gameOver' || s.players[me].lost || (s.turn !== turn && s.active === me && s.step !== 'upkeep');
-          if (done) break;
-          const who = s.waitingFor;
-          const a = foresee(s, who, me);
-          try { perform(s, who, a); } catch { perform(s, who, s.stack.length ? (s.stack[s.stack.length - 1].controller === who ? { type: 'resolve' } : { type: 'pass' }) : s.step === 'block' ? { type: 'declareBlockers', blocks: [] } : s.step === 'attack' ? { type: 'declareAttackers', attacks: [] } : { type: 'endTurn' }); }
-        }
-        // Una previsione interrotta a metà non si può confrontare con quelle complete: sembrerebbe migliore, perché mancano gli attacchi degli altri.
-        if (done) out.push({ action, value: evaluate(s, me) });
-      } catch {
-        // Come sopra: non si considera.
+    let left = actions.map((action) => ({ action, sum: 0, n: 0 }));
+    for (let round = 0; round < rounds; round++) {
+      if (round && (left.length < 2 || performance.now() > end)) break;
+      const got: { t: (typeof left)[number]; v: number }[] = [];
+      let late = false;
+      for (const t of left) {
+        if (got.length && performance.now() > end) { late = true; break; }
+        const v = foreseen(state, me, t.action, round, end + budget);
+        if (v !== undefined) got.push({ t, v });
+      }
+      // Un giro a metà darebbe ad alcune mosse una prova in più delle altre: non si conta (il primo sì, è tutto quello che c'è).
+      if (round && late) break;
+      for (const { t, v } of got) { t.sum += v; t.n++; }
+      left = left.filter((t) => t.n > round);
+      // Con altre pescate si riprovano solo le mosse migliori, e sempre la prima, che è quella di riferimento.
+      if (round + 1 < rounds) {
+        const best = new Set([...left].sort((p, q) => q.sum - p.sum).slice(0, Math.max(2, Math.ceil(left.length / 2))));
+        const next = left.filter((t) => best.has(t) || t.action === actions[0]);
+        if (performance.now() <= end) left = next;
       }
     }
-    return out;
+    return left.map((t) => ({ action: t.action, value: t.sum / t.n }));
   });
+}
+
+/** Quanto vale la partita all'inizio del prossimo turno di `me` dopo la mossa; undefined = illegale o interrotta a metà. */
+function foreseen(state: GameState, me: PlayerId, action: Action, salt: number, until: number): number | undefined {
+  try {
+    const s = cloneState(state, true, salt);
+    // Il tempo per pensare dentro la prova è pochissimo.
+    s.aiMs = 8;
+    perform(s, me, structuredClone(action));
+    const turn = s.turn;
+    for (let i = 0; i < 160 && performance.now() < until; i++) {
+      // Una previsione interrotta a metà non si può confrontare con quelle complete: sembrerebbe migliore, perché mancano gli attacchi degli altri.
+      if (s.step === 'gameOver' || s.players[me].lost || (s.turn !== turn && s.active === me && s.step !== 'upkeep')) return evaluate(s, me);
+      const who = s.waitingFor;
+      const a = foresee(s, who, me);
+      try { perform(s, who, a); } catch { perform(s, who, s.stack.length ? (s.stack[s.stack.length - 1].controller === who ? { type: 'resolve' } : { type: 'pass' }) : s.step === 'block' ? { type: 'declareBlockers', blocks: [] } : s.step === 'attack' ? { type: 'declareAttackers', attacks: [] } : s.combatWindow || s.stepWin?.open ? { type: 'pass' } : { type: 'endTurn' }); }
+    }
+  } catch {
+    // Mossa illegale o che il motore non completa: non si considera.
+  }
+  return undefined;
 }
 
 /** Che cosa farebbe `who` durante una previsione. */

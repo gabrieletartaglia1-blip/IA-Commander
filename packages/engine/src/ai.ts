@@ -747,7 +747,7 @@ function easyDecide(state: GameState, me: PlayerId): Action {
 }
 
 /** Difficile: il piano d'attacco delle regole si confronta anche con non attaccare e con attaccare in meno, guardando fino al proprio turno. */
-function hardAttack(state: GameState, me: PlayerId, plan: Action & { type: 'declareAttackers' }): Action {
+function hardAttack(state: GameState, me: PlayerId, plan: AttackPlan): Action {
   const must = (as: Attack[]) => forcedAttacks30(state, me, as);
   const forced = plan.attacks.filter((a) => { const p = findPerm(state, a.attacker); return !!p && mustAttack(p); });
   const all = possibleAttackers(state, me);
@@ -756,11 +756,43 @@ function hardAttack(state: GameState, me: PlayerId, plan: Action & { type: 'decl
   if (plan.attacks.length > forced.length) options.push(must(forced));
   for (const o of opponents(state, me)) options.push(must(all.map((p) => ({ attacker: p.obj.id, defender: o.id }))));
   if (plan.attacks.length > 1) for (const a of plan.attacks) if (!forced.includes(a)) options.push(must(plan.attacks.filter((x) => x !== a)));
-  const actions = options.slice(0, 9).map((attacks): Action => ({ type: 'declareAttackers', attacks }));
+  const actions = options.slice(0, 9).map((attacks): AttackPlan => ({ type: 'declareAttackers', attacks }));
   const seen = lookAhead(state, me, actions, state.aiMs ?? HARD_MS);
   const base = seen.find((t) => t.action === actions[0]);
   const best = seen.sort((a, b) => b.value - a.value)[0];
-  return best && base && best.value > base.value + 1 ? best.action : plan;
+  return refineAttack(state, me, best && base && best.value > base.value + 1 ? (best.action as AttackPlan) : plan, all, forced);
+}
+type AttackPlan = Action & { type: 'declareAttackers' };
+
+/** Quante volte si può cambiare l'attacco scelto. */
+const REFINE_STEPS = 3;
+
+/** Parte dall'attacco scelto e prova a cambiare un attaccante alla volta: a casa, in campo o contro un altro avversario. */
+function refineAttack(state: GameState, me: PlayerId, from: AttackPlan, all: Permanent[], forced: Attack[]): Action {
+  const end = performance.now() + (state.aiMs ?? HARD_MS) * 1.5;
+  const foes = opponents(state, me).map((o) => o.id);
+  const big = [...all].sort((a, b) => power(b) - power(a)).slice(0, 8);
+  let cur = from;
+  const known = new Set([JSON.stringify(from.attacks)]);
+  for (let step = 0; step < REFINE_STEPS; step++) {
+    const next: Attack[][] = [];
+    for (const p of big) {
+      const now = cur.attacks.find((a) => a.attacker === p.obj.id);
+      const rest = cur.attacks.filter((a) => a !== now);
+      if (now && !forced.some((a) => a.attacker === p.obj.id)) next.push(rest);
+      for (const d of foes) if (d !== now?.defender) next.push([...rest, { attacker: p.obj.id, defender: d }]);
+    }
+    const fresh = next.map((as) => forcedAttacks30(state, me, as)).filter((as) => { const k = JSON.stringify(as); return !known.has(k) && !!known.add(k); });
+    const left = end - performance.now();
+    if (!fresh.length || left <= 0) break;
+    const actions = [cur, ...fresh.map((attacks) => ({ type: 'declareAttackers' as const, attacks }))];
+    const seen = lookAhead(state, me, actions, left, 2);
+    const base = seen.find((t) => t.action === cur);
+    const best = seen.sort((a, b) => b.value - a.value)[0];
+    if (!base || best.value <= base.value + 0.4) break;
+    cur = best.action as AttackPlan;
+  }
+  return cur;
 }
 
 /** Che cosa una mossa consuma o rischia, oltre a quello che la prova vede. */

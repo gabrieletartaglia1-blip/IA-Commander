@@ -1,7 +1,7 @@
 /** Mazzi attorno al comandante, mana tenuto per rispondere, previsione del turno dopo. */
 import { describe, expect, it } from 'vitest';
 import { lookAhead } from '../src/ai-look.ts';
-import { cloneState, planPayment, randomDeck, runAI } from '../src/index.ts';
+import { cloneState, decide, perform, planPayment, randomDeck, runAI } from '../src/index.ts';
 import { planFor } from '../src/deck-themes.ts';
 import { card, creature, spell, table } from './harness.ts';
 import { testIndex } from './test-cards.ts';
@@ -55,6 +55,29 @@ describe('mana per rispondere', () => {
 });
 
 describe('previsione fino al turno dopo', () => {
+  it('con più pescate dà un valore a ogni mossa rimasta e tiene sempre la prima', () => {
+    const t = table();
+    t.g.step = 'attack';
+    const a = t.field(creature('Mia', 3, 3));
+    const actions = [[], [1], [2], [3]].map((ds) => ({ type: 'declareAttackers' as const, attacks: ds.map((d) => ({ attacker: a.id, defender: d })) }));
+    const seen = lookAhead(t.g, 0, actions, 20000, 3);
+    expect(seen.length).toBeLessThan(actions.length);
+    expect(seen.map((x) => x.action)).toContain(actions[0]);
+    expect(seen.every((x) => Number.isFinite(x.value))).toBe(true);
+  });
+  it('a Difficile gli attacchi scelti sono sempre permessi', () => {
+    const t = table();
+    t.g.players[0].level = 'difficile';
+    t.g.aiMs = 100;
+    t.g.step = 'attack';
+    for (let i = 0; i < 4; i++) t.field(creature(`Mia ${i}`, 2 + i, 3));
+    t.field(creature('Muro', 1, 6), 1);
+    const x = decide(t.g, 0);
+    if (x.type !== 'declareAttackers') throw new Error(x.type);
+    expect(new Set(x.attacks.map((y) => y.attacker)).size).toBe(x.attacks.length);
+    expect(x.attacks.length).toBeGreaterThan(0);
+    perform(t.g, 0, x);
+  });
   it('una previsione interrotta a metà non viene confrontata', () => {
     const t = table();
     t.g.step = 'main1';

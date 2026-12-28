@@ -40,8 +40,9 @@ function copy(v: unknown, seen: Map<object, unknown>): unknown {
 /**
  * Copia della partita per una prova. Nella copia nessuno è umano (le scelte le fa l'IA) e, se `hide`,
  * i grimori sono rimescolati: l'IA non deve decidere sapendo che cosa pescherà.
+ * `salt` diverso = pescate diverse.
  */
-export function cloneState(state: GameState, hide = true): GameState {
+export function cloneState(state: GameState, hide = true, salt = 0): GameState {
   const seen = new Map<object, unknown>();
   // Il registro e le carte già mostrate non servono alla prova.
   seen.set(state.log, []);
@@ -54,7 +55,7 @@ export function cloneState(state: GameState, hide = true): GameState {
   delete s.stops;
   delete s.keepMana;
   if (hide) {
-    const r = new Rng(state.turn * 7919 + state.nextId);
+    const r = new Rng(state.turn * 7919 + state.nextId + salt * 104729);
     for (const p of s.players) r.shuffle(p.library);
   }
   return s;
