@@ -22,7 +22,8 @@ describe('riepilogo', () => {
     expect(r.harm.length).toBeGreaterThan(0);
     expect(structuredClone(g).recap).toEqual(r);
     expect(JSON.parse(JSON.stringify(r))).toEqual(r);
-  });
+    // L'IA ragiona a tempo: la stessa partita cambia da un computer all'altro, e su GitHub è durata da 4 a 38 secondi.
+  }, 120_000);
   it('dice quale carta ha fatto danno, a chi e di chi era', () => {
     const t = table();
     const bolt = t.hand(spell('Prova Fulmine deals 3 damage to any target.', 'Prova Fulmine', true));
