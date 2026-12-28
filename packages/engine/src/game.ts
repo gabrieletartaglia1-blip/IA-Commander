@@ -224,7 +224,8 @@ export function saveRng(state: GameState, r: Rng) {
 
 export function createGame(setups: PlayerSetup[], seed = Date.now(), options: GameOptions = {}): GameState {
   const r = new Rng(seed);
-  let nextId = 1;
+  // Gli id degli oggetti partono lontano da quelli dei giocatori (0, 1, 2…): una scelta fra giocatori non deve sembrare una scelta fra carte.
+  let nextId = 101;
   const players: PlayerState[] = setups.map((s, i) => {
     const imageOf = (card: Card) => {
       const chosen = s.art?.[card.name];
@@ -1466,6 +1467,16 @@ function resolveChoice0(state: GameState, player: PlayerId, item: StackItem, pic
         return;
       }
       const perm = findPerm(state, c.perm);
+      if (c.why === 'payLand') {
+        const n = c.cost ?? 2;
+        if (yes && p.life >= n) {
+          p.life -= n;
+          paga31(state, player, n);
+          if (perm) perm.tapped = false;
+          log(state, `${p.name} paga ${n} punti vita per far entrare ${nm(state, item.source)} stappata.`, player);
+        } else log(state, `${nm(state, item.source)} entra tappata.`, player);
+        return;
+      }
       if (yes && c.why === 'explore') {
         const top = p.library.shift();
         if (top) {
@@ -1644,15 +1655,25 @@ function resolveTop(state: GameState, player: PlayerId, targets: TargetRef[] | u
     state.stack.push(item);
     crime18(state, player, targets);
     targeted18(state, item, targets);
+    { const chosen = targets; targetedTriggers(state, chosen.filter((t, i) => chosen.findIndex((y) => sameTarget(y, t)) === i), player, false); }
     return;
   }
   ITEM21 = item.kind === 'trigger' && targets?.length ? { ...item, targets } : item;
-  D32.item?.(state, item, targets ?? item.targets);
-  beforeReveal(state, item, targets ?? item.targets);
   if (item.kind === 'trigger' && targets?.length && !item.ward21Set) {
+    const chosen = targets;
+    // "Diventa bersaglio" (Willbreaker…) si risolve prima di questo innesco: se scatta qualcosa, l'innesco torna in pila con i bersagli fissati.
+    const n = state.stack.length;
+    if (mode === undefined) state.stack.push({ ...item, targets, ward21Set: true });
     crime18(state, player, targets);
     targeted18(state, item, targets);
+    targetedTriggers(state, chosen.filter((t, i) => chosen.findIndex((y) => sameTarget(y, t)) === i), player, false);
+    if (mode === undefined) {
+      if (state.stack.length > n + 1) return;
+      state.stack.pop();
+    }
   }
+  D32.item?.(state, item, targets ?? item.targets);
+  beforeReveal(state, item, targets ?? item.targets);
   if (item.kind === 'trigger' && item.subject !== undefined) bag(obj).subj18 = item.subject;
   if (item.kind === 'trigger') resolved31(state, item);
   if (item.kind === 'spell') {
@@ -2718,6 +2739,7 @@ function perform0(state: GameState, player: PlayerId, action: Action): void {
   if (state.waitingFor !== player) throw new IllegalAction('Non è il tuo momento di agire.');
   const p = state.players[player];
   REV21 = undefined;
+  LAND_ASK = action.type === 'resolve' ? [] : undefined;
   switch (action.type) {
     case 'playLand': {
       REV21 = action.reveal;
@@ -3119,6 +3141,7 @@ function perform0(state: GameState, player: PlayerId, action: Action): void {
       break;
     }
   }
+  askLandLife(state);
   tapSweep(state, player);
   GANCI32F.inizia?.(state); // Ondata 32: Shahrazad
   checkStateBased(state);
@@ -3151,6 +3174,25 @@ export function revealCandidates(state: GameState, player: PlayerId, obj: CardOb
   const u = scriptFor(obj.card).entersTappedUnless;
   if (u?.kind !== 'revealType') return [];
   return state.players[player].hand.filter((o) => o !== obj && u.types.some((t) => new RegExp(`\\b${t}\\b`).test(o.card.typeLine)));
+}
+
+/** Le terre "puoi pagare N punti vita" entrate per un effetto in questa azione, sotto il controllo di una persona. */
+let LAND_ASK: number[] | undefined;
+/**
+ * Chiede se pagare per far entrare stappate quelle terre. Intanto sono TAPpate, così non danno mana prima della risposta.
+ * Se l'effetto le ha messe in campo TAPpate, o se entrano comunque stappate, non c'è niente da scegliere.
+ */
+function askLandLife(state: GameState) {
+  const ids = LAND_ASK ?? [];
+  LAND_ASK = undefined;
+  for (const id of ids) {
+    const x = findPerm(state, id);
+    if (!x || x.tapped || w9Perms(state, x.controller, (f) => f.landsUntapped).length) continue;
+    const n = payLifeToEnterUntapped(x.obj);
+    x.tapped = true;
+    TAPS.told.add(x);
+    askChoice(state, x.controller, x.obj, { kind: 'yesno', perm: id, why: 'payLand', cost: n }, `${nm(state, x.obj)}: paghi ${n} punti vita per farla entrare stappata?`);
+  }
 }
 
 function entersTapped(state: GameState, obj: CardObject, controller: PlayerId, payLife?: boolean): boolean {
@@ -3193,6 +3235,11 @@ function entersTapped(state: GameState, obj: CardObject, controller: PlayerId, p
     }
     case 'payLife': {
       const p = state.players[controller];
+      // Messa in campo da un effetto (una fetch land): chi gioca sceglie quando l'effetto ha finito (askLandLife).
+      if (payLife === undefined && LAND_ASK && p.isHuman && p.life >= u.n && !noPayLife30(state)) {
+        LAND_ASK.push(obj.id);
+        return false;
+      }
       if (payLife ?? p.life > 15) {
         p.life -= u.n; paga31(state, p.id, u.n);
         log(state, `${p.name} paga ${u.n} punti vita per far entrare ${nm(state, obj)} stappata.`, controller);

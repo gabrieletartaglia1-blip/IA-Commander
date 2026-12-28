@@ -223,7 +223,7 @@ export type Choice =
        * `over`: l'opzione che prende qualcosa solo se tutte le altre hanno almeno `need` (travolgere). */
       div?: { tot: number; need: number[]; over?: number } }
   /** Sì o no. */
-  | { kind: 'yesno'; perm: number; why: 'unleash' | 'explore' | 'extort' | 'riot' | 'graft' | 'tax' | 'shuffle' | 'mayDraw' | 'search' | 'may' | 'cmdZone'; other?: number; cost?: number; then?: string; owner?: PlayerId; effects?: Effect[] };
+  | { kind: 'yesno'; perm: number; why: 'unleash' | 'explore' | 'extort' | 'riot' | 'graft' | 'tax' | 'shuffle' | 'mayDraw' | 'search' | 'may' | 'cmdZone' | 'payLand'; other?: number; cost?: number; then?: string; owner?: PlayerId; effects?: Effect[] };
 
 /** Difficoltà dell'IA. */
 export type AiLevel = 'facile' | 'normale' | 'difficile';
