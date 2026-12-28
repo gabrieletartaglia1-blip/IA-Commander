@@ -598,3 +598,9 @@ button:disabled .space-hint { display: none; }
 .replay-buttons > span { margin-left: auto; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .replay .perm, .replay .card-tile, .replay .mat-hud { cursor: default; }
 .replay .log li.now { color: var(--accent); }
+
+/* Emblemi: accanto ad artefatti e incantesimi, grandi come una carta ma con un bordo loro perché non sono permanenti. */
+.pg .player .perms .perm.emblem { width: var(--cw); height: calc(var(--cw) * 1.395); max-width: none; padding: 4px 5px; gap: 1px; overflow: hidden; border: 1px solid #a98be0; background: linear-gradient(160deg, #3a2d5c, #1d1a2b); }
+.emblem-tag { font-size: 10px; font-weight: 700; color: #cdb6ff; white-space: nowrap; }
+.emblem-from { font-size: 11px; font-weight: 600; line-height: 1.15; }
+.emblem-text { font-size: 9px; line-height: 1.2; color: var(--muted); }
