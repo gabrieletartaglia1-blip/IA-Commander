@@ -32,7 +32,7 @@ import {
   runAI,
   scriptFor,
   setupFromDeck,
-  stackTargetsNeeded,
+  stackTargetsNeeded, mustTarget, menaceAlone,
   activatableAbilities,
   cyclableCards,
   modeCount,
@@ -313,7 +313,7 @@ type Mode =
   | { kind: 'reveal'; obj: CardObject; cards: CardObject[] }
   | { kind: 'menu'; perm: Permanent; mana: ManaSymbol[]; combos?: ManaSymbol[][]; abilities: { index: number; ability: ActivatedAbility }[]; faceUp?: boolean }
   | { kind: 'bottom'; cards: number[] }
-  | { kind: 'attack'; attacks: Attack[]; defender: PlayerId; /** Planeswalker del difensore da attaccare. */ pw?: number }
+  | { kind: 'attack'; attacks: Attack[]; defender: PlayerId; /** Il difensore l'ho scelto io: fino ad allora le creature non hanno ancora chi attaccare. */ picked: boolean; /** Planeswalker del difensore da attaccare. */ pw?: number }
   | { kind: 'block'; blocks: Block[]; selected?: number }
   | { kind: 'discard'; cards: number[] }
   /** Scegli dei tuoi permanenti per pagare un costo: chi equipaggia, chi va in stazione, cosa sacrificare. */
@@ -626,7 +626,7 @@ export function Table({ game, index, setups, resumed = false, onExit, onAgain = 
       const def = opp?.id ?? 1;
       // Le creature che devono attaccare sono già scelte.
       const forced = possibleAttackers(s, ME).filter(mustAttack).map((p) => ({ attacker: p.obj.id, defender: def }));
-      setMode({ kind: 'attack', attacks: forced, defender: def });
+      setMode({ kind: 'attack', attacks: forced, defender: def, picked: s.players.filter((p) => p.id !== ME && !p.lost).length < 2 });
     } else if (s.step === 'block' && mode.kind !== 'block') setMode({ kind: 'block', blocks: [] });
     else if (s.step === 'discard' && mode.kind !== 'discard') setMode({ kind: 'discard', cards: [] });
     else if ((s.step === 'main1' || s.step === 'main2') && (mode.kind === 'attack' || mode.kind === 'block' || mode.kind === 'discard' || mode.kind === 'bottom')) setMode({ kind: 'idle' });
@@ -863,7 +863,13 @@ export function Table({ game, index, setups, resumed = false, onExit, onAgain = 
   };
   const isChosen = (ch: typeof handChoice, id: number) => !!ch && choiceIds.includes(ch.byIndex ? ch.ids.indexOf(id) : id);
 
-  const forecast = useForecast(s, ME, !myTurnToAct ? undefined : mode.kind === 'block' ? { blocks: mode.blocks } : mode.kind === 'attack' ? { attacks: mode.attacks } : undefined);
+  const forecast = useForecast(s, ME, !myTurnToAct ? undefined : mode.kind === 'block' ? { blocks: mode.blocks } : mode.kind === 'attack' && mode.picked ? { attacks: mode.attacks } : undefined);
+  /** Sceglie chi attaccare. Le creature cliccate prima di aver scelto un avversario attaccano lui. */
+  const aimAttack = (defender: PlayerId, pw?: number) => {
+    if (mode.kind !== 'attack') return;
+    const to = { defender, ...(pw !== undefined && { planeswalker: pw }) };
+    setMode({ ...mode, defender, pw, picked: true, attacks: mode.picked ? mode.attacks : mode.attacks.map((a) => ({ attacker: a.attacker, ...to })) });
+  };
 
   const clickPerm = (p: Permanent) => {
     if (optBoard && chooseCard(optBoard, p.obj.id)) return;
@@ -887,19 +893,20 @@ export function Table({ game, index, setups, resumed = false, onExit, onAgain = 
       return;
     }
     if (mode.kind === 'attack' && attackers.has(p.obj.id)) {
-      const has = mode.attacks.some((a) => a.attacker === p.obj.id);
+      // Già scelta contro un altro: passa a chi è scelto adesso. Altrimenti il secondo clic la toglie.
+      const has = mode.attacks.some((a) => a.attacker === p.obj.id && a.defender === mode.defender && a.planeswalker === mode.pw);
       const atk: Attack = { attacker: p.obj.id, defender: mode.defender, ...(mode.pw !== undefined && { planeswalker: mode.pw }) };
-      setMode({ ...mode, attacks: has ? mode.attacks.filter((a) => a.attacker !== p.obj.id) : [...mode.attacks, atk] });
+      setMode({ ...mode, attacks: [...mode.attacks.filter((a) => a.attacker !== p.obj.id), ...(has ? [] : [atk])] });
       return;
     }
     // Un planeswalker avversario: le prossime creature scelte attaccano lui.
     if (mode.kind === 'attack' && myTurnToAct && p.controller !== ME && isType(p.obj, 'Planeswalker')) {
-      setMode({ ...mode, defender: p.controller, pw: mode.pw === p.obj.id ? undefined : p.obj.id });
+      aimAttack(p.controller, mode.pw === p.obj.id ? undefined : p.obj.id);
       return;
     }
     // Una Battaglia: la si attacca se non la proteggi tu; il difensore è chi la protegge.
     if (mode.kind === 'attack' && myTurnToAct && isType(p.obj, 'Battle') && p.protector !== undefined && p.protector !== ME) {
-      setMode({ ...mode, defender: p.protector, pw: mode.pw === p.obj.id ? undefined : p.obj.id });
+      aimAttack(p.protector, mode.pw === p.obj.id ? undefined : p.obj.id);
       return;
     }
     if ((mode.kind === 'idle' || mode.kind === 'menu') && myTurnToAct && (p.controller === ME || activatableAbilities(s, ME, p).length > 0 || manaChoices(s, ME, p).length > 0)) {
@@ -919,9 +926,12 @@ export function Table({ game, index, setups, resumed = false, onExit, onAgain = 
         return;
       }
       const atk = incoming.find((a) => a.attacker === p.obj.id);
+      const other = !atk && s.attacks.find((a) => a.attacker === p.obj.id);
+      if (other) return setError(`${p.obj.card.name} attacca ${s.players[other.defender].name}: puoi bloccare solo le creature che attaccano te.`);
       if (atk && mode.selected !== undefined) {
         const blocker = findPerm(s, mode.selected)!;
         if (!canBlock(blocker, p, s)) return setError(`${blocker.obj.card.name} non può bloccare ${p.obj.card.name}.`);
+        if (menaceAlone(s, blocker, p)) return setError(`${p.obj.card.name} ha minaccia: servono almeno due creature per bloccarla, e tu ne hai solo una che può farlo.`);
         setError(undefined);
         if (mode.blocks.some((b) => b.blocker === mode.selected && b.attacker === p.obj.id)) return;
         const blocks = [...mode.blocks, { blocker: mode.selected, attacker: p.obj.id }];
@@ -963,6 +973,7 @@ export function Table({ game, index, setups, resumed = false, onExit, onAgain = 
     if (p.attachedTo !== undefined) return `⚙ ${findPerm(s, p.attachedTo)?.obj.card.name ?? ''}`;
     if (mode.kind === 'attack') {
       const m = mode.attacks.find((x) => x.attacker === p.obj.id);
+      if (m && !mode.picked) return '→ chi?';
       if (m) return `→ ${m.planeswalker !== undefined ? findPerm(s, m.planeswalker)?.obj.card.name : s.players[m.defender].name}`;
       if (mode.pw === p.obj.id) return '🎯 bersaglio dell\'attacco';
     }
@@ -977,7 +988,7 @@ export function Table({ game, index, setups, resumed = false, onExit, onAgain = 
     const p = s.players[id];
     if (mode.kind === 'target' && isTarget({ kind: 'player', id })) pickTarget({ kind: 'player', id });
     // Cambia il bersaglio delle prossime creature scelte; quelle già scelte restano su chi attaccavano.
-    else if (mode.kind === 'attack' && !p.lost) setMode({ ...mode, defender: id, pw: undefined });
+    else if (mode.kind === 'attack' && !p.lost) aimAttack(id);
   };
   const onMe = () => isTarget({ kind: 'player', id: ME }) && pickTarget({ kind: 'player', id: ME });
   const mulligan = s.step === 'mulligan' && myTurnToAct;
@@ -1040,7 +1051,7 @@ export function Table({ game, index, setups, resumed = false, onExit, onAgain = 
               compact
               targetable={isTarget({ kind: 'player', id: p.id })}
               defenderPick={mode.kind === 'attack' && myTurnToAct && !p.lost}
-              defenderSelected={mode.kind === 'attack' && mode.defender === p.id}
+              defenderSelected={mode.kind === 'attack' && mode.picked && mode.defender === p.id}
               onPlayer={() => onOpponent(p.id)}
               onPerm={clickPerm}
               permState={permState}
@@ -1173,7 +1184,7 @@ export function Table({ game, index, setups, resumed = false, onExit, onAgain = 
       </div>
       {drawing && <StarterDraw s={s} seatOf={seatOf} muted={muted} onDone={() => setDrawing(false)} />}
       {revealOpen && !drawing && <RevealWindow s={s} reveals={revealed} onClose={() => { setHoverObj(undefined); setSeenReveal(Math.max(...revealed.map((r) => r.id))); }} />}
-      <TargetArrows s={s} picking={mode.kind === 'target' && mode.resolving ? mode.chosen : undefined} blocks={mode.kind === 'block' ? [...s.blocks, ...mode.blocks] : s.blocks} />
+      <TargetArrows s={s} picking={mode.kind === 'target' && mode.resolving ? mode.chosen : undefined} attacks={mode.kind === 'attack' && mode.picked ? mode.attacks : undefined} blocks={mode.kind === 'block' ? [...s.blocks, ...mode.blocks] : s.blocks} />
       {hover && (
         <div className={`pg-preview ${previewSide}`}>
           <CardPreview card={hover.card} image={imageOf(hover)} withText />
@@ -1914,7 +1925,7 @@ function Controls({
         <span>
           <b>{mode.obj.card.name}</b>: scegli il bersaglio {mode.effects.length > 1 ? `${mode.chosen.length + 1} di ${mode.effects.length} ` : ''}({effectLabel(e)}). Clicca un giocatore o un permanente evidenziato.
         </span>
-        {mode.resolving && <button onClick={skipTarget}>Nessun bersaglio</button>}
+        {mode.resolving && !(top && mustTarget(s, top, mode.resolveMode)) && <button onClick={skipTarget}>Nessun bersaglio</button>}
         {!mode.resolving && <button onClick={() => setMode({ kind: 'idle' })}>Annulla</button>}
       </>
     );
@@ -1967,11 +1978,13 @@ function Controls({
       return (
         <>
           <span>
-            Clicca un avversario (ora <b>{s.players[mode.defender].name}</b>), poi le creature che attaccano lui. Puoi cambiare avversario e scegliere altre creature: ognuna attacca chi era scelto quando l'hai cliccata.
+            {mode.picked
+              ? <>Le creature che clicchi attaccano <b>{(mode.pw !== undefined && findPerm(s, mode.pw)?.obj.card.name) || s.players[mode.defender].name}</b>. Per dividere gli attacchi clicca un altro avversario e poi altre creature; se riclicchi una creatura già scelta, passa al nuovo avversario.</>
+              : <><b>Scegli chi attaccare:</b> clicca un avversario e le creature che attaccano, nell'ordine che vuoi.</>}
           </span>
-          {mode.attacks.length > 0 && <ForecastLine s={s} me={ME} f={forecast} mode="attack" chosen />}
-          <button className="primary" {...next(`attacca:${s.turn}`)} onClick={() => act({ type: 'declareAttackers', attacks: mode.attacks })}>
-            {mode.attacks.length ? `Attacca con ${mode.attacks.length}` : 'Non attaccare'} <SpaceHint />
+          {mode.attacks.length > 0 && mode.picked && <ForecastLine s={s} me={ME} f={forecast} mode="attack" chosen />}
+          <button className="primary" disabled={mode.attacks.length > 0 && !mode.picked} {...next(`attacca:${s.turn}`)} onClick={() => act({ type: 'declareAttackers', attacks: mode.attacks })}>
+            {!mode.attacks.length ? 'Non attaccare' : !mode.picked ? 'Prima scegli un avversario' : `Attacca ${attackText(s, mode.attacks)}`} <SpaceHint />
           </button>
         </>
       );
@@ -2473,7 +2486,17 @@ export function deckMatches(d: Deck, q: string): boolean {
 const targetsOf = (it: StackItem): TargetRef[] => (it.targets?.length ? it.targets : it.plan?.targets ?? []);
 
 /** Frecce dalla pila ai bersagli; `picking`: quelli che stai scegliendo per la tua abilità in cima alla pila; `blocks`: chi blocca chi. */
-export function TargetArrows({ s, picking, blocks }: { s: GameState; picking?: TargetRef[]; blocks?: Block[] }) {
+/** "Brando con 2, Cora con 1": chi viene attaccato e da quante creature. */
+function attackText(s: GameState, attacks: Attack[]): string {
+  const n = new Map<string, number>();
+  for (const a of attacks) {
+    const who = (a.planeswalker !== undefined && findPerm(s, a.planeswalker)?.obj.card.name) || s.players[a.defender].name;
+    n.set(who, (n.get(who) ?? 0) + 1);
+  }
+  return [...n].map(([who, k]) => `${who} con ${k}`).join(', ');
+}
+
+export function TargetArrows({ s, picking, blocks, attacks }: { s: GameState; picking?: TargetRef[]; blocks?: Block[]; /** Gli attacchi che sto scegliendo. */ attacks?: Attack[] }) {
   const [lines, setLines] = useState<{ k: string; x1: number; y1: number; x2: number; y2: number; top: boolean; block?: boolean }[]>([]);
   useLayoutEffect(() => {
     const calc = () => {
@@ -2494,6 +2517,12 @@ export function TargetArrows({ s, picking, blocks }: { s: GameState; picking?: T
           out.push({ k: `${it.id}-${t.kind}-${t.id}`, x1, y1, x2: b.x, y2: b.y, top: i === s.stack.length - 1 });
         }
       });
+      for (const a of attacks ?? []) {
+        const from = permEl(a.attacker), to = a.planeswalker !== undefined ? permEl(a.planeswalker) : document.querySelector(`[data-player="${a.defender}"]`);
+        if (!from || !to) continue;
+        const x = center(from), y = center(to);
+        out.push({ k: `a${a.attacker}`, x1: x.x, y1: x.y, x2: y.x, y2: y.y, top: true });
+      }
       // Dal bloccante all'attaccante.
       for (const b of blocks ?? []) {
         const from = permEl(b.blocker), to = permEl(b.attacker);
@@ -2507,7 +2536,7 @@ export function TargetArrows({ s, picking, blocks }: { s: GameState; picking?: T
     window.addEventListener('resize', calc);
     const t = setInterval(calc, 500);
     return () => { window.removeEventListener('resize', calc); clearInterval(t); };
-  }, [s, s.stack.length, s.stack.at(-1)?.plan, picking?.length, blocks?.map((b) => `${b.blocker}-${b.attacker}`).join()]);
+  }, [s, s.stack.length, s.stack.at(-1)?.plan, picking?.length, blocks?.map((b) => `${b.blocker}-${b.attacker}`).join(), attacks?.map((a) => `${a.attacker}-${a.defender}-${a.planeswalker}`).join()]);
   if (!lines.length) return null;
   return (
     <svg className="target-arrows" aria-hidden="true">

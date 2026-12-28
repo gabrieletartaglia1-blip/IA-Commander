@@ -13,7 +13,7 @@ import { X_N, effectNeedsTarget, scriptFor, withX } from './abilities.ts';
 import { altCast,
   extraCombats11, alt10Usable, additionalSacrifice, pitchCards10, canBlock, castView, casualtyCandidates, bargainCandidates, creatureTypesFor, ninjutsuOptions, canPayUpkeep, canTurnFaceUp, sacrificeCandidates, unearthable, suspendable, graveReturnable, castableCards, colorsOf, costOf, creaturesOf, crewPick, morphCastable, stationCrew, findPerm, hasKw, isCreature, isLand, isType, typeLine, legalTargets,
   forcedAttacks30, MAX_HAND, maxHand20, isInstantSpeed, faceOptions15, withFace15, activatableAbilities, maxX, modalEffects, modeCount, mulliganBottom, mustAttack, opponents, perform, planCast, playableLands,
-  possibleAttackers, chargeOf, bothOk21, power, spellEffectsOf, stackTargetsNeeded, toughness,
+  possibleAttackers, chargeOf, bothOk21, power, spellEffectsOf, mustTarget, stackTargetsNeeded, toughness,
   emblemPerms,
 } from './game.ts';
 import { ACT31, withTaken29 } from './mechanics/registry.ts';
@@ -400,6 +400,23 @@ function canPayLater(state: GameState, me: PlayerId, cost: string): boolean {
 }
 
 /** Un bersaglio qualsiasi tra i migliori, quando le regole non sanno a che cosa serve l'effetto. */
+/** Nessun bersaglio conviene, ma l'innesco ne vuole uno per forza: il meno peggio. */
+function forcedTarget(state: GameState, me: PlayerId, e: Effect, top: StackItem, mode?: number): { t: TargetRef; v: number } | undefined {
+  if (!mustTarget(state, top, mode)) return undefined;
+  const good = e.kind === 'counters' || e.kind === 'untap' || e.kind === 'attach' || (e.kind === 'pump' && e.power >= 0);
+  const rank = (t: TargetRef): number => {
+    if (t.kind === 'stack') return 0;
+    if (t.kind === 'player') return (t.id === me) === good ? 100 : -threat(state, me, t.id) * (good ? 1 : -1) - 100;
+    const p = findPerm(state, t.id);
+    if (!p) return 0;
+    // Un effetto dannoso va prima di tutto sugli altri; fra i propri, sul permanente che vale meno.
+    return p.controller === me ? (good ? 100 + permValue(p) : -100 - permValue(p)) : good ? -permValue(p) : permValue(p);
+  };
+  const opts = legalTargets(state, me, e, top.source);
+  const best = opts.map((t) => ({ t, r: rank(t) + (wastesToken(state, me, e, top.source, t) ? -1000 : 0) })).sort((a, b) => b.r - a.r)[0];
+  return best && { t: best.t, v: 0 };
+}
+
 function looseTarget(state: GameState, me: PlayerId, e: Effect, source?: CardObject): { t: TargetRef; v: number } | undefined {
   const t = otherTargets(state, me, e, source, undefined, 1)[0];
   return t && { t, v: 0 };
@@ -644,7 +661,7 @@ export function quickDecide(state: GameState, me: PlayerId): Action {
         }
       });
     }
-    const targets = stackTargetsNeeded(top, mode).map((e) => bestTarget(state, me, e, top.source)?.t).filter((t): t is TargetRef => !!t);
+    const targets = stackTargetsNeeded(top, mode).map((e) => (bestTarget(state, me, e, top.source) ?? forcedTarget(state, me, e, top, mode))?.t).filter((t): t is TargetRef => !!t);
     return { type: 'resolve', targets, ...(mode !== undefined && { mode }) };
   }
   if (state.combatWindow) {
@@ -919,7 +936,7 @@ function resolveOptions(state: GameState, me: PlayerId, base: Action): Action[] 
   const modes = top.modal ? top.modal.choices.map((_, i) => i) : [undefined];
   for (const mode of modes) {
     const need = stackTargetsNeeded(top, mode);
-    const first = need.map((e) => (bestTarget(state, me, e, top.source) ?? looseTarget(state, me, e, top.source))?.t).filter((t): t is TargetRef => !!t);
+    const first = need.map((e) => (bestTarget(state, me, e, top.source) ?? forcedTarget(state, me, e, top, mode) ?? looseTarget(state, me, e, top.source))?.t).filter((t): t is TargetRef => !!t);
     if (mode !== undefined) add({ type: 'resolve', targets: first, mode });
     if (need.length === 1) for (const t of otherTargets(state, me, need[0], top.source, first[0], 4)) add({ type: 'resolve', targets: [t], ...(mode !== undefined && { mode }) });
   }

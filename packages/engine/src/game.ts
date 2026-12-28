@@ -1633,6 +1633,12 @@ export function stackTargetsNeeded(item: StackItem, mode?: number): Effect[] {
   return (item.modal ? modalEffects(item.modal, mode ?? 0) : item.effects).filter(effectNeedsTarget);
 }
 
+/** Vero se l'innesco deve avere un bersaglio e ce n'è uno legale: "fino a", "puoi" e i testi con più bersagli restano liberi. */
+export function mustTarget(state: GameState, item: StackItem, mode?: number): boolean {
+  const need = stackTargetsNeeded(item, mode);
+  return need.length === 1 && /\btarget\b/i.test(item.text) && !/\b(?:up to|any number of|may)\b/i.test(item.text) && legalTargets(state, item.controller, need[0], item.source).length > 0;
+}
+
 function resolveTop(state: GameState, player: PlayerId, targets: TargetRef[] | undefined, mode?: number) {
   BATCH23++;
   const item = state.stack[state.stack.length - 1];
@@ -5904,6 +5910,9 @@ function declareAttackers(state: GameState, player: PlayerId, attacks: Attack[])
   for (const d of new Set(attacks.map((a) => a.defender))) fireTriggers(state, 'enchantedAttacked', state.battlefield.filter((e) => e.enchantedPlayer === d), undefined, d);
   B32.dichiarati(state, player);
 }
+
+/** Vero se `player` non ha una seconda creatura per bloccare `a` insieme a `c`, e `a` ha minaccia. */
+export const menaceAlone = (state: GameState, c: Permanent, a: Permanent): boolean => canBlock(c, a, state) && !mustOk32(state, c, a);
 
 /** Un obbligo di blocco vale solo "se possibile": contro minaccia serve un'altra creatura che possa bloccare insieme. */
 const mustOk32 = (state: GameState, c: Permanent, a: Permanent): boolean =>
