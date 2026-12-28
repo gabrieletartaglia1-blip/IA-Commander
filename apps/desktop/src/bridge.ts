@@ -1,6 +1,7 @@
 import type { SyncProgress } from '../../../packages/cards/src/node-sync.ts';
 import type { BanListChanges } from '../../../packages/cards/src/banlist.ts';
 import type { ArchidektDeck, ArchidektDeckSummary } from '../../../packages/deck/src/archidekt.ts';
+import type { ComboDeckList, DeckCombo } from '../../../packages/deck/src/spellbook.ts';
 
 /** Le funzioni che l'app desktop espone alla pagina come window.iacDesktop. */
 export interface DesktopBridge {
@@ -23,6 +24,8 @@ export interface DesktopBridge {
   archidektDecks(user: string): Promise<ArchidektDeckSummary[]>;
   /** Un mazzo Archidekt, già convertito in lista. */
   archidektDeck(id: number): Promise<ArchidektDeck>;
+  /** Le combo complete del mazzo secondo Commander Spellbook. Assente nelle versioni vecchie. */
+  deckCombos?(deck: ComboDeckList): Promise<DeckCombo[]>;
   /** Aggiunge una segnalazione al file Documenti/IA Commander/segnalazioni.txt (e salva la partita accanto); restituisce la cartella. Assente nelle versioni vecchie. */
   reportIssue?(entry: string, game?: { name: string; json: string }): Promise<string>;
   /** Apre la cartella delle segnalazioni. */

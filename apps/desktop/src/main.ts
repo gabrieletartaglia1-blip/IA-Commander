@@ -6,6 +6,7 @@ import { syncCards } from '../../../packages/cards/src/node-sync.ts';
 import { applyBanList, fetchCommanderBanList } from '../../../packages/cards/src/banlist.ts';
 import type { CardDbFile } from '../../../packages/cards/src/types.ts';
 import { fetchArchidektDeck, fetchArchidektDecks } from '../../../packages/deck/src/archidekt.ts';
+import { fetchDeckCombos, type ComboDeckList } from '../../../packages/deck/src/spellbook.ts';
 import { setupAutoUpdate } from './updater.ts';
 
 const cardsPath = () => join(app.getPath('userData'), 'cards.json');
@@ -50,6 +51,9 @@ ipcMain.handle('cards:banlist', async () => {
 // Archidekt: dal processo principale, perché la pagina non può chiamarlo (CORS).
 ipcMain.handle('archidekt:list', (_e, user: string) => fetchArchidektDecks(String(user), netFetch));
 ipcMain.handle('archidekt:deck', (_e, id: number) => fetchArchidektDeck(Number(id), netFetch));
+
+// Commander Spellbook: le combo del mazzo, sempre dal processo principale per il CORS.
+ipcMain.handle('spellbook:combos', (_e, deck: ComboDeckList) => fetchDeckCombos(deck, netFetch));
 
 // Segnalazioni: un file di testo nei Documenti, facile da trovare e da mandare; le partite in una sottocartella.
 const reportsDir = () => join(app.getPath('documents'), 'IA Commander');

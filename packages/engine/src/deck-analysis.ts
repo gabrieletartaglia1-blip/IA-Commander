@@ -36,6 +36,10 @@ export interface BracketEstimate {
   fastMana: string[];
   extraTurns: string[];
   landDenial: string[];
+  /** Carte che cercano nel grimorio qualcosa che non è una terra. Le regole di oggi non le limitano: non cambiano la fascia. */
+  tutors: string[];
+  /** Combo di due carte; undefined se non sono state controllate. */
+  twoCardCombos?: string[][];
 }
 
 /** I nomi ufficiali delle fasce (dicembre 2026). */
@@ -88,7 +92,7 @@ function pipsOf(cost: string): Partial<Record<Color, number>> {
   return out;
 }
 
-export function analyzeDeck(commanders: Card[], cards: { card: Card; qty: number }[]): DeckAnalysis {
+export function analyzeDeck(commanders: Card[], cards: { card: Card; qty: number }[], twoCardCombos?: string[][]): DeckAnalysis {
   const all = [...commanders.map((card) => ({ card, qty: 1 })), ...cards.filter((x) => x.qty > 0)];
   const identity = COLORS.filter((c) => commanders.some((k) => k.colorIdentity.includes(c)));
   const used = identity.length ? identity : COLORS.filter((c) => all.some((x) => x.card.colorIdentity.includes(c)));
@@ -117,7 +121,7 @@ export function analyzeDeck(commanders: Card[], cards: { card: Card; qty: number
   return {
     size: all.reduce((n, x) => n + x.qty, 0), lands, curve, average: spells ? total / spells : 0, colors,
     types: TYPES_SHOWN.map((type) => ({ type, n: all.reduce((n, x) => n + (new RegExp(`\\b${type}\\b`).test(frontTypeLine(x.card)) ? x.qty : 0), 0) })).filter((x) => x.n > 0),
-    roles, bracket: estimateBracket(all.map((x) => x.card)),
+    roles, bracket: estimateBracket(all.map((x) => x.card), twoCardCombos),
   };
 }
 
@@ -127,19 +131,32 @@ const deniesLands = (c: Card) => {
   return LAND_DENIAL.has(c.name) || /\bdestroy all (?:nonbasic )?lands\b/i.test(t) || /\beach player sacrifices (?:all|four|five|six|X) lands\b/i.test(t) || /\blands don't untap during their controllers' untap steps?/i.test(t);
 };
 
+/** Cerca nel proprio grimorio una carta che non deve essere una terra (come il conteggio "tutor" di Archidekt). */
+function isTutor(c: Card): boolean {
+  if (/^Transmute\b/m.test(textOf(c))) return true;
+  return [...textOf(c).matchAll(/search your (?:(?:graveyard|hand|library|and\/or|and),? )+for ([^.]*)/gi)].some(([, what]) => {
+    // Solo l'oggetto della ricerca: quello che succede dopo ("put that card onto the battlefield") non conta.
+    const target = what.split(/,? (?:reveal|put|exile|then)\b|, (?!or\b)/i)[0];
+    // "a creature or land card" trova anche altro; "a basic land card or a Gate card" no.
+    return target.split(/,? \b(?:and\/or|or|and)\b /i).some((x) => !/\b(?:lands?|Plains|Islands?|Swamps?|Mountains?|Forests?|Gates?|Deserts?|Caves?|Towns?|Spheres?|Planets?)\b/i.test(x));
+  });
+}
+
 /**
  * La fascia più bassa di cui il mazzo rispetta le regole ufficiali sulle carte (annuncio del 14 dicembre 2026):
  * 1-2 nessun Game Changer; 3 fino a tre, senza mana veloce; 4 fino a sei, con al massimo tre di mana veloce, e anche
  * più turni extra; 5 nessun limite. La negazione di massa delle terre è ammessa solo nella 5.
+ * Anche le combo di due carte sono ammesse solo dalla 4: arrivano da fuori (Commander Spellbook), qui si contano e basta.
  * Conta anche quanto è veloce il mazzo, e quello dalle carte non si vede: è una stima.
  */
-export function estimateBracket(cards: Card[]): BracketEstimate {
+export function estimateBracket(cards: Card[], twoCardCombos?: string[][]): BracketEstimate {
   const uniq = [...new Map(cards.map((c) => [c.name, c])).values()];
   const names = (f: (c: Card) => boolean) => uniq.filter(f).map((c) => c.name);
   const gameChangers = names((c) => GAME_CHANGERS.has(c.name) || GAME_CHANGERS.has(frontName(c)));
   const fastMana = names((c) => FAST_MANA.has(c.name));
   const extraTurns = names((c) => /\btakes? (?:an|two|X) extra turns?\b/i.test(textOf(c).replace(/that player takes an extra turn/gi, '')));
   const landDenial = names(deniesLands);
+  const tutors = names(isTutor);
   const reasons: string[] = [];
   let bracket: BracketEstimate['bracket'] = 2;
   const atLeast = (b: BracketEstimate['bracket'], why: string) => {
@@ -156,6 +173,7 @@ export function estimateBracket(cards: Card[]): BracketEstimate {
   if (landDenial.length) atLeast(5, `Negazione di massa delle terre (solo nella Fascia 5): ${list(landDenial)}.`);
   if (extraTurns.length > 1) atLeast(4, `${extraTurns.length} carte che danno turni extra (più di una dalla Fascia 4): ${list(extraTurns)}.`);
   else if (extraTurns.length === 1) reasons.push(`Una sola carta che dà turni extra (ammessa in tutte le fasce): ${extraTurns[0]}.`);
-  if (bracket === 2) reasons.unshift('Nessun Game Changer, nessuna negazione di massa delle terre, al massimo una carta che dà turni extra. Se il mazzo è nato per il tema più che per vincere può essere anche di Fascia 1.');
-  return { bracket, name: BRACKET_NAMES[bracket], reasons, gameChangers, fastMana, extraTurns, landDenial };
+  if (twoCardCombos?.length) atLeast(4, `${twoCardCombos.length} combo di due carte (dalla Fascia 4): ${twoCardCombos.map((c) => c.join(' + ')).join('; ')}.`);
+  if (bracket === 2) reasons.unshift(`Nessun Game Changer, nessuna negazione di massa delle terre,${twoCardCombos ? ' nessuna combo di due carte,' : ''} al massimo una carta che dà turni extra. Se il mazzo è nato per il tema più che per vincere può essere anche di Fascia 1.`);
+  return { bracket, name: BRACKET_NAMES[bracket], reasons, gameChangers, fastMana, extraTurns, landDenial, tutors, twoCardCombos };
 }

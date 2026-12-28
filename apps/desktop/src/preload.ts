@@ -21,6 +21,7 @@ const bridge: DesktopBridge = {
   checkForUpdates: () => ipcRenderer.invoke('update:check'),
   archidektDecks: (user) => ipcRenderer.invoke('archidekt:list', user),
   archidektDeck: (id) => ipcRenderer.invoke('archidekt:deck', id),
+  deckCombos: (deck) => ipcRenderer.invoke('spellbook:combos', deck),
   reportIssue: (entry, game) => ipcRenderer.invoke('report:add', entry, game),
   openReports: () => ipcRenderer.invoke('report:open'),
 };

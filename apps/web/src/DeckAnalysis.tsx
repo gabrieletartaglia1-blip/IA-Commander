@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
 import type { Card, CardIndex } from '@iac/cards';
-import type { Deck } from '@iac/deck';
-import { analyzeDeck, GAME_CHANGERS_DATE, type Role } from '@iac/engine';
+import type { Deck, DeckCombo } from '@iac/deck';
+import { analyzeDeck, GAME_CHANGERS_DATE, type BracketEstimate, type Role } from '@iac/engine';
+import { useDeckCombos, type ComboState } from './combos.ts';
 
 const ROLE_IT: Record<Role, string> = { ramp: 'Accelerazione di mana', draw: 'Pescate', removal: 'Rimozioni', wipe: 'Rimozioni di massa' };
 const TYPE_IT: Record<string, string> = { Land: 'Terre', Creature: 'Creature', Artifact: 'Artefatti', Enchantment: 'Incantesimi', Instant: 'Istantanei', Sorcery: 'Stregonerie', Planeswalker: 'Planeswalker', Battle: 'Battaglie' };
@@ -12,7 +13,9 @@ const pct = (x: number) => `${Math.round(x * 100)}%`;
 export function DeckAnalysisPanel({ deck, index }: { deck: Deck; index: CardIndex }) {
   const cards = useMemo(() => deck.cards.flatMap((e) => { const card = index.get(e.name); return card ? [{ card, qty: e.qty }] : []; }), [deck.cards, index]);
   const commanders = useMemo(() => deck.commanders.map((n) => index.get(n)).filter((c): c is Card => !!c), [deck.commanders, index]);
-  const a = useMemo(() => analyzeDeck(commanders, cards), [commanders, cards]);
+  const combos = useDeckCombos(deck);
+  const found = combos.state === 'ready' ? combos.combos : undefined;
+  const a = useMemo(() => analyzeDeck(commanders, cards, found?.filter((c) => c.twoCard).map((c) => c.cards)), [commanders, cards, found]);
   if (!cards.length) return <div className="col analysis"><p className="muted">Aggiungi delle carte per vedere l'analisi.</p></div>;
   const maxCurve = Math.max(1, ...a.curve);
   const pips = a.colors.reduce((n, c) => n + c.pips, 0) || 1;
@@ -64,12 +67,58 @@ export function DeckAnalysisPanel({ deck, index }: { deck: Deck; index: CardInde
         <div>
           <h3>Fascia stimata (bracket)</h3>
           <p><b className="bracket">{a.bracket.bracket}</b> {a.bracket.name} <span className="muted small">stima</span></p>
+          <Criteria b={a.bracket} combos={combos} />
           <ul className="small">{a.bracket.reasons.map((x) => <li key={x}>{x}</li>)}</ul>
-          <p className="muted small">È la fascia più bassa che ammette queste carte, secondo le regole ufficiali del 14 dicembre 2026 (lista dei Game Changers controllata il {new Date(GAME_CHANGERS_DATE).toLocaleDateString('it-IT')}). Le combinazioni di due carte non sono controllate: se il mazzo ne ha una voluta, è almeno di Fascia 4. Conta anche quanto è veloce, e quello lo sai tu.</p>
+          <p className="muted small">È la fascia più bassa che ammette queste carte, secondo le regole ufficiali del 14 dicembre 2026 (lista dei Game Changers controllata il {new Date(GAME_CHANGERS_DATE).toLocaleDateString('it-IT')}). I criteri sono quelli che conta Archidekt; il suo risultato può essere diverso. Conta anche quanto è veloce il mazzo, e quello lo sai tu.</p>
         </div>
       </div>
       <TestHand cards={cards} index={index} deck={deck} />
     </div>
+  );
+}
+
+/** I criteri della fascia, uno per riga: quante carte o combo ci sono e, aprendola, quali. */
+function Criteria({ b, combos }: { b: BracketEstimate; combos: ComboState }) {
+  const two = combos.state === 'ready' ? combos.combos.filter((c) => c.twoCard) : [];
+  const others = combos.state === 'ready' ? combos.combos.filter((c) => !c.twoCard) : [];
+  const row = (label: string, names: string[]) => (
+    <details className="role"><summary><b>{names.length}</b> {label}</summary><span className="small muted">{names.join(', ') || 'Nessuna carta.'}</span></details>
+  );
+  return (
+    <div className="criteria">
+      {row('Game Changers', b.gameChangers)}
+      {combos.state === 'ready' ? (
+        <details className="role"><summary><b>{two.length}</b> Combo di due carte</summary><ComboList combos={two} /></details>
+      ) : (
+        <p className="small" role="status">
+          <b>Combo di due carte:</b>{' '}
+          {combos.state === 'loading' && <span className="muted">le cerco su Commander Spellbook…</span>}
+          {combos.state === 'unavailable' && <span className="muted">non controllate. Il controllo funziona solo nell'app per Windows.</span>}
+          {combos.state === 'error' && <><span className="warn">non controllate. {combos.message}</span> <button onClick={combos.retry}>Riprova</button></>}
+          {combos.state !== 'loading' && <span className="muted"> Se il mazzo ne ha una, è almeno di Fascia 4.</span>}
+        </p>
+      )}
+      {row('Turni extra', b.extraTurns)}
+      {row('Negazione di massa delle terre', b.landDenial)}
+      {row('Tutori (terre escluse)', b.tutors)}
+      {others.length > 0 && <details className="role"><summary><b>{others.length}</b> Altre combo <span className="muted small">non cambiano la fascia</span></summary><ComboList combos={others} /></details>}
+      {combos.state === 'ready' && <p className="muted small">Combo da <a href="https://commanderspellbook.com/" target="_blank" rel="noreferrer">Commander Spellbook</a>. I tutori non cambiano la fascia: le regole di oggi limitano solo quelli che sono Game Changers.</p>}
+    </div>
+  );
+}
+
+function ComboList({ combos }: { combos: DeckCombo[] }) {
+  if (!combos.length) return <span className="small muted">Nessuna combo.</span>;
+  return (
+    <ul className="small combos">
+      {combos.map((c) => (
+        <li key={c.id}>
+          <a href={c.url} target="_blank" rel="noreferrer">{[...c.cards, ...c.templates].join(' + ')}</a>
+          <span className="muted"> {c.produces.join(', ')}</span>
+          {c.prerequisites && <div className="muted">Serve: {c.prerequisites}</div>}
+        </li>
+      ))}
+    </ul>
   );
 }
 

@@ -61,6 +61,24 @@ describe('fascia stimata', () => {
     expect(estimateBracket([turn('Uno'), turn('Due')])).toMatchObject({ bracket: 4, extraTurns: ['Uno', 'Due'] });
     expect(estimateBracket([spell('Destroy all lands.', 'Tutto giù')])).toMatchObject({ bracket: 5, landDenial: ['Tutto giù'] });
   });
+  it('una combo di due carte porta almeno alla 4; senza controllo non se ne parla', () => {
+    const e = estimateBracket([creature()], [['Uno', 'Due']]);
+    expect(e).toMatchObject({ bracket: 4, twoCardCombos: [['Uno', 'Due']] });
+    expect(e.reasons.join(' ')).toContain('Uno + Due');
+    expect(estimateBracket([creature()], [])).toMatchObject({ bracket: 2 });
+    expect(estimateBracket([creature()], []).reasons[0]).toContain('nessuna combo di due carte');
+    expect(estimateBracket([creature()]).reasons[0]).not.toContain('combo');
+  });
+  it('conta i tutori, ma non chi cerca solo terre, e non cambiano la fascia', () => {
+    const t = (text: string) => estimateBracket([spell(text, 'Prova')]).tutors.length;
+    expect(t('Search your library for a card, put that card into your hand, then shuffle.')).toBe(1);
+    expect(t('Search your library for an instant or sorcery card, reveal it, put it into your hand, then shuffle.')).toBe(1);
+    expect(t('Search your library for a creature or land card, reveal it, put it into your hand, then shuffle.')).toBe(1);
+    expect(t('Search your library for a basic land card, put that card onto the battlefield tapped, then shuffle.')).toBe(0);
+    expect(t('Search your library for a Forest or Plains card, put it onto the battlefield, then shuffle.')).toBe(0);
+    expect(t('Its controller may search their library for a basic land card.')).toBe(0);
+    expect(estimateBracket([spell('Search your library for a card, then shuffle.', 'Prova')]).bracket).toBe(2);
+  });
   it('riconosce anche le carte a due facce della lista', () => {
     expect(estimateBracket([named("Tergrid, God of Fright // Tergrid's Lantern")]).gameChangers).toHaveLength(1);
     expect(GAME_CHANGERS.size).toBe(59);
