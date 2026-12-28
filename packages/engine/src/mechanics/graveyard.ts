@@ -268,6 +268,8 @@ defineEffect({
     }
     const pick = [...cands].filter((o) => o.owner !== player).sort((a, b) => b.card.cmc - a.card.cmc)[0] ?? cands[0];
     (takeFromGraveyard(state, pick) ?? state.players[pick.owner]).exile.push(pick);
+    // "If it was a creature card, …" (Cling to Dust).
+    setLastZ22(pick.id);
     log(state, `${pick.card.name} viene esiliata dal cimitero.`, player);
     return true;
   },

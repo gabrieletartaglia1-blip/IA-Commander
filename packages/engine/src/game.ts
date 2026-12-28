@@ -224,7 +224,8 @@ export function saveRng(state: GameState, r: Rng) {
 
 export function createGame(setups: PlayerSetup[], seed = Date.now(), options: GameOptions = {}): GameState {
   const r = new Rng(seed);
-  let nextId = 1;
+  // Gli id degli oggetti partono lontano da quelli dei giocatori (0, 1, 2…): una scelta fra giocatori non deve sembrare una scelta fra carte.
+  let nextId = 101;
   const players: PlayerState[] = setups.map((s, i) => {
     const imageOf = (card: Card) => {
       const chosen = s.art?.[card.name];
@@ -1066,6 +1067,7 @@ export function askChoice(state: GameState, pid: PlayerId, source: CardObject | 
 function keepEvent(choice: StackItem | undefined, item: StackItem | undefined) {
   if (!choice || !item) return;
   for (const k of ['subject', 'subjectPlayer', 'amount', 'x', 'contLast', 'l31'] as const) if (item[k] !== undefined) (choice as unknown as Record<string, unknown>)[k] = item[k];
+  choice.evText = item.text;
 }
 
 /** Sfruttare: sacrifica la vittima e innesca "quando sfrutta una creatura". */
@@ -1466,6 +1468,16 @@ function resolveChoice0(state: GameState, player: PlayerId, item: StackItem, pic
         return;
       }
       const perm = findPerm(state, c.perm);
+      if (c.why === 'payLand') {
+        const n = c.cost ?? 2;
+        if (yes && p.life >= n) {
+          p.life -= n;
+          paga31(state, player, n);
+          if (perm) perm.tapped = false;
+          log(state, `${p.name} paga ${n} punti vita per far entrare ${nm(state, item.source)} stappata.`, player);
+        } else log(state, `${nm(state, item.source)} entra tappata.`, player);
+        return;
+      }
       if (yes && c.why === 'explore') {
         const top = p.library.shift();
         if (top) {
@@ -1510,6 +1522,8 @@ function resolveChoice0(state: GameState, player: PlayerId, item: StackItem, pic
           if (!plan) throw new IllegalAction(`Non hai abbastanza mana per pagare {${c.cost}}.`);
           pay(state, player, plan);
         }
+        // Alcuni effetti guardano il testo dell'innesco ("When ~ dies, … exile it"): la domanda ne ha uno suo.
+        if (item.evText !== undefined) item.text = item.evText;
         resolveEffects(state, player, item.source, c.effects ?? [], [], item);
         return;
       }
@@ -1644,15 +1658,25 @@ function resolveTop(state: GameState, player: PlayerId, targets: TargetRef[] | u
     state.stack.push(item);
     crime18(state, player, targets);
     targeted18(state, item, targets);
+    { const chosen = targets; targetedTriggers(state, chosen.filter((t, i) => chosen.findIndex((y) => sameTarget(y, t)) === i), player, false); }
     return;
   }
   ITEM21 = item.kind === 'trigger' && targets?.length ? { ...item, targets } : item;
-  D32.item?.(state, item, targets ?? item.targets);
-  beforeReveal(state, item, targets ?? item.targets);
   if (item.kind === 'trigger' && targets?.length && !item.ward21Set) {
+    const chosen = targets;
+    // "Diventa bersaglio" (Willbreaker…) si risolve prima di questo innesco: se scatta qualcosa, l'innesco torna in pila con i bersagli fissati.
+    const n = state.stack.length;
+    if (mode === undefined) state.stack.push({ ...item, targets, ward21Set: true });
     crime18(state, player, targets);
     targeted18(state, item, targets);
+    targetedTriggers(state, chosen.filter((t, i) => chosen.findIndex((y) => sameTarget(y, t)) === i), player, false);
+    if (mode === undefined) {
+      if (state.stack.length > n + 1) return;
+      state.stack.pop();
+    }
   }
+  D32.item?.(state, item, targets ?? item.targets);
+  beforeReveal(state, item, targets ?? item.targets);
   if (item.kind === 'trigger' && item.subject !== undefined) bag(obj).subj18 = item.subject;
   if (item.kind === 'trigger') resolved31(state, item);
   if (item.kind === 'spell') {
@@ -2718,6 +2742,7 @@ function perform0(state: GameState, player: PlayerId, action: Action): void {
   if (state.waitingFor !== player) throw new IllegalAction('Non è il tuo momento di agire.');
   const p = state.players[player];
   REV21 = undefined;
+  LAND_ASK = action.type === 'resolve' ? [] : undefined;
   switch (action.type) {
     case 'playLand': {
       REV21 = action.reveal;
@@ -3119,6 +3144,7 @@ function perform0(state: GameState, player: PlayerId, action: Action): void {
       break;
     }
   }
+  askLandLife(state);
   tapSweep(state, player);
   GANCI32F.inizia?.(state); // Ondata 32: Shahrazad
   checkStateBased(state);
@@ -3151,6 +3177,25 @@ export function revealCandidates(state: GameState, player: PlayerId, obj: CardOb
   const u = scriptFor(obj.card).entersTappedUnless;
   if (u?.kind !== 'revealType') return [];
   return state.players[player].hand.filter((o) => o !== obj && u.types.some((t) => new RegExp(`\\b${t}\\b`).test(o.card.typeLine)));
+}
+
+/** Le terre "puoi pagare N punti vita" entrate per un effetto in questa azione, sotto il controllo di una persona. */
+let LAND_ASK: number[] | undefined;
+/**
+ * Chiede se pagare per far entrare stappate quelle terre. Intanto sono TAPpate, così non danno mana prima della risposta.
+ * Se l'effetto le ha messe in campo TAPpate, o se entrano comunque stappate, non c'è niente da scegliere.
+ */
+function askLandLife(state: GameState) {
+  const ids = LAND_ASK ?? [];
+  LAND_ASK = undefined;
+  for (const id of ids) {
+    const x = findPerm(state, id);
+    if (!x || x.tapped || w9Perms(state, x.controller, (f) => f.landsUntapped).length) continue;
+    const n = payLifeToEnterUntapped(x.obj);
+    x.tapped = true;
+    TAPS.told.add(x);
+    askChoice(state, x.controller, x.obj, { kind: 'yesno', perm: id, why: 'payLand', cost: n }, `${nm(state, x.obj)}: paghi ${n} punti vita per farla entrare stappata?`);
+  }
 }
 
 function entersTapped(state: GameState, obj: CardObject, controller: PlayerId, payLife?: boolean): boolean {
@@ -3193,6 +3238,11 @@ function entersTapped(state: GameState, obj: CardObject, controller: PlayerId, p
     }
     case 'payLife': {
       const p = state.players[controller];
+      // Messa in campo da un effetto (una fetch land): chi gioca sceglie quando l'effetto ha finito (askLandLife).
+      if (payLife === undefined && LAND_ASK && p.isHuman && p.life >= u.n && !noPayLife30(state)) {
+        LAND_ASK.push(obj.id);
+        return false;
+      }
       if (payLife ?? p.life > 15) {
         p.life -= u.n; paga31(state, p.id, u.n);
         log(state, `${p.name} paga ${u.n} punti vita per far entrare ${nm(state, obj)} stappata.`, controller);
@@ -3501,7 +3551,9 @@ function castSpell0(state: GameState, player: PlayerId, obj: CardObject, targets
   if (alt === 'escape') {
     const esc = escapeOf11(state, obj)!;
     const others = p.graveyard.filter((o) => o !== obj);
-    escapeExile = ch.exile ? ch.exile.map((id) => others.find((o) => o.id === id)!).filter(Boolean) : [...others].sort((a, b) => Number(!isLand(a)) - Number(!isLand(b)) || a.card.cmc - b.card.cmc).slice(0, esc.n);
+    // Le carte che si possono ancora usare dal cimitero (e il comandante) si esiliano per ultime.
+    const reusable = (o: CardObject) => { const z = scriptFor(o.card); return o.isCommander || !!(z.flashback || z.escape || z.disturb || z.retrace); };
+    escapeExile = ch.exile ? ch.exile.map((id) => others.find((o) => o.id === id)!).filter(Boolean) : [...others].sort((a, b) => Number(reusable(a)) - Number(reusable(b)) || Number(!isLand(a)) - Number(!isLand(b)) || a.card.cmc - b.card.cmc).slice(0, esc.n);
     if (escapeExile.length !== esc.n || new Set(escapeExile).size !== escapeExile.length) throw new IllegalAction(`Scegli ${esc.n} altre carte del cimitero da esiliare.`);
   }
   // Disturbare: si lancia la faccia posteriore.
@@ -5706,7 +5758,9 @@ export function removePermanent(state: GameState, perm: Permanent, to: 'graveyar
     askChoice(state, owner.id, perm.obj, { kind: 'yesno', perm: perm.obj.id, why: 'cmdZone', then: to }, `${perm.obj.card.name} ha lasciato il campo: dove lo metti?`);
     return;
   }
-  if (perm.obj.isCommander && to !== 'hand') {
+  const waits = to === 'graveyard' && perm.obj.isCommander && escapeSoon(state, perm.obj);
+  if (waits) log(state, `${nm(state, perm.obj)} resta nel cimitero: ${owner.name} conta di farlo fuggire.`, owner.id);
+  if (perm.obj.isCommander && to !== 'hand' && !waits) {
     owner.commandZone.push(perm.obj);
     note(state, { e: 'cmdZ312', p: owner.id, o: perm.obj.id, c: perm.obj.card, cmd: true });
     log(state, `${nm(state, perm.obj)} torna nella zona di comando.`);
@@ -7313,6 +7367,7 @@ function choiceCard9(state: GameState, player: PlayerId, c: Choice & { kind: 'ca
       log(state, `${o.card.name} va nel cimitero.`, player);
     } else if (c.dest === 'discard') {
       state.players[o.owner].exile.push(o);
+      LASTZ22 = o.id;
       log(state, `${p.name} esilia ${o.card.name}.`, player);
     } else if (c.dest === 'hand' && c.landsField && isLand(o)) {
       enterBattlefield(state, o, player).tapped = true;
@@ -10732,6 +10787,12 @@ function cloudKey11(state: GameState, player: PlayerId, obj: CardObject): number
     if (t && isType(obj, t)) n++;
   }
   return n;
+}
+
+/** Un comandante dell'IA con Fuga (Uro, Kroxa) resta nel cimitero se le altre carte da esiliare ci sono già o mancano di poco. */
+function escapeSoon(state: GameState, obj: CardObject): boolean {
+  const esc = scriptFor(obj.front ?? obj.card).escape;
+  return !!esc && state.players[obj.owner].graveyard.filter((o) => o !== obj).length >= esc.n - 2;
 }
 
 /** Fuga data da Underworld Breach: costo di mana della carta + esiliare tre carte. */
@@ -18407,7 +18468,7 @@ let DL21: { item?: number; src: number; n: number } | undefined;
 /** Ondata 22: l'oggetto a cui si riferisce "it" nella risoluzione (soggetto dell'evento, bersaglio o ultimo oggetto toccato). */
 function obj22(state: GameState): CardObject | undefined {
   const tg = ITEM21?.targets?.find((t) => t.kind === 'perm' || t.kind === 'stack');
-  const id = ITEM21?.subject !== undefined && ITEM21.subject !== ITEM21.source.id ? ITEM21.subject : tg?.id ?? (LAST16?.kind === 'perm' || LAST16?.kind === 'stack' ? LAST16.id : undefined);
+  const id = ITEM21?.subject !== undefined && ITEM21.subject !== ITEM21.source.id ? ITEM21.subject : tg?.id ?? (LAST16?.kind === 'perm' || LAST16?.kind === 'stack' ? LAST16.id : LASTZ22);
   if (id === undefined) return undefined;
   const st = state.stack.find((i) => i.id === id || i.source.id === id);
   if (st) return st.source;
