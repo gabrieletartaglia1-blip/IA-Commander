@@ -2,7 +2,8 @@ import { describe, expect } from 'vitest';
 import type { Card } from '@iac/cards';
 import { castableCards, decide, isLand, manaChoices, parseCost, perform, planPayment, power, toughness } from '../src/index.ts';
 import { otherTargets, wastesToken } from '../src/ai-look.ts';
-import { spellEffectsOf } from '../src/game.ts';
+import { canPayUpkeep, spellEffectsOf } from '../src/game.ts';
+import { scriptFor } from '../src/abilities.ts';
 import { card, cardTest, creature, spell } from './harness.ts';
 
 // Segnalazioni di Gabriele del 28 dicembre 2026, sera (versione 1.3.0).
@@ -130,5 +131,20 @@ describe('Energia e mana neve', () => {
     expect(planPayment(t.g, 0, parseCost('{S}{S}'))).toBeUndefined();
     t.act({ type: 'activateMana', perm: s.id });
     expect(planPayment(t.g, 0, cost)).toMatchObject({ snow: { n: 1, pool: 1 } });
+  }, { human: true });
+  cardTest('Cover of Winter', 'il mantenimento cumulativo {S} vuole un mana neve per ogni segnalino età', (t) => {
+    const cover = t.field(card({ name: 'Cover of Winter', manaCost: '{2}{W}', cmc: 3, typeLine: 'Snow Enchantment', oracleText: 'Cumulative upkeep {S} (At the beginning of your upkeep, put an age counter on this permanent, then sacrifice it unless you pay its upkeep cost for each age counter on it. {S} can be paid with one mana from a snow source.)' }));
+    const cost = scriptFor(cover.card).cumulativeUpkeep!;
+    expect(cost).toBe('{S}');
+    t.fieldN('Forest', 3);
+    t.field(snow);
+    const due = (n: number) => t.g.stack.push({ id: t.g.nextId++, kind: 'trigger', source: cover, controller: 0, effects: [], text: '', upkeep: { perm: cover.id, cost: cost.repeat(n), what: `Mantenimento cumulativo (${n})` } });
+    due(2);
+    expect(canPayUpkeep(t.g, t.g.stack[0])).toBe(false);
+    t.g.stack.pop();
+    due(1);
+    t.act({ type: 'resolve', pay: true } as never, 0);
+    expect(t.onField(cover)).toBe(true);
+    expect(t.g.log.some((l) => l.text === 'G0 paga {S} (Cover of Winter).')).toBe(true);
   }, { human: true });
 });

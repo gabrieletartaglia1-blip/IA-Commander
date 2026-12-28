@@ -505,6 +505,7 @@ function resolveUpkeep(state: GameState, player: PlayerId, item: StackItem, payI
   const plan = payIt ? MANA32.upkeep?.(state, player, perm, parseCost(u.cost), go32) ?? go32(parseCost(u.cost)) : undefined;
   if (payIt && !plan) throw new IllegalAction('Mana insufficiente: non puoi pagare.');
   if (plan) {
+    if (plan.snow) plan.snow.name = nm(state, perm.obj);
     pay(state, player, plan);
     log(state, `${p.name} paga ${u.what} (${u.cost}) per ${nm(state, perm.obj)}.`, player);
     if (u.what === 'Eco') notePerm(state, 'eco31', perm);

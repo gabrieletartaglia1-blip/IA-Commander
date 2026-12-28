@@ -3329,7 +3329,7 @@ function scriptFor0(card: Card): CardScript {
     if ((sm = /^Cumulative upkeep ((?:\{(?:\d+|[WUBRGC]|[WUBRG]\/P|2\/[WUBRG]|[WUBRG]\/[WUBRG])\})+)$/.exec(l0))) { script.cumulativeUpkeep = sm[1]; return; }
     if ((sm = /^Cumulative upkeep—Pay (\d+) life$/.exec(l0))) { script.cumLife21 = Number(sm[1]); return; }
     if ((sm = /^Cumulative upkeep \{([WUBRG])\} or \{([WUBRG])\}$/.exec(l0))) { script.cumulativeUpkeep = `{${sm[1]}/${sm[2]}}`; return; }
-    if (l0 === 'Cumulative upkeep {S}') { script.cumulativeUpkeep = '{1}'; return; }
+    if (l0 === 'Cumulative upkeep {S}') { script.cumulativeUpkeep = '{S}'; return; }
     if ((sm = /^At the beginning of your upkeep, sacrifice ~ unless you pay ((?:\{(?:\d+|[WUBRGC]|[WUBRG]\/P|2\/[WUBRG]|[WUBRG]\/[WUBRG])\})+)$/.exec(l0))) { script.upkeepUnless = sm[1]; return; }
     if ((sm = /^Buyback ((?:\{(?:\d+|[WUBRGC]|[WUBRG]\/P|2\/[WUBRG]|[WUBRG]\/[WUBRG])\})+)$/.exec(l0))) { script.buyback = sm[1]; return; }
     if (l0 === 'Improvise') { script.improvise = true; return; }
