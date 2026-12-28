@@ -1,6 +1,6 @@
 import { describe, expect } from 'vitest';
 import { decide, perform, scriptFor, type TargetRef } from '../src/index.ts';
-import { card, cardTest, creature, type Table } from './harness.ts';
+import { card, cardTest, creature, spell, type Table } from './harness.ts';
 
 // Segnalazioni di Gabriele del 28 dicembre 2026 (versioni 1.2.0 e 1.3.0).
 
@@ -112,4 +112,53 @@ describe('Willbreaker', () => {
     t.act({ type: 'resolve', targets: [{ kind: 'player', id: 3 }, { kind: 'perm', id: mine.id }] });
     expect(t.perm(mine).counters).toBe(1);
   }, { human: true });
+});
+
+describe('Academy Rector', () => {
+  const rector = creature('Academy Rector', 1, 2, 'When this creature dies, you may exile it. If you do, search your library for an enchantment card, put that card onto the battlefield, then shuffle.');
+  for (const yes of [true, false])
+    cardTest('Academy Rector', yes ? 'esiliandolo si cerca un incantesimo' : 'senza esiliarlo non succede niente', (t) => {
+      const e = t.top(landfall), r = t.field(rector);
+      t.castText('Destroy target creature.', [{ kind: 'perm', id: r.id }]);
+      expect(t.choice()).toMatchObject({ kind: 'yesno', why: 'may' });
+      t.act({ type: 'resolve', pick: [yes ? 'yes' : 'no'] });
+      if (yes) t.act({ type: 'resolve', pick: [e.id] });
+      expect(t.g.stack).toHaveLength(0);
+      expect(t.g.players[0].exile.includes(r)).toBe(yes);
+      expect(t.g.players[0].graveyard.includes(r)).toBe(!yes);
+      expect(t.onField(e)).toBe(yes);
+    }, { human: true });
+});
+
+describe('Fuga', () => {
+  const uro = creature("Uro, Titan of Nature's Wrath", 6, 6, 'When Uro enters, sacrifice it unless it escaped.\nWhenever Uro enters or attacks, you gain 3 life and draw a card, then you may put a land card from your hand onto the battlefield.\nEscape—{G}{G}{G}{G}, Exile five other cards from your graveyard. (You may cast this card from your graveyard for its escape cost.)', { typeLine: 'Legendary Creature — Elder Giant', manaCost: '{2}{G}', cmc: 3 });
+  const cling = spell('Exile target card from a graveyard. If it was a creature card, you gain 3 life. Otherwise, you draw a card.\nEscape—{3}{B}, Exile five other cards from your graveyard. (You may cast this card from your graveyard for its escape cost.)', 'Cling to Dust', true);
+  const catacombs = spell('Put target creature card from a graveyard onto the battlefield under your control with a corpse counter on it. You take the initiative. If that creature would leave the battlefield, exile it instead of putting it anywhere else.\nEscape—{3}{B}{B}, Exile five other cards from your graveyard. (You may cast this card from your graveyard for its escape cost.)', 'From the Catacombs');
+
+  for (const [gy, where] of [[6, 'campo'], [3, 'cimitero'], [1, 'comando']] as const)
+    cardTest("Uro, Titan of Nature's Wrath", `comandante dell'IA con ${gy} carte nel cimitero: finisce in ${where}`, (t) => {
+      t.fieldN('Forest', 7);
+      for (let i = 0; i < gy; i++) t.grave('Forest');
+      const o = t.obj(uro), me = t.g.players[0];
+      o.isCommander = true;
+      me.commandZone = [o];
+      for (let i = 0; i < 30 && t.g.active === 0 && t.g.step.startsWith('main'); i++) perform(t.g, t.g.waitingFor, decide(t.g, t.g.waitingFor));
+      expect(t.onField(o)).toBe(where === 'campo');
+      expect(me.graveyard.includes(o)).toBe(where === 'cimitero');
+      expect(me.commandZone.includes(o)).toBe(where === 'comando');
+    });
+
+  for (const human of [true, false])
+    cardTest('Cling to Dust', `${human ? 'persona' : 'IA'}: una creatura dà 3 punti vita`, (t) => {
+      const c = t.grave(creature('Morto'), 1);
+      t.cast(cling);
+      if (human) t.pick([c.id]);
+      expect(t.g.players[1].exile).toContain(c);
+      expect(t.life()).toBe(43);
+      expect(t.g.players[0].hand).toHaveLength(0);
+    }, { human });
+
+  cardTest('From the Catacombs', 'ha Fuga', () => {
+    expect(scriptFor(catacombs)).toMatchObject({ escape: { cost: '{3}{B}{B}', n: 5 }, unsupported: [] });
+  });
 });

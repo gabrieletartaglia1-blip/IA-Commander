@@ -166,6 +166,8 @@ export interface StackItem {
   targets?: TargetRef[];
   /** Testo dell'abilità, da mostrare. */
   text: string;
+  /** Il testo dell'innesco da cui nasce questa scelta. */
+  evText?: string;
   /** L'abilità si innesca ma il motore non sa ancora cosa fa: si risolve senza effetto. */
   unsupported?: boolean;
   /** Il giocatore dell'evento ("that player"). */

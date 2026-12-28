@@ -10,7 +10,7 @@ import { Rng } from './rng.ts';
 import { AIM29 } from './mechanics/w29-triggers-lib.ts';
 import type { Effect } from './abilities.ts';
 import { X_N, effectNeedsTarget, scriptFor, withX } from './abilities.ts';
-import {
+import { altCast,
   extraCombats11, alt10Usable, additionalSacrifice, pitchCards10, canBlock, castView, casualtyCandidates, bargainCandidates, creatureTypesFor, ninjutsuOptions, canPayUpkeep, canTurnFaceUp, sacrificeCandidates, unearthable, suspendable, graveReturnable, castableCards, colorsOf, costOf, creaturesOf, crewPick, morphCastable, stationCrew, findPerm, hasKw, isCreature, isLand, isType, typeLine, legalTargets,
   forcedAttacks30, MAX_HAND, maxHand20, isInstantSpeed, faceOptions15, withFace15, activatableAbilities, maxX, modalEffects, modeCount, mulliganBottom, mustAttack, opponents, perform, planCast, playableLands,
   possibleAttackers, chargeOf, bothOk21, power, spellEffectsOf, stackTargetsNeeded, toughness,
@@ -365,6 +365,8 @@ function castOption(state: GameState, me: PlayerId, obj: CardObject, kicked: boo
     if (extra.casualty !== undefined || extra.bargain !== undefined) score += 1;
     if (extra.blitz) score -= 1;
     if (evoke) score -= 1.5; // con Evocare resta solo l'abilità "quando entra"
+    // Uro, Kroxa: senza Fuga restano solo le abilità "quando entra".
+    else if (s.escape && s.triggers.some((t) => t.effects.some((e) => e.kind === 'c9' && e.id === 'escSac27')) && altCast(state, obj) !== 'escape') score -= obj.card.cmc * 0.4;
     else if (isCreature(view)) {
       const ewc = s.statics.entersWithCounters;
       const c = ewc === X_N ? x : ewc ?? 0;
@@ -791,7 +793,7 @@ function bestMain(state: GameState, me: PlayerId): Action | undefined {
     options.push(o);
     const a = o.action;
     if ((a.type !== 'cast' && a.type !== 'activate') || a.targets?.length !== 1) continue;
-    const src = a.type === 'activate' ? findPerm(state, a.perm)?.obj : [...state.players[me].hand, ...state.players[me].commandZone].find((x) => x.id === a.card);
+    const src = a.type === 'activate' ? findPerm(state, a.perm)?.obj : [...state.players[me].hand, ...state.players[me].commandZone, ...state.players[me].graveyard, ...state.players[me].exile].find((x) => x.id === a.card);
     if (!src) continue;
     const effs = a.type === 'activate' ? scriptFor(src.card).activated[a.ability]?.effects ?? [] : withX(spellEffectsOf(castView(state, src), a.mode, !!a.kicked), a.x ?? 0);
     const e = effs.find(effectNeedsTarget);

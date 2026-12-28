@@ -1067,6 +1067,7 @@ export function askChoice(state: GameState, pid: PlayerId, source: CardObject | 
 function keepEvent(choice: StackItem | undefined, item: StackItem | undefined) {
   if (!choice || !item) return;
   for (const k of ['subject', 'subjectPlayer', 'amount', 'x', 'contLast', 'l31'] as const) if (item[k] !== undefined) (choice as unknown as Record<string, unknown>)[k] = item[k];
+  choice.evText = item.text;
 }
 
 /** Sfruttare: sacrifica la vittima e innesca "quando sfrutta una creatura". */
@@ -1521,6 +1522,8 @@ function resolveChoice0(state: GameState, player: PlayerId, item: StackItem, pic
           if (!plan) throw new IllegalAction(`Non hai abbastanza mana per pagare {${c.cost}}.`);
           pay(state, player, plan);
         }
+        // Alcuni effetti guardano il testo dell'innesco ("When ~ dies, … exile it"): la domanda ne ha uno suo.
+        if (item.evText !== undefined) item.text = item.evText;
         resolveEffects(state, player, item.source, c.effects ?? [], [], item);
         return;
       }
@@ -3548,7 +3551,9 @@ function castSpell0(state: GameState, player: PlayerId, obj: CardObject, targets
   if (alt === 'escape') {
     const esc = escapeOf11(state, obj)!;
     const others = p.graveyard.filter((o) => o !== obj);
-    escapeExile = ch.exile ? ch.exile.map((id) => others.find((o) => o.id === id)!).filter(Boolean) : [...others].sort((a, b) => Number(!isLand(a)) - Number(!isLand(b)) || a.card.cmc - b.card.cmc).slice(0, esc.n);
+    // Le carte che si possono ancora usare dal cimitero (e il comandante) si esiliano per ultime.
+    const reusable = (o: CardObject) => { const z = scriptFor(o.card); return o.isCommander || !!(z.flashback || z.escape || z.disturb || z.retrace); };
+    escapeExile = ch.exile ? ch.exile.map((id) => others.find((o) => o.id === id)!).filter(Boolean) : [...others].sort((a, b) => Number(reusable(a)) - Number(reusable(b)) || Number(!isLand(a)) - Number(!isLand(b)) || a.card.cmc - b.card.cmc).slice(0, esc.n);
     if (escapeExile.length !== esc.n || new Set(escapeExile).size !== escapeExile.length) throw new IllegalAction(`Scegli ${esc.n} altre carte del cimitero da esiliare.`);
   }
   // Disturbare: si lancia la faccia posteriore.
@@ -5753,7 +5758,9 @@ export function removePermanent(state: GameState, perm: Permanent, to: 'graveyar
     askChoice(state, owner.id, perm.obj, { kind: 'yesno', perm: perm.obj.id, why: 'cmdZone', then: to }, `${perm.obj.card.name} ha lasciato il campo: dove lo metti?`);
     return;
   }
-  if (perm.obj.isCommander && to !== 'hand') {
+  const waits = to === 'graveyard' && perm.obj.isCommander && escapeSoon(state, perm.obj);
+  if (waits) log(state, `${nm(state, perm.obj)} resta nel cimitero: ${owner.name} conta di farlo fuggire.`, owner.id);
+  if (perm.obj.isCommander && to !== 'hand' && !waits) {
     owner.commandZone.push(perm.obj);
     note(state, { e: 'cmdZ312', p: owner.id, o: perm.obj.id, c: perm.obj.card, cmd: true });
     log(state, `${nm(state, perm.obj)} torna nella zona di comando.`);
@@ -7360,6 +7367,7 @@ function choiceCard9(state: GameState, player: PlayerId, c: Choice & { kind: 'ca
       log(state, `${o.card.name} va nel cimitero.`, player);
     } else if (c.dest === 'discard') {
       state.players[o.owner].exile.push(o);
+      LASTZ22 = o.id;
       log(state, `${p.name} esilia ${o.card.name}.`, player);
     } else if (c.dest === 'hand' && c.landsField && isLand(o)) {
       enterBattlefield(state, o, player).tapped = true;
@@ -10779,6 +10787,12 @@ function cloudKey11(state: GameState, player: PlayerId, obj: CardObject): number
     if (t && isType(obj, t)) n++;
   }
   return n;
+}
+
+/** Un comandante dell'IA con Fuga (Uro, Kroxa) resta nel cimitero se le altre carte da esiliare ci sono già o mancano di poco. */
+function escapeSoon(state: GameState, obj: CardObject): boolean {
+  const esc = scriptFor(obj.front ?? obj.card).escape;
+  return !!esc && state.players[obj.owner].graveyard.filter((o) => o !== obj).length >= esc.n - 2;
 }
 
 /** Fuga data da Underworld Breach: costo di mana della carta + esiliare tre carte. */
@@ -18454,7 +18468,7 @@ let DL21: { item?: number; src: number; n: number } | undefined;
 /** Ondata 22: l'oggetto a cui si riferisce "it" nella risoluzione (soggetto dell'evento, bersaglio o ultimo oggetto toccato). */
 function obj22(state: GameState): CardObject | undefined {
   const tg = ITEM21?.targets?.find((t) => t.kind === 'perm' || t.kind === 'stack');
-  const id = ITEM21?.subject !== undefined && ITEM21.subject !== ITEM21.source.id ? ITEM21.subject : tg?.id ?? (LAST16?.kind === 'perm' || LAST16?.kind === 'stack' ? LAST16.id : undefined);
+  const id = ITEM21?.subject !== undefined && ITEM21.subject !== ITEM21.source.id ? ITEM21.subject : tg?.id ?? (LAST16?.kind === 'perm' || LAST16?.kind === 'stack' ? LAST16.id : LASTZ22);
   if (id === undefined) return undefined;
   const st = state.stack.find((i) => i.id === id || i.source.id === id);
   if (st) return st.source;
