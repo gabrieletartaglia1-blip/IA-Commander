@@ -213,7 +213,7 @@ export function spellCost30(state: GameState, o: CardObject, cost: ManaCost, ch:
 type Kw30 = { k: string; n: number; cnt?: Cnt29; who?: 'opp' | 'any'; first?: boolean; cmd?: boolean; mine?: boolean; any?: boolean };
 /** Il costo di una parola chiave dopo sconti e aumenti. */
 export function kwCost30(state: GameState, p: PlayerId, k: string, cost: ManaCost): ManaCost {
-  const c = { generic: cost.generic, pips: [...cost.pips] };
+  const c = { ...cost, pips: [...cost.pips] };
   for (const [w, r] of rules30<Kw30>(state, 'kw30')) {
     if (r.k !== k || (r.who === 'any' ? false : (r.who === 'opp') === (w.controller === p))) continue;
     if (r.mine && state.active !== w.controller) continue;
@@ -230,7 +230,7 @@ interface AcL30 { first?: 'turn' | 'mine'; n: number; sp?: string; tg?: 'creatur
 const EQ = /^(?:[A-Z][^—]* — )?Equip\b/;
 /** Il costo di un'abilità attivata dopo gli sconti di quest'area. */
 export function abilityCost30(state: GameState, perm: Permanent, ab: ActivatedAbility, cost: ManaCost, targets: TargetRef[] | undefined, legal: () => TargetRef[]): ManaCost {
-  let c = { generic: cost.generic, pips: [...cost.pips] };
+  let c = { ...cost, pips: [...cost.pips] };
   c = act312(state, perm, ab, c);
   const p = perm.controller;
   const equip = EQ.test(ab.text);

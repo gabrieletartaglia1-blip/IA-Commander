@@ -116,6 +116,16 @@ function foresee(s: GameState, who: PlayerId, me: PlayerId): Action {
   return s.step === 'main1' ? { type: 'goToCombat' } : { type: 'endTurn' };
 }
 
+/** "Exile target creature you control, then return it…", "Return target creature to its owner's hand": una pedina così non torna più. */
+const GONE = /\bexile (?:up to \w+ |any number of )?(?:other |another )?target [^\n]*?\breturn (?:that|those|it|them|the exiled)\b|\breturn (?:up to \w+ |any number of )?(?:other |another )?target [^.\n]*? to (?:its|their) owners?'s? hands?\b/i;
+/** Vero se `t` è una propria pedina e questa carta la farebbe sparire per sempre. */
+export function wastesToken(state: GameState, me: PlayerId, e: Effect, source: CardObject | undefined, t: TargetRef): boolean {
+  if (t.kind !== 'perm') return false;
+  const p = findPerm(state, t.id);
+  if (!p || p.controller !== me || !(p.obj.token || p.obj.isToken)) return false;
+  return e.kind === 'bounce' || (e.kind === 'c9' && /^flicker/.test(e.id)) || GONE.test(source?.card.oracleText ?? '');
+}
+
 /** Altri bersagli possibili per una magia o abilità con un solo bersaglio (il primo è quello scelto a regole). */
 export function otherTargets(state: GameState, me: PlayerId, e: Effect, source: CardObject | undefined, chosen: TargetRef | undefined, max = 3): TargetRef[] {
   if (!effectNeedsTarget(e)) return [];
@@ -126,7 +136,7 @@ export function otherTargets(state: GameState, me: PlayerId, e: Effect, source: 
     return p ? boardValue(p) : 0;
   };
   return legalTargets(state, me, e, source)
-    .filter((t) => !(chosen && t.kind === chosen.kind && t.id === chosen.id))
+    .filter((t) => !(chosen && t.kind === chosen.kind && t.id === chosen.id) && !wastesToken(state, me, e, source, t))
     .map((t) => ({ t, r: rank(t) }))
     .sort((a, b) => b.r - a.r)
     .slice(0, max)

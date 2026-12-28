@@ -598,10 +598,12 @@ export function Table({ game, index, setups, resumed = false, onExit, onAgain = 
     if (last === s.log.at(-1)) return;
     readLog.current = s.log.at(-1);
     const fresh = s.log.slice(last ? s.log.lastIndexOf(last) + 1 : 0).flatMap((l) => {
-      const m = /^(.+?) paga (.+?) (?:per |\()(.+?)\)?\.$/.exec(l.text);
+      const m = /^(.+?) paga (.+?) (?:per |\()(.+?)\)?\.$/.exec(l.text) ?? /^(.+?) paga (\d+ energia)()/.exec(l.text);
       if (!m || !s.players.some((p) => p.id !== ME && p.name === m[1])) return [];
       const mine = s.battlefield.some((x) => x.controller === ME && x.obj.card.name === m[3]) || s.players[ME].graveyard.some((o) => o.card.name === m[3]);
-      return mine ? [{ id: ++paidId.current, who: m[1], cost: m[2], card: m[3] }] : [];
+      // Energia e mana neve si vedono sempre: non c'è altro sul tavolo che dica che sono stati pagati.
+      const special = /^(?:\{[ES]\})+$|energia/.test(m[2]);
+      return mine || special ? [{ id: ++paidId.current, who: m[1], cost: m[2], card: m[3] }] : [];
     });
     if (fresh.length) setPaid((old) => [...old, ...fresh].slice(-3));
   });
@@ -954,6 +956,8 @@ export function Table({ game, index, setups, resumed = false, onExit, onAgain = 
       const b = mode.blocks.find((x) => x.blocker === p.obj.id);
       if (b) return `blocca ${findPerm(s, b.attacker)?.obj.card.name}`;
     }
+    const bl = s.blocks.find((x) => x.blocker === p.obj.id);
+    if (bl) return `blocca ${findPerm(s, bl.attacker)?.obj.card.name ?? ''}`;
     const a = s.attacks.find((x) => x.attacker === p.obj.id);
     if (a) return `→ ${a.planeswalker !== undefined ? findPerm(s, a.planeswalker)?.obj.card.name ?? s.players[a.defender].name : s.players[a.defender].name}`;
     if (p.attachedTo !== undefined) return `⚙ ${findPerm(s, p.attachedTo)?.obj.card.name ?? ''}`;
@@ -1021,7 +1025,7 @@ export function Table({ game, index, setups, resumed = false, onExit, onAgain = 
       <TableExtras s={s} me={ME} muted={muted} fast={fast} act={act} onRestart={onAgain} />
       {paid.length > 0 && (
         <div className="pg-paid" role="status" onClick={() => setPaid([])} title="Clicca per chiudere">
-          {paid.map((x) => <p key={x.id}><b>{x.who}</b> ha pagato {x.cost} per <b>{x.card}</b></p>)}
+          {paid.map((x) => <p key={x.id}><b>{x.who}</b> ha pagato <PaidCost cost={x.cost} />{x.card && <> per <b>{x.card}</b></>}</p>)}
         </div>
       )}
       {error && <p className="pg-toast" onClick={() => setError(undefined)} title="Clicca per chiudere">{error}</p>}
@@ -1169,7 +1173,7 @@ export function Table({ game, index, setups, resumed = false, onExit, onAgain = 
       </div>
       {drawing && <StarterDraw s={s} seatOf={seatOf} muted={muted} onDone={() => setDrawing(false)} />}
       {revealOpen && !drawing && <RevealWindow s={s} reveals={revealed} onClose={() => { setHoverObj(undefined); setSeenReveal(Math.max(...revealed.map((r) => r.id))); }} />}
-      <TargetArrows s={s} picking={mode.kind === 'target' && mode.resolving ? mode.chosen : undefined} />
+      <TargetArrows s={s} picking={mode.kind === 'target' && mode.resolving ? mode.chosen : undefined} blocks={mode.kind === 'block' ? [...s.blocks, ...mode.blocks] : s.blocks} />
       {hover && (
         <div className={`pg-preview ${previewSide}`}>
           <CardPreview card={hover.card} image={imageOf(hover)} withText />
@@ -2169,6 +2173,7 @@ export function PlayerArea({
         {p.manaPool.length > 0 && (
           <span className="pool hud-badge" title="Mana nella riserva">
             Riserva: {p.manaPool.map((c, i) => <span key={i} className={`pip pip-${c}`}>{c}</span>)}
+            {Number(p.x11?.sn30 ?? 0) > 0 && <span className="pip pip-snow" title="Mana prodotto da permanenti neve">{Math.min(Number(p.x11!.sn30), p.manaPool.length)} ❄</span>}
           </span>
         )}
       </div>
@@ -2301,6 +2306,14 @@ export function PhaseBar({ s, stops, setStops }: { s: GameState; stops: StopStep
       })}
     </div>
   );
+}
+
+/** Un costo pagato: energia e neve coi loro simboli, il resto com'è scritto. */
+export function PaidCost({ cost }: { cost: string }) {
+  if (!/^(?:\{[ES]\})+$/.test(cost)) return <>{cost}</>;
+  const n = cost.length / 3;
+  const snow = cost.startsWith('{S}');
+  return <span className={`pip ${snow ? 'pip-snow' : 'pip-energy'}`}>{n} {snow ? '❄' : '⚡'}</span>;
 }
 
 /** Un emblema: sta sul tavolo accanto ai permanenti, ma non è uno di loro. */
@@ -2459,19 +2472,20 @@ export function deckMatches(d: Deck, q: string): boolean {
 /** I bersagli già scelti di un oggetto in pila: quelli fissati, o quelli che un'IA ha deciso per la sua abilità. */
 const targetsOf = (it: StackItem): TargetRef[] => (it.targets?.length ? it.targets : it.plan?.targets ?? []);
 
-/** Frecce dalla pila ai bersagli; `picking`: quelli che stai scegliendo per la tua abilità in cima alla pila. */
-export function TargetArrows({ s, picking }: { s: GameState; picking?: TargetRef[] }) {
-  const [lines, setLines] = useState<{ k: string; x1: number; y1: number; x2: number; y2: number; top: boolean }[]>([]);
+/** Frecce dalla pila ai bersagli; `picking`: quelli che stai scegliendo per la tua abilità in cima alla pila; `blocks`: chi blocca chi. */
+export function TargetArrows({ s, picking, blocks }: { s: GameState; picking?: TargetRef[]; blocks?: Block[] }) {
+  const [lines, setLines] = useState<{ k: string; x1: number; y1: number; x2: number; y2: number; top: boolean; block?: boolean }[]>([]);
   useLayoutEffect(() => {
     const calc = () => {
       const out: typeof lines = [];
+      const permEl = (id: number) => document.querySelector(`[data-perm="${id}"]`) ?? document.querySelector(`[data-group~="${id}"]`);
       const center = (el: Element) => { const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, r }; };
       s.stack.forEach((it, i) => {
         const from = document.querySelector(`[data-stack="${it.id}"]`);
         if (!from || (it.faceDown && it.controller !== ME)) return;
         const a = center(from);
         for (const t of picking && i === s.stack.length - 1 ? picking : targetsOf(it)) {
-          const to = t.kind === 'perm' ? document.querySelector(`[data-perm="${t.id}"]`) ?? document.querySelector(`[data-group~="${t.id}"]`) : t.kind === 'stack' ? document.querySelector(`[data-stack="${t.id}"]`) : t.kind === 'player' ? document.querySelector(`[data-player="${t.id}"]`) : null;
+          const to = t.kind === 'perm' ? permEl(t.id) : t.kind === 'stack' ? document.querySelector(`[data-stack="${t.id}"]`) : t.kind === 'player' ? document.querySelector(`[data-player="${t.id}"]`) : null;
           if (!to) continue;
           const b = center(to);
           // Parte dal bordo della riga della pila più vicino al bersaglio.
@@ -2480,13 +2494,20 @@ export function TargetArrows({ s, picking }: { s: GameState; picking?: TargetRef
           out.push({ k: `${it.id}-${t.kind}-${t.id}`, x1, y1, x2: b.x, y2: b.y, top: i === s.stack.length - 1 });
         }
       });
+      // Dal bloccante all'attaccante.
+      for (const b of blocks ?? []) {
+        const from = permEl(b.blocker), to = permEl(b.attacker);
+        if (!from || !to) continue;
+        const x = center(from), y = center(to);
+        out.push({ k: `b${b.blocker}-${b.attacker}`, x1: x.x, y1: x.y, x2: y.x, y2: y.y, top: false, block: true });
+      }
       setLines(out);
     };
     calc();
     window.addEventListener('resize', calc);
     const t = setInterval(calc, 500);
     return () => { window.removeEventListener('resize', calc); clearInterval(t); };
-  }, [s, s.stack.length, s.stack.at(-1)?.plan, picking?.length]);
+  }, [s, s.stack.length, s.stack.at(-1)?.plan, picking?.length, blocks?.map((b) => `${b.blocker}-${b.attacker}`).join()]);
   if (!lines.length) return null;
   return (
     <svg className="target-arrows" aria-hidden="true">
@@ -2494,10 +2515,13 @@ export function TargetArrows({ s, picking }: { s: GameState; picking?: TargetRef
         <marker id="arrow-head" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
           <path d="M 0 0 L 10 5 L 0 10 z" fill="#ff5a4f" />
         </marker>
+        <marker id="arrow-block" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M 0 0 L 10 5 L 0 10 z" fill="#4fb4ff" />
+        </marker>
       </defs>
       {lines.map((l) => {
         const mx = (l.x1 + l.x2) / 2, my = (l.y1 + l.y2) / 2 - Math.min(80, Math.hypot(l.x2 - l.x1, l.y2 - l.y1) / 5);
-        return <path key={l.k} className={l.top ? 'top' : ''} d={`M ${l.x1} ${l.y1} Q ${mx} ${my} ${l.x2} ${l.y2}`} markerEnd="url(#arrow-head)" />;
+        return <path key={l.k} className={l.block ? 'block' : l.top ? 'top' : ''} d={`M ${l.x1} ${l.y1} Q ${mx} ${my} ${l.x2} ${l.y2}`} markerEnd={l.block ? 'url(#arrow-block)' : 'url(#arrow-head)'} />;
       })}
     </svg>
   );

@@ -70,6 +70,7 @@ code { background: var(--panel2); padding: 1px 5px; border-radius: 4px; }
 
 .mana { display: inline-flex; gap: 2px; }
 .pip { display: inline-flex; align-items: center; justify-content: center; min-width: 17px; height: 17px; padding: 0 3px; border-radius: 9px; font-size: 10px; font-weight: 700; color: #111; background: var(--C); }
+.pip-energy { background: #3a3f52; color: #ffe27a; } .pip-snow { background: #cfeaff; }
 .pip-W { background: var(--W); } .pip-U { background: var(--U); } .pip-B { background: var(--B); }
 .pip-R { background: var(--R); } .pip-G { background: var(--G); } .pip-multi { background: linear-gradient(135deg, var(--accent), var(--G)); }
 .sep { color: var(--muted); padding: 0 2px; }
@@ -479,6 +480,10 @@ body:has(.pg) .report.floating { display: none; }
 .target-arrows { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 24; }
 .target-arrows path { fill: none; stroke: #ff5a4f; stroke-width: 3; stroke-linecap: round; opacity: .55; filter: drop-shadow(0 0 4px rgba(255, 90, 79, .7)); }
 .target-arrows path.top { opacity: .95; stroke-width: 4; stroke-dasharray: 10 6; animation: arrow-march 0.8s linear infinite; }
+/* Chi blocca chi: azzurre, per distinguerle da quelle dei bersagli. */
+.target-arrows path.block { stroke: #4fb4ff; opacity: .95; filter: drop-shadow(0 0 4px rgba(79, 180, 255, .7)); }
+.target-arrows marker path { stroke: none; fill: #ff5a4f; opacity: 1; filter: none; }
+.target-arrows #arrow-block path { fill: #4fb4ff; }
 @keyframes arrow-march { to { stroke-dashoffset: -16; } }
 
 /* ————— menù Immagini ————— */

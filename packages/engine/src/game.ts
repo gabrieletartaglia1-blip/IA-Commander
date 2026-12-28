@@ -3162,6 +3162,7 @@ export function mulliganBottom(p: PlayerState): number {
 function emptyPools(state: GameState) {
   const keep = (state as { x11?: { keep20?: Record<number, number> } }).x11?.keep20;
   for (const p of state.players) if (keep?.[p.id] !== state.turn) p.manaPool = unspent30(state, p.id, p.manaPool, keptMana(state, p.id, p.manaPool));
+  for (const p of state.players) if (!p.manaPool.length && p.x11?.sn30) delete p.x11.sn30;
 }
 
 /** La terra chiede di pagare punti vita per entrare stappata (es. shock land)? */
@@ -3904,6 +3905,13 @@ export function lock31(state: GameState, player: PlayerId, perm: Permanent, face
   refreshAttachments(state);
 }
 
+/** Paga dei segnalini energia: il registro dice quanti e per quale carta. */
+function payEnergy(state: GameState, player: PlayerId, n: number, source: CardObject) {
+  const p = state.players[player];
+  p.energy = (p.energy ?? 0) - n;
+  log(state, `${p.name} paga ${'{E}'.repeat(n)} (${nm(state, source)}).`, player);
+}
+
 /** Paga: usa la riserva e TAPpa le fonti scelte (le terre dolorose fanno 1 danno). */
 export function pay(state: GameState, player: PlayerId, plan: PaymentPlan) {
   if (plan.life29) { loseLife(state, player, plan.life29); vita32(state, player, plan.life29); log(state, `${state.players[player].name} paga ${plan.life29} punti vita al posto del mana.`, player); }
@@ -3912,6 +3920,10 @@ export function pay(state: GameState, player: PlayerId, plan: PaymentPlan) {
   spendPool29(state, player, plan);
   MANA32.paid?.(state, player, plan, true);
   p.manaPool = p.manaPool.filter((_, i) => !plan.pool.includes(i));
+  if (plan.snow) {
+    if (plan.snow.pool) bag(p).sn30 = Math.min(p.manaPool.length, Number(p.x11?.sn30 ?? 0) - plan.snow.pool);
+    log(state, `${p.name} paga ${'{S}'.repeat(plan.snow.n)}${plan.snow.name ? ` (${plan.snow.name})` : ''}.`, player);
+  }
   // Le terre dolorose fanno danno solo se serve il loro mana colorato; altrimenti danno {C}.
   const hurtPain = plan.pips ? new Set(painLandsHurt(state, player, plan.tap, plan.pips, (x) => !!scriptFor(x.obj.card).painLand)) : undefined;
   for (const perm of plan.tap) {
@@ -3927,6 +3939,11 @@ export function pay(state: GameState, player: PlayerId, plan: PaymentPlan) {
     if (hurt) {
       p.life -= hurt;
       log(state, `${p.name} perde ${hurt} punti vita (${nm(state, perm.obj)}).`, player);
+    }
+    const gain = sc.manaAbilities.length && sc.manaAbilities.every((a) => a.gain) ? sc.manaAbilities[0].gain! : 0;
+    if (gain) {
+      log(state, `${p.name} guadagna ${gain} punti vita (${nm(state, perm.obj)}).`, player);
+      gainLife(state, player, gain);
     }
     if (sc.painLand && (!hurtPain || hurtPain.has(perm))) {
       p.life -= 1;
@@ -4013,6 +4030,10 @@ export function tapForMana(state: GameState, player: PlayerId, perm: Permanent, 
   if (pick.a.selfDamage) {
     p.life -= pick.a.selfDamage;
     log(state, `${p.name} perde ${pick.a.selfDamage} punti vita (${nm(state, perm.obj)}).`, player);
+  }
+  if (pick.a.gain) {
+    log(state, `${p.name} guadagna ${pick.a.gain} punti vita (${nm(state, perm.obj)}).`, player);
+    gainLife(state, player, pick.a.gain);
   }
   if (s.painLand && made.some((c) => c !== 'C')) {
     p.life -= 1; paga31(state, p.id, 1);
@@ -4204,7 +4225,7 @@ export function activateAbility(state: GameState, player: PlayerId, permId: numb
     log(state, `${crew.map((c) => c.obj.card.name).join(', ')} ${crew.length === 1 ? 'equipaggia' : 'equipaggiano'} ${nm(state, perm.obj)}.`, player);
   }
   if (ab.payLife) { p.life -= ab.payLife; paga31(state, p.id, ab.payLife); }
-  if (ab.energy) p.energy = (p.energy ?? 0) - ab.energy;
+  if (ab.energy) payEnergy(state, player, ab.energy, perm.obj);
   for (let i = 0; i < ab.discard; i++) {
     const worst = costDiscard13(state, player);
     if (worst) discardObj(state, player, worst);
@@ -12866,24 +12887,39 @@ function castChoices15(action: CastAction15): CastChoices {
   return { x: action.x, kicked: action.kicked, buyback: action.buyback, sacrifice: action.sacrifice, evoke: action.evoke, alt10: action.alt10, cost20: action.cost20, dash: action.dash, entwine: action.entwine, exile: action.exile, bestow: action.bestow, warp: action.warp, blitz: action.blitz, offspring: action.offspring, casualty: action.casualty, bargain: action.bargain, addCost11: action.addCost11, kicks11: action.kicks11, discard13: action.discard13, delve13: action.delve13 };
 }
 
+/** Torna l'immagine del fronte. */
+function restoreImg15(o: CardObject) {
+  if (o.x11?.faceImg15 === undefined) return;
+  if (o.x11.faceImg15) o.image = String(o.x11.faceImg15);
+  else delete o.image;
+  delete o.x11.faceImg15;
+}
+
 /** Rimette la carta intera dopo che una sua faccia ha lasciato la pila. */
 function restoreFace15(o: CardObject) {
   const orig = o.x11?.faceOrig15 as unknown as Card | undefined;
   if (!orig) return;
   o.card = orig;
+  restoreImg15(o);
   delete o.x11!.faceOrig15;
   delete o.x11!.faceKind15;
 }
 
 /** Nelle zone fuori dalla pila e dal campo, le carte tornano intere. */
 function unface15(state: GameState) {
-  for (const q of state.players) for (const z of [q.hand, q.graveyard, q.exile, q.library, q.commandZone]) for (const o of z) if (o.x11?.faceOrig15) restoreFace15(o);
+  for (const q of state.players) for (const z of [q.hand, q.graveyard, q.exile, q.library, q.commandZone]) for (const o of z) { if (o.x11?.faceOrig15) restoreFace15(o); else if (o.x11?.faceImg15 !== undefined) restoreImg15(o); }
 }
 
 /** Gira la carta sulla faccia scelta (con la carta intera da parte). */
 function swapFace15(o: CardObject, f: Face15) {
   bag(o).faceOrig15 = o.card as never;
   bag(o).faceKind15 = f.kind;
+  // Carta modale a due facce: si vede il retro (della stampa scelta, se ha un'immagine sua).
+  const back = f.kind === 'back' ? (o.card as Card).faces?.[f.face]?.image : undefined;
+  if (back) {
+    bag(o).faceImg15 = (o.image ?? '') as never;
+    o.image = o.image?.includes('/front/') ? o.image.replace('/front/', '/back/') : back;
+  }
   o.card = f.card;
 }
 
@@ -13675,7 +13711,9 @@ function evalCount17(state: GameState, player: PlayerId, c: string): number {
     return parts[1] === '+1/+1' ? Math.max(0, x.counters ?? 0) : parts[1] === '-1/-1' ? Math.max(0, -(x.counters ?? 0)) : parts[1] === 'charge' ? chargeOf(x.obj) : parts[1] === 'age' ? (x.named?.age ?? 0) + (x.age ?? 0) : x.named?.[parts[1]] ?? 0;
   }
   if (parts[0] === 'att') {
-    const x = SRC17 ? findPerm(state, SRC17.id) : undefined;
+    const own = SRC17 ? findPerm(state, SRC17.id) : undefined;
+    // "Enchanted creature gets +2/+2 for each Aura and Equipment attached to it" (Strong Back): conta la creatura, non l'Aura.
+    const x = own?.attachedTo !== undefined ? findPerm(state, own.attachedTo) : own;
     if (!x) return 0;
     return state.battlefield.filter((a) => a.attachedTo === x.obj.id && (parts[1].includes('Aura') && isType(a.obj, 'Aura') || parts[1].includes('Equipment') && hasSubtype(a.obj, 'Equipment'))).length;
   }
@@ -14287,7 +14325,7 @@ function payMay17(state: GameState, player: PlayerId, source: CardObject, mc: Ma
   const p = state.players[player];
   if (mc.mana) pay(state, player, planPayment(state, player, parseCost(mc.mana))!);
   if (mc.life) { p.life -= mc.life; vita32(state, player, mc.life); }
-  if (mc.energy) p.energy = (p.energy ?? 0) - mc.energy;
+  if (mc.energy) payEnergy(state, player, mc.energy, source);
   if (mc.cost17) payCost17(state, player, costHost17(state, player, source), { ...NOAB17, cost17: mc.cost17 }, picks);
   log(state, `${p.name} paga il costo di ${source.card.name}.`, player);
 }

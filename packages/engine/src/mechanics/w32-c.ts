@@ -156,10 +156,10 @@ MANA32.plan = (state, player, cost0, opts, go0) => {
   const go = (c: ManaCost) => {
     const pips = celeste || falsa ? c.pips.map(map) : c.pips;
     const n = pips.filter(isDist).length;
-    if (!n) return go0({ generic: c.generic, pips });
+    if (!n) return go0({ ...(c.snow && { snow: c.snow }), generic: c.generic, pips });
     if (n > 5) return undefined;
     const rest = pips.filter((p) => !isDist(p));
-    for (const s of subsets(WUBRG, n)) { const r = go0({ generic: c.generic, pips: [...rest, ...s.map((x) => [x])] }); if (r) return r; }
+    for (const s of subsets(WUBRG, n)) { const r = go0({ ...(c.snow && { snow: c.snow }), generic: c.generic, pips: [...rest, ...s.map((x) => [x])] }); if (r) return r; }
     return undefined;
   };
   const out = (p: ReturnType<typeof go0>, star = false) => p && { ...p, spent: costValue(cost0), ...(sac?.length && { sac32: sac }), ...(star && { star32: true }) };
@@ -167,7 +167,7 @@ MANA32.plan = (state, player, cost0, opts, go0) => {
   if (r || !opts.forObj || opts.alt32 || !on32(state, 'stella', player)) return out(r);
   // North Star: mana di ogni tipo per i simboli del costo di mana stampato (non per i costi aggiuntivi).
   const left = pipsOf(opts.forObj).map((p) => p.join(''));
-  return out(go({ generic: cost0.generic, pips: cost0.pips.map((p) => { const i = left.indexOf(p.join('')); return i < 0 ? p : (left.splice(i, 1), [...ALL]); }) }), true);
+  return out(go({ ...(cost0.snow && { snow: cost0.snow }), generic: cost0.generic, pips: cost0.pips.map((p) => { const i = left.indexOf(p.join('')); return i < 0 ? p : (left.splice(i, 1), [...ALL]); }) }), true);
 };
 S("Until end of turn, you may tap lands you don't control for mana. Spend this mana only to cast spells.", (c) => { set32(c.s, 'pirati', c.me); c.log(`${c.name()} può TAPpare per mana le terre altrui, solo per lanciare magie.`); });
 S('Until end of turn, spells and abilities you control that would add colored mana instead add that much white mana. Until end of turn, you may spend white mana as though it were mana of any color.', (c) => { set32(c.s, 'alba', c.me); vecchio(c.s, c.me); });
