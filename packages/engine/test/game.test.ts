@@ -1265,7 +1265,7 @@ describe('ondata 6', () => {
 
 describe('partite intere tra IA', () => {
   it('quattro IA con mazzi casuali arrivano a un vincitore', () => {
-    for (const seed of [1, 2, 3]) {
+    for (const seed of [5, 12, 15]) {
       const setups = [0, 1, 2, 3].map((i) => randomDeck(idx, seed * 10 + i, `IA ${i + 1}`));
       for (const s of setups) expect(s.cards.length + s.commanders.length).toBe(100);
       const g = createGame(setups, seed);

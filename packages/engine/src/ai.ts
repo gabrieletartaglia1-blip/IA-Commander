@@ -5,6 +5,7 @@
 import { planAttacks, planBlocks } from './ai-combat.ts';
 import { HARD_MS, idleValue, lookAhead, otherTargets, wastesToken, tryActions } from './ai-look.ts';
 import { fixColors } from './decks.ts';
+import { colorNeed, landWorth } from './color-need.ts';
 import { HAND } from './ai-value.ts';
 import { Rng } from './rng.ts';
 import { AIM29 } from './mechanics/w29-triggers-lib.ts';
@@ -448,26 +449,13 @@ function chooseLand(state: GameState, me: PlayerId): CardObject | undefined {
   if (lands.length < 2) return lands[0];
   const p = state.players[me];
   const identity = p.colorIdentity;
-  const have: Record<string, number> = {};
-  let sources = 0;
-  for (const x of state.battlefield) {
-    if (x.controller !== me || x.obj.token || !scriptFor(x.obj.card).manaAbilities.length) continue;
-    sources++;
-    for (const c of fixColors(x.obj.card, identity)) have[c] = (have[c] ?? 0) + 1;
-  }
-  const need: Record<string, number> = {};
-  for (const o of [...p.hand, ...p.commandZone]) {
-    // Pesano di più le carte che si potranno lanciare presto.
-    const w = o.card.cmc <= sources + 2 ? 1 : 0.4;
-    for (const m of o.card.manaCost.match(/\{([WUBRG])\}/g) ?? []) need[m[1]] = (need[m[1]] ?? 0) + w;
-  }
+  const need = colorNeed(state, me);
   const spells = p.hand.filter((o) => !isLand(o));
-  const useNow = [...spells, ...p.commandZone].some((o) => o.card.cmc === sources + 1);
+  const useNow = [...spells, ...p.commandZone].some((o) => o.card.cmc === need.sources + 1);
   const scoreLand = (o: CardObject) => {
     const s = scriptFor(o.card);
     const cols = fixColors(o.card, identity);
-    let v = cols.length * 0.4;
-    for (const c of cols) v += Math.min(3, need[c] ?? 0) / (1 + 2 * (have[c] ?? 0)) * 1.5;
+    let v = landWorth(o.card, identity, need);
     const slow = s.entersTapped || (!s.manaAbilities.length && cols.length > 0 && !s.activated.some((a) => a.effects.some((e) => e.kind === 'search')));
     if (slow) v += useNow ? -2.5 : 1;
     else if (useNow && !cols.length && !s.manaAbilities.length) v -= 2;

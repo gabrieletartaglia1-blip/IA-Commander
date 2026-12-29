@@ -29,7 +29,7 @@ describe('il piano di un comandante', () => {
   it('i mazzi restano di 100 carte, nei colori del comandante e senza doppioni', () => {
     for (let s = 1; s <= 12; s++) {
       const d = randomDeck(testIndex, s * 17, 'IA');
-      const id = d.commanders[0].colorIdentity;
+      const id = d.commanders.flatMap((c) => c.colorIdentity);
       expect(d.cards.length + d.commanders.length).toBe(100);
       expect(d.cards.every((c) => c.colorIdentity.every((x) => id.includes(x)))).toBe(true);
       const names = d.cards.filter((c) => !/Basic/.test(c.typeLine)).map((c) => c.name);

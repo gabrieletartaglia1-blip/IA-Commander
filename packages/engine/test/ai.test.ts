@@ -137,7 +137,7 @@ describe('mazzi casuali', () => {
   const decks = Array.from({ length: 60 }, (_, i) => randomDeck(testIndex, i * 31 + 1, 'IA'));
   it('hanno sempre 100 carte, tutte nei colori del comandante', () => {
     for (const d of decks) {
-      const id = d.commanders[0].colorIdentity;
+      const id = d.commanders.flatMap((c) => c.colorIdentity);
       expect(d.cards.length + d.commanders.length).toBe(100);
       expect(d.cards.every((c) => c.colorIdentity.every((x) => id.includes(x)))).toBe(true);
     }

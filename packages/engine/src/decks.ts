@@ -1,5 +1,5 @@
 import type { Card, CardIndex, Color } from '@iac/cards';
-import { canBeCommander, COLORS, isBasicLand, frontTypeLine } from '@iac/cards';
+import { arePartners, canBeCommander, COLORS, isBasicLand, frontTypeLine, partnerKinds } from '@iac/cards';
 import type { Deck } from '@iac/deck';
 import { isPlayable, scriptFor } from './abilities.ts';
 import { plainText, planFor, subtypesOf } from './deck-themes.ts';
@@ -39,21 +39,22 @@ export function deckSupport(setup: PlayerSetup): { playable: number; full: numbe
  *
  * Le carte vengono analizzate (scriptFor) solo quando servono, scorrendole dalla più giocata:
  * analizzare tutto il pool richiede decine di secondi e rendeva lento l'avvio della partita.
+ * `colors`: il numero di colori che deve avere; se manca, lo decide il caso (COLOR_MIX).
  */
-export function randomDeck(index: CardIndex, seed: number, name: string): PlayerSetup {
+export function randomDeck(index: CardIndex, seed: number, name: string, colors?: number): PlayerSetup {
   const r = new Rng(seed);
   const rank = (c: Card) => c.edhrecRank ?? 1e6;
   const legal = index.db.cards.filter((c) => c.legality === 'legal');
   // Prima quanti colori ha il mazzo, poi uno a caso tra i comandanti più giocati con quei colori, gestito per intero.
   const possible = commanderOrder(index);
-  const commander = pickCommander(possible, r);
-  const identity = commander.colorIdentity;
+  const commanders = pickCommanders(possible, r, colors);
+  const identity = COLORS.filter((x) => commanders.some((c) => c.colorIdentity.includes(x)));
   const many = identity.length >= 3;
 
   const inIdentity = (c: Card) => c.colorIdentity.every((x) => identity.includes(x));
   // Ordine per popolarità con un po' di caso; ogni carta ha il suo punteggio fisso per questo mazzo.
   const key = new Map<Card, number>();
-  const base = legal.filter((c) => c.id !== commander.id && inIdentity(c) && !isBasicLand(c) && c.cmc <= 7 && !(many && tooDemanding(c, identity.length)));
+  const base = legal.filter((c) => !commanders.some((x) => x.id === c.id) && inIdentity(c) && !isBasicLand(c) && c.cmc <= 7 && !(many && tooDemanding(c, identity.length)));
   for (const c of base) key.set(c, rank(c) + r.int(3000));
   base.sort((a, b) => key.get(a)! - key.get(b)!);
   const usable = (c: Card) => isPlayable(c) && scriptFor(c).fullySupported;
@@ -65,19 +66,22 @@ export function randomDeck(index: CardIndex, seed: number, name: string): Player
   const isDraw = (c: Card) => effectsOf(c).some((e) => e.kind === 'draw');
 
   // Il mazzo gira attorno al comandante: a parità di ruolo passano avanti le carte che gli servono.
-  const plan = planFor(commander, creatureTypes(index), (t) => base.filter((c) => subtypesOf(c).includes(t)).length);
-  const syn = new Map(base.map((c) => [c, plan.synergy(c)]));
+  const plans = commanders.map((x) => planFor(x, creatureTypes(index), (t) => base.filter((c) => subtypesOf(c).includes(t)).length));
+  const wantCreatures = Math.round(plans.reduce((t, x) => t + x.creatures, 0) / plans.length);
+  const syn = new Map(base.map((c) => [c, plans.reduce((t, x) => t + x.synergy(c), 0)]));
   const fit = (c: Card) => key.get(c)! - 2500 * Math.min(4, syn.get(c)!);
   const spells = base.filter((c) => !isLandCard(c)).sort((a, b) => fit(a) - fit(b));
 
   const chosen: Card[] = [];
+  /** Posti per le carte che non sono terre: le terre sono sempre 36. */
+  const room = 64 - commanders.length;
   const picked = new Set<Card>();
   /** Non troppe carte costose: con la mano piena di magie da sei mana non si gioca. */
   const heavy = { 5: 0, 6: 0 };
   const roomFor = (c: Card) => (c.cmc < 5 ? true : c.cmc < 6 ? heavy[5] < 7 : heavy[6] < 6);
   const take = (want: (c: Card) => boolean, n: number, list = spells) => {
     for (const c of list) {
-      if (chosen.length >= 63 || n <= 0) break;
+      if (chosen.length >= room || n <= 0) break;
       if (picked.has(c) || !want(c) || !roomFor(c) || !usable(c)) continue;
       chosen.push(c);
       picked.add(c);
@@ -101,51 +105,69 @@ export function randomDeck(index: CardIndex, seed: number, name: string): Player
   role(isDraw, /\bdraws? (?:a card|two|three|four|x|cards|that many)/, 6);
   // Il cuore del mazzo: le carte che servono al comandante, purché non siano troppo di nicchia.
   take((c) => syn.get(c)! >= 1 && rank(c) <= 16000, 24);
-  take(isCreatureCard, Math.max(0, plan.creatures - chosen.filter(isCreatureCard).length));
-  take(() => true, 63 - chosen.length);
+  take(isCreatureCard, Math.max(0, wantCreatures - chosen.filter(isCreatureCard).length));
+  take(() => true, room - chosen.length);
   // Terre: prima quelle che danno più colori del mazzo, poi le base divise secondo i simboli di mana delle carte.
   const lands: Card[] = [];
   const n = identity.length;
+  const cols = n ? identity : (['C'] as never as Color[]);
+  const pips = cols.map((col) => 1 + [...commanders, ...chosen].reduce((t, c) => t + (c.manaCost.split(`{${col}}`).length - 1), 0));
   const maxLands = [3, 3, 10, 17, 22, 25][n];
-  const maxPlain = n >= 3 ? 1 : 3;
-  let plain = 0;
-  for (const c of base) {
-    if (lands.length >= maxLands) break;
-    if (!isLandCard(c) || !usable(c)) continue;
-    if (n >= 2 && fixes(c, identity) < 2) {
-      if (plain >= maxPlain) continue;
-      plain++;
+  if (n >= 4) lands.push(...manyColorLands(base.filter((c) => isLandCard(c)), usable, identity, pips, maxLands));
+  else {
+    const maxPlain = n >= 3 ? 1 : 3;
+    let plain = 0;
+    for (const c of base) {
+      if (lands.length >= maxLands) break;
+      if (!isLandCard(c) || !usable(c)) continue;
+      if (n >= 2 && fixes(c, identity) < 2) {
+        if (plain >= maxPlain) continue;
+        plain++;
+      }
+      lands.push(c);
     }
-    lands.push(c);
   }
-  const basicsNeeded = 99 - chosen.length - lands.length;
-  const colors = n ? identity : (['C'] as never as Color[]);
-  const pips = colors.map((col) => 1 + [commander, ...chosen].reduce((t, c) => t + (c.manaCost.split(`{${col}}`).length - 1), 0));
-  const count = colors.map(() => 0);
+  const basicsNeeded = 100 - commanders.length - chosen.length - lands.length;
+  // Con quattro o cinque colori contano anche le fonti che le altre terre danno già, così nessun colore resta indietro.
+  const count = cols.map((x) => (n >= 4 ? lands.reduce((t, c) => t + (fixColors(c, identity).includes(x) ? sourceWorth(c) : 0), 0) : 0));
+  const need = n >= 4 ? sourcesNeeded(pips) : pips;
   const basics: Card[] = [];
   for (let i = 0; i < basicsNeeded; i++) {
     // Il colore più indietro rispetto a quanto serve.
     let k = 0;
-    for (let q = 1; q < colors.length; q++) if ((count[q] + 1) / pips[q] < (count[k] + 1) / pips[k]) k = q;
+    for (let q = 1; q < cols.length; q++) if ((count[q] + 1) / need[q] < (count[k] + 1) / need[k]) k = q;
+    // Una base per colore c'è sempre: la cercano le magie che prendono terre dal mazzo.
+    if (n >= 4 && i < n) k = i;
     count[k]++;
-    const b = index.get(BASIC_FOR[colors[k]] ?? 'Wastes') ?? index.get('Wastes');
+    const b = index.get(BASIC_FOR[cols[k]] ?? 'Wastes') ?? index.get('Wastes');
     if (b) basics.push(b);
   }
-  return { name, isHuman: false, commanders: [commander], cards: [...chosen, ...lands, ...basics] };
+  return { name, isHuman: false, commanders, cards: [...chosen, ...lands, ...basics] };
 }
 
 /** Quanti mazzi su cento hanno quel numero di colori, e tra quanti comandanti (i più giocati) si sceglie. */
 const COLOR_MIX: { colors: number[]; share: number; top: number }[] = [
-  { colors: [0, 1], share: 15, top: 120 },
-  { colors: [2], share: 40, top: 200 },
-  { colors: [3], share: 33, top: 150 },
-  { colors: [4, 5], share: 12, top: 40 },
+  { colors: [0, 1], share: 12, top: 120 },
+  { colors: [2], share: 30, top: 200 },
+  { colors: [3], share: 28, top: 150 },
+  { colors: [4], share: 14, top: 40 },
+  { colors: [5], share: 16, top: 60 },
 ];
 
-function pickCommander(possible: Card[], r: Rng): Card {
-  const good = (c: Card) => /\bCreature\b/.test(frontTypeLine(c));
+/** Con quattro colori i comandanti singoli sono pochi: metà delle volte se ne gioca una coppia con Partner, due colori ciascuno. */
+function pickCommanders(possible: Card[], r: Rng, colors?: number): Card[] {
   let roll = r.int(100);
-  const mix = COLOR_MIX.find((m) => (roll -= m.share) < 0)!;
+  const mix = COLOR_MIX.find((m) => (colors === undefined ? (roll -= m.share) < 0 : m.colors.includes(colors)))!;
+  if (mix.colors.includes(4) && r.int(2)) {
+    const two = possible.filter((c) => c.colorIdentity.length === 2 && partnerKinds(c).some((k) => k.kind === 'partner') && scriptFor(c).fullySupported);
+    const pairs = two.flatMap((a, i) => two.slice(i + 1).filter((b) => arePartners(a, b) && !a.colorIdentity.some((x) => b.colorIdentity.includes(x))).map((b) => [a, b]));
+    if (pairs.length) return pairs[r.int(pairs.length)];
+  }
+  return [pickCommander(possible, r, mix)];
+}
+
+function pickCommander(possible: Card[], r: Rng, mix: (typeof COLOR_MIX)[number]): Card {
+  const good = (c: Card) => /\bCreature\b/.test(frontTypeLine(c));
   const at = r.int(mix.top);
   // Se con quei colori non c'è nessuno (pool piccoli), va bene qualunque comandante.
   for (const list of [possible.filter((c) => good(c) && mix.colors.includes(c.colorIdentity.length)).slice(0, mix.top), possible.filter(good)]) {
@@ -170,6 +192,56 @@ export function fixColors(c: Card, identity: Color[]): Color[] {
   return identity.filter((x) => out.has(x));
 }
 const fixes = (c: Card, identity: Color[]) => fixColors(c, identity).length;
+
+/** Quante fonti servono a ogni colore: una quindicina anche per chi compare poco, qualcuna in più per i colori più usati. */
+const sourcesNeeded = (pips: number[]) => pips.map((p) => 12 + p / 4);
+
+/** Terre che fanno male a chi le usa o aiutano gli avversari: coprono tanti colori, ma in una partita lunga costano care. */
+function landToll(c: Card): number {
+  const t = c.oracleText;
+  if (/opponent creates|each opponent (?:may|draws)/i.test(t)) return 0.3;
+  if (/Pay 1 life: Add|becomes tapped, it deals \d damage to you|if you control an artifact/i.test(t)) return 0.6;
+  return /Add [^\n]*damage to you/i.test(t) ? 0.8 : 1;
+}
+
+/** Quanto vale una terra come fonte dei suoi colori: meno di 1 se costa mana, porta via altre terre o vale solo per certe magie. */
+function sourceWorth(c: Card): number {
+  const t = c.oracleText;
+  if (/\{T\}[^:\n]*Sacrifice[^:\n]*:[^\n]*Search/i.test(t) && /\{\d\}[^:\n]*:[^\n]*Search/i.test(t)) return 0.3;
+  if (/sacrifice (?:it unless|two)|\{[2-9]\}, \{T\}[^:\n]*: (?:Choose|Add)/i.test(t)) return 0.4;
+  // Con {1} per un solo mana (Mycosynth Gardens) si cambia colore ma si perde un mana; altre danno colori solo a certe condizioni.
+  if (/\{1\}, \{T\}[^:\n]*: Add (?:one mana|\{\w\}(?!\{))|among (?!lands)|chosen type/i.test(t)) return 0.3;
+  if (/Spend this mana only/i.test(t)) return 0.4;
+  return /\{1\}, \{T\}[^:\n]*: Add/.test(t) ? 0.8 : 1;
+}
+
+/**
+ * Le terre non base di un mazzo da quattro o cinque colori: tra le più giocate, ogni volta quella che aiuta di più
+ * i colori ancora scoperti, meglio se non entra TAPpata.
+ */
+function manyColorLands(all: Card[], usable: (c: Card) => boolean, identity: Color[], pips: number[], max: number): Card[] {
+  const need = sourcesNeeded(pips);
+  const pool: { c: Card; cols: Color[]; w: number; v: number }[] = [];
+  // Se ne guardano poche più di quelle che servono: analizzarle costa.
+  for (const c of all) {
+    if (pool.length >= 70) break;
+    if (!usable(c)) continue;
+    const cols = fixColors(c, identity);
+    if (cols.length < 2) continue;
+    const s = scriptFor(c);
+    const w = sourceWorth(c);
+    pool.push({ c, cols, w, v: w * landToll(c) * (s.entersTapped ? 0.6 : s.manaAbilities.length ? 1 : 0.85) });
+  }
+  const have = identity.map(() => 0);
+  const out: Card[] = [];
+  while (out.length < max && pool.length) {
+    const worth = pool.map((x) => x.v * identity.reduce((t, col, i) => t + (x.cols.includes(col) ? 1 / (1 + (3 * have[i]) / need[i]) : 0), 0));
+    const [x] = pool.splice(worth.indexOf(Math.max(...worth)), 1);
+    out.push(x.c);
+    identity.forEach((col, i) => { if (x.cols.includes(col)) have[i] += x.w; });
+  }
+  return out;
+}
 
 /** Troppi simboli dello stesso colore per un mazzo che ne ha tanti: resterebbe in mano. */
 function tooDemanding(c: Card, colors: number): boolean {
