@@ -73,7 +73,7 @@ describe('Retro delle carte modali', () => {
     cardTest('Tanglespan Bridgeworks', `in campo mostra il retro${chosen ? ' della stampa scelta' : ''}, in mano di nuovo il fronte`, (t) => {
       const o = t.hand(mdfc);
       if (chosen) o.image = chosen;
-      t.act({ type: 'playLand', card: o.id, face15: 1 });
+      t.act({ type: 'playLand', card: o.id, face15: 1, payLife: true });
       expect(o.card.name).toBe('Tanglespan Bridgeworks');
       expect(o.image).toBe(chosen ? chosen.replace('front', 'back') : k);
       t.castText("Return target land to its owner's hand.", [{ kind: 'perm', id: o.id }]);

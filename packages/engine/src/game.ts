@@ -1635,6 +1635,12 @@ export function stackTargetsNeeded(item: StackItem, mode?: number): Effect[] {
   return (item.modal ? modalEffects(item.modal, mode ?? 0) : item.effects).filter(effectNeedsTarget);
 }
 
+/** Vero se l'innesco deve avere un bersaglio e ce n'è uno legale: "fino a", "puoi" e i testi con più bersagli restano liberi. */
+export function mustTarget(state: GameState, item: StackItem, mode?: number): boolean {
+  const need = stackTargetsNeeded(item, mode);
+  return need.length === 1 && /\btarget\b/i.test(item.text) && !/\b(?:up to|any number of|may)\b/i.test(item.text) && legalTargets(state, item.controller, need[0], item.source).length > 0;
+}
+
 function resolveTop(state: GameState, player: PlayerId, targets: TargetRef[] | undefined, mode?: number) {
   BATCH23++;
   const item = state.stack[state.stack.length - 1];
@@ -2745,7 +2751,7 @@ function perform0(state: GameState, player: PlayerId, action: Action): void {
   if (state.waitingFor !== player) throw new IllegalAction('Non è il tuo momento di agire.');
   const p = state.players[player];
   REV21 = undefined;
-  LAND_ASK = action.type === 'resolve' ? [] : undefined;
+  LAND_ASK = action.type === 'resolve' || action.type === 'playLand' ? [] : undefined;
   switch (action.type) {
     case 'playLand': {
       REV21 = action.reveal;
@@ -4010,10 +4016,12 @@ export function tapForMana(state: GameState, player: PlayerId, perm: Permanent, 
   const p = state.players[player];
   if (!canTapForMana(state, perm)) throw new IllegalAction('Non puoi TAPpare questo permanente adesso.');
   const s = scriptFor(perm.obj.card);
+  const price = (a: { sacrifice?: boolean; selfDamage?: number; noUntap14?: boolean }) => (a.sacrifice || a.selfDamage || a.noUntap14 ? 1 : 0);
   const opts = manaAbilitiesOf(state, perm).filter((a) => gateOpen(perm.obj, a.gate) && !a.spendOnly)
     .map((a) => ({ a, prod: abilityProduces(state, player, a, perm) }))
     .filter((x) => x.prod.length && (!choice || x.prod.some((o) => o.includes(choice))) && (!combo || comboFits(x.prod, combo)))
-    .sort((x, y) => x.a.genericCost - y.a.genericCost);
+    // A parità di costo, quella che dà più mana (Fanatic of Rhonas con una creatura di forza 4 o più).
+    .sort((x, y) => x.a.genericCost - y.a.genericCost || price(x.a) - price(y.a) || y.prod.length - x.prod.length);
   const pick = opts[0];
   if (!pick) throw new IllegalAction('Questo permanente non produce quel mana.');
   if (pick.a.genericCost > 0) {
@@ -5911,6 +5919,9 @@ function declareAttackers(state: GameState, player: PlayerId, attacks: Attack[])
   for (const d of new Set(attacks.map((a) => a.defender))) fireTriggers(state, 'enchantedAttacked', state.battlefield.filter((e) => e.enchantedPlayer === d), undefined, d);
   B32.dichiarati(state, player);
 }
+
+/** Vero se `player` non ha una seconda creatura per bloccare `a` insieme a `c`, e `a` ha minaccia. */
+export const menaceAlone = (state: GameState, c: Permanent, a: Permanent): boolean => canBlock(c, a, state) && !mustOk32(state, c, a);
 
 /** Un obbligo di blocco vale solo "se possibile": contro minaccia serve un'altra creatura che possa bloccare insieme. */
 const mustOk32 = (state: GameState, c: Permanent, a: Permanent): boolean =>
