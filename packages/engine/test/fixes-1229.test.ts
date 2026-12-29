@@ -70,17 +70,23 @@ describe('Terre "puoi pagare 3 punti vita"', () => {
 
 describe("L'IA e il potenziamento", () => {
   const chalice = card({ name: 'Everflowing Chalice', manaCost: '{0}', cmc: 0, typeLine: 'Artifact', oracleText: 'Multikicker {2}\nThis artifact enters with a charge counter on it for each time it was kicked.\n{T}: Add {C} for each charge counter on this artifact.' });
-  for (const [lands, kicks] of [[1, 0], [2, 1], [4, 1]])
-    cardTest('Everflowing Chalice', `con ${lands} terre ${kicks ? 'la lancia potenziata una volta' : 'la tiene in mano'}`, (t) => {
+  for (const [lands, kicks] of [[1, 0], [2, 1], [4, 2], [6, 3]])
+    cardTest('Everflowing Chalice', `con ${lands} terre ${kicks ? `la lancia potenziata ${kicks} volte` : 'la tiene in mano'}`, (t) => {
       t.fieldN('Forest', lands);
       const c = t.hand(chalice);
       play(t);
       expect(t.onField(c)).toBe(kicks > 0);
       if (!kicks) return;
-      expect(t.g.battlefield.filter((x) => x.controller === 0 && x.tapped)).toHaveLength(2);
+      expect(t.g.battlefield.filter((x) => x.controller === 0 && x.tapped)).toHaveLength(kicks * 2);
       for (const x of t.g.battlefield) x.tapped = x.obj !== c;
-      expect([1, 2].map((n) => !!planPayment(t.g, 0, parseCost(`{${n}}`)))).toEqual([true, false]);
+      expect([kicks, kicks + 1].map((n) => !!planPayment(t.g, 0, parseCost(`{${n}}`)))).toEqual([true, false]);
     });
+  cardTest('Everflowing Chalice', 'con 4 terre e una creatura da 2 la potenzia una volta e lancia anche la creatura', (t) => {
+    t.fieldN('Forest', 4);
+    const c = t.hand(chalice), bear = t.hand(creature('Orso', 3, 3, '', { manaCost: '{2}', cmc: 2 }));
+    play(t);
+    expect([t.onField(c), t.onField(bear)]).toEqual([true, true]);
+  });
   const burst = spell('Kicker {4}\nBurst Lightning deals 2 damage to any target. If this spell was kicked, it deals 4 damage instead.', 'Burst Lightning', true);
   for (const [tough, kicked] of [[2, false], [4, true]] as const)
     cardTest('Burst Lightning', `${kicked ? 'potenziata' : 'senza potenziamento'} contro una costituzione ${tough}`, (t) => {

@@ -284,9 +284,8 @@ function castOptions(state: GameState, me: PlayerId, loose = false): Option[] {
     if (s.kicker && s.x11?.multikicker) {
       let k = 0;
       while (k < (s.x11?.andOr22 ? 3 : 10) && planCast(state, me, obj, { kicks11: k + 1 })) k++;
-      // Everflowing Chalice: sempre con un solo potenziamento (richiesta di Gabriele).
-      if (obj.card.name === 'Everflowing Chalice') k = Math.min(k, 1);
-      if (k > 0 && !s.xCount) variants.push({ kicked: false, x: 0, extra: { ...base, kicks11: k } });
+      // Il massimo, e anche meno volte: il mana che resta può servire per un'altra carta.
+      if (!s.xCount) for (let j = k; j > 0 && (j === k || (loose && !s.x11?.andOr22 && j > k - 4)); j--) variants.push({ kicked: false, x: 0, extra: { ...base, kicks11: j } });
       // Ondata 21: X e multikicker insieme (Comet Storm): prova ogni ripartizione.
       if (s.xCount) for (let j = 1; j <= k; j++) variants.push({ kicked: false, x: maxX(state, me, obj, false, j), extra: { ...base, kicks11: j } });
     } else if (s.kicker && planCast(state, me, obj, { kicked: true })) variants.push({ kicked: true, x: maxX(state, me, obj, true) });
