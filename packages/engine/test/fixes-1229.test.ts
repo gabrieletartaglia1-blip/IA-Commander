@@ -1,6 +1,6 @@
 import { describe, expect } from 'vitest';
-import { decide, findPerm, menaceAlone, mustTarget, perform, power, toughness } from '../src/index.ts';
-import { cardTest, creature, type Table } from './harness.ts';
+import { decide, findPerm, menaceAlone, mustTarget, perform, planPayment, parseCost, power, toughness } from '../src/index.ts';
+import { card, cardTest, creature, spell, type Table } from './harness.ts';
 
 // Segnalazioni di Gabriele del 29 dicembre 2026, notte (versione 1.3.2).
 const belcher = creature('Plague Belcher', 5, 4, 'Menace\nWhen this creature enters, put two -1/-1 counters on target creature you control.\nWhenever another Zombie you control dies, each opponent loses 1 life.', { manaCost: '{2}{B}', cmc: 3, typeLine: 'Creature — Zombie Beast', keywords: ['Menace'] });
@@ -36,4 +36,61 @@ describe('Minaccia', () => {
     t.field(creature('Due', 2, 2));
     expect(menaceAlone(t.g, findPerm(t.g, one.id)!, t.perm(b))).toBe(false);
   }, { human: true });
+});
+
+// Segnalazioni del 29 dicembre 2026, giorno.
+describe('Fanatic of Rhonas', () => {
+  const fanatic = creature('Fanatic of Rhonas', 1, 4, '{T}: Add {G}.\nFerocious — {T}: Add {G}{G}{G}{G}. Activate only if you control a creature with power 4 or greater.');
+  cardTest('Fanatic of Rhonas', 'TAPpato a mano dà {G}{G}{G}{G} con una creatura di forza 4, altrimenti {G}', (t) => {
+    const a = t.field(fanatic), b = t.field(fanatic);
+    t.act({ type: 'activateMana', perm: a.id, choice: 'G' });
+    expect(t.g.players[0].manaPool).toEqual(['G']);
+    t.field(creature('Grossa', 4, 4));
+    t.act({ type: 'activateMana', perm: b.id, choice: 'G' });
+    expect(t.g.players[0].manaPool).toEqual(['G', 'G', 'G', 'G', 'G']);
+  }, { human: true });
+});
+
+describe('Terre "puoi pagare 3 punti vita"', () => {
+  const face = { manaCost: '', colors: [] };
+  const mdfc = { ...card({ name: 'Bridgeworks Battle // Tanglespan Bridgeworks', typeLine: 'Sorcery // Land', oracleText: '' }), layout: 'modal_dfc', faces: [
+    { ...face, name: 'Bridgeworks Battle', manaCost: '{2}{G}', typeLine: 'Sorcery', oracleText: 'Draw a card.' },
+    { ...face, name: 'Tanglespan Bridgeworks', typeLine: 'Land', oracleText: "As this land enters, you may pay 3 life. If you don't, it enters tapped.\n{T}: Add {G}." },
+  ] } as never;
+  for (const yes of [true, false])
+    cardTest('Tanglespan Bridgeworks', `chiede prima di pagare: ${yes ? 'sì' : 'no'}`, (t) => {
+      const o = t.hand(mdfc);
+      t.act({ type: 'playLand', card: o.id, face15: 1 });
+      expect(t.life()).toBe(40);
+      expect(t.g.stack.at(-1)?.choice).toMatchObject({ kind: 'yesno', why: 'payLand', cost: 3 });
+      t.act({ type: 'resolve', pick: [yes ? 'yes' : 'no'] });
+      expect([t.life(), t.perm(o).tapped]).toEqual(yes ? [37, false] : [40, true]);
+    }, { human: true });
+});
+
+describe("L'IA e il potenziamento", () => {
+  const chalice = card({ name: 'Everflowing Chalice', manaCost: '{0}', cmc: 0, typeLine: 'Artifact', oracleText: 'Multikicker {2}\nThis artifact enters with a charge counter on it for each time it was kicked.\n{T}: Add {C} for each charge counter on this artifact.' });
+  for (const [lands, kicks] of [[1, 0], [2, 1], [4, 1]])
+    cardTest('Everflowing Chalice', `con ${lands} terre ${kicks ? 'la lancia potenziata una volta' : 'la tiene in mano'}`, (t) => {
+      t.fieldN('Forest', lands);
+      const c = t.hand(chalice);
+      play(t);
+      expect(t.onField(c)).toBe(kicks > 0);
+      if (!kicks) return;
+      expect(t.g.battlefield.filter((x) => x.controller === 0 && x.tapped)).toHaveLength(2);
+      for (const x of t.g.battlefield) x.tapped = x.obj !== c;
+      expect([1, 2].map((n) => !!planPayment(t.g, 0, parseCost(`{${n}}`)))).toEqual([true, false]);
+    });
+  const burst = spell('Kicker {4}\nBurst Lightning deals 2 damage to any target. If this spell was kicked, it deals 4 damage instead.', 'Burst Lightning', true);
+  for (const [tough, kicked] of [[2, false], [4, true]] as const)
+    cardTest('Burst Lightning', `${kicked ? 'potenziata' : 'senza potenziamento'} contro una costituzione ${tough}`, (t) => {
+      t.fieldN('Mountain', 5);
+      const foe = t.field(creature('Nemica', 6, tough), 1), o = t.hand({ ...burst, manaCost: '{R}', cmc: 1, colors: ['R'] } as never);
+      if (!kicked) t.hand(creature('Orso', 4, 4, '', { manaCost: '{4}', cmc: 4 }));
+      play(t);
+      expect(t.onField(foe)).toBe(false);
+      expect(t.g.players[0].graveyard).toContain(o);
+      expect(t.g.battlefield.filter((x) => x.controller === 0 && x.tapped)).toHaveLength(5);
+      if (!kicked) expect(t.g.players[0].hand).toHaveLength(0);
+    });
 });

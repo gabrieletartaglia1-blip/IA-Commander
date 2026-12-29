@@ -2749,7 +2749,7 @@ function perform0(state: GameState, player: PlayerId, action: Action): void {
   if (state.waitingFor !== player) throw new IllegalAction('Non è il tuo momento di agire.');
   const p = state.players[player];
   REV21 = undefined;
-  LAND_ASK = action.type === 'resolve' ? [] : undefined;
+  LAND_ASK = action.type === 'resolve' || action.type === 'playLand' ? [] : undefined;
   switch (action.type) {
     case 'playLand': {
       REV21 = action.reveal;
@@ -4012,10 +4012,12 @@ export function tapForMana(state: GameState, player: PlayerId, perm: Permanent, 
   const p = state.players[player];
   if (!canTapForMana(state, perm)) throw new IllegalAction('Non puoi TAPpare questo permanente adesso.');
   const s = scriptFor(perm.obj.card);
+  const price = (a: { sacrifice?: boolean; selfDamage?: number; noUntap14?: boolean }) => (a.sacrifice || a.selfDamage || a.noUntap14 ? 1 : 0);
   const opts = manaAbilitiesOf(state, perm).filter((a) => gateOpen(perm.obj, a.gate) && !a.spendOnly)
     .map((a) => ({ a, prod: abilityProduces(state, player, a, perm) }))
     .filter((x) => x.prod.length && (!choice || x.prod.some((o) => o.includes(choice))) && (!combo || comboFits(x.prod, combo)))
-    .sort((x, y) => x.a.genericCost - y.a.genericCost);
+    // A parità di costo, quella che dà più mana (Fanatic of Rhonas con una creatura di forza 4 o più).
+    .sort((x, y) => x.a.genericCost - y.a.genericCost || price(x.a) - price(y.a) || y.prod.length - x.prod.length);
   const pick = opts[0];
   if (!pick) throw new IllegalAction('Questo permanente non produce quel mana.');
   if (pick.a.genericCost > 0) {

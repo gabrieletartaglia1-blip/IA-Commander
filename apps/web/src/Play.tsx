@@ -2128,7 +2128,9 @@ export function PlayerArea({
   // Più di 5 permanenti uguali (pedine, artefatti, terre…: stesso nome, forza/costituzione, segnalini, danni) diventano una sola tessera con il numero.
   const grouped = (list: Permanent[], extra: (rest: Permanent[], i: number) => string = () => '') => {
     const key = (x: Permanent) => !x.obj.isCommander && !x.obj.faceDown && x.loyalty === undefined && !permState(x).some((c) => c === 'selected' || c === 'attacking') && !blockInfo(x) && x.attachedTo === undefined && !s.battlefield.some((y) => y.attachedTo === x.obj.id)
-      ? [x.obj.card.name, isCreature(x.obj) ? `${power(x)}/${toughness(x)}` : '', x.counters ?? 0, x.damage, chargeTotal(x), namedCounters(x), x.time ?? x.fade ?? '', x.lore ?? '', x.obj.level ?? '', x.chosenType ?? '', x.chosenColor ?? '', protectorOf(x) ?? '', permState(x).join(' ')].join('|') : undefined;
+      ? [x.obj.card.name, isCreature(x.obj) ? `${power(x)}/${toughness(x)}` : '', x.counters ?? 0, x.damage, chargeTotal(x), namedCounters(x), x.time ?? x.fade ?? '', x.lore ?? '', x.obj.level ?? '', x.chosenType ?? '', x.chosenColor ?? '', protectorOf(x) ?? '', permState(x).join(' '),
+        // Mentre si sceglie un bersaglio, tappate e stappate stanno in tessere diverse: "STAPpa una Foresta bersaglio" deve poter indicare quella giusta.
+        permState(x).includes('targetable') ? x.tapped : ''].join('|') : undefined;
     const groups = new Map<string, Permanent[]>();
     for (const x of list) { const k = key(x); if (k) groups.set(k, [...(groups.get(k) ?? []), x]); }
     const out: React.ReactNode[] = [];
