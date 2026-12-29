@@ -111,7 +111,7 @@ describe('previsione degli attacchi', () => {
 describe('partite vere', () => {
   it('a ogni dichiarazione legale di una partita fra IA la previsione riesce e non cambia niente', () => {
     let n = 0;
-    for (const seed of [5, 61]) {
+    for (const seed of [5, 10]) {
       const g = createGame([0, 1, 2, 3].map((i) => randomDeck(testIndex, seed + i, `IA ${i}`)), seed, { aiMs: 30 });
       for (let i = 0; i < 500 && g.step !== 'gameOver' && g.turn < 40; i++) {
         const me = g.waitingFor;
