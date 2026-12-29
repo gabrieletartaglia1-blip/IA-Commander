@@ -5,6 +5,8 @@ import type { ActivatedAbility, CardScript, Cost17, MayCost17, Prev19, Effect, E
 import { KWLINE20, X_N, SUF20, CUSTOM_TARGETS, NAMED_TOKENS16, parseEffects, effectNeedsTarget, faceSpell, faceCards15, filterSpec, gateOpenFor, isPlayable, scriptFor, tierValueOf, withX } from './abilities.ts';
 import { painLandsHurt, setLandType21, setManaGate20, setNoAct21, abilityProduces, costValue, availableMana, canTapForMana, manaAbilitiesOf, manaAbilityCost, parseCost, highest, planPayment, spendOk10, type ManaCost, type PaymentPlan } from './mana.ts';
 import { Rng } from './rng.ts';
+import { colorNeed, landWorth, neededColor } from './color-need.ts';
+import { fixColors } from './decks.ts';
 import { counter29Ok, ctSource29 } from './mechanics/w29-activated-more.ts';
 import { wantX29 } from './mechanics/w29-activated-fx.ts';
 import { shields29 } from './mechanics/w29-activated-prevent.ts';
@@ -3394,7 +3396,9 @@ export function enterBattlefield(state: GameState, obj: CardObject, controller: 
     if (human && no27) askOpt10(state, controller, obj, { why: 'color27', options: ANY11.filter((c) => c !== no27), min: 1, max: 1, ai: [0] }, 'scegli un colore.');
     else if (human) askChoice(state, controller, obj, { kind: 'color', perm: obj.id }, `${obj.card.name}: scegli un colore.`);
     else {
-      perm.chosenColor = favoriteColor(state, controller);
+      // Per una terra conta il colore che manca, diverso da quello che dà già (Thriving Grove); per il resto il più usato nel mazzo.
+      const own = state.players[controller].colorIdentity.filter((c) => !fixColors(obj.card, [c]).length);
+      perm.chosenColor = (isLand(obj) && neededColor(state, controller, own)) || favoriteColor(state, controller);
       if (perm.chosenColor === no27) perm.chosenColor = (state.players[controller].commandZone.flatMap((o) => o.card.colorIdentity).find((c) => c !== no27) ?? ANY11.find((c) => c !== no27)) as Color;
       log(state, `${state.players[controller].name} sceglie il colore ${perm.chosenColor} per ${obj.card.name}.`, controller);
     }
@@ -4705,6 +4709,9 @@ function resolveEffects0(state: GameState, player: PlayerId, source: CardObject,
         }
         // Sceglie basi di colori diversi, preferendo quelli che mancano.
         const picked: CardObject[] = [];
+        const need = colorNeed(state, player);
+        const useful = new Map(basics.map((b) => [b, landWorth(b.card, p.colorIdentity, need)]));
+        basics.sort((a, b) => useful.get(b)! - useful.get(a)!);
         for (const b of basics) {
           if (picked.length >= e.n) break;
           if (!picked.some((x) => x.card.name === b.card.name)) picked.push(b);
@@ -6668,8 +6675,11 @@ function aiSearch(state: GameState, player: PlayerId, cands: CardObject[], n: nu
     const have = new Set(state.battlefield.filter((x) => x.controller === player && isLand(x.obj)).flatMap((x) => scriptFor(x.obj.card).manaAbilities.flatMap((a) => a.produces.flat())));
     const want = state.players[player].colorIdentity;
     const score = (o: CardObject) => scriptFor(o.card).manaAbilities.flatMap((a) => a.produces.flat()).filter((c) => want.includes(c as Color) && !have.has(c)).length;
+    // A parità di colori nuovi, quelli che servono alle carte in mano e al comandante.
+    const need = colorNeed(state, player);
+    const useful = new Map(lands.map((o) => [o, 3 * score(o) + landWorth(o.card, want, need)]));
     const out: CardObject[] = [];
-    for (const o of [...lands].sort((a, b) => score(b) - score(a))) {
+    for (const o of [...lands].sort((a, b) => useful.get(b)! - useful.get(a)!)) {
       if (out.length >= n) break;
       if (out.some((x) => x.card.name === o.card.name) && lands.some((l) => !out.includes(l) && l.card.name !== o.card.name && !out.some((x) => x.card.name === l.card.name))) continue;
       out.push(o);
@@ -9297,7 +9307,7 @@ function createGold11(state: GameState, player: PlayerId) {
 
 export function bestColor11(state: GameState, player: PlayerId): ManaSymbol {
   const ci = state.players[player].colorIdentity;
-  return (ci[0] ?? 'C') as ManaSymbol;
+  return (neededColor(state, player, ci) ?? 'C') as ManaSymbol;
 }
 
 function loseGame11(state: GameState, pid: PlayerId, why: string) {
