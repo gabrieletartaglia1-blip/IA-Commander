@@ -13,7 +13,7 @@ import { X_N, effectNeedsTarget, scriptFor, withX } from './abilities.ts';
 import { altCast,
   extraCombats11, alt10Usable, additionalSacrifice, pitchCards10, canBlock, castView, casualtyCandidates, bargainCandidates, creatureTypesFor, ninjutsuOptions, canPayUpkeep, canTurnFaceUp, sacrificeCandidates, unearthable, suspendable, graveReturnable, castableCards, colorsOf, costOf, creaturesOf, crewPick, morphCastable, stationCrew, findPerm, hasKw, isCreature, isLand, isType, typeLine, legalTargets,
   forcedAttacks30, MAX_HAND, maxHand20, isInstantSpeed, faceOptions15, withFace15, activatableAbilities, maxX, modalEffects, modeCount, mulliganBottom, mustAttack, opponents, perform, planCast, playableLands,
-  possibleAttackers, chargeOf, bothOk21, power, spellEffectsOf, stackTargetsNeeded, toughness,
+  possibleAttackers, chargeOf, bothOk21, power, spellEffectsOf, mustTarget, stackTargetsNeeded, toughness,
   emblemPerms,
 } from './game.ts';
 import { ACT31, withTaken29 } from './mechanics/registry.ts';
@@ -245,6 +245,12 @@ interface Option {
   known?: number;
 }
 
+/** Una carta che senza potenziamento entra vuota e non fa niente (Everflowing Chalice). */
+function emptyUnkicked(o: CardObject): boolean {
+  if (!scriptFor(o.card).x11?.multikicker || !/enters with [^.\n]*for each time it was kicked/i.test(o.card.oracleText ?? '')) return false;
+  return !isCreature(o) || (parseInt(o.card.toughness ?? '0', 10) || 0) <= 0;
+}
+
 /** `loose`: anche le magie di cui le regole non vedono il motivo (le valuterà la prova). */
 function castOptions(state: GameState, me: PlayerId, loose = false): Option[] {
   const out: Option[] = [];
@@ -269,7 +275,7 @@ function castOptions(state: GameState, me: PlayerId, loose = false): Option[] {
         const tough = Math.max(0, ...state.battlefield.filter((c) => c.controller !== me && isCreature(c.obj)).map((c) => toughness(c)));
         x = Math.min(tough, state.players[me].life - 8);
       }
-      variants.push({ kicked: false, x, extra: base });
+      if (!emptyUnkicked(obj)) variants.push({ kicked: false, x, extra: base });
     }
     if (s.alt10 && alt10Usable(state, me, obj) && planCast(state, me, obj, { alt10: true }) && (s.alt10.kind === 'overload' || !planCast(state, me, obj))) variants.push({ kicked: false, x: 0, extra: { ...base, alt10: true } });
     const hand = state.players[me].hand.includes(obj);
@@ -278,6 +284,8 @@ function castOptions(state: GameState, me: PlayerId, loose = false): Option[] {
     if (s.kicker && s.x11?.multikicker) {
       let k = 0;
       while (k < (s.x11?.andOr22 ? 3 : 10) && planCast(state, me, obj, { kicks11: k + 1 })) k++;
+      // Everflowing Chalice: sempre con un solo potenziamento (richiesta di Gabriele).
+      if (obj.card.name === 'Everflowing Chalice') k = Math.min(k, 1);
       if (k > 0 && !s.xCount) variants.push({ kicked: false, x: 0, extra: { ...base, kicks11: k } });
       // Ondata 21: X e multikicker insieme (Comet Storm): prova ogni ripartizione.
       if (s.xCount) for (let j = 1; j <= k; j++) variants.push({ kicked: false, x: maxX(state, me, obj, false, j), extra: { ...base, kicks11: j } });
@@ -286,9 +294,12 @@ function castOptions(state: GameState, me: PlayerId, loose = false): Option[] {
     let best: Option | undefined;
     for (const v of variants) {
       const o = castOption(state, me, obj, v.kicked, v.x, v.evoke, v.extra, loose);
-      if (o && (!best || o.score > best.score)) best = o;
+      if (!o) continue;
+      if (!best || o.score > best.score) best = o;
+      // Con e senza potenziamento: la prova dice se conviene pagare di più o tenere il mana per altro.
+      if (loose && s.kicker && variants.length > 1) out.push(o);
     }
-    if (best) out.push(best);
+    if (best && !out.includes(best)) out.push(best);
   }
   // Ondata 15: metà destra, Fuse, avventure, retro modali.
   for (const f of faceOptions15(state, me)) {
@@ -320,7 +331,7 @@ function castOption(state: GameState, me: PlayerId, obj: CardObject, kicked: boo
     const pact = /At the beginning of your next upkeep, pay ((?:\{[^}]+\})+)\. If you don't, you lose the game/.exec(view.card.oracleText ?? '')?.[1];
     const owed = ((state.x11?.pacts ?? []) as { player: PlayerId }[]).some((x) => x.player === me);
     if (pact && (owed || !canPayLater(state, me, pact))) return undefined;
-    let score = 1 + costOf(state, obj, { x, kicked, evoke }).generic * 0.1 + obj.card.cmc * (evoke ? 0.2 : 0.6); // usare il mana è buono
+    let score = 1 + costOf(state, obj, { x, kicked, evoke, ...(extra.kicks11 && { kicks11: extra.kicks11 }) }).generic * 0.1 + obj.card.cmc * (evoke ? 0.2 : 0.6); // usare il mana è buono
     const targets: TargetRef[] = [];
     let ok = true;
     const isSpell = isType(view, 'Instant') || isType(view, 'Sorcery');
@@ -400,6 +411,23 @@ function canPayLater(state: GameState, me: PlayerId, cost: string): boolean {
 }
 
 /** Un bersaglio qualsiasi tra i migliori, quando le regole non sanno a che cosa serve l'effetto. */
+/** Nessun bersaglio conviene, ma l'innesco ne vuole uno per forza: il meno peggio. */
+function forcedTarget(state: GameState, me: PlayerId, e: Effect, top: StackItem, mode?: number): { t: TargetRef; v: number } | undefined {
+  if (!mustTarget(state, top, mode)) return undefined;
+  const good = e.kind === 'counters' || e.kind === 'untap' || e.kind === 'attach' || (e.kind === 'pump' && e.power >= 0);
+  const rank = (t: TargetRef): number => {
+    if (t.kind === 'stack') return 0;
+    if (t.kind === 'player') return (t.id === me) === good ? 100 : -threat(state, me, t.id) * (good ? 1 : -1) - 100;
+    const p = findPerm(state, t.id);
+    if (!p) return 0;
+    // Un effetto dannoso va prima di tutto sugli altri; fra i propri, sul permanente che vale meno.
+    return p.controller === me ? (good ? 100 + permValue(p) : -100 - permValue(p)) : good ? -permValue(p) : permValue(p);
+  };
+  const opts = legalTargets(state, me, e, top.source);
+  const best = opts.map((t) => ({ t, r: rank(t) + (wastesToken(state, me, e, top.source, t) ? -1000 : 0) })).sort((a, b) => b.r - a.r)[0];
+  return best && { t: best.t, v: 0 };
+}
+
 function looseTarget(state: GameState, me: PlayerId, e: Effect, source?: CardObject): { t: TargetRef; v: number } | undefined {
   const t = otherTargets(state, me, e, source, undefined, 1)[0];
   return t && { t, v: 0 };
@@ -644,7 +672,7 @@ export function quickDecide(state: GameState, me: PlayerId): Action {
         }
       });
     }
-    const targets = stackTargetsNeeded(top, mode).map((e) => bestTarget(state, me, e, top.source)?.t).filter((t): t is TargetRef => !!t);
+    const targets = stackTargetsNeeded(top, mode).map((e) => (bestTarget(state, me, e, top.source) ?? forcedTarget(state, me, e, top, mode))?.t).filter((t): t is TargetRef => !!t);
     return { type: 'resolve', targets, ...(mode !== undefined && { mode }) };
   }
   if (state.combatWindow) {
@@ -863,7 +891,7 @@ function actionCost(state: GameState, me: PlayerId, a: Action): { cost: number; 
   const p = state.players[me];
   const o = [...p.hand, ...p.commandZone, ...p.graveyard, ...p.exile].find((x) => x.id === a.card);
   if (!o) return { cost: 0, key: `c${a.card}`, ramp: false };
-  const c = costOf(state, o, { x: a.x, kicked: a.kicked, evoke: a.evoke });
+  const c = costOf(state, o, { x: a.x, kicked: a.kicked, evoke: a.evoke, ...(a.kicks11 && { kicks11: a.kicks11 }) });
   return { cost: c.generic + c.pips.length, key: `c${a.card}`, ramp: !isLand(o) && scriptFor(o.card).manaAbilities.length > 0 };
 }
 
@@ -919,7 +947,7 @@ function resolveOptions(state: GameState, me: PlayerId, base: Action): Action[] 
   const modes = top.modal ? top.modal.choices.map((_, i) => i) : [undefined];
   for (const mode of modes) {
     const need = stackTargetsNeeded(top, mode);
-    const first = need.map((e) => (bestTarget(state, me, e, top.source) ?? looseTarget(state, me, e, top.source))?.t).filter((t): t is TargetRef => !!t);
+    const first = need.map((e) => (bestTarget(state, me, e, top.source) ?? forcedTarget(state, me, e, top, mode) ?? looseTarget(state, me, e, top.source))?.t).filter((t): t is TargetRef => !!t);
     if (mode !== undefined) add({ type: 'resolve', targets: first, mode });
     if (need.length === 1) for (const t of otherTargets(state, me, need[0], top.source, first[0], 4)) add({ type: 'resolve', targets: [t], ...(mode !== undefined && { mode }) });
   }
