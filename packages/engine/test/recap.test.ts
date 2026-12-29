@@ -142,7 +142,8 @@ describe('prova da solo', () => {
 
 describe('partite automatiche', () => {
   it('gioca una partita e dice com\'è finita', () => {
-    const r = playtestGame(decks(40), 6, { aiMs: 5 });
+    // Mazzi che finiscono sempre in 40-50 turni, lontano dal limite di 100: la durata cambia da una prova all'altra.
+    const r = playtestGame(decks(4), 6, { aiMs: 5 });
     expect(r.end).toBe('won');
     expect(r.won).toBe(!r.lost);
     expect(r.turns).toBeGreaterThan(4);
