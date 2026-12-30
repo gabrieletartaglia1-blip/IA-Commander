@@ -19,7 +19,7 @@ function findFunction(v: unknown, path = 'stato', seen = new Set<unknown>()): st
 }
 
 describe('partita salvata', () => {
-  for (const seed of [11, 230, 4100]) {
+  for (const seed of [24, 10, 13]) {
     it(`una partita fra IA salvata e ripresa ogni 7 azioni va avanti senza errori (seme ${seed})`, () => {
       // Qui conta il salvataggio, non quanto pensa l'IA: poco tempo per mossa.
       let g = newGame(seed, 30);
@@ -41,7 +41,7 @@ describe('partita salvata', () => {
     // Orologio fermo: le prove dell'IA non finiscono mai il tempo, così le due partite scelgono le stesse mosse.
     const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
     const play = (save: boolean) => {
-      let g = newGame(77);
+      let g = newGame(24);
       for (let i = 0; i < 160 && g.step !== 'gameOver'; i++) {
         if (save && i % 5 === 0) g = roundtrip(g);
         runAI(g, 1);
