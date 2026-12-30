@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Deck } from '@iac/deck';
 import { validateDeck } from '@iac/deck';
-import { adviseSwaps, createGame, deckKnowledge, DeckWatcher, estimateBracket, randomDeck, readReplay, ReplayRecorder, runAI, watchFrames, type StudiedGame } from '../src/index.ts';
+import { adviseSwaps, createGame, deckKnowledge, DeckWatcher, estimateBracket, jobsOf, wrongColors, randomDeck, readReplay, ReplayRecorder, runAI, watchFrames, type StudiedGame } from '../src/index.ts';
 import { CardIndex } from '@iac/cards';
 import { card, creature } from './harness.ts';
 import { testIndex } from './test-cards.ts';
@@ -89,7 +89,7 @@ describe('cambi', () => {
   it('se mancano le terre propone una terra', () => {
     const a = adviseSwaps(deck, index, played(40, [], { lands5: 2 }));
     expect(a.needs[0]).toMatchObject({ need: 'land' });
-    const s = a.swaps.find((x) => x.outWhy.some((w) => /tre terre/.test(w)))!;
+    const s = a.swaps.find((x) => x.ins.some((i) => /tre terre/.test(i.differs ?? '')))!;
     expect(s.ins.length).toBeGreaterThan(0);
     expect(s.ins.every((x) => land(x.name))).toBe(true);
   });
@@ -109,6 +109,35 @@ describe('quando segnala una carta', () => {
   });
   it('dice quali carte restano più ferme anche senza cambi', () => {
     expect(adviseSwaps(deck, index, mixed(179, 10), [weak]).weakest[0]).toEqual({ name: weak, seen: 179, idle: 10 });
+  });
+});
+
+describe('coerenza fra chi esce e chi entra', () => {
+  const extra = (name: string, typeLine: string, oracleText: string, cmc: number, edhrecRank: number) => card({ name, typeLine, oracleText, cmc, manaCost: `{${cmc}}`, id: name, edhrecRank });
+  const pool = new CardIndex({ ...index.db, cards: [...index.db.cards,
+    extra('Pesca vecchia', 'Creature — Construct', 'When this creature enters, draw a card.', 4, 9000),
+    extra('Pesca nuova', 'Creature — Construct', 'When this creature enters, draw a card.', 3, 60),
+    extra('Libro nuovo', 'Artifact', '{T}: Draw a card.', 3, 50),
+    extra('Libro caro', 'Artifact', '{T}: Draw a card.', 4, 8000),
+    extra('Bastone', 'Artifact', 'Equipped creature has nothing.', 1, 5),
+  ] });
+  const mine: Deck = { ...deck, cards: [...deck.cards, { name: 'Pesca vecchia', qty: 1 }] };
+  const l = played(40).map((g) => ({ ...g, deck: [...g.deck, 'Pesca vecchia'], cards: [...g.cards, { name: 'Pesca vecchia', used: false, stuck: true, idle: true }] }));
+  const ins = adviseSwaps(mine, pool, l).swaps.find((s) => s.out === 'Pesca vecchia')!.ins;
+  it('prima chi fa lo stesso lavoro ed è dello stesso tipo, senza bisogno di spiegazioni', () => {
+    expect(ins[0]).toMatchObject({ name: 'Pesca nuova' });
+    expect(ins[0].why[0]).toBe('come Pesca vecchia fa pescare carte');
+    expect(ins[0].differs).toBeUndefined();
+  });
+  it('se il tipo è diverso dice perché; senza un vantaggio, o con un altro lavoro, non lo propone', () => {
+    expect(ins.find((x) => x.name === 'Libro nuovo')!.differs).toBe('È un artefatto e non una creatura, ma fa lo stesso lavoro e costa 3 invece di 4.');
+    expect(ins.map((x) => x.name)).not.toContain('Libro caro');
+    expect(ins.map((x) => x.name)).not.toContain('Bastone');
+  });
+  it('riconosce i lavori', () => {
+    expect([...jobsOf(card({ name: 'X', typeLine: 'Instant', oracleText: 'Destroy target permanent. Its controller creates a 3/3 green Elephant creature token.' }))]).toEqual(['removal']);
+    const red = card({ name: 'Y', typeLine: 'Artifact', oracleText: 'Red spells you cast cost {1} less to cast.' });
+    expect([wrongColors(red, new Set(['U'])), wrongColors(red, new Set(['R']))]).toEqual([true, false]);
   });
 });
 

@@ -10,7 +10,8 @@ import { deckBuildingRules, frontTypeLine, hasAnyType, isBasicLand } from '@iac/
 import type { Deck } from '@iac/deck';
 import { isPlayable, scriptFor } from './abilities.ts';
 import { estimateBracket, rolesOf, type Role } from './deck-analysis.ts';
-import { planFor, type DeckPlan } from './deck-themes.ts';
+import { type Job, jobsOf, jobText, kindOf, wrongColors } from './card-jobs.ts';
+import { planFor, subtypesOf, type DeckPlan } from './deck-themes.ts';
 import { IDLE_TURNS, type DeckReport } from './deck-watch.ts';
 import { creatureTypes, fixColors } from './decks.ts';
 import { wilson } from './playtest.ts';
@@ -104,7 +105,12 @@ export function deckKnowledge(deck: Deck, index: CardIndex, games: StudiedGame[]
 export type Need = Role | 'land' | 'spell';
 /** Quello che è mancato al mazzo, dalle partite o dalla lista. */
 export interface DeckNeed { need: Need; why: string; /** Si è visto nelle partite; altrimenti lo dice solo la lista. */ played: boolean }
-export interface SwapIn { name: string; why: string[] }
+export interface SwapIn {
+  name: string;
+  why: string[];
+  /** Perché va bene anche se il tipo o il compito è diverso da quello della carta che esce. */
+  differs?: string;
+}
 export interface Swap {
   /** Le partite non dicono che la carta va male: ce n'è solo una che sembra più adatta. */
   optional?: true;
@@ -129,11 +135,14 @@ const ALTERNATIVES = 3;
 const MAX_OPTIONAL = 3;
 /** Quanto deve valere in più chi entra, se le partite non dicono che chi esce va male. */
 const OPTIONAL_GAIN = 2;
-/** Sotto questo numero di carte un ruolo è scoperto; fino a `keep` chi esce va sostituito da una carta con lo stesso ruolo. */
+/** Sotto questo numero di carte un ruolo è scoperto; sotto ROLE_GOAL può servirne un'altra, se per chi esce non c'è niente di simile. */
 const ROLE_MIN: Partial<Record<Role, number>> = { ramp: 6, draw: 6, removal: 5 };
-const ROLE_KEEP = 9;
+const ROLE_GOAL = 10;
+const ROLE_NAME = { ramp: 'carte che accelerano il mana', draw: 'carte che fanno pescare', removal: 'rimozioni' } as const;
 const ROLE_LOW: Partial<Record<Role, string>> = { ramp: 'poche carte che accelerano il mana', draw: 'poche carte che fanno pescare', removal: 'poche rimozioni' };
-const ROLE_WHY: Record<Role, string> = { ramp: 'accelera il mana', draw: 'fa pescare carte', removal: 'è una rimozione', wipe: 'è una rimozione di massa' };
+
+/** I lavori che di solito coprono un ruolo. */
+const NEED_JOBS: Record<Role, Job[]> = { ramp: ['ramp', 'discount'], draw: ['draw'], removal: ['removal', 'counter', 'wipe'], wipe: ['wipe'] };
 
 const pct = (x: number) => `${Math.round(x * 100)}%`;
 const times = (n: number) => (n === 1 ? '1 volta' : `${n} volte`);
@@ -250,7 +259,7 @@ export function adviseSwaps(deck: Deck, index: CardIndex, all: StudiedGame[], ke
     return !outside.length || rules.allowsOffIdentity(c) || (outside.length === 1 && extra.has(outside[0]) && hasAnyType(c, rules.extraColorTypes));
   };
   const pool = index.db.cards
-    .filter((c) => c.legality === 'legal' && (c.edhrecRank ?? 1e6) <= MAX_RANK && !inDeck.has(c.id) && !isBasicLand(c) && fits(c))
+    .filter((c) => c.legality === 'legal' && (c.edhrecRank ?? 1e6) <= MAX_RANK && !inDeck.has(c.id) && !isBasicLand(c) && fits(c) && !wrongColors(c, identity))
     .map((card) => ({ card, land: isLand(card), value: value(card) }))
     .sort((a, b) => b.value - a.value);
   const colors = [...identity];
@@ -270,35 +279,72 @@ export function adviseSwaps(deck: Deck, index: CardIndex, all: StudiedGame[], ke
   const proposed = new Set<string>();
   const swaps: Swap[] = [];
   const open = [...lacks];
-  /** Le alternative per `o`: carte che colmano `need`, o senza `need` carte migliori con lo stesso compito. */
-  const replacements = (o: Card, need: DeckNeed | undefined, atLeast: number): SwapIn[] => {
-    const mine = roles.get(o.name)!;
-    // Se il ruolo di chi esce ha poche carte, chi entra deve averlo.
-    const must = need ? undefined : mine.find((r) => roleCount(r) <= ROLE_KEEP);
-    const found: (SwapIn & { score: number })[] = [];
-    let looked = 0;
+  const has = (rs: Role[], n: Need) => n === 'land' || n === 'spell' || rs.includes(n) || (n === 'removal' && rs.includes('wipe'));
+  /** Il tipo di creatura del comandante, se ne vuole uno: anche quello è un compito. */
+  const tribeOf = (c: Card) => plans.flatMap((p) => p.tribes).find((t) => subtypesOf(c).includes(t));
+  /**
+   * Le alternative per `o`. Di norma fanno lo stesso lavoro, meglio se dello stesso tipo. Con `other` fanno invece quello
+   * che manca al mazzo, e `other.why` spiega perché il compito cambia.
+   */
+  const replacements = (o: Card, atLeast: number, other?: { need: Need; why: string }): SwapIn[] => {
+    const mine = jobsOf(o);
+    const tribe = tribeOf(o);
+    const short = o.name.split(/,| \/\/ /)[0];
+    const kind = kindOf(o);
+    const found: (SwapIn & { score: number; card: Card })[] = [];
     for (const p of pool) {
-      if (looked >= 120) break;
-      if (proposed.has(p.card.id) || p.land !== (need?.need === 'land')) continue;
-      if (p.land && colors.length > 1 && fixColors(p.card, colors).length < 2) continue;
+      const c = p.card;
+      if (proposed.has(c.id) || p.land !== (other?.need === 'land')) continue;
+      if (p.land && colors.length > 1 && fixColors(c, colors).length < 2) continue;
       // Chi entra non deve costare molto più di chi esce: il problema è spesso proprio il costo.
-      if (!isLand(o) && !p.land && p.card.cmc > Math.max(2, o.cmc)) continue;
-      looked++;
-      const rs = check(p.card);
-      if (!rs || (must && !rs.includes(must))) continue;
-      if (need && need.need !== 'land' && !rs.some((r) => r === need.need || (need.need === 'removal' && r === 'wipe'))) continue;
-      const cheaper = !p.land && !isLand(o) && p.card.cmc < o.cmc;
-      const score = p.value + 0.8 * mine.filter((r) => rs.includes(r)).length + (cheaper ? 0.4 : 0);
-      if (!need && !isLand(o) && score < atLeast) continue;
+      if (!isLand(o) && !p.land && c.cmc > Math.max(2, o.cmc)) continue;
+      const jobs = jobsOf(c);
+      const shared = [...mine].filter((j) => jobs.has(j));
+      const sameTribe = !!tribe && tribeOf(c) === tribe;
+      // Una prima scelta dal testo; il ruolo vero si controlla alla fine.
+      if (other && other.need in NEED_JOBS && !NEED_JOBS[other.need as Role].some((j) => jobs.has(j))) continue;
+      const cheaper = !p.land && !isLand(o) && c.cmc < o.cmc;
+      const sameKind = kindOf(c) === kind;
+      // Una creatura senza un compito particolare serve a combattere: la sostituisce un'altra creatura.
+      const body = !mine.size && sameKind && kind === 'una creatura';
+      if (!other && !shared.length && !sameTribe && !body) continue;
+      const lost = [...mine].filter((j) => !jobs.has(j));
+      const score = p.value + (other ? 0 : 0.8 * Math.min(2, shared.length) + (sameTribe ? 0.8 : 0) - 0.5 * lost.length + (sameKind ? 1.2 : 0)) + (cheaper ? 0.4 : 0);
+      if (score < atLeast) continue;
+      // Un tipo diverso va giustificato: senza un vantaggio da dire non si propone.
+      let differs = other?.why;
+      if (!other && !sameKind) {
+        const gain = cheaper ? `costa ${c.cmc} invece di ${o.cmc}` : synergy(c) >= synergy(o) + 1 ? 'si lega meglio al comandante' : (c.edhrecRank ?? 1e6) * 3 <= (o.edhrecRank ?? 1e6) ? 'è molto più giocata' : undefined;
+        if (!gain) continue;
+        differs = `È ${kindOf(c)} e non ${kind}, ma fa lo stesso lavoro e ${gain}.`;
+      }
       const why: string[] = [];
-      if (need?.need === 'land') why.push('è una terra in più');
-      if (synergy(p.card) >= 1) why.push(`va d'accordo con ${commanders.map((c) => c.name.split(',')[0]).join(' e ')}`);
-      for (const r of rs) why.push(ROLE_WHY[r]);
-      if (cheaper) why.push(`costa ${p.card.cmc} invece di ${o.cmc}`);
-      if ((p.card.edhrecRank ?? 1e6) <= 1000) why.push('è tra le mille più giocate in Commander');
-      if (why.length) found.push({ name: p.card.name, why, score });
+      if (!other) {
+        const same = [...shared.map(jobText), ...(sameTribe ? [`è un altro ${tribe}`] : [])];
+        why.push(same.length ? `come ${short} ${same.join(', ')}` : `è una creatura come ${short}`);
+        const more = [...jobs].filter((j) => !mine.has(j)).map(jobText);
+        if (more.length) why.push(`in più ${more.slice(0, 2).join(', ')}`);
+        if (lost.length) why.push(`ma non ${lost.slice(0, 2).map(jobText).join(', non ')}`);
+      } else if (p.land) why.push('è una terra che dà i colori del mazzo');
+      else why.push(...[...jobs].slice(0, 3).map(jobText));
+      if (synergy(c) >= 1) why.push(`va d'accordo con ${commanders.map((x) => x.name.split(',')[0]).join(' e ')}`);
+      if (cheaper && !differs?.includes('costa')) why.push(`costa ${c.cmc} invece di ${o.cmc}`);
+      if ((c.edhrecRank ?? 1e6) <= 1000) why.push('è tra le mille più giocate in Commander');
+      found.push({ card: c, name: c.name, why, score, ...(differs && { differs }) });
     }
-    return found.sort((a, b) => b.score - a.score).slice(0, ALTERNATIVES).map(({ name, why }) => ({ name, why }));
+    // Leggere per intero una carta costa: si parte dalle migliori e ci si ferma appena bastano.
+    const out: SwapIn[] = [];
+    for (const { score: _s, card, ...x } of found.sort((a, b) => b.score - a.score).slice(0, 60)) {
+      const rs = check(card);
+      if (rs && (!other || has(rs, other.need))) out.push(x);
+      if (out.length === ALTERNATIVES) break;
+    }
+    return out;
+  };
+  /** Il ruolo più scoperto del mazzo, se per `o` non c'è niente di simile. */
+  const gap = (o: Card): { need: Role; why: string } | undefined => {
+    const l = (['ramp', 'draw', 'removal'] as const).map((r) => ({ r, n: entries.filter((e) => has(roles.get(e.card.name)!, r)).length })).filter((x) => x.n < ROLE_GOAL && !has(roles.get(o.name)!, x.r)).sort((a, b) => a.n - b.n)[0];
+    return l && { need: l.r, why: `Compito diverso: non ho trovato di meglio che faccia lo stesso lavoro di ${o.name.split(',')[0]}, e il mazzo ha solo ${l.n} ${ROLE_NAME[l.r]} (di solito ne servono circa ${ROLE_GOAL}).` };
   };
   const unmatched: string[] = [];
   for (const o of outs) {
@@ -309,11 +355,18 @@ export function adviseSwaps(deck: Deck, index: CardIndex, all: StudiedGame[], ke
       if (!o.spare) unmatched.push(o.card.name);
       continue;
     }
-    if (!isLand(o.card)) for (need of open) if ((ins = replacements(o.card, need, 0)).length) break;
-    // Quello che manca non si trova: si cerca una carta migliore e basta. Chi esce solo per fare posto resta.
-    if (!ins.length) {
-      need = undefined;
-      if (!o.spare) ins = replacements(o.card, undefined, value(o.card) + 0.5 - 1.5 * o.bad);
+    const least = value(o.card) + 0.5 - 1.5 * o.bad;
+    // Prima quello che si è visto mancare nelle partite, poi una carta che faccia lo stesso lavoro, poi quello che manca alla lista.
+    const fill = (l: DeckNeed[]) => { for (const n of l) if ((ins = replacements(o.card, 0, { need: n.need, why: `Compito diverso, perché al mazzo serve altro. ${n.why}` })).length) return n; return undefined; };
+    if (isLand(o.card)) ins = replacements(o.card, 0, { need: 'spell', why: 'Non è una terra, perché il mazzo ne pesca più di quante gliene servano.' });
+    else {
+      need = fill(open.filter((n) => n.played));
+      if (!need && !o.spare) {
+        ins = replacements(o.card, least);
+        if (!ins.length) need = fill(open.filter((n) => !n.played));
+        const g = ins.length ? undefined : gap(o.card);
+        if (g) ins = replacements(o.card, least, g);
+      }
     }
     if (!ins.length) {
       if (!o.spare) unmatched.push(o.card.name);
@@ -321,14 +374,14 @@ export function adviseSwaps(deck: Deck, index: CardIndex, all: StudiedGame[], ke
     }
     if (need) open.splice(open.indexOf(need), 1);
     for (const x of ins) proposed.add(index.get(x.name)!.id);
-    swaps.push({ out: o.card.name, outWhy: need ? [...o.why, need.why] : o.why, ins });
+    swaps.push({ out: o.card.name, outWhy: o.why, ins });
   }
   // --- Cambi facoltativi: carte che vanno come le altre, ma ce n'è una molto più adatta al comandante o molto più giocata.
   const used = new Set(swaps.map((s) => s.out));
   const weak = spare.filter((o) => !used.has(o.card.name) && uses.get(o.card.name)!.idle > 0 && idleShare(uses.get(o.card.name)) >= usual).sort((a, b) => value(a.card) - value(b.card));
   for (const o of weak) {
     if (swaps.filter((s) => s.optional).length >= MAX_OPTIONAL || swaps.length >= MAX_SWAPS) break;
-    const ins = replacements(o.card, undefined, value(o.card) + OPTIONAL_GAIN);
+    const ins = replacements(o.card, value(o.card) + OPTIONAL_GAIN);
     if (!ins.length) continue;
     for (const x of ins) proposed.add(index.get(x.name)!.id);
     const u = uses.get(o.card.name)!;

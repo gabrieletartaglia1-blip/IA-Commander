@@ -580,7 +580,7 @@ button:disabled .space-hint { display: none; }
 .advice ul { margin: 6px 0; padding-left: 18px; }
 .beta { font-size: 10px; text-transform: uppercase; letter-spacing: .5px; border: 1px solid currentColor; border-radius: 4px; padding: 0 4px; opacity: .75; }
 .swap { display: grid; grid-template-columns: minmax(200px, 1fr) 2fr; gap: 8px 24px; padding: 12px 0; border-top: 1px solid var(--line); }
-.swap p { margin: 2px 0; } .swap-name { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.swap p { margin: 2px 0; } .swap .differs { color: var(--accent); } .swap-name { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .swap ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
 .swap li { display: flex; gap: 12px; justify-content: space-between; align-items: flex-start; } .swap li > button { flex: none; }
 @media (max-width: 700px) { .swap { grid-template-columns: 1fr; } }

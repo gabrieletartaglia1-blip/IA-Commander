@@ -16,6 +16,7 @@ export * from './practice.ts';
 export * from './deck-analysis.ts';
 export * from './deck-watch.ts';
 export * from './playtest.ts';
+export * from './card-jobs.ts';
 export * from './advice.ts';
 export * from './decks.ts';
 export { Rng } from './rng.ts';

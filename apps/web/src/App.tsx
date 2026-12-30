@@ -120,9 +120,11 @@ export function App() {
         {desktop?.version && (
           <>
             {' · '}Versione {desktop.version}{' · '}
+            {desktop.version.endsWith('-beta') ? 'la beta si aggiorna a mano, con l’installer nuovo' : (
             <button className="link" onClick={update.check} disabled={update.status.state === 'checking' || update.status.state === 'downloading'}>
               {update.status.state === 'checking' ? 'Controllo…' : update.status.state === 'latest' ? 'Hai già l’ultima versione' : 'Controlla aggiornamenti'}
             </button>
+            )}
           </>
         )}
       </footer>

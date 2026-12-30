@@ -125,7 +125,7 @@ function Row({ s, index, onHover, onSwap, onKeep }: { s: Swap; index: CardIndex;
       <ul>
         {s.ins.map((x) => (
           <li key={x.name} onMouseEnter={() => onHover(index.get(x.name))}>
-            <div><div className="swap-name"><b>{x.name}</b> <ManaCost cost={index.get(x.name)?.manaCost ?? ''} /></div><p className="small muted">{x.why.join(', ')}</p></div>
+            <div><div className="swap-name"><b>{x.name}</b> <ManaCost cost={index.get(x.name)?.manaCost ?? ''} /></div><p className="small muted">{x.why.join(', ')}</p>{x.differs && <p className="small differs">{x.differs}</p>}</div>
             <button className="small" title={`Metti ${x.name} al posto di ${s.out}`} onClick={() => onSwap(x.name)}>Scambia</button>
           </li>
         ))}
