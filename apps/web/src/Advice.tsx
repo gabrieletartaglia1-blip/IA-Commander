@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { Card, CardIndex } from '@iac/cards';
 import { addCard, setQty, type Deck } from '@iac/deck';
-import { adviseSwaps, deckKnowledge, KNOWN, type DeckKnowledge, type StudiedGame, type Swap } from '@iac/engine';
+import { adviseSwaps, deckKnowledge, IDLE_TURNS, KNOWN, type DeckKnowledge, type StudiedGame, type Swap } from '@iac/engine';
 import { useDeckCombos } from './combos.ts';
 import { ManaCost } from './Mana.tsx';
 import { loadKept, saveKept, studyDeck } from './study.ts';
@@ -62,16 +62,20 @@ function Learning({ know: k }: { know: DeckKnowledge }) {
   );
 }
 
+const qty = (d: Deck, n: string) => d.cards.find((e) => e.name === n)?.qty ?? 0;
+
 function Swaps({ deck, index, studied, know, onChange, onHover }: Props & { studied: StudiedGame[]; know: DeckKnowledge }) {
   const [kept, setKept] = useState(() => loadKept(deck.id));
   /** L'ultimo cambio fatto da qui, per annullarlo. */
   const [last, setLast] = useState<{ out: string; in: string; art?: string }>();
   const combos = useDeckCombos(deck);
-  const pieces = combos.state === 'ready' ? combos.combos.flatMap((c) => c.cards).join('|') : '';
+  // I pezzi delle combo di due carte non si toccano; quelli delle altre solo se nelle partite rendono poco.
+  const piecesOf = (two: boolean) => (combos.state === 'ready' ? [...new Set(combos.combos.filter((c) => c.twoCard === two).flatMap((c) => c.cards))].filter((n) => qty(deck, n) > 0).join('|') : '');
+  const locked = piecesOf(true);
+  const pieces = piecesOf(false);
   const waiting = combos.state === 'loading';
-  const advice = useMemo(() => (waiting ? undefined : adviseSwaps(deck, index, studied, [...kept, ...pieces.split('|')])), [waiting, deck, index, studied, kept, pieces]);
+  const advice = useMemo(() => (waiting ? undefined : adviseSwaps(deck, index, studied, [...kept, ...locked.split('|')], pieces.split('|'))), [waiting, deck, index, studied, kept, locked, pieces]);
   const keep = (names: string[]) => { saveKept(deck.id, names); setKept(names); };
-  const qty = (d: Deck, n: string) => d.cards.find((e) => e.name === n)?.qty ?? 0;
   const swap = (out: string, into: string) => {
     onChange(addCard(setQty(deck, out, qty(deck, out) - 1), into));
     setLast({ out, in: into, art: deck.art?.[out] });
@@ -91,8 +95,16 @@ function Swaps({ deck, index, studied, know, onChange, onHover }: Props & { stud
       {!advice ? <p className="muted" role="status">Controllo le combo del mazzo, per non toglierne i pezzi…</p> : (
         <>
           {advice.needs.length > 0 && <><b className="small">Che cosa manca</b><ul className="small">{advice.needs.map((n) => <li key={n.need}>{n.why}</li>)}</ul></>}
-          {advice.swaps.length === 0 && <p>Non ho cambi da consigliare: nelle partite nessuna carta ha reso chiaramente meno delle altre, o non ne ho trovate di migliori.</p>}
+          {advice.swaps.length === 0 && <p>{advice.unmatched.length ? 'Qualche carta ha reso meno delle altre, ma non ho un cambio migliore da proporre.' : 'Non ho cambi da consigliare: nelle partite nessuna carta ha reso chiaramente meno delle altre.'}</p>}
           {advice.swaps.map((s) => <Row key={s.out} s={s} index={index} onHover={onHover} onSwap={(n) => swap(s.out, n)} onKeep={() => keep([...kept, s.out])} />)}
+          {advice.unmatched.length > 0 && <p className="small">Restano spesso in mano, ma sono carte forti o non ho trovato di meglio, quindi non propongo un cambio: {advice.unmatched.join(', ')}.</p>}
+          {advice.weakest.length > 0 && (
+            <details className="small"><summary>Le carte rimaste più spesso ferme in mano</summary>
+              <ul>{advice.weakest.map((w) => <li key={w.name}>{w.name}: {w.idle} {w.idle === 1 ? 'volta' : 'volte'} su {w.seen}</li>)}</ul>
+              <p className="muted">Ferma vuol dire tenuta in mano per almeno {IDLE_TURNS} turni e mai giocata.</p>
+            </details>
+          )}
+          {locked && <p className="small muted">Non propongo di togliere i pezzi delle combo di due carte: {locked.split('|').join(', ')}.</p>}
           {advice.swaps.length > 0 && <p className="muted small">Sono pochi cambi alla volta: gioca qualche partita prima di farne altri, così si vede se sono serviti. Le carte proposte sono gestite dal motore e, da sole, non alzano la fascia del mazzo; non controllo se formano combo nuove.</p>}
         </>
       )}
@@ -106,7 +118,7 @@ function Row({ s, index, onHover, onSwap, onKeep }: { s: Swap; index: CardIndex;
   return (
     <div className="swap">
       <div className="swap-out" onMouseEnter={() => onHover(out)}>
-        <div className="swap-name"><span className="muted small">Togli</span> <b>{s.out}</b> <ManaCost cost={out?.manaCost ?? ''} /></div>
+        <div className="swap-name"><span className="muted small">{s.optional ? 'Facoltativo: togli' : 'Togli'}</span> <b>{s.out}</b> <ManaCost cost={out?.manaCost ?? ''} /></div>
         {s.outWhy.map((w) => <p key={w} className="small muted">{w}</p>)}
         <button className="link small" onClick={onKeep}>No, tienila</button>
       </div>

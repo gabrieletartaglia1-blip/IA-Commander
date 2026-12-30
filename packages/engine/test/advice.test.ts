@@ -95,6 +95,23 @@ describe('cambi', () => {
   });
 });
 
+describe('quando segnala una carta', () => {
+  /** In `idle` partite su `n` la carta resta ferma, nelle altre si gioca. */
+  const mixed = (n: number, idle: number, auto = false) => [...played(idle, [weak], { auto }), ...played(n - idle, [], { auto })];
+  const flagged = (l: StudiedGame[], ...x: [string[]?, string[]?]) => adviseSwaps(deck, index, l, ...x).swaps.find((s) => s.out === weak && !s.optional);
+  it('con tante partite automatiche basta che resti ferma chiaramente più delle altre', () => {
+    expect(flagged(mixed(179, 54, true))).toBeDefined();
+    expect(flagged(mixed(179, 10, true))).toBeUndefined();
+  });
+  it('un pezzo di una combo si segnala, ma avvisando', () => {
+    expect(flagged(mixed(100, 60), [], [weak])!.outWhy.join()).toContain('combo');
+    expect(flagged(mixed(100, 60), [weak], [weak])).toBeUndefined();
+  });
+  it('dice quali carte restano più ferme anche senza cambi', () => {
+    expect(adviseSwaps(deck, index, mixed(179, 10), [weak]).weakest[0]).toEqual({ name: weak, seen: 179, idle: 10 });
+  });
+});
+
 describe('guardare le partite', () => {
   it('dal replay si ricava lo stesso rapporto che dalla partita vera', () => {
     const g = createGame([base, ...[1, 2, 3].map((i) => randomDeck(index, i, `IA ${i}`))], 5, { aiMs: 5 });

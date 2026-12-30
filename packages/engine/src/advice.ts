@@ -46,6 +46,11 @@ export interface DeckKnowledge {
   unseen: { name: string; seen: number }[];
 }
 
+/** Il comandante senza le sue rimozioni: "destroy target artifact" non vuol dire che il mazzo viva di artefatti. */
+const ownText = (c: Card): Card => {
+  const cut = (t: string) => t.replace(/\b(?:destroy|exile) (?:up to \w+ )?target (?![^.]*\byou control\b)[^.]*\b(?:artifact|enchantment|planeswalker|permanent|creature)[^.]*\./gi, '');
+  return { ...c, oracleText: cut(c.oracleText), ...(c.faces && { faces: c.faces.map((f) => ({ ...f, oracleText: cut(f.oracleText) })) }) };
+};
 const isLand = (c: Card) => /\bLand\b/.test(frontTypeLine(c));
 interface Entry { card: Card; qty: number }
 const entriesOf = (deck: Deck, index: CardIndex): Entry[] => deck.cards.flatMap((e) => { const card = index.get(e.name); return card && e.qty > 0 ? [{ card, qty: e.qty }] : []; });
@@ -63,17 +68,15 @@ function relevant(deck: Deck, index: CardIndex, games: StudiedGame[]): StudiedGa
   });
 }
 
-interface Use { seen: number; used: number; /** Pesati: le partite automatiche contano meno. */ seenW: number; idleW: number; idle: number }
+interface Use { seen: number; used: number; idle: number }
 function usesOf(games: StudiedGame[]): Map<string, Use> {
   const m = new Map<string, Use>();
   for (const g of games) {
-    const w = g.auto ? KNOWN.auto : 1;
     for (const c of g.cards) {
-      const u = m.get(c.name) ?? { seen: 0, used: 0, seenW: 0, idleW: 0, idle: 0 };
+      const u = m.get(c.name) ?? { seen: 0, used: 0, idle: 0 };
       u.seen++;
-      u.seenW += w;
       if (c.used) u.used++;
-      if (c.idle) { u.idle++; u.idleW += w; }
+      if (c.idle) u.idle++;
       m.set(c.name, u);
     }
   }
@@ -103,6 +106,8 @@ export type Need = Role | 'land' | 'spell';
 export interface DeckNeed { need: Need; why: string; /** Si è visto nelle partite; altrimenti lo dice solo la lista. */ played: boolean }
 export interface SwapIn { name: string; why: string[] }
 export interface Swap {
+  /** Le partite non dicono che la carta va male: ce n'è solo una che sembra più adatta. */
+  optional?: true;
   out: string;
   outWhy: string[];
   /** Le alternative, dalla migliore. */
@@ -112,11 +117,18 @@ export interface DeckAdvice {
   knowledge: DeckKnowledge;
   needs: DeckNeed[];
   swaps: Swap[];
+  /** Le carte rimaste più spesso ferme in mano, anche se non bastano a consigliare un cambio. */
+  weakest: { name: string; seen: number; idle: number }[];
+  /** Carte che hanno reso poco ma per cui non c'è un cambio migliore. */
+  unmatched: string[];
 }
 
 /** Al massimo pochi cambi alla volta: così le partite dopo dicono se sono serviti. */
 export const MAX_SWAPS = 5;
 const ALTERNATIVES = 3;
+const MAX_OPTIONAL = 3;
+/** Quanto deve valere in più chi entra, se le partite non dicono che chi esce va male. */
+const OPTIONAL_GAIN = 2;
 /** Sotto questo numero di carte un ruolo è scoperto; fino a `keep` chi esce va sostituito da una carta con lo stesso ruolo. */
 const ROLE_MIN: Partial<Record<Role, number>> = { ramp: 6, draw: 6, removal: 5 };
 const ROLE_KEEP = 9;
@@ -129,6 +141,8 @@ const times = (n: number) => (n === 1 ? '1 volta' : `${n} volte`);
 const waits = (c: Card) => /\bInstant\b/.test(frontTypeLine(c)) || c.keywords.includes('Flash') || rolesOf(c).includes('wipe');
 /** Quanto è giocata: da 0 (quasi mai) a circa 4 (le più giocate). */
 const popularity = (c: Card) => 5 * Math.max(0, 1 - Math.log10(c.edhrecRank ?? 1e6) / 4.3);
+/** Tra le più giocate in assoluto: se resta in mano lo si dice, ma toglierla lo decide il giocatore. */
+const staple = (c: Card) => (c.edhrecRank ?? 1e6) <= 200;
 /** Oltre questa posizione una carta è troppo di nicchia per consigliarla. */
 const MAX_RANK = 15000;
 
@@ -151,10 +165,13 @@ function needsOf(games: StudiedGame[], entries: Entry[], roles: Map<string, Role
   return out;
 }
 
-/** `keep`: carte che non vanno tolte. Senza una conoscenza sufficiente del mazzo non consiglia niente. */
-export function adviseSwaps(deck: Deck, index: CardIndex, all: StudiedGame[], keep: Iterable<string> = []): DeckAdvice {
+/**
+ * `keep`: carte che non vanno tolte. `pieces`: pezzi di combo, da togliere solo se nelle partite rendono poco, e dicendolo.
+ * Senza una conoscenza sufficiente del mazzo non consiglia niente.
+ */
+export function adviseSwaps(deck: Deck, index: CardIndex, all: StudiedGame[], keep: Iterable<string> = [], pieces: Iterable<string> = []): DeckAdvice {
   const knowledge = deckKnowledge(deck, index, all);
-  if (!knowledge.ready) return { knowledge, needs: [], swaps: [] };
+  if (!knowledge.ready) return { knowledge, needs: [], swaps: [], weakest: [], unmatched: [] };
   const games = relevant(deck, index, all);
   const entries = entriesOf(deck, index);
   const commanders = commandersOf(deck, index);
@@ -164,16 +181,17 @@ export function adviseSwaps(deck: Deck, index: CardIndex, all: StudiedGame[], ke
   const roleCount = (r: Role) => entries.filter((e) => roles.get(e.card.name)!.includes(r)).length;
   const needs = needsOf(games, entries, roles);
 
-  const plans: DeckPlan[] = commanders.map((c) => planFor(c, creatureTypes(index)));
+  const plans: DeckPlan[] = commanders.map((c) => planFor(ownText(c), creatureTypes(index)));
   const synergy = (c: Card) => Math.max(0, ...plans.map((p) => p.synergy(c)));
   const value = (c: Card) => Math.min(4, synergy(c)) + popularity(c) - 0.3 * Math.max(0, c.cmc - 3);
 
   // --- Chi esce.
   const kept = new Set(keep);
+  const combo = new Set(pieces);
   const spellUses = spells.map((e) => uses.get(e.card.name)).filter((u): u is Use => !!u);
-  const usual = spellUses.reduce((n, u) => n + u.idleW, 0) / Math.max(1, spellUses.reduce((n, u) => n + u.seenW, 0));
+  const usual = spellUses.reduce((n, u) => n + u.idle, 0) / Math.max(1, spellUses.reduce((n, u) => n + u.seen, 0));
   /** Con poche partite la quota si avvicina a quella media del mazzo: un caso solo non basta. */
-  const idleShare = (u: Use | undefined) => (u ? (u.idleW + 3 * usual) / (u.seenW + 3) : usual);
+  const idleShare = (u: Use | undefined) => (u ? (u.idle + 4 * usual) / (u.seen + 4) : usual);
   const decided = games.filter((g) => g.won !== undefined);
   const rate = (auto: boolean) => { const l = decided.filter((g) => !!g.auto === auto); return l.length ? l.filter((g) => g.won).length / l.length : 0; };
   const base = { real: rate(false), auto: rate(true) };
@@ -190,8 +208,9 @@ export function adviseSwaps(deck: Deck, index: CardIndex, all: StudiedGame[], ke
     const why: string[] = [];
     let bad = 0;
     const share = idleShare(u);
-    if (u.idle >= 3 && share >= (waits(card) ? 0.6 : 0.4) && share >= usual + 0.15) {
-      why.push(`È rimasta in mano per almeno ${IDLE_TURNS} turni senza essere mai giocata ${times(u.idle)} su ${u.seen}.`);
+    // Ferma più spesso delle altre, e non per caso: più partite ci sono, più piccola è la differenza che basta.
+    if (u.idle >= 3 && share >= (waits(card) ? 0.35 : 0.2) && wilson(u.idle, u.seen).low > usual) {
+      why.push(`È rimasta in mano per almeno ${IDLE_TURNS} turni senza essere mai giocata ${times(u.idle)} su ${u.seen}; di media succede al ${pct(usual)} delle carte.`);
       bad += share;
     }
     // Le carte sono tante: si chiede una differenza che difficilmente è solo fortuna.
@@ -200,8 +219,10 @@ export function adviseSwaps(deck: Deck, index: CardIndex, all: StudiedGame[], ke
       why.push(`Nelle partite in cui è stata usata il mazzo ha vinto ${times(w.wins)} su ${w.n}; di solito vince nel ${pct(w.expected)}.`);
       bad += w.expected - w.wins / w.n + 0.3;
     }
-    if (why.length) outs.push({ card, why, bad });
-    else if (!waits(card)) spare.push({ card, why: ['È tra le carte che aiutano meno il comandante, e serve posto.'], bad: share - value(card) / 4, spare: true });
+    if (why.length) {
+      if (combo.has(card.name)) why.push('Attenzione: nel mazzo fa parte di una combo.');
+      outs.push({ card, why, bad });
+    } else if (!waits(card) && !combo.has(card.name)) spare.push({ card, why: ['È tra le carte che aiutano meno il comandante, e serve posto.'], bad: share - value(card) / 4, spare: true });
   }
   outs.sort((a, b) => b.bad - a.bad);
   // Se alle partite è mancato qualcosa serve posto, anche se nessuna carta ha reso poco.
@@ -250,7 +271,7 @@ export function adviseSwaps(deck: Deck, index: CardIndex, all: StudiedGame[], ke
   const swaps: Swap[] = [];
   const open = [...lacks];
   /** Le alternative per `o`: carte che colmano `need`, o senza `need` carte migliori con lo stesso compito. */
-  const replacements = (o: Card, need?: DeckNeed): SwapIn[] => {
+  const replacements = (o: Card, need: DeckNeed | undefined, atLeast: number): SwapIn[] => {
     const mine = roles.get(o.name)!;
     // Se il ruolo di chi esce ha poche carte, chi entra deve averlo.
     const must = need ? undefined : mine.find((r) => roleCount(r) <= ROLE_KEEP);
@@ -268,7 +289,7 @@ export function adviseSwaps(deck: Deck, index: CardIndex, all: StudiedGame[], ke
       if (need && need.need !== 'land' && !rs.some((r) => r === need.need || (need.need === 'removal' && r === 'wipe'))) continue;
       const cheaper = !p.land && !isLand(o) && p.card.cmc < o.cmc;
       const score = p.value + 0.8 * mine.filter((r) => rs.includes(r)).length + (cheaper ? 0.4 : 0);
-      if (!need && !isLand(o) && score < value(o) + 0.5) continue;
+      if (!need && !isLand(o) && score < atLeast) continue;
       const why: string[] = [];
       if (need?.need === 'land') why.push('è una terra in più');
       if (synergy(p.card) >= 1) why.push(`va d'accordo con ${commanders.map((c) => c.name.split(',')[0]).join(' e ')}`);
@@ -279,21 +300,42 @@ export function adviseSwaps(deck: Deck, index: CardIndex, all: StudiedGame[], ke
     }
     return found.sort((a, b) => b.score - a.score).slice(0, ALTERNATIVES).map(({ name, why }) => ({ name, why }));
   };
+  const unmatched: string[] = [];
   for (const o of outs) {
     if (swaps.length >= MAX_SWAPS) break;
     let need: DeckNeed | undefined;
     let ins: SwapIn[] = [];
-    if (!isLand(o.card)) for (need of open) if ((ins = replacements(o.card, need)).length) break;
+    if (staple(o.card)) {
+      if (!o.spare) unmatched.push(o.card.name);
+      continue;
+    }
+    if (!isLand(o.card)) for (need of open) if ((ins = replacements(o.card, need, 0)).length) break;
     // Quello che manca non si trova: si cerca una carta migliore e basta. Chi esce solo per fare posto resta.
     if (!ins.length) {
       need = undefined;
-      if (!o.spare) ins = replacements(o.card);
+      if (!o.spare) ins = replacements(o.card, undefined, value(o.card) + 0.5 - 1.5 * o.bad);
     }
-    if (!ins.length) continue;
+    if (!ins.length) {
+      if (!o.spare) unmatched.push(o.card.name);
+      continue;
+    }
     if (need) open.splice(open.indexOf(need), 1);
     for (const x of ins) proposed.add(index.get(x.name)!.id);
     swaps.push({ out: o.card.name, outWhy: need ? [...o.why, need.why] : o.why, ins });
   }
-  return { knowledge, needs, swaps };
+  // --- Cambi facoltativi: carte che vanno come le altre, ma ce n'è una molto più adatta al comandante o molto più giocata.
+  const used = new Set(swaps.map((s) => s.out));
+  const weak = spare.filter((o) => !used.has(o.card.name) && uses.get(o.card.name)!.idle > 0 && idleShare(uses.get(o.card.name)) >= usual).sort((a, b) => value(a.card) - value(b.card));
+  for (const o of weak) {
+    if (swaps.filter((s) => s.optional).length >= MAX_OPTIONAL || swaps.length >= MAX_SWAPS) break;
+    const ins = replacements(o.card, undefined, value(o.card) + OPTIONAL_GAIN);
+    if (!ins.length) continue;
+    for (const x of ins) proposed.add(index.get(x.name)!.id);
+    const u = uses.get(o.card.name)!;
+    swaps.push({ out: o.card.name, outWhy: [`È rimasta ferma in mano ${times(u.idle)} su ${u.seen}, più o meno come le altre, ma aiuta poco il comandante o è poco giocata.`], ins, optional: true });
+  }
+  const weakest = spells.flatMap((e) => { const u = uses.get(e.card.name); return u && u.idle ? [{ name: e.card.name, seen: u.seen, idle: u.idle }] : []; })
+    .sort((a, b) => idleShare(uses.get(b.name)) - idleShare(uses.get(a.name))).slice(0, 8);
+  return { knowledge, needs, swaps, weakest, unmatched };
 }
 
