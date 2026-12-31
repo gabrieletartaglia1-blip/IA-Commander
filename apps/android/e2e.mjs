@@ -36,7 +36,14 @@ try {
   log('user agent', await page.evaluate(() => navigator.userAgent));
   check('modo a dita', await page.evaluate(() => document.documentElement.classList.contains('touch')));
   check('sito non ammesso rifiutato', (await page.evaluate(() => fetch('/__net?u=' + encodeURIComponent('https://example.com/')).then((r) => r.status))) === 403);
-  check('POST a Commander Spellbook', (await page.evaluate(() => fetch('/__net?m=POST&c=application%2Fjson&a=application%2Fjson&u=' + encodeURIComponent('https://backend.commanderspellbook.com/find-my-combos?limit=5') + '&b=' + encodeURIComponent('{"commanders":[],"main":[{"card":"Sol Ring","quantity":1}]}')).then((r) => r.status))) === 200);
+  // Un sito esterno può non rispondere una volta: si riprova, ma si scrive che cosa ha detto.
+  let post;
+  for (let i = 0; i < 4 && post?.status !== 200; i++) {
+    if (post) await sleep(5000);
+    post = await page.evaluate(() => fetch('/__net?m=POST&c=application%2Fjson&a=application%2Fjson&u=' + encodeURIComponent('https://backend.commanderspellbook.com/find-my-combos?limit=5') + '&b=' + encodeURIComponent('{"commanders":[],"main":[{"card":"Sol Ring","quantity":1}]}')).then(async (r) => ({ status: r.status, text: (await r.text()).slice(0, 200) })));
+    log('Spellbook', post.status, post.status === 200 ? '' : post.text);
+  }
+  check('POST a Commander Spellbook', post.status === 200);
 
   // Il primo avvio scarica davvero le carte.
   await page.waitForFunction(() => /\d\d\.\d{3} carte/.test(document.querySelector('.db-info')?.textContent ?? ''), undefined, { timeout: 480_000, polling: 1000 });
