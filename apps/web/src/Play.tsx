@@ -428,11 +428,14 @@ export function imageOf(o: CardObject): string | undefined {
   return undefined;
 }
 
-const STOPS_KEY = 'iac.stops';
+const STOPS_KEY = 'iac.stops2';
 function loadStops(): StopStep[] {
   try {
-    const v = JSON.parse(localStorage.getItem(STOPS_KEY) ?? '[]');
-    return Array.isArray(v) ? v : [];
+    const now = localStorage.getItem(STOPS_KEY);
+    const v = JSON.parse(now ?? localStorage.getItem('iac.stops') ?? '[]');
+    if (!Array.isArray(v)) return [];
+    // Fino alla 1.3.4 il checkpoint "Inizio" si apriva dopo la pescata: adesso è quello dell'acquisizione.
+    return now ? v : v.map((x) => (x === 'upkeep' ? 'draw' : x));
   } catch {
     return [];
   }
@@ -1219,6 +1222,8 @@ export function stepLabel(s: GameState): string {
       return 'partita finita';
     case 'upkeep':
       return 'mantenimento';
+    case 'draw':
+      return 'acquisizione';
     case 'mulligan':
       return 'mulligan';
     case 'end':
@@ -2274,46 +2279,71 @@ function sortLands(lands: Permanent[]): Permanent[] {
 }
 
 const PHASES: { label: string; steps: string[]; sub?: string[] }[] = [
-  { label: 'Inizio', steps: ['upkeep'], sub: ['Stap', 'Mantenimento', 'Acquisizione'] },
+  { label: 'STAP', steps: ['untap'] },
+  { label: 'Mantenimento', steps: ['upkeep'] },
+  { label: 'Acquisizione', steps: ['draw'] },
   { label: 'Principale 1', steps: ['main1'] },
   { label: 'Combattimento', steps: ['attack', 'block'], sub: ['Inizio', 'Attaccanti', 'Bloccanti', 'Danno', 'Fine'] },
   { label: 'Principale 2', steps: ['main2'] },
   { label: 'Finale', steps: ['end', 'discard'], sub: ['Fine turno', 'Cancellazione'] },
 ];
 
-const STOP_OF: Record<string, StopStep> = { Inizio: 'upkeep', 'Principale 1': 'main1', Combattimento: 'combat', 'Principale 2': 'main2', Finale: 'end' };
-const STOP_LABEL: Record<StopStep, string> = { upkeep: 'pescata', main1: 'fine della prima fase principale', combat: 'inizio del combattimento', main2: 'fine della seconda fase principale', end: 'fase finale' };
+/** Nel passo di STAP nessuno può giocare niente: niente checkpoint. */
+const STOP_OF: Partial<Record<string, StopStep>> = { Mantenimento: 'upkeep', Acquisizione: 'draw', 'Principale 1': 'main1', Combattimento: 'combat', 'Principale 2': 'main2', Finale: 'end' };
+const STOP_LABEL: Record<StopStep, string> = { upkeep: 'mantenimento', draw: 'acquisizione', main1: 'fine della prima fase principale', combat: 'inizio del combattimento', main2: 'fine della seconda fase principale', end: 'fase finale' };
 const STOP_HELP: Record<StopStep, string> = {
-  upkeep: 'nella fase di pescata',
+  upkeep: 'nel mantenimento, prima che peschino',
+  draw: "nell'acquisizione, dopo che hanno pescato",
   main1: 'quando finiscono la prima fase principale (prima del combattimento)',
   combat: "all'inizio del combattimento, prima che dichiarino gli attaccanti",
   main2: 'quando finiscono la seconda fase principale',
   end: 'nella fase finale, prima che passi il turno',
 };
 
+const BEGIN = ['untap', 'upkeep', 'draw'];
+/**
+ * Il passo da evidenziare. STAP, mantenimento e acquisizione passano subito se non succede niente:
+ * a ogni nuovo turno si illuminano uno dopo l'altro, fino al passo in cui la partita si trova davvero.
+ */
+function useShownStep(s: GameState): string {
+  const [shown, setShown] = useState({ turn: s.turn, i: BEGIN.length });
+  const i = shown.turn === s.turn ? shown.i : 0;
+  const real = BEGIN.indexOf(s.step);
+  const last = real < 0 ? BEGIN.length : real;
+  const { turn } = s;
+  useEffect(() => {
+    if (i >= last) return;
+    const t = setTimeout(() => setShown({ turn, i: i + 1 }), 280);
+    return () => clearTimeout(t);
+  }, [turn, i, last]);
+  return i < last ? BEGIN[i] : s.step;
+}
+
 /** Le fasi del turno, con la fase e la sottofase attuali evidenziate, e i checkpoint (🚩). */
 export function PhaseBar({ s, stops, setStops }: { s: GameState; stops: StopStep[]; /** Senza, le fasi si guardano e basta (replay). */ setStops?: (v: StopStep[]) => void }) {
+  const step = useShownStep(s);
   if (s.step === 'mulligan' || s.step === 'gameOver') return null;
-  const subOf: Record<string, string> = { upkeep: 'Mantenimento', attack: 'Attaccanti', block: 'Bloccanti', end: 'Fine turno', discard: 'Cancellazione' };
+  const subOf: Record<string, string> = { attack: 'Attaccanti', block: 'Bloccanti', end: 'Fine turno', discard: 'Cancellazione' };
   return (
     <div className="phases">
       <span className="phase-player">{s.players[s.active].name}</span>
       {PHASES.map((ph) => {
-        const on = ph.steps.includes(s.step);
+        const on = ph.steps.includes(step);
         const stop = STOP_OF[ph.label];
-        const flagged = stops.includes(stop);
+        const flagged = !!stop && stops.includes(stop);
+        const canStop = setStops && stop;
         return (
           <div
             key={ph.label}
             className={`phase ${on ? 'on' : ''} ${flagged ? 'stop' : ''}`}
-            role={setStops && 'button'}
-            onClick={() => setStops?.(flagged ? stops.filter((x) => x !== stop) : [...stops, stop])}
-            title={!setStops ? undefined : flagged ? `Checkpoint attivo: nei turni degli avversari ti fermi ${STOP_HELP[stop]} se hai un istantaneo, una carta con lampo o un'abilità da giocare. Clicca per toglierlo.` : `Clicca per mettere un checkpoint: nei turni degli avversari ti fermi ${STOP_HELP[stop]} per giocare istantanei o carte con lampo.`}
+            role={canStop && 'button'}
+            onClick={() => canStop && setStops(flagged ? stops.filter((x) => x !== stop) : [...stops, stop])}
+            title={!canStop ? (stop ? undefined : 'Nel passo di STAP nessuno può giocare niente.') : flagged ? `Checkpoint attivo: nei turni degli avversari ti fermi ${STOP_HELP[stop]} se hai un istantaneo, una carta con lampo o un'abilità da giocare. Clicca per toglierlo.` : `Clicca per mettere un checkpoint: nei turni degli avversari ti fermi ${STOP_HELP[stop]} per giocare istantanei o carte con lampo.`}
           >
             <span className="phase-name">{flagged && <span className="phase-flag">🚩</span>}{ph.label}</span>
             {ph.sub && (
               <span className="subs">
-                {ph.sub.map((x) => <span key={x} className={on && subOf[s.step] === x ? 'sub on' : 'sub'}>{x}</span>)}
+                {ph.sub.map((x) => <span key={x} className={on && subOf[step] === x ? 'sub on' : 'sub'}>{x}</span>)}
               </span>
             )}
           </div>

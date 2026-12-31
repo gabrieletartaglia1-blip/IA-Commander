@@ -251,6 +251,13 @@ code { background: var(--panel2); padding: 1px 5px; border-radius: 4px; }
 .pg-top .phase { padding: 2px 8px; border-radius: 999px; flex-direction: row; align-items: center; gap: 6px; }
 .pg-top .phase .subs { display: none; }
 .pg-top .phase.on .subs { display: flex; }
+.phase.on .phase-name { color: var(--accent); }
+@media (max-width: 1600px) {
+  .pg-top .phase.on .sub:not(.on) { display: none; }
+  .pg-top .phases { gap: 3px; }
+  .pg-top .phase { padding: 2px 6px; gap: 4px; }
+  .pg-top .phase-name { font-size: 11px; white-space: nowrap; }
+}
 .pg-tools { display: flex; gap: 6px; align-items: center; margin-left: auto; }
 .pg-tools .icon { padding: 3px 8px; font-size: 15px; }
 .pg-tools .icon.on { border-color: var(--accent); }

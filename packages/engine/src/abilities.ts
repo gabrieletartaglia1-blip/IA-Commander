@@ -523,7 +523,7 @@ export type Effect =
   /** Emblema: il testo tra virgolette diventa un'abilità permanente del giocatore. */
   | { kind: 'emblem'; text: string; who: 'you' | 'opponent'; eot23?: boolean; nt24?: boolean; unt30?: boolean }
   /** "Each player sacrifices two creatures": ognuno sceglie i propri. */
-  | { kind: 'edict'; who: 'each' | 'target' | 'eachOpponent'; n: number; filter: string }
+  | { kind: 'edict'; who: 'each' | 'target' | 'eachOpponent'; n: number; filter: string; /** Il bersaglio può essere solo un avversario. */ opp?: boolean }
   /** Segnalini fedeltà su ~. */
   | { kind: 'loyalty'; n: number }
   /** "Target creature you control fights target creature you don't control" (il secondo bersaglio). */
@@ -551,7 +551,7 @@ export type Effect =
   /** Sacrifica ~ (Evocare). */
   | { kind: 'sacrificeSelf' }
   /** Effetti su un giocatore bersaglio (o su tutti). */
-  | { kind: 'playerDraw'; n: number; who: 'target' | 'each' }
+  | { kind: 'playerDraw'; n: number; who: 'target' | 'each'; /** Il bersaglio può essere solo un avversario. */ opp?: boolean }
   | { kind: 'playerDiscard'; n: number; who: 'target' | 'opponent' | 'eachOpponent' | 'each' }
   | { kind: 'playerMill'; n: number; who: 'target' | 'opponent' }
   /** Riprende una carta dal tuo cimitero (la migliore del tipo indicato). */
@@ -674,6 +674,8 @@ export interface TriggerFilter {
   whose: 'you' | 'any' | 'opponent';
   /** "another": non questo permanente. */
   other?: boolean;
+  /** Danno da combattimento: solo a un avversario di chi controlla questo permanente (Edric). */
+  hitsOpp?: boolean;
   /** Per 'cast': tipo di magia (creature, noncreature, instant or sorcery, artifact, enchantment). */
   spell?: string;
   /** Per creature: anche le pedine contano (sempre vero, per ora). */
@@ -1749,7 +1751,7 @@ function parseEffectSentence0(sentence: string): Effect[] | undefined {
   }
   if ((m = new RegExp(`^(?:You )?[Mm]ill ${NUM_RE} cards?$`).exec(s))) return [{ kind: 'mill', n: num(m[1]) }];
   if ((m = new RegExp(`^(?:You )?[Cc]reate ${NUM_RE} (Food|Clue) tokens?$`).exec(s))) return [{ kind: 'artifactToken', token: m[2] as 'Food' | 'Clue', n: num(m[1]) }];
-  if ((m = new RegExp(`^[Pp]ut ${NUM_RE} \\+1/\\+1 counters? on target creature(?: you control)?$`).exec(s))) return [{ kind: 'counters', n: num(m[1]), on: 'target' }];
+  if ((m = new RegExp(`^[Pp]ut ${NUM_RE} \\+1/\\+1 counters? on target creature( you control)?$`).exec(s))) return [{ kind: 'counters', n: num(m[1]), on: 'target', ...(m[2] && { filter: 'creature you control' }) }];
   if (/^[Aa]ttach (?:it|~) to target creature you control$/.test(s)) return [{ kind: 'attach', target: 'creature you control' }];
   if (/^You become the monarch$/i.test(s)) return [{ kind: 'monarch' }];
   if ((m = /^[Tt]ap target (creature|artifact|land|permanent|nonland permanent)$/.exec(s))) return [{ kind: 'tap', target: filterFrom(m[1])! }];
@@ -3782,7 +3784,7 @@ function parseEffect9(s: string): Effect[] | undefined {
   if ((m = new RegExp(`^(?:They|That player) loses? ${NUMW} life$`).exec(s))) return [{ kind: 'thatPlayer', what: 'loses', n: num(m[1]) }];
   if (/^(?:Each other player|Each opponent) sacrifices a creature of their choice$/.test(s)) return [{ kind: 'edict', who: 'eachOpponent', n: 1, filter: 'creature' }];
   if ((m = /^(Each opponent|Target opponent|Target player|Each player) sacrifices an? (creature|creature or planeswalker|artifact|nonland permanent) (?:they control )?with the (greatest|least) (power|mana value|toughness) among (?:creatures|creatures and planeswalkers|artifacts|nonland permanents) they control$/.exec(s))) {
-    return [{ kind: 'edict', who: m[1] === 'Each player' ? 'each' : m[1] === 'Each opponent' ? 'eachOpponent' : 'target', n: 1, filter: `${m[2]}|gp23:${m[3] === 'least' ? '-' : ''}${m[4] === 'power' ? 'pow' : m[4] === 'toughness' ? 'tgh' : 'mv'}` }];
+    return [{ kind: 'edict', who: m[1] === 'Each player' ? 'each' : m[1] === 'Each opponent' ? 'eachOpponent' : 'target', ...(m[1] === 'Target opponent' && { opp: true }), n: 1, filter: `${m[2]}|gp23:${m[3] === 'least' ? '-' : ''}${m[4] === 'power' ? 'pow' : m[4] === 'toughness' ? 'tgh' : 'mv'}` }];
   }
   if ((m = /^Each player sacrifices a (nontoken creature|creature or planeswalker) of their choice$/.exec(s))) return [{ kind: 'edict', who: 'each', n: 1, filter: m[1] }];
   if ((m = /^Each opponent loses X life\. You gain life equal to the life lost this way$/.exec(s))) return [{ kind: 'eachOpponentLoses', n: X_N }, C9('gainLostX')];
@@ -4525,7 +4527,7 @@ function parseEffect11(s: string): Effect[] | undefined {
   if (/^Return target spell you don't control to its owner's hand$/.test(s)) return [C9('bounceSpell', { target: 'spell' })];
   if (/^Each opponent loses 3 life$/.test(s)) return [{ kind: 'eachOpponentLoses', n: 3 }];
   if ((m = /^Target creature you control gets \+(\d+)\/\+(\d+) until end of turn\. It fights up to one target creature you don't control$/.exec(s))) return [{ kind: 'pump', power: Number(m[1]), toughness: Number(m[2]), keywords: [], target: 'creature you control' }, { kind: 'fight', target: "creature you don't control" }];
-  if (/^~ deals 5 damage to target creature or planeswalker an opponent controls$/.test(s)) return [{ kind: 'damage', n: 5, target: 'creatureOrPlaneswalker' }];
+  if (/^~ deals 5 damage to target creature or planeswalker an opponent controls$/.test(s)) return [C9('dmgFilter15', { n: 5, target: 'creature or planeswalker an opponent controls' })];
   return undefined;
 }
 
@@ -5012,7 +5014,7 @@ function handleLine11(script: CardScript, l0: string, isSpell: boolean): boolean
     case 'Search your library for a card, exile it face down, then shuffle. If ~ was bargained, you may cast the exiled card without paying its mana cost if that spell\'s mana value is 4 or less. Put the exiled card into your hand if it wasn\'t cast this way':
       return S(C9('beseech11'));
     case '{0}: Remove target attacking creature you control from combat and untap it':
-      return A(act11(l0, '', [C9('removeCombat11', { target: 'attacking creature' })]));
+      return A(act11(l0, '', [C9('removeCombat11', { target: 'attacking creature you control' })]));
     case 'Whenever you discard a card, choose one that hasn\'t been chosen this turn — • Draw a card. • Create a Treasure token. • Each opponent loses 3 life':
       return F('monument');
     case 'Whenever a token you control leaves the battlefield, each opponent loses 1 life and you gain 1 life':
@@ -5110,7 +5112,7 @@ function handleLine11(script: CardScript, l0: string, isSpell: boolean): boolean
     case 'Return target nonland permanent to its owner\'s hand. Then that permanent\'s controller may sacrifice a land of their choice. If the player does, they may copy ~ and may choose a new target for that copy':
       return S(C9('chainVapor11', { target: 'nonland permanent' }));
     case 'When ~ enters, it deals 5 damage to target creature or planeswalker an opponent controls':
-      return T(trig11('etb', [{ kind: 'damage', n: 5, target: 'creatureOrPlaneswalker' }], l0));
+      return T(trig11('etb', [C9('dmgFilter15', { n: 5, target: 'creature or planeswalker an opponent controls' })], l0));
     case 'Whenever another creature enters, its controller may draw a card if its power is greater than each other creature\'s power':
       return T(trig11('creatureEtb', [C9('selvala11')], l0, { filter: { whose: 'any', other: true } }));
     case '{G}, {T}: Add X mana in any combination of colors, where X is the greatest power among creatures you control':
@@ -5280,7 +5282,7 @@ function handleLine14(script: CardScript, l0: string, isSpell: boolean): boolean
   if (/^~ enters(?: the battlefield)? tapped unless you control a planeswalker$/.test(l0)) { script.entersTappedUnless = { kind: 'controlType14', type: 'Planeswalker' }; return true; }
   if (/^Whenever ~ deals damage, you gain that much life$/.test(l0)) { script.keywords.add('lifelink'); return true; }
   if (/^When ~ enters(?: the battlefield)?, tap target creature an opponent controls\. That creature doesn't untap during its controller's next untap step$/.test(l0))
-    return T(trig11('etb', [C9('tapFreeze14', { target: 'creature' })], l0));
+    return T(trig11('etb', [C9('tapFreeze14', { target: 'creature an opponent controls' })], l0));
   if ((m = /^Rampage (\d+)$/.exec(l0))) return F('rampage14', Number(m[1]));
   if ((m = re(`^Embalm ${COST14}$`).exec(l0))) { script.graveReturn = { cost: m[1], sorcery: true, embalm14: true }; return true; }
   if ((m = re(`^You may cast ~ as though it had flash if you pay ${COST14} more to cast it$`).exec(l0))) return F('flashFor14', m[1]);
@@ -5979,7 +5981,7 @@ const HEADS16: [RegExp, (m: RegExpExecArray) => { events: TriggerEvent[]; filter
   [/^At the beginning of your draw step$/, () => ({ events: ['yourDraw20'] })],
   [/^Whenever (you cast|a player casts|an opponent casts) (?:a|an) (.+?) spell with (mana value|power|toughness) (\d+) or (greater|less)$/, (m) => (spec16Ok(m[2]) ? { events: ['cast'], filter: { whose: m[1] === 'you cast' ? 'you' : m[1] === 'a player casts' ? 'any' : 'opponent', w16: { spec: `${m[2]} with ${m[3]} ${m[4]} or ${m[5]}` } } } : undefined)],
   [/^Whenever (you cast|a player casts|an opponent casts) (?:a|an) ?(.*?) spell of the chosen color$/, (m) => (!m[2] || spec16Ok(m[2]) ? { events: ['cast'], filter: { whose: m[1] === 'you cast' ? 'you' : m[1] === 'a player casts' ? 'any' : 'opponent', w16: { ...(m[2] && { spec: m[2] }), chosenColor20: true } } } : undefined)],
-  [/^Whenever (a|an|another) (.+?)(?: (an opponent controls))? deals combat damage to a player$/, (m) => (!/ you control$/.test(m[2]) && spec16Ok(m[2]) && !/~/.test(m[2]) ? { events: ['creatureCombatDamage'], filter: { whose: m[3] ? 'opponent' : 'any', ...(m[1] === 'another' && { other: true }), w16: { spec: m[2] } } } : undefined)],
+  [/^Whenever (a|an|another) (.+?)(?: (an opponent controls))? deals combat damage to (a player|an opponent|one of your opponents)$/, (m) => (!/ you control$/.test(m[2]) && spec16Ok(m[2]) && !/~/.test(m[2]) ? { events: ['creatureCombatDamage'], filter: { whose: m[3] ? 'opponent' : 'any', ...(m[1] === 'another' && { other: true }), ...(m[4] !== 'a player' && { hitsOpp: true }), w16: { spec: m[2] } } } : undefined)],
   [/^Whenever (a|an|another) (.+?) you control deals combat damage to a player$/, (m) => (spec16Ok(m[2]) && !/~/.test(m[2]) ? { events: ['creatureCombatDamage'], filter: { whose: 'you', ...(m[1] === 'another' && { other: true }), w16: { spec: m[2] } } } : undefined)],
   [/^Whenever (a|an|another) (.+?) attacks$/, (m) => (spec16Ok(m[2]) && !/~|\b(?:you|opponent|player)\b/.test(m[2]) && /creature|^[A-Z]/.test(m[2]) ? { events: ['creatureAttacks'], filter: { whose: 'any', ...(m[1] === 'another' && { other: true }), w16: { spec: m[2] } } } : undefined)],
   [/^Whenever you commit a crime$/, () => ({ events: ['crime18'] })],
@@ -6658,7 +6660,7 @@ export function parseEffect17(s: string): Effect[] | undefined {
   }
   if ((m = new RegExp(`^(Target opponent|Target player|Each player|Each opponent) sacrifices ${NUM_RE} (.+)$`).exec(s)) && !/ (?:and|then|for) /.test(m[3])) {
     const sp = m[3].replace(/\b(creature|artifact|enchantment|land|permanent|planeswalker|token)s\b/g, '$1').replace(/ and\/or /g, ' or ');
-    if (spec16Ok(sp)) return [{ kind: 'edict', who: m[1] === 'Each player' ? 'each' : m[1] === 'Each opponent' ? 'eachOpponent' : 'target', n: num(m[2]), filter: sp }];
+    if (spec16Ok(sp)) return [{ kind: 'edict', who: m[1] === 'Each player' ? 'each' : m[1] === 'Each opponent' ? 'eachOpponent' : 'target', ...(m[1] === 'Target opponent' && { opp: true }), n: num(m[2]), filter: sp }];
   }
   if (/^(Tap|Untap) ~$/.test(s)) return [C9(s.startsWith('Tap') ? 'tapSelf17' : 'untapSelf17')];
   if ((m = new RegExp(`^Discard ${NUM_RE} cards?$`).exec(s))) return [{ kind: 'discard', n: num(m[1]) }];
@@ -8055,7 +8057,7 @@ function parse19b(s: string): Effect[] | undefined {
   if ((m = /^~ deals (\d+) damage to each of (up to )?(two|three) target (creatures|creatures and\/or planeswalkers)$/.exec(s))) return [C9('multiT18', { s: JSON.stringify({ v: 'dmg', n: num(m[3]), f: m[4] === 'creatures' ? 'creature' : 'creature or planeswalker', upTo: !!m[2], p: Number(m[1]) }) })];
   if (/^Shuffle your graveyard into your library$/.test(s)) return [C9('shufGy21')];
   if ((m = /^Target (creature you control|creature) explores$/.exec(s))) return [C9('exploreT21', { target: m[1] as PermanentFilter })];
-  if ((m = /^Target opponent draws (a|two|three) cards?$/.exec(s))) return [{ kind: 'playerDraw', n: num(m[1]), who: 'target' }];
+  if ((m = /^Target opponent draws (a|two|three) cards?$/.exec(s))) return [{ kind: 'playerDraw', n: num(m[1]), who: 'target', opp: true }];
   if ((m = /^Draw a card for each color among permanents you control$/.exec(s))) return [{ kind: 'draw', n: 1, count: `c19:${JSON.stringify({ c: 'cols21', mul: 1, plus: 0 })}` } as Effect];
   { const ui = /^Untap all (.+?) and gain control of them until end of turn\. They gain haste until end of turn$/.exec(s); if (ui) return parseEffectSentence(`Gain control of all ${ui[1]} until end of turn. Untap them. They gain haste until end of turn`); }
   // Ondata 21: "Gain control of all creatures [target opponent controls] until end of turn. Untap them. They gain haste until end of turn."
@@ -8723,7 +8725,7 @@ function parse19b(s: string): Effect[] | undefined {
   // Sacrifici di creature in combattimento o TAPpate.
   if ((m = new RegExp(`^(Target opponent|Target player|Each opponent|Each player|Defending player) sacrifices (${N}) ((?:attacking|blocking|tapped|untapped) (?:creature|artifact|land|permanent)s?)$`).exec(s))) {
     const who = m[1] === 'Each player' ? 'each' : m[1] === 'Each opponent' ? 'eachOpponent' : m[1] === 'Defending player' ? undefined : 'target';
-    if (who) return [{ kind: 'edict', who, n: num(m[2]), filter: m[3].replace(/s$/, '') }];
+    if (who) return [{ kind: 'edict', who, ...(m[1] === 'Target opponent' && { opp: true }), n: num(m[2]), filter: m[3].replace(/s$/, '') }];
   }
   // Danno a ogni altra creatura.
   if ((m = /^~ deals (\d+|X) damage to each other (creature|[a-z ]+? creature|creature with [a-z]+)$/.exec(s))) {

@@ -280,7 +280,7 @@ export interface PlayerState {
   blessing?: boolean;
 }
 
-export type Step = 'mulligan' | 'upkeep' | 'main1' | 'attack' | 'block' | 'main2' | 'end' | 'discard' | 'gameOver';
+export type Step = 'mulligan' | 'upkeep' | 'draw' | 'main1' | 'attack' | 'block' | 'main2' | 'end' | 'discard' | 'gameOver';
 
 export interface Attack {
   attacker: number; // id dell'oggetto
@@ -423,6 +423,8 @@ export interface W9State {
   /** Carte pescate in questo turno, per giocatore. */
   draws?: Record<number, number>;
   drawsTurn?: number;
+  /** Turno in cui il giocatore attivo ha già fatto la prima pescata del suo passo di acquisizione. */
+  drawStep?: number;
   /** "Puoi lanciare magie come se avessero lampo" per un turno. */
   flash?: { player: PlayerId; turn: number; sp22?: string; una30?: boolean }[];
   /** "Gli avversari non possono lanciare magie in questo turno". */
@@ -514,7 +516,7 @@ export interface GameState {
   combatWindow?: { stage: 'attackers' | 'blockers'; passed: PlayerId[] };
   /**
    * Checkpoint sulle fasi (stop): per ogni giocatore umano, le fasi dei turni degli avversari in cui
-   * vuole fermarsi per giocare istantanei o carte con lampo ('upkeep', 'main1', 'combat', 'main2', 'end').
+   * vuole fermarsi per giocare istantanei o carte con lampo ('upkeep', 'draw', 'main1', 'combat', 'main2', 'end').
    */
   stops?: Partial<Record<PlayerId, StopStep[]>>;
   /** Carte in mano per cui il giocatore vuole tenere da parte il mana (id), nell'ordine in cui le ha segnate. */
@@ -526,4 +528,4 @@ export interface GameState {
 }
 
 /** Le fasi su cui si può mettere un checkpoint. */
-export type StopStep = 'upkeep' | 'main1' | 'combat' | 'main2' | 'end';
+export type StopStep = 'upkeep' | 'draw' | 'main1' | 'combat' | 'main2' | 'end';
