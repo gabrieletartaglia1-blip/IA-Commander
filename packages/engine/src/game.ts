@@ -923,7 +923,10 @@ const backCache = new WeakMap<Card, Card>();
 /** Il retro di una carta che si trasforma (come carta a sé), se c'è. */
 export function backFace(card: Card): Card | undefined {
   const f = card.faces?.[1];
-  if (!f || card.layout === 'modal_dfc' || card.layout === 'split' || card.layout === 'adventure' || card.layout === 'flip') return undefined;
+  // Le modali a due facce si trasformano solo se il retro è un permanente (regole di Marvel's Spider-Man), e il retro
+  // tiene il suo costo e il suo valore di mana, come quando si lancia da quel lato.
+  if (f && card.layout === 'modal_dfc') return /\b(?:Instant|Sorcery)\b/.test(f.typeLine) ? undefined : faceCards15(card)[0]?.card;
+  if (!f || card.layout === 'split' || card.layout === 'adventure' || card.layout === 'flip') return undefined;
   let b = backCache.get(card);
   if (!b) {
     b = {
@@ -954,12 +957,21 @@ export function flipObj(obj: CardObject): boolean {
     obj.frontImage = undefined;
     return true;
   }
+  // Una carta modale lanciata dal retro: si gira sul fronte.
+  if (obj.x11?.faceKind15 === 'back' && obj.orig10?.layout === 'modal_dfc' && obj.card.id === faceCards15(obj.orig10)[0]?.card.id) {
+    obj.card = obj.orig10;
+    delete obj.orig10;
+    delete obj.x11.faceKind15;
+    restoreImg15(obj);
+    return true;
+  }
   const b = backFace(obj.card);
   if (!b) return false;
   obj.front = obj.card;
   obj.frontImage = obj.image;
   obj.card = b;
-  obj.image = b.image;
+  // Il retro della stampa scelta, se ha un'immagine sua.
+  obj.image = obj.image?.includes('/front/') ? obj.image.replace('/front/', '/back/') : b.image ?? obj.front.faces?.[1]?.image;
   return true;
 }
 
