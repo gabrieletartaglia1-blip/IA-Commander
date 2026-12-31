@@ -17,6 +17,8 @@ const versionCode = () => Number(/versionCode=(\d+)/.exec(adb('shell', 'dumpsys'
 
 // Il primo schermo intero di un telefono nuovo mostra un avviso di Android che copre l'app finché non lo si chiude.
 adb('shell', 'settings', 'put', 'secure', 'immersive_mode_confirmations', 'confirmed');
+// L'emulatore è lento: niente finestre "non risponde" delle altre app sopra la nostra.
+adb('shell', 'settings', 'put', 'global', 'hide_error_dialogs', '1');
 adb('install', '-r', apk);
 let device;
 const open = async () => {
