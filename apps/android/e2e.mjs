@@ -49,14 +49,14 @@ try {
   log(`secondo avvio con le carte già salvate: ${Date.now() - t} ms`);
 
   // Una partita.
-  await page.getByText('Gioca una partita').tap();
-  await page.getByText('Inizia la partita').tap({ timeout: 30_000 });
+  await page.getByText('Gioca una partita').click();
+  await page.getByText('Inizia la partita').click({ timeout: 30_000 });
   await page.waitForSelector('.pg', { timeout: 120_000 });
   await sleep(6000);
   const view = await page.evaluate(() => ({ w: innerWidth, h: innerHeight, or: screen.orientation.type }));
   check('tavolo in orizzontale e abbastanza grande', view.w > view.h && view.h > 480, JSON.stringify(view));
-  if (await page.locator('.starter').count()) await page.locator('.starter').tap();
-  await page.getByRole('button', { name: 'Tieni', exact: true }).tap({ timeout: 60_000 });
+  if (await page.locator('.starter').count()) await page.locator('.starter').click();
+  await page.getByRole('button', { name: 'Tieni', exact: true }).click({ timeout: 60_000 });
   await page.waitForSelector('.pg:not(.mulligan)', { timeout: 30_000 });
   check('un tocco non apre l\'anteprima', !(await page.locator('.pg-preview').count()));
   // Tenere premuta una carta, con un dito vero (coordinate dello schermo).
@@ -90,7 +90,7 @@ try {
   adb('shell', `run-as ${PKG} sh -c 'mkdir -p cache && cp /data/local/tmp/n.apk cache/aggiornamento.apk'`);
   adb('shell', 'appops', 'set', PKG, 'REQUEST_INSTALL_PACKAGES', 'allow');
   await page.evaluate(() => window.iacUpdate({ state: 'ready', version: '99.0.0' }));
-  await page.getByRole('button', { name: 'Aggiorna', exact: true }).tap();
+  await page.getByRole('button', { name: 'Aggiorna', exact: true }).click();
   let asked = false;
   for (let i = 0; i < 40 && versionCode() === before; i++) {
     await sleep(1500);
