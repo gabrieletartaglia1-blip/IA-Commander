@@ -15,6 +15,8 @@ const check = (what, ok, extra = '') => {
 };
 const versionCode = () => Number(/versionCode=(\d+)/.exec(adb('shell', 'dumpsys', 'package', PKG))?.[1]);
 
+// Il primo schermo intero di un telefono nuovo mostra un avviso di Android che copre l'app finché non lo si chiude.
+adb('shell', 'settings', 'put', 'secure', 'immersive_mode_confirmations', 'confirmed');
 adb('install', '-r', apk);
 let device;
 const open = async () => {
@@ -85,6 +87,7 @@ try {
   adb('shell', 'input', 'swipe', ...at, ...at, '900');
   await sleep(500);
   log('eventi', at.join(','), await page.evaluate(() => `${document.documentElement.className} | ${window.trace.join(' ')}`));
+  log('finestra attiva', /mCurrentFocus=.*/.exec(adb('shell', 'dumpsys', 'window'))?.[0]);
   check('tenendo premuto si apre l\'anteprima', (await page.locator('.pg-preview').count()) === 1);
   adb('shell', 'input', 'tap', ...at);
   await sleep(500);
