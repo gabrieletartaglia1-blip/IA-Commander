@@ -30,6 +30,7 @@ import java.util.concurrent.Executors;
  */
 final class Updater {
     private static final String RELEASES = "https://github.com/gabrieletartaglia1-blip/IA-Commander/releases/download/";
+    private static final long FLUSH_MS = 7_000;
     /** L'app aperta in questo momento: InstallReceiver le riferisce com'è andata. */
     static Updater current;
 
@@ -37,6 +38,7 @@ final class Updater {
     private final ExecutorService work = Executors.newSingleThreadExecutor();
     private String version = "";
     private boolean waitingPermission;
+    private volatile boolean installing;
 
     Updater(MainActivity app) {
         this.app = app;
@@ -121,8 +123,13 @@ final class Updater {
             app.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + app.getPackageName())));
             return;
         }
+        if (installing) return;
+        installing = true;
+        Toast.makeText(app, R.string.updating, Toast.LENGTH_LONG).show();
         work.execute(() -> {
             try {
+                // La WebView scrive i mazzi sul disco qualche secondo dopo ogni modifica, e l'installazione la chiude di colpo.
+                Thread.sleep(FLUSH_MS);
                 commit();
             } catch (Exception e) {
                 failed(e.getMessage());
@@ -161,11 +168,13 @@ final class Updater {
     }
 
     void failed(String why) {
+        installing = false;
         tell("error", 0, "Aggiornamento non installato (" + why + ")");
     }
 
     /** L'utente ha detto di no: il tasto "Aggiorna" resta lì. */
     void cancelled() {
+        installing = false;
         tell("ready", 100, null);
     }
 }

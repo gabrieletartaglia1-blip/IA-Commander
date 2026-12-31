@@ -3,4 +3,5 @@
     <string name="app_name">IA Commander</string>
     <string name="share_title">Condividi le segnalazioni</string>
     <string name="allow_installs">Attiva “Consenti da questa origine”, poi torna indietro: l’aggiornamento parte da solo.</string>
+    <string name="updating">Aggiorno IA Commander… Quando si chiude, riaprila.</string>
 </resources>
