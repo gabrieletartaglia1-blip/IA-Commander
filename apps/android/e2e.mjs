@@ -86,6 +86,14 @@ try {
       document.addEventListener(t, (e) => window.trace.push(`${t}${e.isTrusted ? '' : '*'}@${e.target.className || e.target.tagName}`), true);
     }
   });
+  // La finestra "non risponde" di un'altra app dell'emulatore (di solito il launcher) prenderebbe i tocchi al posto della nostra.
+  for (let i = 0; i < 5; i++) {
+    const stuck = /mCurrentFocus=.*Not Responding: ([\w.]+)/.exec(adb('shell', 'dumpsys', 'window'))?.[1];
+    if (!stuck) break;
+    check('bloccata un\'altra app, non la nostra', stuck !== PKG, stuck);
+    adb('shell', 'am', 'force-stop', stuck);
+    await sleep(1500);
+  }
   adb('shell', 'input', 'swipe', ...at, ...at, '900');
   await sleep(500);
   log('eventi', at.join(','), await page.evaluate(() => `${document.documentElement.className} | ${window.trace.join(' ')}`));
