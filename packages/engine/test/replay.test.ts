@@ -23,7 +23,8 @@ describe('replay', () => {
       const want: ReturnType<typeof seen>[] = [];
       const note = () => { if (rec.add(g)) want.push(seen(g)); };
       note();
-      for (let i = 0; i < 1500 && g.step !== 'gameOver'; i++) {
+      // Con 5 ms per decisione la partita dipende dalla velocità del computer: ogni tanto finisce in uno stallo di centinaia di turni.
+      for (let i = 0; i < 1500 && g.step !== 'gameOver' && g.turn <= 100; i++) {
         runAI(g, 5, note);
         // Ogni tanto si salva, e una volta la partita viene ripresa da un salvataggio.
         if (i % 3 === 0) { const c = rec.take(); if (c) chunks.push(c); }
