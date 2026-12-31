@@ -73,9 +73,18 @@ try {
   });
   const size = /(\d+)x(\d+)/.exec(adb('shell', 'wm', 'size'));
   const [short, long] = [Number(size[1]), Number(size[2])].sort((a, b) => a - b);
-  const at = [Math.round(box.x * long), Math.round(box.y * short)].map(String);
+  // In orizzontale la fotocamera sta a sinistra e lì la pagina non arriva.
+  const edge = long - (short * view.w) / view.h;
+  const at = [Math.round(edge + box.x * (long - edge)), Math.round(box.y * short)].map(String);
+  await page.evaluate(() => {
+    window.trace = [];
+    for (const t of ['pointerdown', 'pointerup', 'pointercancel', 'contextmenu', 'click', 'mouseover', 'mouseout', 'dragstart', 'scroll']) {
+      document.addEventListener(t, (e) => window.trace.push(`${t}${e.isTrusted ? '' : '*'}@${e.target.className || e.target.tagName}`), true);
+    }
+  });
   adb('shell', 'input', 'swipe', ...at, ...at, '900');
   await sleep(500);
+  log('eventi', at.join(','), await page.evaluate(() => `${document.documentElement.className} | ${window.trace.join(' ')}`));
   check('tenendo premuto si apre l\'anteprima', (await page.locator('.pg-preview').count()) === 1);
   adb('shell', 'input', 'tap', ...at);
   await sleep(500);
