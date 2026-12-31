@@ -133,6 +133,7 @@ public class MainActivity extends Activity {
     /** Indietro non chiude l'app: la mette da parte, così la partita resta dov'era. */
     @Override
     @SuppressWarnings("deprecation")
+    @SuppressLint("GestureBackNavigation") // nel manifest enableOnBackInvokedCallback="false": arriva ancora qui
     public void onBackPressed() {
         web.evaluateJavascript("window.iacBack ? window.iacBack() : false", done -> {
             if (!"true".equals(done)) moveTaskToBack(true);
