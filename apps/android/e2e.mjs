@@ -16,9 +16,14 @@ const check = (what, ok, extra = '') => {
 const versionCode = () => Number(/versionCode=(\d+)/.exec(adb('shell', 'dumpsys', 'package', PKG))?.[1]);
 
 adb('install', '-r', apk);
-const [device] = await _android.devices();
+let device;
 const open = async () => {
+  // Un collegamento nuovo ogni volta: quello vecchio ricorda la pagina dell'app appena chiusa.
+  await device?.close().catch(() => undefined);
+  await sleep(2000);
   adb('shell', 'am', 'start', '-n', `${PKG}/.MainActivity`);
+  await sleep(3000);
+  [device] = await _android.devices();
   const page = await (await device.webView({ pkg: PKG }, { timeout: 60_000 })).page();
   page.on('pageerror', (e) => log('ERRORE PAGINA', e.message));
   page.on('console', (m) => m.type() === 'error' && log('CONSOLE', m.text()));
@@ -111,5 +116,5 @@ try {
   console.log(adb('logcat', '-d', '-t', '400').split('\n').filter((l) => /iacommander|AndroidRuntime|chromium|PackageInst/i.test(l)).slice(-80).join('\n'));
   process.exitCode = 1;
 } finally {
-  await device.close().catch(() => undefined);
+  await device?.close().catch(() => undefined);
 }
