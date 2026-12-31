@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { GameState } from '@iac/engine';
-import { desktop } from './data.ts';
+import { desktop, onAndroid } from './data.ts';
 
 // "Segnala un problema": un tasto sempre presente (anche in partita) che scrive ora, problema e,
 // se c'è una partita aperta, la sua situazione, in un file da mandare a chi sviluppa l'app.
@@ -113,7 +113,7 @@ export function ReportButton({ inline = false }: { inline?: boolean }) {
           <div className="report-actions">
             <button className="primary" disabled={!text.trim()} onClick={() => void save()}>Salva</button>
             <button onClick={() => setOpen(false)}>Annulla</button>
-            {desktop?.openReports && <button onClick={() => void desktop!.openReports!()}>Apri cartella</button>}
+            {desktop?.openReports && <button onClick={() => void desktop!.openReports!()}>{onAndroid ? 'Condividi le segnalazioni' : 'Apri cartella'}</button>}
           </div>
         </div>
       )}

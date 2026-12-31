@@ -1,18 +1,27 @@
 # IA Commander
 
-Gioco per Windows per giocare a Magic: The Gathering in formato Commander: tu contro tre avversari controllati dall'IA.
+Gioco per Windows e Android per giocare a Magic: The Gathering in formato Commander: tu contro tre avversari controllati dall'IA.
 
-**[Scarica l'ultima versione](https://github.com/gabrieletartaglia1-blip/IA-Commander/releases/latest)** (file `IA-Commander-Setup-….exe`)
+**[Scarica l'ultima versione](https://github.com/gabrieletartaglia1-blip/IA-Commander/releases/latest)** (Windows: `IA-Commander-Setup-….exe`; Android: `IA-Commander-….apk`)
 
 > Progetto non ufficiale e gratuito, non affiliato a Wizards of the Coast. Dati e immagini delle carte da [Scryfall](https://scryfall.com).
 
 ## Installazione
+
+### Windows
 
 1. Scarica l'installer dal link qui sopra e avvialo. Non è firmato, quindi Windows può mostrare un avviso: **Ulteriori informazioni → Esegui comunque**.
 2. Al primo avvio l'app scarica le carte da Scryfall e le salva sul computer. Serve la connessione e ci vuole un po'.
 3. Crea o importa un mazzo, poi premi **Gioca una partita**.
 
 L'app si aggiorna da sola: quando esce una versione nuova la scarica e propone **Riavvia e aggiorna**.
+
+### Android (8 o successivo)
+
+1. Apri il file `.apk` sul telefono. Android chiede di permettere l'installazione da quell'origine: è normale per le app fuori dal Play Store.
+2. Al primo avvio l'app scarica le carte (circa 60 MB): meglio con il Wi-Fi, tenendola aperta.
+
+Un tocco gioca la carta; **tenendola premuta** la vedi grande, con il testo. Quando esce una versione nuova l'app la scarica e propone **Aggiorna**. Mazzi, partite e statistiche restano su ogni dispositivo: per portare un mazzo sul telefono copia la lista o importalo da Archidekt.
 
 ## Che cosa fa
 
@@ -79,6 +88,7 @@ packages/deck     modello del mazzo, liste di testo, Archidekt, controllo di leg
 packages/engine   motore di regole, lettura del testo delle carte, IA, mazzi casuali
 apps/web          interfaccia React (Vite), usata nel browser e nell'app desktop
 apps/desktop      app Electron per Windows: finestra, salvataggio delle carte, aggiornamenti
+apps/android      app Android: la stessa app web in una WebView (vedi il suo README)
 ```
 
 Il motore ricava le abilità dal testo inglese della carta. Come aggiungere una meccanica è spiegato in [`packages/engine/src/mechanics/README.md`](packages/engine/src/mechanics/README.md).

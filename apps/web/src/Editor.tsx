@@ -1,3 +1,4 @@
+import { isTouch } from './touch.ts';
 import { useMemo, useState } from 'react';
 import type { Card, CardIndex } from '@iac/cards';
 import { arePartners, canBeCommander, canBeInCommandZone, canHavePartner, frontTypeLine, hasAnyType, maxCopies, normalizeName } from '@iac/cards';
@@ -119,7 +120,7 @@ export function Editor({ deck, decks, onPractice, index, onChange, onBack }: Pro
             </div>
           )}
           <h3>Comandante</h3>
-          {deck.commanders.length === 0 && <p className="muted">Cerca a destra e scegli il comandante.</p>}
+          {deck.commanders.length === 0 && <p className="muted">Cerca una carta fra i risultati e scegli il comandante.</p>}
           {deck.commanders.map((n) => (
             <div key={n} className="card-row commander" onMouseEnter={() => setHover(index.get(n))}>
               <span className="name">{n}</span>
@@ -173,7 +174,7 @@ export function Editor({ deck, decks, onPractice, index, onChange, onBack }: Pro
         <div className="col search-col">
           <div className="search-bar">
             <input
-              autoFocus
+              autoFocus={!isTouch()} /* sul telefono coprirebbe tutto con la tastiera */
               placeholder={choosingCommander ? 'Cerca un comandante…' : 'Cerca per nome o testo…'}
               value={query}
               onChange={(e) => setQuery(e.target.value)}

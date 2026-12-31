@@ -6,6 +6,7 @@ import { CardPreview, ManaCost } from './Mana.tsx';
 import { counterList, HoverCtx, imageOf, ME, PhaseBar, PlayerArea, SEATS, shortType, StackPanel, stepLabel, TargetArrows, useCardIndex, type Seat } from './Play.tsx';
 import { Recap } from './Recap.tsx';
 import { loadReplay } from './replays.ts';
+import { useTouchTable } from './touch.ts';
 import { useMuted } from './sound.ts';
 import { VolumeSlider } from './TableExtras.tsx';
 import { playGameSounds } from './useGameSounds.ts';
@@ -52,6 +53,7 @@ export function ReplayTable({ frames, index, onExit }: { frames: GameState[]; in
   const [logOpen, setLogOpen] = useState(() => window.innerWidth >= 1400);
   const [hover, setHover] = useState<CardObject>();
   const [previewSide, setPreviewSide] = useState<'left' | 'right'>('right');
+  useTouchTable(() => setHover(undefined));
   const s = viewReplay(frames[at]);
 
   /** Dove comincia ogni turno. */

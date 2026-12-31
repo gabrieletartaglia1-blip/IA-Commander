@@ -1,0 +1,68 @@
+import groovy.json.JsonSlurper
+
+plugins {
+    id 'com.android.application' version '8.13.0'
+}
+
+// Una sola versione per tutte le app: quella di apps/desktop/package.json.
+// IAC_VERSION serve solo alla prova dell'aggiornamento (e2e.mjs), che ha bisogno di un APK "più nuovo".
+def appVersion = System.getenv('IAC_VERSION') ?: new JsonSlurper().parse(file('../../desktop/package.json')).version as String
+def (major, minor, patch) = appVersion.tokenize('.')*.toInteger()
+
+android {
+    namespace = 'io.github.gabrieletartaglia1.iacommander'
+    compileSdk = 36
+
+    defaultConfig {
+        applicationId = 'io.github.gabrieletartaglia1.iacommander'
+        minSdk = 26
+        targetSdk = 36
+        versionName = appVersion
+        versionCode = major * 10000 + minor * 100 + patch
+    }
+
+    // La chiave non sta nel repository: senza, l'APK esce non firmato (vedi README.md).
+    def keystore = System.getenv('IAC_KEYSTORE')
+    signingConfigs {
+        if (keystore) {
+            release {
+                storeFile = file(keystore)
+                storePassword = System.getenv('IAC_KEYSTORE_PASSWORD')
+                keyAlias = 'iac'
+                keyPassword = System.getenv('IAC_KEYSTORE_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled = false
+            if (keystore) signingConfig = signingConfigs.release
+        }
+    }
+
+    buildFeatures {
+        buildConfig = true
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'androidx.core:core:1.16.0'
+}
+
+// L'app web costruita da Vite (npm run build) finisce dentro l'APK.
+def copyWeb = tasks.register('copyWeb', Sync) {
+    def dist = file('../../web/dist')
+    from dist
+    exclude 'cards.json' // il database completo si scarica sul telefono
+    into 'src/main/assets/web'
+    doFirst {
+        if (!new File(dist, 'index.html').exists()) throw new GradleException("Manca l'app web: esegui prima npm run build")
+    }
+}
+tasks.named('preBuild') { dependsOn copyWeb }
