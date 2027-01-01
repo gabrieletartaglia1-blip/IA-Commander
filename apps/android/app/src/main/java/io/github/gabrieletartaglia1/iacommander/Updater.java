@@ -1,12 +1,18 @@
 package io.github.gabrieletartaglia1.iacommander;
 
 import android.app.PendingIntent;
+import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageInstaller;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.Settings;
 import android.widget.Toast;
+
+import androidx.core.content.FileProvider;
 
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -31,13 +37,19 @@ import java.util.concurrent.Executors;
 final class Updater {
     private static final String RELEASES = "https://github.com/gabrieletartaglia1-blip/IA-Commander/releases/download/";
     private static final long FLUSH_MS = 7_000;
+    private static final long SILENCE_MS = 30_000;
+    /** Quando l'utente è andato a dare il permesso di installare. */
+    private static final String WAITING = "attesaPermesso";
+    private static final long WAITING_MS = 10 * 60_000;
     /** L'app aperta in questo momento: InstallReceiver le riferisce com'è andata. */
     static Updater current;
 
     private final MainActivity app;
     private final ExecutorService work = Executors.newSingleThreadExecutor();
     private String version = "";
-    private boolean waitingPermission;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final Runnable silence = this::openInstaller;
+    private boolean confirming;
     private volatile boolean installing;
 
     Updater(MainActivity app) {
@@ -47,6 +59,7 @@ final class Updater {
 
     void close() {
         if (current == this) current = null;
+        main.removeCallbacksAndMessages(null);
         work.shutdownNow();
     }
 
@@ -118,29 +131,44 @@ final class Updater {
     /** L'utente ha toccato "Aggiorna". La prima volta Android vuole che permetta all'app di installare. */
     void install() {
         if (!app.getPackageManager().canRequestPackageInstalls()) {
-            waitingPermission = true;
+            // Sul disco, perché da Android 11 in poi dare il permesso chiude l'app: si riprende alla riapertura.
+            prefs().edit().putLong(WAITING, System.currentTimeMillis()).commit();
             Toast.makeText(app, R.string.allow_installs, Toast.LENGTH_LONG).show();
             app.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + app.getPackageName())));
             return;
         }
         if (installing) return;
         installing = true;
+        tell("installing", 100, null);
         Toast.makeText(app, R.string.updating, Toast.LENGTH_LONG).show();
         work.execute(() -> {
             try {
                 // La WebView scrive i mazzi sul disco qualche secondo dopo ogni modifica, e l'installazione la chiude di colpo.
                 Thread.sleep(FLUSH_MS);
                 commit();
+                // Se Android non risponde e non chiude l'app, si passa dalla sua schermata.
+                main.postDelayed(silence, SILENCE_MS);
             } catch (Exception e) {
-                failed(e.getMessage());
+                main.post(this::openInstaller);
             }
         });
     }
 
+    private SharedPreferences prefs() {
+        return app.getSharedPreferences("aggiornamento", Context.MODE_PRIVATE);
+    }
+
     void onResume() {
-        if (!waitingPermission) return;
-        waitingPermission = false;
-        if (app.getPackageManager().canRequestPackageInstalls()) install();
+        if (confirming) {
+            // Tornati dalla conferma di Android: non tutti i telefoni dicono se è stata chiusa senza scegliere.
+            confirming = false;
+            main.postDelayed(this::cancelled, 3_000);
+        }
+        long asked = prefs().getLong(WAITING, 0);
+        if (asked == 0) return;
+        prefs().edit().remove(WAITING).apply();
+        boolean recent = System.currentTimeMillis() - asked < WAITING_MS;
+        if (recent && apk().exists() && app.getPackageManager().canRequestPackageInstalls()) install();
     }
 
     private void commit() throws IOException {
@@ -164,16 +192,35 @@ final class Updater {
 
     /** Android chiede conferma all'utente. */
     void confirm(Intent dialog) {
-        app.startActivity(dialog);
+        main.removeCallbacks(silence);
+        try {
+            app.startActivity(dialog);
+            confirming = true;
+        } catch (RuntimeException e) {
+            openInstaller();
+        }
     }
 
-    void failed(String why) {
+    /** L'installazione diretta non è riuscita: si apre la schermata di Android, che installa o spiega che cosa non va. */
+    void openInstaller() {
+        main.removeCallbacks(silence);
+        if (!installing) return;
         installing = false;
-        tell("error", 0, "Aggiornamento non installato (" + why + ")");
+        try {
+            Uri file = FileProvider.getUriForFile(app, app.getPackageName() + ".files", apk());
+            app.startActivity(new Intent(Intent.ACTION_VIEW)
+                    .setDataAndType(file, "application/vnd.android.package-archive")
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
+            tell("ready", 100, null);
+        } catch (RuntimeException e) {
+            tell("error", 0, "Aggiornamento non installato (" + e.getMessage() + ")");
+        }
     }
 
     /** L'utente ha detto di no: il tasto "Aggiorna" resta lì. */
     void cancelled() {
+        main.removeCallbacks(silence);
+        if (!installing) return;
         installing = false;
         tell("ready", 100, null);
     }

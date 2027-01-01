@@ -87,6 +87,9 @@ export function App() {
           <button className="primary" onClick={update.install}>{onAndroid ? 'Aggiorna' : 'Riavvia e aggiorna'}</button>
         </div>
       )}
+      {update.status.state === 'installing' && (
+        <p className="notice update">Installo la nuova versione: tra qualche secondo l'app si chiude, poi riaprila tu. Se Android chiede conferma, tocca "Aggiorna".</p>
+      )}
       {update.status.state === 'error' && (
         <div className="notice warn update">
           <span>Non riesco a controllare gli aggiornamenti: {update.status.message}</span>

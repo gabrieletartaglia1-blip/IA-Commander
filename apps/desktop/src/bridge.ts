@@ -37,7 +37,7 @@ export interface DesktopBridge {
 }
 
 export interface UpdateStatus {
-  state: 'idle' | 'checking' | 'latest' | 'downloading' | 'ready' | 'error';
+  state: 'idle' | 'checking' | 'latest' | 'downloading' | 'ready' | 'installing' | 'error';
   version?: string;
   percent?: number;
   message?: string;
