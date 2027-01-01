@@ -39,7 +39,12 @@ export function installTouch(): void {
     html.classList.remove(PEEK);
     window.dispatchEvent(new Event(PEEK_END));
   };
-  const cancel = () => clearTimeout(timer);
+  /** Apre l'anteprima del tocco in corso; non c'è più quando il tocco finisce o diventa uno scorrimento. */
+  let open: (() => void) | undefined;
+  const cancel = () => {
+    clearTimeout(timer);
+    open = undefined;
+  };
 
   window.addEventListener('pointerdown', (e) => {
     cancel();
@@ -56,13 +61,15 @@ export function installTouch(): void {
     }
     if (!e.isPrimary || el.closest('input, textarea, select')) return;
     start = { x: e.clientX, y: e.clientY };
-    timer = setTimeout(() => {
+    open = () => {
+      cancel();
       peeked = el;
       swallow = true;
       html.classList.add(PEEK);
       send('mouseover', el, start!.x, start!.y);
       el.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: start!.x, clientY: start!.y }));
-    }, HOLD_MS);
+    };
+    timer = setTimeout(open, HOLD_MS);
   }, true);
   window.addEventListener('pointermove', (e) => {
     if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > SLOP) cancel();
@@ -80,7 +87,10 @@ export function installTouch(): void {
     window.addEventListener(t, (e) => { if (e.isTrusted) e.stopImmediatePropagation(); }, true);
   }
   window.addEventListener('contextmenu', (e) => {
-    if (!(e.target as Element).closest('input, textarea')) e.preventDefault();
+    if ((e.target as Element).closest('input, textarea')) return;
+    e.preventDefault();
+    // È Android a dire che il dito è rimasto giù: su un telefono lento arriva prima del nostro conto.
+    open?.();
   }, true);
 }
 
