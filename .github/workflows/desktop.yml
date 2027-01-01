@@ -47,3 +47,11 @@ jobs:
           path: |
             apps/desktop/release/*.exe
             apps/desktop/release/latest.yml
+
+  android:
+    needs: windows
+    if: ${{ inputs.pubblica || startsWith(github.ref, 'refs/tags/v') }}
+    uses: ./.github/workflows/android.yml
+    with:
+      pubblica: true
+    secrets: inherit

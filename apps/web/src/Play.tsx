@@ -112,6 +112,7 @@ import { ReportButton, setReportGame } from './Report.tsx';
 import type { Action, ActivatedAbility, Attack, Block, CardObject, CombatForecast, Choice, Effect, GameState, ManaSymbol, Permanent, PlayerId, PlayerSetup, StackItem, StopStep, TargetRef } from '@iac/engine';
 import { CardPreview, ManaCost } from './Mana.tsx';
 import { playSound, useMuted } from './sound.ts';
+import { useTouchTable } from './touch.ts';
 import { dummySetup, type AiLevel } from '@iac/engine';
 import { DamageSplit, type DamageTarget } from './DamageSplit.tsx';
 import { Recap } from './Recap.tsx';
@@ -443,6 +444,7 @@ function loadStops(): StopStep[] {
 
 export function Table({ game, index, setups, resumed = false, onExit, onAgain = onExit, onQuit }: { game: GameState; index?: CardIndex; /** I mazzi della partita: servono per salvarla. */ setups?: PlayerSetup[]; resumed?: boolean; onExit: () => void; /** Un'altra partita subito, con lo stesso mazzo. */ onAgain?: () => void; onQuit: () => void }) {
   useCardIndex(index);
+  useTouchTable(() => setHoverObj(undefined));
   const [moves, tick] = useReducer((x: number) => x + 1, 0);
   // La prova da solo non si salva: lascia stare una partita vera in sospeso.
   // Il replay: si registra ogni mossa, da rivedere poi dalle Statistiche.
