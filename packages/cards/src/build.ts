@@ -53,9 +53,25 @@ function compactImage(url: string | undefined, id: string, side: 'front' | 'back
   return url.split('?')[0] === standardImageUrl(id, side) ? true : url;
 }
 
-/** Chiave delle immagini delle pedine: nome, forza/costituzione e colori (in ordine WUBRG). */
-export function tokenKey(name: string, power: string | number | undefined, toughness: string | number | undefined, colors: readonly Color[]): string {
-  return `${name}|${power ?? ''}/${toughness ?? ''}|${sortColors(colors).join('')}`;
+/** Parole chiave che distinguono due pedine con lo stesso nome, per esempio i due Wurm 3/3 di Wurmcoil Engine. */
+const TOKEN_KEYWORDS = new Set([
+  'flying', 'reach', 'trample', 'deathtouch', 'lifelink', 'vigilance', 'haste', 'first strike', 'double strike', 'menace',
+  'defender', 'indestructible', 'hexproof', 'shroud', 'shadow', 'fear', 'intimidate', 'infect', 'prowess', 'changeling', 'banding',
+]);
+
+/** Le parole chiave scritte nel testo di una pedina (le righe fatte solo di parole chiave). */
+export function tokenKeywords(text: string | undefined): string[] {
+  const out: string[] = [];
+  for (const line of (text ?? '').replace(/\([^)]*\)/g, '').split('\n')) {
+    for (const k of line.toLowerCase().split(/[,;]/).map((x) => x.trim())) if (TOKEN_KEYWORDS.has(k)) out.push(k);
+  }
+  return out;
+}
+
+/** Chiave delle immagini delle pedine: nome, forza/costituzione, colori (in ordine WUBRG) e, se ci sono, parole chiave. */
+export function tokenKey(name: string, power: string | number | undefined, toughness: string | number | undefined, colors: readonly Color[], keywords: readonly string[] = []): string {
+  const kws = [...new Set(keywords)].filter((k) => TOKEN_KEYWORDS.has(k)).sort();
+  return `${name}|${power ?? ''}/${toughness ?? ''}|${sortColors(colors).join('')}${kws.length ? `|${kws.join(',')}` : ''}`;
 }
 
 /** L'URL di un'immagine di pedina salvata nel database (id della stampa o URL completo). */
@@ -143,7 +159,7 @@ export class CardDbBuilder {
     for (const { f, side } of faces) {
       const url = f.image_uris?.normal ?? (side === 'front' ? c.image_uris?.normal : undefined);
       if (!url || !f.name) continue;
-      const key = tokenKey(f.name, f.power, f.toughness, f.colors ?? (side === 'front' ? c.colors : undefined) ?? []);
+      const key = tokenKey(f.name, f.power, f.toughness, f.colors ?? (side === 'front' ? c.colors : undefined) ?? [], tokenKeywords(f.oracle_text));
       const img = url.split('?')[0] === standardImageUrl(c.id, side) ? (side === 'front' ? c.id : `${c.id}#back`) : url;
       const list = this.tokens.get(key) ?? [];
       this.tokens.set(key, list);

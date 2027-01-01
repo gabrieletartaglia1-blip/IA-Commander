@@ -60,6 +60,33 @@ describe('buildCardDb', () => {
     expect(idx.tokenImage('Soldier', 3, 3, ['W', 'R'])).toBe('https://img.test/Soldier-2022-01-01.jpg');
   });
 
+  it('distingue le pedine per parole chiave: i due Wurm di Wurmcoil Engine', () => {
+    const tok = (name: string, img: string, date: string, text: string, pt: string, colors: ('B' | 'G')[] = []) =>
+      sc({ name, layout: 'token', set_type: 'token', released_at: date, type_line: `Token Artifact Creature — ${name}`, oracle_text: text, power: pt, toughness: pt, colors, image_uris: { normal: `https://img.test/${img}.jpg` } });
+    const db = buildCardDb([
+      tok('Wurm', 'dt-new', '2020-08-07', 'Deathtouch (Any amount of damage this deals to a creature is enough to destroy it.)', '3'),
+      tok('Wurm', 'dt-old', '2010-10-01', 'Deathtouch', '3'),
+      tok('Wurm', 'll-new', '2020-08-07', 'Lifelink', '3'),
+      tok('Wurm', 'green', '2022-09-09', '', '5', ['G']),
+      tok('Wurm', 'green-trample', '2024-09-27', 'Trample', '5', ['G']),
+      tok('Phyrexian Wurm', 'toxic', '2023-02-03', 'Trample\nToxic 1', '*', ['G']),
+    ], AS_OF);
+    const idx = new CardIndex(db);
+    const url = (x: string) => `https://img.test/${x}.jpg`;
+    // Prima usciva il Phyrexian Wurm verde, l'unico con quel nome.
+    expect(idx.tokenImage('Phyrexian Wurm', 3, 3, [], ['deathtouch'])).toBe(url('dt-new'));
+    expect(idx.tokenImage('Phyrexian Wurm', 3, 3, [], ['lifelink'])).toBe(url('ll-new'));
+    expect(idx.tokenImage('Wurm', 5, 5, ['G'])).toBe(url('green'));
+    expect(idx.tokenImage('Wurm', 5, 5, ['G'], ['trample'])).toBe(url('green-trample'));
+    // Una scelta fatta con la chiave di prima vale solo per la pedina di cui è una stampa.
+    idx.art = { cards: {}, tokens: { 'Wurm|3/3|': url('dt-old') } };
+    expect(idx.tokenImage('Wurm', 3, 3, [], ['deathtouch'])).toBe(url('dt-old'));
+    expect(idx.tokenImage('Wurm', 3, 3, [], ['lifelink'])).toBe(url('ll-new'));
+    // Con il database di prima, finché non si aggiorna, resta almeno il Wurm giusto.
+    const old = new CardIndex({ ...db, tokens: { 'Wurm|3/3|': url('dt-new'), 'Phyrexian Wurm|*/*|G': url('toxic') }, tokenPrints: undefined });
+    expect(old.tokenImage('Phyrexian Wurm', 3, 3, [], ['lifelink'])).toBe(url('dt-new'));
+  });
+
   it("l'immagine scelta nel menù Immagini vince sulla stampa indicata nel mazzo", () => {
     const [a, b] = ['aa000000-0000-0000-0000-000000000001', 'bb000000-0000-0000-0000-000000000002'];
     const p = (id: string, date: string) => sc({ id, name: 'Sol Ring', oracle_id: 'sol', released_at: date, image_uris: { normal: `https://img.test/${id}.jpg` } });

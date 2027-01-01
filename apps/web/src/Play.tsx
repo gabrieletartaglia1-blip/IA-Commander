@@ -421,12 +421,8 @@ export function imageOf(o: CardObject): string | undefined {
   const tg = o.token?.toughness ?? o.card.toughness;
   const colors = o.token?.colors ?? o.card.colors;
   const sub = (o.card.typeLine.split(' — ')[1] ?? '').trim();
-  for (const n of [TOKEN_EN[it] ?? it, sub, TOKEN_EN[sub] ?? '']) {
-    if (!n) continue;
-    const img = CARD_INDEX.tokenImage(n, pw, tg, colors);
-    if (img) return img;
-  }
-  return undefined;
+  const names = [TOKEN_EN[it] ?? it, sub, TOKEN_EN[sub] ?? ''].filter(Boolean);
+  return CARD_INDEX.tokenImage(names, pw, tg, colors, o.token?.keywords);
 }
 
 const STOPS_KEY = 'iac.stops2';
