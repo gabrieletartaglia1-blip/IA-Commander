@@ -411,9 +411,19 @@ code { background: var(--panel2); padding: 1px 5px; border-radius: 4px; }
 /* Grimorio con la cima visibile e mano riordinabile */
 .pile.library.top-seen { border: 1px solid #6fbf73; }
 .pg-hand-cards .card-tile[data-hand-id] { cursor: grab; touch-action: none; }
-.pg-hand-cards .card-tile.dragging { opacity: .45; cursor: grabbing; }
-.pg-hand-cards .card-tile.drop-before { box-shadow: -4px 0 0 0 var(--accent); }
-.pg-hand-cards .card-tile.drop-after { box-shadow: 4px 0 0 0 var(--accent); }
+/* Mentre si sposta una carta: lei segue il puntatore in rilievo (una copia sopra a tutto), le altre scivolano a farle posto. */
+/* Lo spazio sopra lascia alzare la carta sotto il mouse senza tagliarla. */
+.pg-hand-cards { position: relative; padding-top: 14px; margin-top: -14px; }
+.pg.mulligan .pg-hand-cards { margin-top: 0; }
+.pg-hand-cards.sorting .hand-slot { transition: transform .2s cubic-bezier(.2, .8, .2, 1); }
+.pg-hand-cards.sorting .card-tile, .pg-hand-cards.sorting .card-tile.with-image:hover { transform: none; }
+.pg-hand-cards.sorting .keep-mana:not(.on) { opacity: 0; }
+.pg-hand-cards .hand-slot.lifted, .pg-hand-cards .hand-slot.lifted * { visibility: hidden; }
+.hand-dragging, .hand-dragging * { cursor: grabbing !important; }
+.hand-ghost { position: fixed; z-index: 60; pointer-events: none; will-change: transform; }
+.hand-ghost > .card-tile, .hand-ghost > .card-tile.with-image { width: 100%; height: 100%; max-width: none; margin: 0; transition: transform .2s cubic-bezier(.2, .8, .2, 1), box-shadow .2s ease; box-shadow: 0 3px 10px rgba(0, 0, 0, .6); }
+.hand-ghost.up > .card-tile { transform: translateY(-8px) scale(1.14); box-shadow: 0 22px 34px rgba(0, 0, 0, .65), 0 0 0 2px var(--accent); }
+@media (prefers-reduced-motion: reduce) { .pg-hand-cards.sorting .hand-slot, .hand-ghost > .card-tile { transition: none !important; } }
 
 /* Segnala un problema: sempre presente, anche in partita */
 .report { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
@@ -625,6 +635,8 @@ button:disabled .space-hint { display: none; }
 .touch .space-hint, .touch .volume { display: none; }
 /* In alto resta la mano: si scorre di lato; per riordinarla si tira su la carta e poi la si sposta. */
 .touch .pg-hand-cards .card-tile[data-hand-id] { touch-action: pan-x; }
+/* Nel mulligan la mano va a capo e non si scorre: la carta si sposta subito in ogni direzione. */
+.touch .pg.mulligan .pg-hand-cards .card-tile[data-hand-id] { touch-action: none; }
 .touch .pg-hand-cards .card-tile.with-image:hover, .touch .hand-slot.with-image:hover .keep-mana { transform: none; }
 /* "Tieni mana" compare insieme all'anteprima: sempre visibile si premerebbe per sbaglio giocando la carta. */
 .touch:not(.peek) .keep-mana:not(.on) { visibility: hidden; }

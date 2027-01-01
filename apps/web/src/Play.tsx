@@ -112,6 +112,7 @@ import { ReportButton, setReportGame } from './Report.tsx';
 import type { Action, ActivatedAbility, Attack, Block, CardObject, CombatForecast, Choice, Effect, GameState, ManaSymbol, Permanent, PlayerId, PlayerSetup, StackItem, StopStep, TargetRef } from '@iac/engine';
 import { CardPreview, ManaCost } from './Mana.tsx';
 import { playSound, useMuted } from './sound.ts';
+import { useHandDrag } from './useHandDrag.ts';
 import { useTouchTable } from './touch.ts';
 import { dummySetup, type AiLevel } from '@iac/engine';
 import { DamageSplit, type DamageTarget } from './DamageSplit.tsx';
@@ -485,53 +486,8 @@ export function Table({ game, index, setups, resumed = false, onExit, onAgain = 
   game.stops = { ...game.stops, [ME]: stops };
   /** Le carte scelte per la scelta in cima alla pila (anche cliccandole sul campo). */
   const [choiceSel, setChoiceSel] = useState<{ item: number; ids: number[] }>();
-  /** Carta della mano che si sta trascinando per riordinarla. */
-  const handDrag = useRef<{ id: number; x: number; y: number; moved: boolean } | undefined>(undefined);
-  const [dragging, setDragging] = useState<{ id: number; over?: number; after?: boolean }>();
-  /** Trascinamento di una carta della mano: si sposta dove la lasci, prima o dopo la carta sotto il puntatore. */
-  const startHandDrag = (e: React.PointerEvent, o: CardObject) => {
-    if (e.button !== 0) return;
-    handDrag.current = { id: o.id, x: e.clientX, y: e.clientY, moved: false };
-    const targetAt = (x: number, y: number) => {
-      const el = (document.elementFromPoint(x, y) as HTMLElement | null)?.closest('[data-hand-id]') as HTMLElement | null;
-      if (!el) return undefined;
-      const r = el.getBoundingClientRect();
-      return { over: Number(el.dataset.handId), after: x > r.left + r.width / 2 };
-    };
-    const move = (ev: PointerEvent) => {
-      const d = handDrag.current;
-      if (!d) return;
-      if (!d.moved && Math.hypot(ev.clientX - d.x, ev.clientY - d.y) < 8) return;
-      if (!d.moved) setHover(undefined);
-      d.moved = true;
-      setDragging({ id: d.id, ...targetAt(ev.clientX, ev.clientY) });
-    };
-    const up = (ev: PointerEvent) => {
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
-      window.removeEventListener('pointercancel', up);
-      const d = handDrag.current;
-      setDragging(undefined);
-      if (!d?.moved) {
-        handDrag.current = undefined;
-        return;
-      }
-      // Il clic che segue il rilascio non deve giocare la carta.
-      setTimeout(() => (handDrag.current = undefined), 0);
-      const t = ev.type === 'pointerup' ? targetAt(ev.clientX, ev.clientY) : undefined;
-      const hand = s.players[ME].hand;
-      const from = hand.findIndex((x) => x.id === d.id);
-      if (!t || t.over === d.id || from < 0) return;
-      const [moved] = hand.splice(from, 1);
-      const to = hand.findIndex((x) => x.id === t.over);
-      if (to < 0) hand.splice(from, 0, moved);
-      else hand.splice(to + (t.after ? 1 : 0), 0, moved);
-      tick();
-    };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
-    window.addEventListener('pointercancel', up);
-  };
+  /** Una carta della mano si sposta trascinandola: si solleva e le altre le fanno posto. */
+  const handDrag = useHandDrag({ hand: () => game.players[ME].hand, onLift: () => setHover(undefined), onMove: tick });
   // Il tasto "Segnala" allega la situazione di questa partita.
   useEffect(() => {
     setReportGame(game);
@@ -1124,7 +1080,7 @@ export function Table({ game, index, setups, resumed = false, onExit, onAgain = 
       <div className="pg-dock">
         <div className="pg-hand">
           <span className="pg-hand-label">{mulligan ? 'Mano iniziale' : `${me.hand.length} ${me.hand.length === 1 ? 'carta' : 'carte'} in mano`}</span>
-          <div className="pg-hand-cards">
+          <div className="pg-hand-cards" ref={handDrag.row}>
             {handCards.map((o) => {
               const inCZ = me.commandZone.includes(o);
               const inGY = me.graveyard.includes(o);
@@ -1134,17 +1090,15 @@ export function Table({ game, index, setups, resumed = false, onExit, onAgain = 
                 (mode.kind === 'discard' || mode.kind === 'bottom') && mode.cards.includes(o.id) ? 'selected' : '',
                 handChoice?.ids.includes(o.id) ? (isChosen(handChoice, o.id) ? 'selected' : 'choosable') : '',
                 mode.kind === 'target' && mode.obj.id === o.id ? 'selected' : '',
-                dragging?.id === o.id ? 'dragging' : '',
-                dragging && dragging.id !== o.id && dragging.over === o.id ? (dragging.after ? 'drop-after' : 'drop-before') : '',
                 inCZ ? 'commander' : '',
               ].join(' ');
               const img = imageOf(o);
               const inHand = me.hand.includes(o);
               // Le carte in mano si riordinano trascinandole (con il puntatore: funziona anche nell'app desktop).
-              const drag = inHand ? { 'data-hand-id': o.id, onPointerDown: (e: React.PointerEvent) => startHandDrag(e, o) } : {};
+              const drag = inHand ? { 'data-hand-id': o.id, onPointerDown: (e: React.PointerEvent) => handDrag.start(e, o.id) } : {};
               return (
                 <div key={o.id} className={`hand-slot${img ? ' with-image' : ''}`}>
-                <button className={cls + (img ? ' with-image' : '')} onClick={() => !handDrag.current?.moved && clickHand(o)} onMouseEnter={() => !dragging && setHover(o)} onMouseLeave={() => setHover(undefined)} title={o.card.name + (inHand ? ' · trascinala per riordinare la mano' : '')} {...drag}>
+                <button className={cls + (img ? ' with-image' : '')} onClick={() => !handDrag.moved() && clickHand(o)} onMouseEnter={() => !handDrag.lifted() && setHover(o)} onMouseLeave={() => setHover(undefined)} title={o.card.name + (inHand ? ' · trascinala per riordinare la mano' : '')} {...drag}>
                   {img ? (
                     <img src={img} alt={o.card.name} loading="lazy" draggable={false} />
                   ) : (
