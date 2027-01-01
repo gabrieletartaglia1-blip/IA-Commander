@@ -18,10 +18,12 @@ L'app si aggiorna da sola: quando esce una versione nuova la scarica e propone *
 
 ### Android (8 o successivo)
 
-1. Apri il file `.apk` sul telefono. Android chiede di permettere l'installazione da quell'origine: è normale per le app fuori dal Play Store.
+1. Dal telefono scarica il file `.apk` dal link qui sopra e aprilo. Android chiede di permettere l'installazione da quell'origine: è normale per le app fuori dal Play Store.
 2. Al primo avvio l'app scarica le carte (circa 60 MB): meglio con il Wi-Fi, tenendola aperta.
 
-Un tocco gioca la carta; **tenendola premuta** la vedi grande, con il testo. Quando esce una versione nuova l'app la scarica e propone **Aggiorna**. Mazzi, partite e statistiche restano su ogni dispositivo: per portare un mazzo sul telefono copia la lista o importalo da Archidekt.
+Un tocco gioca la carta; **tenendola premuta** la vedi grande, con il testo. Al tavolo lo schermo va in orizzontale.
+
+Anche qui l'app si aggiorna da sola: quando esce una versione nuova la scarica e propone **Aggiorna**. La prima volta Android chiede di permettere all'app di installare aggiornamenti; alla fine l'app si chiude e la riapri tu. Mazzi, partite e statistiche restano su ogni dispositivo: per portare un mazzo sul telefono copia la lista o importalo da Archidekt.
 
 ## Che cosa fa
 
@@ -56,7 +58,7 @@ Un tocco gioca la carta; **tenendola premuta** la vedi grande, con il testo. Qua
 
 ## Segnalare un problema
 
-Premi **🐞 Segnala**, anche a partita in corso, e scrivi che cosa non va. L'app aggiunge la segnalazione, con la situazione della partita, a `Documenti/IA Commander/segnalazioni.txt`. Il file resta sul computer finché non lo mandi tu.
+Premi **🐞 Segnala**, anche a partita in corso, e scrivi che cosa non va. L'app aggiunge la segnalazione, con la situazione della partita, a `Documenti/IA Commander/segnalazioni.txt`. Il file resta sul computer finché non lo mandi tu. Su Android le segnalazioni restano nell'app: per mandarle premi **🐞 Segnala → Condividi le segnalazioni**.
 
 ## Sviluppo
 
@@ -86,7 +88,7 @@ Opzioni di `sync-cards`: `--as-of AAAA-MM-GG` per un'altra data di riferimento, 
 packages/cards    tipi delle carte, database da Scryfall, carte bandite, regole di costruzione
 packages/deck     modello del mazzo, liste di testo, Archidekt, controllo di legalità
 packages/engine   motore di regole, lettura del testo delle carte, IA, mazzi casuali
-apps/web          interfaccia React (Vite), usata nel browser e nell'app desktop
+apps/web          interfaccia React (Vite), usata nel browser, su Windows e su Android
 apps/desktop      app Electron per Windows: finestra, salvataggio delle carte, aggiornamenti
 apps/android      app Android: la stessa app web in una WebView (vedi il suo README)
 ```
