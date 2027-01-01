@@ -83,12 +83,12 @@ export function App() {
       </header>
       {update.status.state === 'ready' && (
         <div className="notice update">
-          <span>È pronta la versione {update.status.version} di IA Commander.{onAndroid && ' Alla fine l\'app si chiude: riaprila tu.'}</span>
+          <span>È pronta la versione {update.status.version} di IA Commander.{onAndroid && ` ${update.status.message ?? 'Alla fine l\'app si chiude: riaprila tu.'}`}</span>
           <button className="primary" onClick={update.install}>{onAndroid ? 'Aggiorna' : 'Riavvia e aggiorna'}</button>
         </div>
       )}
       {update.status.state === 'installing' && (
-        <p className="notice update">Installo la nuova versione: tra qualche secondo l'app si chiude, poi riaprila tu. Se Android chiede conferma, tocca "Aggiorna".</p>
+        <p className="notice update">Installo la nuova versione: tra qualche secondo l'app si chiude, poi riaprila tu. Se Android o Google Play Protect chiedono conferma, scegli di installare.</p>
       )}
       {update.status.state === 'error' && (
         <div className="notice warn update">

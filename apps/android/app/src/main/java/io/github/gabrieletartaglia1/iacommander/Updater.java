@@ -48,8 +48,16 @@ final class Updater {
     private final ExecutorService work = Executors.newSingleThreadExecutor();
     private String version = "";
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final Runnable silence = this::openInstaller;
+    private final Runnable silence = this::unanswered;
+    /** Android sta mostrando la sua conferma. */
     private boolean confirming;
+    /** La conferma di Android è comparsa in questo tentativo. */
+    private boolean asked;
+    private boolean visible;
+    /** Android non ha risposto mentre l'app era coperta (per esempio da Play Protect). */
+    private boolean late;
+    /** Dopo un tentativo non riuscito si passa sempre dalla schermata di Android. */
+    private volatile boolean direct = true;
     private volatile boolean installing;
 
     Updater(MainActivity app) {
@@ -139,15 +147,20 @@ final class Updater {
         }
         if (installing) return;
         installing = true;
+        asked = false;
         tell("installing", 100, null);
         Toast.makeText(app, R.string.updating, Toast.LENGTH_LONG).show();
         work.execute(() -> {
             try {
                 // La WebView scrive i mazzi sul disco qualche secondo dopo ogni modifica, e l'installazione la chiude di colpo.
                 Thread.sleep(FLUSH_MS);
-                commit();
+                if (!direct) {
+                    main.post(this::openInstaller);
+                    return;
+                }
                 // Se Android non risponde e non chiude l'app, si passa dalla sua schermata.
                 main.postDelayed(silence, SILENCE_MS);
+                commit();
             } catch (Exception e) {
                 main.post(this::openInstaller);
             }
@@ -158,16 +171,32 @@ final class Updater {
         return app.getSharedPreferences("aggiornamento", Context.MODE_PRIVATE);
     }
 
+    private void unanswered() {
+        // Con l'app coperta Android non lascia aprire altre schermate: si aspetta che torni davanti.
+        if (visible) openInstaller();
+        else late = true;
+    }
+
+    void onPause() {
+        visible = false;
+    }
+
     void onResume() {
-        if (confirming) {
-            // Tornati dalla conferma di Android: non tutti i telefoni dicono se è stata chiusa senza scegliere.
-            confirming = false;
-            main.postDelayed(this::cancelled, 3_000);
+        visible = true;
+        if (late) {
+            late = false;
+            openInstaller();
         }
-        long asked = prefs().getLong(WAITING, 0);
-        if (asked == 0) return;
+        if (confirming) {
+            // Tornati dalla conferma di Android: non tutti i telefoni dicono com'è andata.
+            confirming = false;
+            main.removeCallbacks(silence);
+            main.postDelayed(silence, SILENCE_MS);
+        }
+        long since = prefs().getLong(WAITING, 0);
+        if (since == 0) return;
         prefs().edit().remove(WAITING).apply();
-        boolean recent = System.currentTimeMillis() - asked < WAITING_MS;
+        boolean recent = System.currentTimeMillis() - since < WAITING_MS;
         if (recent && apk().exists() && app.getPackageManager().canRequestPackageInstalls()) install();
     }
 
@@ -196,6 +225,7 @@ final class Updater {
         try {
             app.startActivity(dialog);
             confirming = true;
+            asked = true;
         } catch (RuntimeException e) {
             openInstaller();
         }
@@ -206,6 +236,7 @@ final class Updater {
         main.removeCallbacks(silence);
         if (!installing) return;
         installing = false;
+        direct = false;
         try {
             Uri file = FileProvider.getUriForFile(app, app.getPackageName() + ".files", apk());
             app.startActivity(new Intent(Intent.ACTION_VIEW)
@@ -217,11 +248,19 @@ final class Updater {
         }
     }
 
-    /** L'utente ha detto di no: il tasto "Aggiorna" resta lì. */
+    /**
+     * Annullato. Se Android aveva chiesto conferma di solito ha detto di no l'utente, e il tasto "Aggiorna" resta lì;
+     * altrimenti l'ha fermato il telefono, per esempio dopo il controllo di Play Protect.
+     */
     void cancelled() {
         main.removeCallbacks(silence);
         if (!installing) return;
+        if (!asked) {
+            unanswered();
+            return;
+        }
         installing = false;
-        tell("ready", 100, null);
+        direct = false;
+        tell("ready", 100, "L'installazione si è fermata. Premi di nuovo Aggiorna: si apre la schermata di Android.");
     }
 }
