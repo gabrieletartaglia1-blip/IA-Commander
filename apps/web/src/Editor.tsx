@@ -6,6 +6,7 @@ import type { Deck } from '@iac/deck';
 import { addCard, exportDeckList, rename, setCommanders, setQty, validateDeck } from '@iac/deck';
 import { DeckAnalysisPanel } from './DeckAnalysis.tsx';
 import { Playtest } from './Playtest.tsx';
+import { TokenDialog, TokenGrid, tokenNames, tokensMadeBy } from './tokens.tsx';
 import { CardPreview, Identity, ManaCost } from './Mana.tsx';
 
 const GROUPS = ['Creature', 'Planeswalker', 'Battle', 'Instant', 'Sorcery', 'Artifact', 'Enchantment', 'Land'] as const;
@@ -41,6 +42,14 @@ export function Editor({ deck, decks, onPractice, index, onChange, onBack }: Pro
   const [hover, setHover] = useState<Card>();
   const [panel, setPanel] = useState<'analysis' | 'test'>();
   const [copied, setCopied] = useState(false);
+  /** La carta di cui sono aperte le pedine. */
+  const [tokensOf, setTokensOf] = useState<Card>();
+  const deckTokens = useMemo(() => tokensMadeBy([...deck.commanders, ...deck.cards.map((e) => e.name)], index), [deck.commanders, deck.cards, index]);
+  const tokenChip = (c: Card | undefined) => c?.tokens && (
+    <button className="token-chip" title={`Crea: ${tokenNames(c.tokens)}`} aria-label={`Pedine create da ${c.name}`} onClick={() => setTokensOf(c)}>
+      {c.tokens.length === 1 ? 'pedina' : `${c.tokens.length} pedine`}
+    </button>
+  );
   /** Stampa indicata nella lista importata, se c'è. L'immagine si cambia dal menù Immagini. */
   const artOf = (c: Card | undefined) => (c ? deck.art?.[c.name] : undefined);
 
@@ -124,6 +133,7 @@ export function Editor({ deck, decks, onPractice, index, onChange, onBack }: Pro
           {deck.commanders.map((n) => (
             <div key={n} className="card-row commander" onMouseEnter={() => setHover(index.get(n))}>
               <span className="name">{n}</span>
+              {tokenChip(index.get(n))}
               <ManaCost cost={index.get(n)?.manaCost ?? ''} />
               <button className="link" title="Togli comandante" onClick={() => onChange(setCommanders(deck, deck.commanders.filter((x) => x !== n)))}>✕</button>
             </div>
@@ -164,11 +174,20 @@ export function Editor({ deck, decks, onPractice, index, onChange, onBack }: Pro
                     {e.card && maxCopies(e.card) > 1 && <button className="link" onClick={() => onChange(setQty(deck, e.name, e.qty + 1))}>+</button>}
                   </span>
                   <span className="name">{e.name}</span>
+                  {tokenChip(e.card)}
                   <ManaCost cost={e.card?.manaCost ?? ''} />
                 </div>
               ))}
             </div>
           ))}
+
+          {deckTokens.length > 0 && (
+            <details className="deck-tokens" open>
+              <summary>Pedine che può creare ({deckTokens.length})</summary>
+              <TokenGrid tokens={deckTokens} index={index} />
+            </details>
+          )}
+          {!index.knowsCardTokens && deck.cards.length > 0 && <p className="muted small">Per vedere le pedine create dal mazzo premi "Aggiorna carte".</p>}
         </div>
 
         <div className="col search-col">
@@ -232,8 +251,15 @@ export function Editor({ deck, decks, onPractice, index, onChange, onBack }: Pro
 
         <div className="col preview-col">
           <CardPreview card={hover} image={hover && index.image(hover, artOf(hover))} />
+          {hover?.tokens && (
+            <div className="preview-tokens">
+              <h4>{hover.tokens.length === 1 ? 'Crea questa pedina' : `Crea ${hover.tokens.length} pedine`}</h4>
+              <TokenGrid tokens={hover.tokens.map((key) => ({ key }))} index={index} />
+            </div>
+          )}
         </div>
       </div>
+      {tokensOf?.tokens && <TokenDialog card={tokensOf.name} tokens={tokensOf.tokens} index={index} onClose={() => setTokensOf(undefined)} />}
     </section>
   );
 }

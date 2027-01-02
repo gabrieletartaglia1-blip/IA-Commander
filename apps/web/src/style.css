@@ -84,6 +84,20 @@ code { background: var(--panel2); padding: 1px 5px; border-radius: 4px; }
 .face .oracle { white-space: pre-line; font-size: 14px; line-height: 1.4; }
 .face .pt { text-align: right; font-weight: 700; }
 
+/* Pedine create dalle carte del mazzo. */
+.token-chip { flex: none; font-size: 11px; padding: 1px 7px; border-radius: 9px; color: var(--muted); background: none; border: 1px solid var(--line); }
+.token-chip:hover { color: inherit; border-color: var(--accent); }
+.token-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 12px 10px; }
+.token-grid img { width: 100%; aspect-ratio: 488 / 680; border-radius: 6px; background: var(--panel2); }
+.token-grid li { min-width: 0; }
+.token-dialog { width: min(760px, 100%); }
+.token-dialog .token-grid { overflow: auto; min-height: 0; grid-template-columns: repeat(auto-fill, minmax(min(190px, 42%), 1fr)); }
+.preview-tokens h4 { margin: 12px 0 6px; font-size: 13px; color: var(--muted); }
+/* Sul telefono l'anteprima sta in mezzo allo schermo: le pedine si aprono dal loro bottone. */
+.touch .preview-tokens { display: none; }
+.deck-tokens { margin-top: 14px; }
+.deck-tokens summary { cursor: pointer; margin-bottom: 8px; font-size: 14px; color: var(--muted); text-transform: uppercase; letter-spacing: .6px; }
+
 @media (max-width: 1000px) {
   .columns { grid-template-columns: 1fr; }
   .preview-col { display: none; }

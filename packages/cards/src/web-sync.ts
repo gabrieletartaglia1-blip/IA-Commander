@@ -52,6 +52,7 @@ export function slimCard(c: ScryfallCard): ScryfallCard {
     card_faces: c.card_faces?.map(face),
     image_uris: image(c.image_uris),
     edhrec_rank: c.edhrec_rank,
+    all_parts: c.all_parts?.filter((p) => p.component === 'token').map((p) => ({ id: p.id, component: p.component })),
   };
 }
 

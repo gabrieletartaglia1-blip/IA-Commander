@@ -79,6 +79,8 @@ export interface Card {
   edhrecRank?: number;
   /** Tutte le stampe già uscite, dalla più recente. */
   printings?: Printing[];
+  /** Le pedine che la carta può creare (chiavi di `CardDbFile.tokens`), secondo Scryfall. Assente se non ne crea. */
+  tokens?: string[];
 }
 
 export interface CardDbFile {
@@ -122,6 +124,12 @@ export interface ScryfallFace {
   image_uris?: { normal?: string };
 }
 
+/** Un pezzo collegato a una carta: le pedine che crea, le carte con cui si fonde, gli emblemi… */
+export interface ScryfallPart {
+  id: string;
+  component: string;
+}
+
 export interface ScryfallCard {
   id: string;
   oracle_id?: string;
@@ -152,10 +160,11 @@ export interface ScryfallCard {
   card_faces?: ScryfallFace[];
   image_uris?: { normal?: string };
   edhrec_rank?: number;
+  all_parts?: ScryfallPart[];
 }
 
-/** Sale quando cambiano le regole di generazione (2: carte legali degli Un-set; 3: difesa e colori delle facce; 4: immagini delle pedine; 5: tutte le stampe delle pedine; 6: pedine distinte per parole chiave). */
-export const CARD_DB_BUILDER_VERSION = 6;
+/** Sale quando cambiano le regole di generazione (2: carte legali degli Un-set; 3: difesa e colori delle facce; 4: immagini delle pedine; 5: tutte le stampe delle pedine; 6: pedine distinte per parole chiave; 7: pedine create da ogni carta). */
+export const CARD_DB_BUILDER_VERSION = 7;
 
 /** Il database va rigenerato? Sì se è uscito un set nuovo o se è più vecchio di `maxAgeDays`. */
 export function needsRefresh(db: Pick<CardDbFile, 'asOf' | 'nextRelease' | 'builderVersion'>, today: string, maxAgeDays = 14): boolean {

@@ -35,6 +35,36 @@ describe('buildCardDb', () => {
     expect(needsRefresh({ asOf: AS_OF, builderVersion: 1 }, '2026-12-07')).toBe(true);
   });
 
+  it('sa quali pedine crea ogni carta', () => {
+    const tok = (id: string, name: string, extra: Partial<Parameters<typeof sc>[0]> = {}) =>
+      sc({ id, name, layout: 'token', set_type: 'token', released_at: '2023-01-01', image_uris: { normal: `https://img.test/${id}.jpg` }, ...extra });
+    const wurm = { power: '3', toughness: '3' };
+    const part = (...ids: string[]) => ids.map((id) => ({ id, component: 'token' }));
+    const engine = sc({ name: 'Wurmcoil Engine', released_at: '2010-10-01', all_parts: part('old') });
+    const db = buildCardDb([
+      // La pedina può arrivare nel file prima o dopo la carta che la crea.
+      engine,
+      sc({ name: 'Wurmcoil Engine', released_at: '2024-01-01', oracle_id: engine.oracle_id, all_parts: part('dt', 'll') }),
+      tok('old', 'Wurm', { ...wurm, oracle_text: 'Lifelink' }),
+      tok('dt', 'Phyrexian Wurm', { ...wurm, oracle_text: 'Deathtouch' }),
+      tok('ll', 'Phyrexian Wurm', { ...wurm, oracle_text: 'Lifelink' }),
+      tok('inc', 'Incubator // Phyrexian', { image_uris: undefined, card_faces: [
+        { name: 'Incubator', image_uris: { normal: 'https://img.test/inc.jpg' } },
+        { name: 'Phyrexian', power: '0', toughness: '0', image_uris: { normal: 'https://img.test/phy.jpg' } },
+      ] }),
+      sc({ name: 'Chrome Host Seedshark', all_parts: part('inc') }),
+      sc({ name: 'Emblem Maker', all_parts: [{ id: 'dt', component: 'combo_piece' }] }),
+      sc({ name: 'Unreleased Token', all_parts: part('missing') }),
+    ], AS_OF);
+    const made = (n: string) => db.cards.find((c) => c.name === n)!.tokens;
+    expect(made('Wurmcoil Engine')).toEqual(['Phyrexian Wurm|3/3||deathtouch', 'Phyrexian Wurm|3/3||lifelink']);
+    expect(made('Chrome Host Seedshark')).toEqual(['Incubator|/|', 'Phyrexian|0/0|']);
+    expect(made('Emblem Maker')).toBeUndefined();
+    expect(made('Unreleased Token')).toBeUndefined();
+    expect(new CardIndex(db).knowsCardTokens).toBe(true);
+    expect(needsRefresh({ asOf: AS_OF, builderVersion: 6 }, '2026-12-07')).toBe(true);
+  });
+
   it('raccoglie le immagini delle pedine (la stampa più recente) senza farle diventare carte', () => {
     const tok = (name: string, date: string, extra: Partial<Parameters<typeof sc>[0]> = {}) =>
       sc({ name, layout: 'token', set_type: 'token', released_at: date, type_line: `Token Creature — ${name}`, image_uris: { normal: `https://img.test/${name}-${date}.jpg` }, ...extra });
