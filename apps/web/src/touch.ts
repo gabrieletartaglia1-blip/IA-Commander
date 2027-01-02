@@ -4,7 +4,8 @@ import { desktop } from './data.ts';
 /**
  * L'app con le dita. Su un telefono non c'è il puntatore che passa sopra le carte:
  * - un tocco agisce e basta (gioca, attacca, sceglie), senza aprire l'anteprima;
- * - tenendo premuta una carta si apre l'anteprima, che resta finché si tocca di nuovo.
+ * - tenendo premuta una carta si apre l'anteprima, che resta finché si tocca di nuovo;
+ * - sui nomi delle carte nel registro (data-peek) basta un tocco.
  *
  * Le schermate continuano a usare onMouseEnter/onMouseLeave: qui si fermano gli eventi del mouse
  * che il telefono inventa dopo ogni tocco e si mandano quelli giusti quando si tiene premuto.
@@ -39,6 +40,12 @@ export function installTouch(): void {
     html.classList.remove(PEEK);
     window.dispatchEvent(new Event(PEEK_END));
   };
+  const show = (el: Element, x: number, y: number) => {
+    peeked = el;
+    html.classList.add(PEEK);
+    send('mouseover', el, x, y);
+    el.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: x, clientY: y }));
+  };
   /** Apre l'anteprima del tocco in corso; non c'è più quando il tocco finisce o diventa uno scorrimento. */
   let open: (() => void) | undefined;
   const cancel = () => {
@@ -63,11 +70,8 @@ export function installTouch(): void {
     start = { x: e.clientX, y: e.clientY };
     open = () => {
       cancel();
-      peeked = el;
       swallow = true;
-      html.classList.add(PEEK);
-      send('mouseover', el, start!.x, start!.y);
-      el.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: start!.x, clientY: start!.y }));
+      show(el, start!.x, start!.y);
     };
     timer = setTimeout(open, HOLD_MS);
   }, true);
@@ -77,7 +81,13 @@ export function installTouch(): void {
   for (const t of ['pointerup', 'pointercancel', 'scroll']) window.addEventListener(t, cancel, true);
 
   window.addEventListener('click', (e) => {
-    if (!swallow || !e.isTrusted) return;
+    if (!e.isTrusted) return;
+    if (!swallow) {
+      // I nomi nel registro non hanno altro da fare: basta un tocco per vedere la carta.
+      const name = (e.target as Element).closest('[data-peek]');
+      if (name) show(name, e.clientX, e.clientY);
+      return;
+    }
     swallow = false;
     e.stopImmediatePropagation();
     e.preventDefault();
