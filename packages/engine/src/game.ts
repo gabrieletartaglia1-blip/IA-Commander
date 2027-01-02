@@ -1573,11 +1573,29 @@ function resolveChoice0(state: GameState, player: PlayerId, item: StackItem, pic
 
 /** Saga: un segnalino sapere in più e il capitolo che ne segue. */
 export function addLore(state: GameState, perm: Permanent) {
-  perm.lore = (perm.lore ?? 0) + 1;
-  log(state, `${nm(state, perm.obj)}: capitolo ${perm.lore}.`, perm.controller);
-  notePerm(state, 'ctrAny', perm, { n: 1, f: 'lore', q: perm.controller });
-  fireTriggers(state, 'chapter', [perm], perm.lore);
-  saga31(state, perm);
+  perm.loreSeen = perm.lore ?? 0;
+  perm.lore = perm.loreSeen + 1;
+  loreChapters(state, perm);
+}
+
+/**
+ * I capitoli raggiunti con i segnalini sapere messi dall'ultima volta, da chiunque li abbia messi
+ * (Dathon, Satsuki, proliferare…): ogni effetto aggiunge a `lore` e qui si innescano i capitoli.
+ */
+function loreChapters(state: GameState, perm: Permanent) {
+  // Gli effetti generici ("put a lore counter on target Saga") scrivono tra i segnalini con nome: qui contano come gli altri.
+  if (perm.named?.lore) { perm.lore = (perm.lore ?? 0) + perm.named.lore; delete perm.named.lore; }
+  const now = perm.lore ?? 0;
+  const from = perm.loreSeen ?? now;
+  perm.loreSeen = now;
+  if (now <= from) return;
+  notePerm(state, 'ctrAny', perm, { n: now - from, f: 'lore', q: perm.controller });
+  const last = scriptFor(perm.obj.card).sagaFinal ?? 0;
+  for (let ch = from + 1; ch <= Math.max(from + 1, Math.min(now, last)); ch++) {
+    log(state, `${nm(state, perm.obj)}: capitolo ${ch}.`, perm.controller);
+    fireTriggers(state, 'chapter', [perm], ch);
+    saga31(state, perm, ch);
+  }
 }
 
 /** Cascata: rivela finché trova una magia non terra di valore di mana minore e la lancia gratis. */
@@ -2440,7 +2458,7 @@ export function specMatches(perm: Permanent, spec: FilterSpec | undefined, playe
   if (spec.color && !colorsOf(o).includes(spec.color as Color)) return false;
   if (spec.faceDown19 && !o.faceDown) return false;
   if (spec.alts19 && !spec.alts19.some((a) => (/^[A-Z]/.test(a) ? hasSubtype(o, a) : a.split(' ').every((w) => typeOk(w))))) return false;
-  if (spec.ctr19 && !(spec.ctr19 === '+1/+1' ? (perm.counters ?? 0) > 0 : spec.ctr19 === '-1/-1' ? (perm.counters ?? 0) < 0 : (perm.named?.[spec.ctr19] ?? 0) > 0)) return false;
+  if (spec.ctr19 && !(spec.ctr19 === '+1/+1' ? (perm.counters ?? 0) > 0 : spec.ctr19 === '-1/-1' ? (perm.counters ?? 0) < 0 : ((spec.ctr19 === 'lore' ? perm.lore : undefined) ?? perm.named?.[spec.ctr19] ?? 0) > 0)) return false;
   if (spec.colors19 && !spec.colors19.some((c) => colorsOf(o).includes(c as Color))) return false;
   if (spec.colored && !colorsOf(o).length) return false;
   if (spec.who === 'you' && perm.controller !== player) return false;
@@ -5205,6 +5223,7 @@ function resolveMore(state: GameState, player: PlayerId, source: CardObject, e: 
       if (x) {
         const k29 = counters29(state, x, e.name, halveOpp25(state, x.controller, e.n * 2 ** x11Perms(state, 'innkeeper', x.controller).length), player);
         if (e.name === 'age') { x.age = (x.age ?? 0) + k29; return true; }
+        if (e.name === 'lore' && x.lore !== undefined) { addCounters(x, 'lore', k29); return true; }
         (x.named ??= {})[e.name] = (x.named[e.name] ?? 0) + k29;
         log(state, `${nm(state, source)}: ${x.named[e.name]} segnalini ${e.name}.`, player);
       }
@@ -6318,6 +6337,7 @@ export function checkStateBased(state: GameState) {
       pushStack(state, { id: state.nextId++, kind: 'trigger', source: perm.obj, controller: perm.controller, effects: [{ kind: 'sacrificeSelf' }], text: `Nessun ${noLand}: si sacrifica.` });
     }
     const fin = scriptFor(perm.obj.card).sagaFinal;
+    if (perm.lore !== undefined) loreChapters(state, perm);
     if (fin && (perm.lore ?? 0) >= fin && !state.stack.some((it) => it.source === perm.obj) && findPerm(state, perm.obj.id)) {
       log(state, `${nm(state, perm.obj)} ha finito i capitoli.`, perm.controller);
       sacrifice(state, perm);
@@ -13175,7 +13195,7 @@ export function castSpec16(o: CardObject, spec: string): boolean {
       const has = (k: string) => (was?.find(([n]) => n === k)?.[1] ?? 0);
       const c = x?.counters ?? has('+1/+1') - has('-1/-1');
       if (was?.length && !/[+-]1\/[+-]1/.test(t)) return !s || castSpec16(o, s);
-      const ok = /\+1\/\+1/.test(t) ? c > 0 : /-1\/-1/.test(t) ? c < 0 : c !== 0 || Object.values(x?.named ?? {}).some((v) => v > 0) || (x?.loyalty ?? 0) > 0;
+      const ok = /\+1\/\+1/.test(t) ? c > 0 : /-1\/-1/.test(t) ? c < 0 : c !== 0 || Object.values(x?.named ?? {}).some((v) => v > 0) || (x?.loyalty ?? 0) > 0 || (x?.lore ?? 0) > 0;
       if (!ok) return false;
     }
   }
@@ -13211,7 +13231,7 @@ export function castSpec16(o: CardObject, spec: string): boolean {
       case 'nonoutlaw': return !word('outlaw');
       case 'uncountered': case 'unplussed': {
         const x = ST11 ? findPerm(ST11, o.id) : undefined;
-        return !x || (w === 'unplussed' ? (x.counters ?? 0) <= 0 : !(x.counters ?? 0) && !(x.loyalty ?? 0) && !Object.values(x.named ?? {}).some((v) => v > 0));
+        return !x || (w === 'unplussed' ? (x.counters ?? 0) <= 0 : !(x.counters ?? 0) && !(x.loyalty ?? 0) && !(x.lore ?? 0) && !Object.values(x.named ?? {}).some((v) => v > 0));
       }
       case 'nonblocking': return !ST11?.blocks.some((b) => b.blocker === o.id);
       case 'nonhistoric': return !(isType(o, 'Artifact') || isType(o, 'Legendary') || hasSubtype(o, 'Saga'));
@@ -18163,6 +18183,7 @@ const cp27 = !x && EXW22.length ? e.inner?.find((q) => q.kind === 'c9' && q.id =
       if (k === '+1/+1') x.counters = Math.max(0, (x.counters ?? 0) - n);
       else if (k === '-1/-1') x.counters = Math.min(0, (x.counters ?? 0) + n);
       else if (k === 'loyalty') x.loyalty = Math.max(0, (x.loyalty ?? 0) - n);
+      else if (k === 'lore' && x.lore !== undefined) x.lore = Math.max(0, x.lore - n);
       else if (x.named?.[k]) x.named[k] = Math.max(0, x.named[k] - n);
       if (!Number.isFinite(x.counters ?? 0)) x.counters = 0;
       log(state, `Tolti segnalini ${k} da ${nm(state, x.obj)}.`, player);

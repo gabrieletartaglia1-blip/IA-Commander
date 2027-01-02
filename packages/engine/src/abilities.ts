@@ -1185,6 +1185,8 @@ export function filterSpec(f: string): FilterSpec | undefined {
   if (hit !== undefined) return hit ?? undefined;
   return filterSpec0(f);
 }
+/** Sottotipi di artefatto, incantesimo e battaglia: il permanente può non essere una creatura. */
+const NONCRE_SUB = new Set('Equipment Aura Vehicle Saga Shrine Class Background Room Curse Case Cartouche Rune Role Shard Food Treasure Clue Blood Map Powerstone Gold Junk Fortification Contraption Attraction Incubator Spacecraft Siege'.split(' '));
 function filterSpec0(f: string): FilterSpec | undefined {
   const spec: FilterSpec = { types: [], notTypes: [] };
   let s = f.trim();
@@ -1265,7 +1267,8 @@ function filterSpec0(f: string): FilterSpec | undefined {
   if ((m = /^([A-Z][a-z]+)(?: creature)?$/.exec(s))) {
     spec.subtype = m[1];
     spec.types = LAND_SUBTYPES.includes(m[1]) ? ['land'] : ['creature'];
-    if (m[1] === 'Equipment' || m[1] === 'Aura' || m[1] === 'Vehicle') spec.types = ['permanent'];
+    // "Target Saga you control" non è una creatura: senza questo non c'era nessun bersaglio legale.
+    if (NONCRE_SUB.has(m[1]) && !/ creature$/.test(s)) spec.types = ['permanent'];
     if (PERM_TYPES.includes(m[1].toLowerCase())) return SPEC_CACHE.set(f, null), undefined;
   } else {
     const parts = s.split(/,? (?:or|and\/or) |, /).map((x) => x.trim()).filter(Boolean);

@@ -23,9 +23,9 @@ export const EV31: Record<string, string> = { tapMana23: 'tapMana31', gainLife: 
 export function shuffled31(s: GameState, arr: unknown) { const q = s.players?.find((y) => y.library === arr); if (q && s.battlefield?.length && watched(s, 'shuf31')) note(s, { e: 'shuf31', p: q.id }); }
 
 /** Un nuovo capitolo di una Saga: se è l'ultimo, l'innesco e poi la sua risoluzione. */
-export function saga31(s: GameState, x: Permanent) {
+export function saga31(s: GameState, x: Permanent, chapter: number) {
   const max = Math.max(0, ...scriptFor(x.obj.card).triggers.map((t) => t.chapter ?? 0));
-  if (!max || x.lore !== max) return;
+  if (!max || chapter !== max) return;
   notePerm(s, 'saga31', x);
   const it = [...s.stack].reverse().find((i) => i.source.id === x.obj.id);
   if (it) ((st11(s).fin31 ??= []) as object[]).push({ it: it.id, o: x.obj.id, card: x.obj.card, p: x.controller });

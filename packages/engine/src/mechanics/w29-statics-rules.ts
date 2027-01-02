@@ -353,7 +353,8 @@ export function counters29(state: GameState, x: Permanent, k: string, n: number,
   for (const [, r] of rs) if (r.op === 'plus') n++;
   for (const [, r] of rs) if (r.op === 'x2') n *= 2;
   for (const [, r] of rs) if (r.op === 'minus') n = Math.max(0, n - 1);
-  if (n > 0) notePerm(state, 'ctrAny', x, { n, f: k, ...((by ?? actor28()) !== undefined && { q: by ?? actor28() }) });
+  // I segnalini sapere sulle Saghe li annota `loreChapters`, insieme ai capitoli.
+  if (n > 0 && !(k === 'lore' && x.lore !== undefined)) notePerm(state, 'ctrAny', x, { n, f: k, ...((by ?? actor28()) !== undefined && { q: by ?? actor28() }) });
   return n;
 }
 
