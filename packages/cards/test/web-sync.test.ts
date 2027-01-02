@@ -6,9 +6,10 @@ import { sc, SAMPLE } from './fixtures.ts';
 
 const CARDS = [
   ...SAMPLE,
+  sc({ name: 'Crea Bestie', all_parts: [{ id: 'beast-token', component: 'token' }, { id: 'altro', component: 'combo_piece' }] }),
   sc({ name: 'Future Thing', released_at: '2027-03-01' }),
   sc({ name: 'Æther Vial — “prova”', type_line: 'Artifact', image_uris: { normal: 'https://cards.scryfall.io/normal/front/a/b/ab.jpg' } }),
-  sc({ name: 'Beast', layout: 'token', power: '3', toughness: '3', colors: ['G'], image_uris: { normal: 'https://x.example/beast.jpg' } }),
+  sc({ id: 'beast-token', name: 'Beast', layout: 'token', power: '3', toughness: '3', colors: ['G'], image_uris: { normal: 'https://x.example/beast.jpg' } }),
 ];
 const lines = CARDS.map((c) => JSON.stringify({ ...c, inutile: 'x'.repeat(500) })).join('\n') + '\n';
 
@@ -33,6 +34,7 @@ describe('syncCardsWeb (Android)', () => {
       const same = (d: object) => ({ ...JSON.parse(JSON.stringify(d)), generatedAt: '' });
       expect(same(web)).toEqual(same(node));
       expect(web.cards.length).toBeGreaterThan(30);
+      expect(web.cards.find((c) => c.name === 'Crea Bestie')?.tokens).toEqual(['Beast|3/3|G']);
     });
   }
   it('un file vuoto è un errore, non un database senza carte', async () => {
