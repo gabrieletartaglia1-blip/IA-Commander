@@ -92,7 +92,7 @@ export function androidBridge(): DesktopBridge | undefined {
   };
   (window as unknown as { iacUpdate: (s: UpdateStatus) => void }).iacUpdate = setStatus;
   const checkForUpdates = async () => {
-    if (status.state === 'checking' || status.state === 'downloading') return;
+    if (status.state === 'checking' || status.state === 'downloading' || status.state === 'installing') return;
     const ready = status.state === 'ready' ? status : undefined;
     setStatus({ state: 'checking' });
     try {

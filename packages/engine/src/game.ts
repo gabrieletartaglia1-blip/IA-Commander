@@ -4139,6 +4139,30 @@ export function activatableAbilities(state: GameState, player: PlayerId, perm: P
     });
 }
 
+/**
+ * Perché adesso non si può attivare niente su un proprio permanente: una frase da mostrare a chi lo tocca.
+ * Undefined se non ha abilità attivate o se qualcuna si può usare.
+ */
+export function whyNotActivate(state: GameState, player: PlayerId, perm: Permanent): string | undefined {
+  const abilities = scriptFor(perm.obj.card).activated;
+  if (perm.controller !== player || !abilities.length || state.waitingFor !== player || activatableAbilities(state, player, perm).length) return undefined;
+  const mainTime = state.active === player && (state.step === 'main1' || state.step === 'main2') && !state.stack.length;
+  const why = (a: ActivatedAbility, index: number): string => {
+    if (a.tap && perm.tapped) return `è già TAPpato${perm.x11?.att17 === state.turn ? ' perché ha attaccato' : ''}, e questa abilità chiede di TAPparlo`;
+    if (a.tap && !canTapForMana(state, perm)) return 'è entrato in questo turno, e una creatura non può usare abilità con {T} finché non inizi un turno con lei in campo';
+    if ((a.sorcery || a.loyalty !== undefined || a.loyaltyX) && !mainTime) return 'si può attivare solo nella tua fase principale, a pila vuota';
+    if ((a.oncePerTurn && perm.usedTurn?.[index] === state.turn) || (a.loyalty !== undefined && loyUsed30(state, perm) >= loyMax30(state, perm))) return "l'hai già usato in questo turno";
+    const only = /Activate (?:this ability )?only [^.]*\./i.exec(perm.obj.card.oracleText ?? '')?.[0];
+    if (a.requires10 && only) return `il suo testo lo permette solo in certi casi («${only}»)`;
+    if (a.cost17) return 'non hai quello che serve per pagare il costo (per esempio creature non TAPpate)';
+    if (a.crew !== undefined) return perm.obj.crewed ? 'ha già un equipaggio' : "le tue creature non TAPpate non hanno abbastanza forza per l'equipaggio";
+    if (a.effects.filter(effectNeedsTarget).some((e) => !legalTargets(state, player, e, perm.obj).length)) return 'non ci sono bersagli validi';
+    if (a.mana && !planPayment(state, player, actCost29(state, perm, a, undefined, parseCost(equipCost11(state, perm, a))))) return 'non hai abbastanza mana (o del colore giusto)';
+    return 'in questo momento le sue abilità non si possono attivare';
+  };
+  return `${perm.obj.card.name}: ${why(abilities[0], 0)}.`;
+}
+
 /** Ondata 29: i bersagli scelti per l'abilità che si sta attivando (per i costi che dipendono dal bersaglio). */
 let ACT_T29: TargetRef[] | undefined;
 function actCost29(state: GameState, perm: Permanent, ab: ActivatedAbility, targets: TargetRef[] | undefined, cost: ManaCost): ManaCost {

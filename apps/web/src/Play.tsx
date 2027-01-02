@@ -34,6 +34,7 @@ import {
   setupFromDeck,
   stackTargetsNeeded, mustTarget, menaceAlone,
   activatableAbilities,
+  whyNotActivate,
   cyclableCards,
   modeCount,
   manaChoices,
@@ -874,6 +875,9 @@ export function Table({ game, index, setups, resumed = false, onExit, onAgain = 
       const faceUp = canTurnFaceUp(s, ME, p);
       if (mana.length === 1 && !combos.length && !abilities.length && !faceUp) return act({ type: 'activateMana', perm: p.obj.id, choice: mana[0] });
       if (mana.length || combos.length || abilities.length || faceUp) return setMode({ kind: 'menu', perm: p, mana, combos, abilities, faceUp });
+      // Non si può usare: dico perché, invece di non fare niente.
+      const why = whyNotActivate(s, ME, p);
+      if (why) setError(why);
       return;
     }
     if (mode.kind === 'block' && myTurnToAct) {

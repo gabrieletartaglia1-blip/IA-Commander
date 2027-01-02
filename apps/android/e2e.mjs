@@ -1,6 +1,7 @@
 // Prova dell'app su un emulatore: node e2e.mjs <apk da provare> <apk "più nuovo", stessa firma>
 // Controlla avvio, richieste ai siti, download vero delle carte, una partita al tavolo e l'aggiornamento da dentro l'app.
 import { execFileSync } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
 import { _android } from 'playwright-core';
 
 const PKG = 'io.github.gabrieletartaglia1.iacommander';
@@ -114,12 +115,52 @@ try {
 
   // Aggiornamento: l'APK nuovo al posto di quello che l'app scaricherebbe da GitHub, poi il tasto vero.
   const before = versionCode();
-  adb('push', newer, '/data/local/tmp/n.apk');
-  adb('shell', 'chmod', '644', '/data/local/tmp/n.apk');
-  adb('shell', `run-as ${PKG} sh -c 'mkdir -p cache && cp /data/local/tmp/n.apk cache/aggiornamento.apk'`);
+  const put = (file) => {
+    adb('push', file, '/data/local/tmp/n.apk');
+    adb('shell', 'chmod', '644', '/data/local/tmp/n.apk');
+    adb('shell', `run-as ${PKG} sh -c 'mkdir -p cache && cp /data/local/tmp/n.apk cache/aggiornamento.apk'`);
+  };
+  const tapUpdate = async () => {
+    await page.evaluate(() => window.iacUpdate({ state: 'ready', version: '99.0.0' }));
+    await page.getByRole('button', { name: 'Aggiorna', exact: true }).click();
+  };
+  const focus = () => /mCurrentFocus=.*/.exec(adb('shell', 'dumpsys', 'window'))?.[0] ?? '';
+  const until = async (ok, seconds) => {
+    for (let i = 0; i < seconds && !ok(); i++) await sleep(1000);
+    return ok();
+  };
+
+  // Se l'installazione diretta non riesce si apre la schermata di Android: qui il file non è un APK.
   adb('shell', 'appops', 'set', PKG, 'REQUEST_INSTALL_PACKAGES', 'allow');
-  await page.evaluate(() => window.iacUpdate({ state: 'ready', version: '99.0.0' }));
-  await page.getByRole('button', { name: 'Aggiorna', exact: true }).click();
+  writeFileSync('/tmp/rotto.apk', 'non sono un apk');
+  put('/tmp/rotto.apk');
+  await tapUpdate();
+  check('la pagina dice che sta installando', await page.getByText('Installo la nuova versione').isVisible());
+  check('installazione non riuscita: si apre la schermata di Android', await until(() => /packageinstaller/i.test(focus()), 40), focus());
+  adb('shell', 'am', 'force-stop', PKG);
+
+  // La prima volta manca il permesso. Android chiude l'app quando lo si dà: alla riapertura l'aggiornamento riparte da solo.
+  adb('shell', 'appops', 'set', PKG, 'REQUEST_INSTALL_PACKAGES', 'deny');
+  page = await open();
+  put(newer);
+  await tapUpdate();
+  check('si apre la pagina del permesso', await until(() => /settings/i.test(focus()), 20), focus());
+  const pid = () => { try { return adb('shell', 'pidof', PKG).trim(); } catch { return ''; } };
+  const old = pid();
+  adb('shell', 'appops', 'set', PKG, 'REQUEST_INSTALL_PACKAGES', 'allow');
+  await sleep(3000);
+  log('dopo il permesso l\'app è', pid() === old ? 'ancora aperta' : 'stata chiusa da Android');
+  adb('shell', 'am', 'force-stop', PKG);
+  adb('shell', 'am', 'start', '-n', `${PKG}/.MainActivity`);
+  check('dato il permesso, l\'aggiornamento parte da solo', await until(() => versionCode() > before, 60), `${before} → ${versionCode()}`);
+
+  // Con il permesso già dato: si torna alla versione di prima (i dati restano) e si preme il tasto.
+  adb('install', '-r', '-d', apk);
+  check('tornata la versione di prima', versionCode() === before);
+  page = await open();
+  await page.waitForSelector('header h1', { timeout: 60_000 });
+  put(newer);
+  await tapUpdate();
   let asked = false;
   for (let i = 0; i < 40 && versionCode() === before; i++) {
     await sleep(1500);

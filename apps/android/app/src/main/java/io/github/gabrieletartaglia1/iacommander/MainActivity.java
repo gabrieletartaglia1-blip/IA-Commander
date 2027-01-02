@@ -150,6 +150,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         web.onPause();
+        updater.onPause();
         super.onPause();
     }
 

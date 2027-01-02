@@ -16,10 +16,11 @@ public class InstallReceiver extends BroadcastReceiver {
         if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
             Intent dialog = intent.getParcelableExtra(Intent.EXTRA_INTENT);
             if (dialog != null) u.confirm(dialog);
+            else u.openInstaller();
         } else if (status == PackageInstaller.STATUS_FAILURE_ABORTED) {
             u.cancelled();
         } else if (status != PackageInstaller.STATUS_SUCCESS) {
-            u.failed(intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE));
+            u.openInstaller();
         }
     }
 }
