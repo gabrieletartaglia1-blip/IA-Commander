@@ -104,6 +104,8 @@ import {
   toggleKeepMana,
   ReplayRecorder,
 } from '@iac/engine';
+import { LogCards } from './log-cards.ts';
+import { LogText } from './LogText.tsx';
 import { ForecastLine, useForecast } from './ForecastLine.tsx';
 import { SavedNotice } from './SavedNotice.tsx';
 import { useAutosave, type Recording, type SavedGame } from './savegame.ts';
@@ -962,6 +964,9 @@ export function Table({ game, index, setups, resumed = false, onExit, onAgain = 
   const onMe = () => isTarget({ kind: 'player', id: ME }) && pickTarget({ kind: 'player', id: ME });
   const mulligan = s.step === 'mulligan' && myTurnToAct;
   const handCards = mulligan ? me.hand : [...me.commandZone, ...me.hand, ...me.graveyard.filter((o) => castable.has(o.id) || unearthIds.has(o.id) || graveIds.has(o.id) || lands.has(o.id) || faceIds.has(o.id)), ...me.exile.filter((o) => castable.has(o.id) || lands.has(o.id) || graveIds.has(o.id)), ...impulseCards10(s, ME).filter((o) => !me.exile.includes(o)), ...shown32(s, ME, (o) => castable.has(o.id) || lands.has(o.id)), ...(me.library[0] && (castable.has(me.library[0].id) || lands.has(me.library[0].id) || canSeeTop(s, ME)) ? [me.library[0]] : [])];
+  /** Le carte nominate nel registro: si aggiornano quando c'è una riga nuova. */
+  const [logCards] = useState(() => { const c = new LogCards(); c.addGame(s); c.addSetups(setups ?? []); return c; });
+  useMemo(() => logCards.addGame(s), [logCards, s, s.log.length]);
   const lastLog = [...s.log].reverse().find((l) => !l.text.startsWith('—'))?.text;
 
   const leave = async () => {
@@ -1053,7 +1058,7 @@ export function Table({ game, index, setups, resumed = false, onExit, onAgain = 
                 );
               })}
             </div>
-            {lastLog && s.step !== 'gameOver' && <div className="pg-ticker" title="Ultima azione">{lastLog}</div>}
+            {lastLog && s.step !== 'gameOver' && <div className="pg-ticker" title="Ultima azione"><LogText text={lastLog} cards={logCards} /></div>}
             {(livello32(s) > 0 || ante32(s).length > 0 || canale32(s, ME)) && s.step !== 'gameOver' && (
               <span className="row">
                 {livello32(s) > 0 && <span className="hud-badge warn" title="La partita principale riprende quando questa finisce: chi non la vince perde metà dei punti vita">Sotto-partita (Shahrazad)</span>}
@@ -1079,7 +1084,7 @@ export function Table({ game, index, setups, resumed = false, onExit, onAgain = 
             <div className="pg-log-title">Registro</div>
             <ol className="log" ref={logRef}>
               {s.log.map((l, i) => (
-                <li key={i} className={l.text.startsWith('—') ? 'turn' : ''}>{l.text}</li>
+                <li key={i} className={l.text.startsWith('—') ? 'turn' : ''}><LogText text={l.text} cards={logCards} /></li>
               ))}
             </ol>
           </aside>

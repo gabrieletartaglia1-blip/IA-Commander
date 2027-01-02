@@ -3,6 +3,8 @@ import type { CardIndex } from '@iac/cards';
 import { commanderTax, findPerm, viewReplay, type CardObject, type GameState, type Permanent, type PlayerId } from '@iac/engine';
 import { soundsBetween, soundSnapshot } from './game-sounds.ts';
 import { CardPreview, ManaCost } from './Mana.tsx';
+import { LogCards } from './log-cards.ts';
+import { LogText } from './LogText.tsx';
 import { counterList, HoverCtx, imageOf, ME, PhaseBar, PlayerArea, SEATS, shortType, StackPanel, stepLabel, TargetArrows, useCardIndex, type Seat } from './Play.tsx';
 import { Recap } from './Recap.tsx';
 import { loadReplay } from './replays.ts';
@@ -55,6 +57,13 @@ export function ReplayTable({ frames, index, onExit }: { frames: GameState[]; in
   const [previewSide, setPreviewSide] = useState<'left' | 'right'>('right');
   useTouchTable(() => setHover(undefined));
   const s = viewReplay(frames[at]);
+  const logCards = useMemo(() => {
+    const c = new LogCards();
+    c.addGame(frames[0]);
+    for (const f of frames) c.addTable(f);
+    c.addGame(frames[end]);
+    return c;
+  }, [frames, end]);
 
   /** Dove comincia ogni turno. */
   const turns = useMemo(() => frames.flatMap((f, i) => (i === 0 || f.turn !== frames[i - 1].turn ? [i] : [])), [frames]);
@@ -182,7 +191,7 @@ export function ReplayTable({ frames, index, onExit }: { frames: GameState[]; in
             <aside className="pg-log">
               <div className="pg-log-title">Registro</div>
               <ol className="log" ref={logRef}>
-                {s.log.map((l, i) => <li key={i} className={`${l.text.startsWith('—') ? 'turn' : ''}${i >= s.log.length - lines.length ? ' now' : ''}`}>{l.text}</li>)}
+                {s.log.map((l, i) => <li key={i} className={`${l.text.startsWith('—') ? 'turn' : ''}${i >= s.log.length - lines.length ? ' now' : ''}`}><LogText text={l.text} cards={logCards} /></li>)}
               </ol>
             </aside>
           )}
@@ -195,7 +204,7 @@ export function ReplayTable({ frames, index, onExit }: { frames: GameState[]; in
             </div>
           </div>
           <div className="controls pg-controls replay-controls">
-            <div className="replay-now" title={lines.join('\n')}>{lines.length ? lines.map((l, i) => <div key={i}>{l}</div>) : <span className="muted">Nessuna riga nel registro per questa mossa.</span>}</div>
+            <div className="replay-now" title={lines.join('\n')}>{lines.length ? lines.map((l, i) => <div key={i}><LogText text={l} cards={logCards} /></div>) : <span className="muted">Nessuna riga nel registro per questa mossa.</span>}</div>
             <input type="range" min={0} max={end} value={at} onChange={(e) => go(Number(e.target.value))} aria-label="Mossa della partita" aria-valuetext={`Turno ${s.turn}, mossa ${at + 1} di ${frames.length}`} />
             <div className="replay-buttons">
               <button onClick={() => go(prevTurn)} disabled={at === 0} title="Turno precedente (Maiusc + ←)">⏮ Turno</button>
