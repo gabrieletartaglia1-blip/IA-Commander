@@ -149,6 +149,7 @@ export function addCtr29(x: Permanent, k: string, n: number) {
   else if (k === '-1/-1') x.counters = (x.counters ?? 0) - n;
   else if (k === 'stun') x.stun = (x.stun ?? 0) + n;
   else if (k === 'loyalty') x.loyalty = (x.loyalty ?? 0) + n;
+  else if (k === 'lore' && x.lore !== undefined) x.lore += n;
   else if (k === 'shield') bag(x).shield15 = Number(x.x11?.shield15 ?? 0) + n;
   else {
     x.named = { ...(x.named ?? {}), [k]: (x.named?.[k] ?? 0) + n };

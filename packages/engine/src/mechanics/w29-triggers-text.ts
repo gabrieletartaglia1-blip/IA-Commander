@@ -86,7 +86,8 @@ export function putCtr29(state: GameState, player: PlayerId, x: Permanent, ctr: 
   if (n <= 0) return;
   if (ctr === '+1/+1') addPlusCounters(state, x, n);
   else if (ctr === '-1/-1') minus28(state, x, n, player);
-  else { if (!/^[+-]\d\/[+-]\d$/.test(ctr)) notePerm(state, 'ctrAny', x, { n, f: ctr, q: player }); putOther29(state, player, x, ctr, n); }
+  // I segnalini sapere di una Saga li annuncia loreChapters, insieme ai capitoli.
+  else { if (!/^[+-]\d\/[+-]\d$/.test(ctr) && !(ctr === 'lore' && x.lore !== undefined)) notePerm(state, 'ctrAny', x, { n, f: ctr, q: player }); putOther29(state, player, x, ctr, n); }
 }
 function putOther29(state: GameState, player: PlayerId, x: Permanent, ctr: string, n: number) {
   if (/^-0\/-\d$|^\+0\/\+\d$/.test(ctr)) addLasting29(state, { id: x.obj.id, d: { k: 'ever', p: player, t: state.turn, src: 0 }, b: { power: 0, toughness: Number(ctr.split('/')[1]) * n } });
@@ -103,7 +104,7 @@ function putOther29(state: GameState, player: PlayerId, x: Permanent, ctr: strin
 export const allCtr29 = (x: Permanent): [string, number][] => [
   ...((x.counters ?? 0) > 0 ? [['+1/+1', x.counters!] as [string, number]] : []), ...((x.counters ?? 0) < 0 ? [['-1/-1', -x.counters!] as [string, number]] : []),
   ...Object.entries(x.named ?? {}).filter(([, v]) => v > 0), ...(chargeOf(x.obj) > 0 ? [['charge', chargeOf(x.obj)] as [string, number]] : []), ...((x.stun ?? 0) > 0 ? [['stun', x.stun!] as [string, number]] : []),
-  ...((x.loyalty ?? 0) > 0 ? [['loyalty', x.loyalty!] as [string, number]] : []),
+  ...((x.loyalty ?? 0) > 0 ? [['loyalty', x.loyalty!] as [string, number]] : []), ...((x.lore ?? 0) > 0 ? [['lore', x.lore!] as [string, number]] : []),
 ];
 export function takeCtr29(x: Permanent, ctr: string, n: number) {
   if (ctr === '+1/+1') x.counters = (x.counters ?? 0) - n;

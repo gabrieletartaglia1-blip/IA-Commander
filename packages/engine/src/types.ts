@@ -122,6 +122,8 @@ export interface Permanent {
   protector?: PlayerId;
   /** Saga: segnalini sapere. */
   lore?: number;
+  /** Saga: i segnalini sapere per cui i capitoli si sono già innescati (vedi loreChapters in game.ts). */
+  loreSeen?: number;
   /** Mostruosità già usata. */
   monstrous?: boolean;
   /** Fama già ottenuta. */

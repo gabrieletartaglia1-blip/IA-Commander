@@ -1,0 +1,291 @@
+[
+ {
+  "id": "f2fe4663-eaaf-42c3-90f9-07e68129352c",
+  "oracle_id": "8de259a9-99d0-4f07-8dbc-f065e3af352b",
+  "name": "Dathon, His Heart Open",
+  "lang": "en",
+  "layout": "normal",
+  "released_at": "2026-11-13",
+  "set": "trk",
+  "set_type": "expansion",
+  "games": [
+   "paper",
+   "mtgo",
+   "arena"
+  ],
+  "mana_cost": "{G}{U}{R}",
+  "cmc": 3.0,
+  "type_line": "Legendary Creature — Tamarian Officer",
+  "oracle_text": "Whenever you cast an enchantment spell, draw a card. If it's a Saga spell, Dathon deals 2 damage to each opponent.\n{2}: Choose a counter on target enchantment you control. Put another counter of that kind on it. Activate only as a sorcery.",
+  "colors": [
+   "G",
+   "R",
+   "U"
+  ],
+  "color_identity": [
+   "G",
+   "R",
+   "U"
+  ],
+  "power": "3",
+  "toughness": "3",
+  "keywords": [],
+  "legalities": {
+   "commander": "legal"
+  }
+ },
+ {
+  "id": "6cf1c3d5-3fae-4a43-81c8-c823d2755b99",
+  "oracle_id": "faffc9fb-32b3-4015-8c3f-e6b45002c050",
+  "name": "Chong and Lily, Nomads",
+  "lang": "en",
+  "layout": "normal",
+  "released_at": "2025-11-21",
+  "set": "tle",
+  "set_type": "eternal",
+  "games": [
+   "paper",
+   "arena",
+   "mtgo"
+  ],
+  "mana_cost": "{3}{R}",
+  "cmc": 4.0,
+  "type_line": "Legendary Creature — Human Bard Ally",
+  "oracle_text": "Whenever one or more Bards you control attack, choose one —\n• Put a lore counter on each of any number of target Sagas you control.\n• Creatures you control get +1/+0 until end of turn for each lore counter among Sagas you control.",
+  "colors": [
+   "R"
+  ],
+  "color_identity": [
+   "R"
+  ],
+  "power": "3",
+  "toughness": "3",
+  "keywords": [],
+  "legalities": {
+   "commander": "legal"
+  }
+ },
+ {
+  "id": "75c18134-f517-4a68-8640-0426b3cd4f6c",
+  "oracle_id": "b1c38b70-575d-4d87-bc50-0b77b48ee823",
+  "name": "Clash of the Eikons",
+  "lang": "en",
+  "layout": "normal",
+  "released_at": "2025-06-13",
+  "set": "fin",
+  "set_type": "expansion",
+  "games": [
+   "paper",
+   "arena",
+   "mtgo"
+  ],
+  "mana_cost": "{G}",
+  "cmc": 1.0,
+  "type_line": "Sorcery",
+  "oracle_text": "Choose one or more —\n• Target creature you control fights target creature an opponent controls.\n• Remove a lore counter from target Saga you control. (Removing lore counters doesn't cause chapter abilities to trigger.)\n• Put a lore counter on target Saga you control.",
+  "colors": [
+   "G"
+  ],
+  "color_identity": [
+   "G"
+  ],
+  "keywords": [
+   "Fight"
+  ],
+  "legalities": {
+   "commander": "legal"
+  }
+ },
+ {
+  "id": "22d2e230-2d60-402d-98e4-0f33d2f27c56",
+  "oracle_id": "b44d3fe8-b1e2-4abb-ab82-7a516a1db1e5",
+  "name": "Keldon Warcaller",
+  "lang": "en",
+  "layout": "normal",
+  "released_at": "2018-04-27",
+  "set": "dom",
+  "set_type": "expansion",
+  "games": [
+   "arena",
+   "paper",
+   "mtgo"
+  ],
+  "mana_cost": "{1}{R}",
+  "cmc": 2.0,
+  "type_line": "Creature — Human Warrior",
+  "oracle_text": "Whenever this creature attacks, put a lore counter on target Saga you control.",
+  "colors": [
+   "R"
+  ],
+  "color_identity": [
+   "R"
+  ],
+  "power": "2",
+  "toughness": "2",
+  "keywords": [],
+  "legalities": {
+   "commander": "legal"
+  }
+ },
+ {
+  "id": "0152575b-31b0-4142-9cc2-b87a81bd51a8",
+  "oracle_id": "e41be9ad-3717-4f25-a8e0-c9947a2a0227",
+  "name": "Satsuki, the Living Lore",
+  "lang": "en",
+  "layout": "normal",
+  "released_at": "2022-02-18",
+  "set": "neo",
+  "set_type": "expansion",
+  "games": [
+   "paper",
+   "mtgo",
+   "arena"
+  ],
+  "mana_cost": "{G}{W}",
+  "cmc": 2.0,
+  "type_line": "Legendary Creature — Human Druid",
+  "oracle_text": "{T}: Put a lore counter on each Saga you control. Activate only as a sorcery.\nWhen Satsuki dies, choose up to one —\n• Return target Saga or enchantment creature you control to its owner's hand.\n• Return target Saga card from your graveyard to your hand.",
+  "colors": [
+   "G",
+   "W"
+  ],
+  "color_identity": [
+   "G",
+   "W"
+  ],
+  "power": "1",
+  "toughness": "3",
+  "keywords": [],
+  "legalities": {
+   "commander": "legal"
+  }
+ },
+ {
+  "id": "25ceade9-f12a-4724-b198-312fb4b1210b",
+  "oracle_id": "eedd74c4-42d1-41ba-9051-dc518e45ebbb",
+  "name": "Sigurd, Jarl of Ravensthorpe",
+  "lang": "en",
+  "layout": "normal",
+  "released_at": "2024-07-05",
+  "set": "acr",
+  "set_type": "draft_innovation",
+  "games": [
+   "paper",
+   "mtgo"
+  ],
+  "mana_cost": "{R}{G}{W}",
+  "cmc": 3.0,
+  "type_line": "Legendary Creature — Human Warrior",
+  "oracle_text": "Vigilance, trample, lifelink\nBoast — {1}: Put a lore counter on target Saga you control or remove one from it. (Activate only if this creature attacked this turn and only once each turn.)\nWhenever you put a lore counter on a Saga you control, put a +1/+1 counter on up to one other target creature.",
+  "colors": [
+   "G",
+   "R",
+   "W"
+  ],
+  "color_identity": [
+   "G",
+   "R",
+   "W"
+  ],
+  "power": "3",
+  "toughness": "3",
+  "keywords": [
+   "Lifelink",
+   "Vigilance",
+   "Boast",
+   "Trample"
+  ],
+  "legalities": {
+   "commander": "legal"
+  }
+ },
+ {
+  "id": "50a77eed-aa03-43b7-b3c8-6aee4c96c648",
+  "oracle_id": "94389047-4976-4be2-aaca-25dcdc538abe",
+  "name": "Storyweave",
+  "lang": "en",
+  "layout": "normal",
+  "released_at": "2022-02-18",
+  "set": "neo",
+  "set_type": "expansion",
+  "games": [
+   "paper",
+   "mtgo",
+   "arena"
+  ],
+  "mana_cost": "{2}{G}",
+  "cmc": 3.0,
+  "type_line": "Instant",
+  "oracle_text": "Choose one —\n• Put two +1/+1 counters on target creature you control.\n• Put two lore counters on target Saga you control. The next time one or more enchantment creatures you control enter this turn, each enters with two additional +1/+1 counters on it.",
+  "colors": [
+   "G"
+  ],
+  "color_identity": [
+   "G"
+  ],
+  "keywords": [],
+  "legalities": {
+   "commander": "legal"
+  }
+ },
+ {
+  "id": "d134385d-b01c-41c7-bb2d-30722b44dc5a",
+  "oracle_id": "c15bb7eb-aaaa-4468-9641-8f706d6137e8",
+  "name": "History of Benalia",
+  "lang": "en",
+  "layout": "saga",
+  "released_at": "2018-04-27",
+  "set": "dom",
+  "set_type": "expansion",
+  "games": [
+   "arena",
+   "paper",
+   "mtgo"
+  ],
+  "mana_cost": "{1}{W}{W}",
+  "cmc": 3.0,
+  "type_line": "Enchantment — Saga",
+  "oracle_text": "(As this Saga enters and after your draw step, add a lore counter. Sacrifice after III.)\nI, II — Create a 2/2 white Knight creature token with vigilance.\nIII — Knights you control get +2/+1 until end of turn.",
+  "colors": [
+   "W"
+  ],
+  "color_identity": [
+   "W"
+  ],
+  "keywords": [],
+  "legalities": {
+   "commander": "legal"
+  }
+ },
+ {
+  "id": "8e30deb6-9e1f-4545-ae30-c30ba6c7b3a0",
+  "oracle_id": "2fc6de19-9d04-422b-90bc-eee2f9f8c84c",
+  "name": "Contentious Plan",
+  "lang": "en",
+  "layout": "normal",
+  "released_at": "2019-05-03",
+  "set": "war",
+  "set_type": "expansion",
+  "games": [
+   "arena",
+   "paper",
+   "mtgo"
+  ],
+  "mana_cost": "{1}{U}",
+  "cmc": 2.0,
+  "type_line": "Sorcery",
+  "oracle_text": "Proliferate. (Choose any number of permanents and/or players, then give each another counter of each kind already there.)\nDraw a card.",
+  "colors": [
+   "U"
+  ],
+  "color_identity": [
+   "U"
+  ],
+  "keywords": [
+   "Proliferate"
+  ],
+  "legalities": {
+   "commander": "legal"
+  }
+ }
+]

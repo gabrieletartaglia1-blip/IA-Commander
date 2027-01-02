@@ -15,7 +15,7 @@ const name = (state: GameState, p: PlayerId) => state.players[p].name;
 /** I segnalini su un permanente, per tipo. */
 export const kinds30 = (x: Permanent): Record<string, number> => ({
   ...((x.counters ?? 0) > 0 && { '+1/+1': x.counters! }), ...((x.counters ?? 0) < 0 && { '-1/-1': -x.counters! }), ...((x.loyalty ?? 0) > 0 && { loyalty: x.loyalty! }), ...((x.stun ?? 0) > 0 && { stun: x.stun! }),
-  ...((x.time ?? 0) > 0 && { time: x.time! }), ...Object.fromEntries(Object.entries(x.named ?? {}).filter(([, n]) => n > 0)),
+  ...((x.time ?? 0) > 0 && { time: x.time! }), ...((x.lore ?? 0) > 0 && { lore: x.lore! }), ...Object.fromEntries(Object.entries(x.named ?? {}).filter(([, n]) => n > 0)),
 });
 export function give30(x: Permanent, k: string, n: number) {
   if (k === 'loyalty') x.loyalty = Math.max(0, (x.loyalty ?? 0) + n);
