@@ -9,12 +9,14 @@ export interface CardData {
   sample: boolean;
 }
 
+import { androidBridge } from './android.ts';
 import type { DesktopBridge, UpdateStatus } from '../../desktop/src/bridge.ts';
-import type { SyncProgress } from '../../../packages/cards/src/node-sync.ts';
+import type { SyncProgress } from '../../../packages/cards/src/bulk.ts';
 export type { SyncProgress, UpdateStatus };
 
-/** Presente solo nell'app desktop. */
-export const desktop: DesktopBridge | undefined = (window as unknown as { iacDesktop?: DesktopBridge }).iacDesktop;
+/** Le funzioni dell'app installata, su PC o Android; nel browser non c'è. */
+export const desktop: DesktopBridge | undefined = (window as unknown as { iacDesktop?: DesktopBridge }).iacDesktop ?? androidBridge();
+export const onAndroid = desktop?.platform === 'android';
 
 async function fetchDb(file: string, reload: boolean): Promise<CardDbFile | undefined> {
   const res = await fetch(`./${file}`, { cache: reload ? 'no-cache' : 'default' });

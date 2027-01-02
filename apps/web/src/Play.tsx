@@ -34,6 +34,7 @@ import {
   setupFromDeck,
   stackTargetsNeeded, mustTarget, menaceAlone,
   activatableAbilities,
+  whyNotActivate,
   cyclableCards,
   modeCount,
   manaChoices,
@@ -112,6 +113,8 @@ import { ReportButton, setReportGame } from './Report.tsx';
 import type { Action, ActivatedAbility, Attack, Block, CardObject, CombatForecast, Choice, Effect, GameState, ManaSymbol, Permanent, PlayerId, PlayerSetup, StackItem, StopStep, TargetRef } from '@iac/engine';
 import { CardPreview, ManaCost } from './Mana.tsx';
 import { playSound, useMuted } from './sound.ts';
+import { useHandDrag } from './useHandDrag.ts';
+import { useTouchTable } from './touch.ts';
 import { dummySetup, type AiLevel } from '@iac/engine';
 import { DamageSplit, type DamageTarget } from './DamageSplit.tsx';
 import { Recap } from './Recap.tsx';
@@ -420,19 +423,18 @@ export function imageOf(o: CardObject): string | undefined {
   const tg = o.token?.toughness ?? o.card.toughness;
   const colors = o.token?.colors ?? o.card.colors;
   const sub = (o.card.typeLine.split(' — ')[1] ?? '').trim();
-  for (const n of [TOKEN_EN[it] ?? it, sub, TOKEN_EN[sub] ?? '']) {
-    if (!n) continue;
-    const img = CARD_INDEX.tokenImage(n, pw, tg, colors);
-    if (img) return img;
-  }
-  return undefined;
+  const names = [TOKEN_EN[it] ?? it, sub, TOKEN_EN[sub] ?? ''].filter(Boolean);
+  return CARD_INDEX.tokenImage(names, pw, tg, colors, o.token?.keywords);
 }
 
-const STOPS_KEY = 'iac.stops';
+const STOPS_KEY = 'iac.stops2';
 function loadStops(): StopStep[] {
   try {
-    const v = JSON.parse(localStorage.getItem(STOPS_KEY) ?? '[]');
-    return Array.isArray(v) ? v : [];
+    const now = localStorage.getItem(STOPS_KEY);
+    const v = JSON.parse(now ?? localStorage.getItem('iac.stops') ?? '[]');
+    if (!Array.isArray(v)) return [];
+    // Fino alla 1.3.4 il checkpoint "Inizio" si apriva dopo la pescata: adesso è quello dell'acquisizione.
+    return now ? v : v.map((x) => (x === 'upkeep' ? 'draw' : x));
   } catch {
     return [];
   }
@@ -440,6 +442,7 @@ function loadStops(): StopStep[] {
 
 export function Table({ game, index, setups, resumed = false, onExit, onAgain = onExit, onQuit }: { game: GameState; index?: CardIndex; /** I mazzi della partita: servono per salvarla. */ setups?: PlayerSetup[]; resumed?: boolean; onExit: () => void; /** Un'altra partita subito, con lo stesso mazzo. */ onAgain?: () => void; onQuit: () => void }) {
   useCardIndex(index);
+  useTouchTable(() => setHoverObj(undefined));
   const [moves, tick] = useReducer((x: number) => x + 1, 0);
   // La prova da solo non si salva: lascia stare una partita vera in sospeso.
   // Il replay: si registra ogni mossa, da rivedere poi dalle Statistiche.
@@ -480,53 +483,8 @@ export function Table({ game, index, setups, resumed = false, onExit, onAgain = 
   game.stops = { ...game.stops, [ME]: stops };
   /** Le carte scelte per la scelta in cima alla pila (anche cliccandole sul campo). */
   const [choiceSel, setChoiceSel] = useState<{ item: number; ids: number[] }>();
-  /** Carta della mano che si sta trascinando per riordinarla. */
-  const handDrag = useRef<{ id: number; x: number; y: number; moved: boolean } | undefined>(undefined);
-  const [dragging, setDragging] = useState<{ id: number; over?: number; after?: boolean }>();
-  /** Trascinamento di una carta della mano: si sposta dove la lasci, prima o dopo la carta sotto il puntatore. */
-  const startHandDrag = (e: React.PointerEvent, o: CardObject) => {
-    if (e.button !== 0) return;
-    handDrag.current = { id: o.id, x: e.clientX, y: e.clientY, moved: false };
-    const targetAt = (x: number, y: number) => {
-      const el = (document.elementFromPoint(x, y) as HTMLElement | null)?.closest('[data-hand-id]') as HTMLElement | null;
-      if (!el) return undefined;
-      const r = el.getBoundingClientRect();
-      return { over: Number(el.dataset.handId), after: x > r.left + r.width / 2 };
-    };
-    const move = (ev: PointerEvent) => {
-      const d = handDrag.current;
-      if (!d) return;
-      if (!d.moved && Math.hypot(ev.clientX - d.x, ev.clientY - d.y) < 8) return;
-      if (!d.moved) setHover(undefined);
-      d.moved = true;
-      setDragging({ id: d.id, ...targetAt(ev.clientX, ev.clientY) });
-    };
-    const up = (ev: PointerEvent) => {
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
-      window.removeEventListener('pointercancel', up);
-      const d = handDrag.current;
-      setDragging(undefined);
-      if (!d?.moved) {
-        handDrag.current = undefined;
-        return;
-      }
-      // Il clic che segue il rilascio non deve giocare la carta.
-      setTimeout(() => (handDrag.current = undefined), 0);
-      const t = ev.type === 'pointerup' ? targetAt(ev.clientX, ev.clientY) : undefined;
-      const hand = s.players[ME].hand;
-      const from = hand.findIndex((x) => x.id === d.id);
-      if (!t || t.over === d.id || from < 0) return;
-      const [moved] = hand.splice(from, 1);
-      const to = hand.findIndex((x) => x.id === t.over);
-      if (to < 0) hand.splice(from, 0, moved);
-      else hand.splice(to + (t.after ? 1 : 0), 0, moved);
-      tick();
-    };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
-    window.addEventListener('pointercancel', up);
-  };
+  /** Una carta della mano si sposta trascinandola: si solleva e le altre le fanno posto. */
+  const handDrag = useHandDrag({ hand: () => game.players[ME].hand, onLift: () => setHover(undefined), onMove: tick });
   // Il tasto "Segnala" allega la situazione di questa partita.
   useEffect(() => {
     setReportGame(game);
@@ -917,6 +875,9 @@ export function Table({ game, index, setups, resumed = false, onExit, onAgain = 
       const faceUp = canTurnFaceUp(s, ME, p);
       if (mana.length === 1 && !combos.length && !abilities.length && !faceUp) return act({ type: 'activateMana', perm: p.obj.id, choice: mana[0] });
       if (mana.length || combos.length || abilities.length || faceUp) return setMode({ kind: 'menu', perm: p, mana, combos, abilities, faceUp });
+      // Non si può usare: dico perché, invece di non fare niente.
+      const why = whyNotActivate(s, ME, p);
+      if (why) setError(why);
       return;
     }
     if (mode.kind === 'block' && myTurnToAct) {
@@ -1119,7 +1080,7 @@ export function Table({ game, index, setups, resumed = false, onExit, onAgain = 
       <div className="pg-dock">
         <div className="pg-hand">
           <span className="pg-hand-label">{mulligan ? 'Mano iniziale' : `${me.hand.length} ${me.hand.length === 1 ? 'carta' : 'carte'} in mano`}</span>
-          <div className="pg-hand-cards">
+          <div className="pg-hand-cards" ref={handDrag.row}>
             {handCards.map((o) => {
               const inCZ = me.commandZone.includes(o);
               const inGY = me.graveyard.includes(o);
@@ -1129,17 +1090,15 @@ export function Table({ game, index, setups, resumed = false, onExit, onAgain = 
                 (mode.kind === 'discard' || mode.kind === 'bottom') && mode.cards.includes(o.id) ? 'selected' : '',
                 handChoice?.ids.includes(o.id) ? (isChosen(handChoice, o.id) ? 'selected' : 'choosable') : '',
                 mode.kind === 'target' && mode.obj.id === o.id ? 'selected' : '',
-                dragging?.id === o.id ? 'dragging' : '',
-                dragging && dragging.id !== o.id && dragging.over === o.id ? (dragging.after ? 'drop-after' : 'drop-before') : '',
                 inCZ ? 'commander' : '',
               ].join(' ');
               const img = imageOf(o);
               const inHand = me.hand.includes(o);
               // Le carte in mano si riordinano trascinandole (con il puntatore: funziona anche nell'app desktop).
-              const drag = inHand ? { 'data-hand-id': o.id, onPointerDown: (e: React.PointerEvent) => startHandDrag(e, o) } : {};
+              const drag = inHand ? { 'data-hand-id': o.id, onPointerDown: (e: React.PointerEvent) => handDrag.start(e, o.id) } : {};
               return (
                 <div key={o.id} className={`hand-slot${img ? ' with-image' : ''}`}>
-                <button className={cls + (img ? ' with-image' : '')} onClick={() => !handDrag.current?.moved && clickHand(o)} onMouseEnter={() => !dragging && setHover(o)} onMouseLeave={() => setHover(undefined)} title={o.card.name + (inHand ? ' · trascinala per riordinare la mano' : '')} {...drag}>
+                <button className={cls + (img ? ' with-image' : '')} onClick={() => !handDrag.moved() && clickHand(o)} onMouseEnter={() => !handDrag.lifted() && setHover(o)} onMouseLeave={() => setHover(undefined)} title={o.card.name + (inHand ? ' · trascinala per riordinare la mano' : '')} {...drag}>
                   {img ? (
                     <img src={img} alt={o.card.name} loading="lazy" draggable={false} />
                   ) : (
@@ -1219,6 +1178,8 @@ export function stepLabel(s: GameState): string {
       return 'partita finita';
     case 'upkeep':
       return 'mantenimento';
+    case 'draw':
+      return 'acquisizione';
     case 'mulligan':
       return 'mulligan';
     case 'end':
@@ -2274,46 +2235,71 @@ function sortLands(lands: Permanent[]): Permanent[] {
 }
 
 const PHASES: { label: string; steps: string[]; sub?: string[] }[] = [
-  { label: 'Inizio', steps: ['upkeep'], sub: ['Stap', 'Mantenimento', 'Acquisizione'] },
+  { label: 'STAP', steps: ['untap'] },
+  { label: 'Mantenimento', steps: ['upkeep'] },
+  { label: 'Acquisizione', steps: ['draw'] },
   { label: 'Principale 1', steps: ['main1'] },
   { label: 'Combattimento', steps: ['attack', 'block'], sub: ['Inizio', 'Attaccanti', 'Bloccanti', 'Danno', 'Fine'] },
   { label: 'Principale 2', steps: ['main2'] },
   { label: 'Finale', steps: ['end', 'discard'], sub: ['Fine turno', 'Cancellazione'] },
 ];
 
-const STOP_OF: Record<string, StopStep> = { Inizio: 'upkeep', 'Principale 1': 'main1', Combattimento: 'combat', 'Principale 2': 'main2', Finale: 'end' };
-const STOP_LABEL: Record<StopStep, string> = { upkeep: 'pescata', main1: 'fine della prima fase principale', combat: 'inizio del combattimento', main2: 'fine della seconda fase principale', end: 'fase finale' };
+/** Nel passo di STAP nessuno può giocare niente: niente checkpoint. */
+const STOP_OF: Partial<Record<string, StopStep>> = { Mantenimento: 'upkeep', Acquisizione: 'draw', 'Principale 1': 'main1', Combattimento: 'combat', 'Principale 2': 'main2', Finale: 'end' };
+const STOP_LABEL: Record<StopStep, string> = { upkeep: 'mantenimento', draw: 'acquisizione', main1: 'fine della prima fase principale', combat: 'inizio del combattimento', main2: 'fine della seconda fase principale', end: 'fase finale' };
 const STOP_HELP: Record<StopStep, string> = {
-  upkeep: 'nella fase di pescata',
+  upkeep: 'nel mantenimento, prima che peschino',
+  draw: "nell'acquisizione, dopo che hanno pescato",
   main1: 'quando finiscono la prima fase principale (prima del combattimento)',
   combat: "all'inizio del combattimento, prima che dichiarino gli attaccanti",
   main2: 'quando finiscono la seconda fase principale',
   end: 'nella fase finale, prima che passi il turno',
 };
 
+const BEGIN = ['untap', 'upkeep', 'draw'];
+/**
+ * Il passo da evidenziare. STAP, mantenimento e acquisizione passano subito se non succede niente:
+ * a ogni nuovo turno si illuminano uno dopo l'altro, fino al passo in cui la partita si trova davvero.
+ */
+function useShownStep(s: GameState): string {
+  const [shown, setShown] = useState({ turn: s.turn, i: BEGIN.length });
+  const i = shown.turn === s.turn ? shown.i : 0;
+  const real = BEGIN.indexOf(s.step);
+  const last = real < 0 ? BEGIN.length : real;
+  const { turn } = s;
+  useEffect(() => {
+    if (i >= last) return;
+    const t = setTimeout(() => setShown({ turn, i: i + 1 }), 280);
+    return () => clearTimeout(t);
+  }, [turn, i, last]);
+  return i < last ? BEGIN[i] : s.step;
+}
+
 /** Le fasi del turno, con la fase e la sottofase attuali evidenziate, e i checkpoint (🚩). */
 export function PhaseBar({ s, stops, setStops }: { s: GameState; stops: StopStep[]; /** Senza, le fasi si guardano e basta (replay). */ setStops?: (v: StopStep[]) => void }) {
+  const step = useShownStep(s);
   if (s.step === 'mulligan' || s.step === 'gameOver') return null;
-  const subOf: Record<string, string> = { upkeep: 'Mantenimento', attack: 'Attaccanti', block: 'Bloccanti', end: 'Fine turno', discard: 'Cancellazione' };
+  const subOf: Record<string, string> = { attack: 'Attaccanti', block: 'Bloccanti', end: 'Fine turno', discard: 'Cancellazione' };
   return (
     <div className="phases">
       <span className="phase-player">{s.players[s.active].name}</span>
       {PHASES.map((ph) => {
-        const on = ph.steps.includes(s.step);
+        const on = ph.steps.includes(step);
         const stop = STOP_OF[ph.label];
-        const flagged = stops.includes(stop);
+        const flagged = !!stop && stops.includes(stop);
+        const canStop = setStops && stop;
         return (
           <div
             key={ph.label}
             className={`phase ${on ? 'on' : ''} ${flagged ? 'stop' : ''}`}
-            role={setStops && 'button'}
-            onClick={() => setStops?.(flagged ? stops.filter((x) => x !== stop) : [...stops, stop])}
-            title={!setStops ? undefined : flagged ? `Checkpoint attivo: nei turni degli avversari ti fermi ${STOP_HELP[stop]} se hai un istantaneo, una carta con lampo o un'abilità da giocare. Clicca per toglierlo.` : `Clicca per mettere un checkpoint: nei turni degli avversari ti fermi ${STOP_HELP[stop]} per giocare istantanei o carte con lampo.`}
+            role={canStop && 'button'}
+            onClick={() => canStop && setStops(flagged ? stops.filter((x) => x !== stop) : [...stops, stop])}
+            title={!canStop ? (stop ? undefined : 'Nel passo di STAP nessuno può giocare niente.') : flagged ? `Checkpoint attivo: nei turni degli avversari ti fermi ${STOP_HELP[stop]} se hai un istantaneo, una carta con lampo o un'abilità da giocare. Clicca per toglierlo.` : `Clicca per mettere un checkpoint: nei turni degli avversari ti fermi ${STOP_HELP[stop]} per giocare istantanei o carte con lampo.`}
           >
             <span className="phase-name">{flagged && <span className="phase-flag">🚩</span>}{ph.label}</span>
             {ph.sub && (
               <span className="subs">
-                {ph.sub.map((x) => <span key={x} className={on && subOf[s.step] === x ? 'sub on' : 'sub'}>{x}</span>)}
+                {ph.sub.map((x) => <span key={x} className={on && subOf[step] === x ? 'sub on' : 'sub'}>{x}</span>)}
               </span>
             )}
           </div>

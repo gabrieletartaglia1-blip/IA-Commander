@@ -172,9 +172,9 @@ function reqOk(state: GameState, player: PlayerId, q: Req, perm: Permanent | und
     case 'sorcery': return me && (state.step === 'main1' || state.step === 'main2') && state.stack.length === 0;
     case 'oppUpkeep': return !me && state.step === 'upkeep';
     case 'oppTurn': return !me;
-    case 'oppPreCombat': return !me && (state.step === 'upkeep' || state.step === 'main1' || (state.step === 'attack' && !state.attacks.length));
-    case 'preDamage': return state.step === 'upkeep' || state.step === 'main1' || state.step === 'attack' || state.step === 'block';
-    case 'preBlock': return state.step === 'upkeep' || state.step === 'main1' || inAtk;
+    case 'oppPreCombat': return !me && (state.step === 'upkeep' || state.step === 'draw' || state.step === 'main1' || (state.step === 'attack' && !state.attacks.length));
+    case 'preDamage': return state.step === 'upkeep' || state.step === 'draw' || state.step === 'main1' || state.step === 'attack' || state.step === 'block';
+    case 'preBlock': return state.step === 'upkeep' || state.step === 'draw' || state.step === 'main1' || inAtk;
     case 'afterBlock': return state.step === 'block' && state.combatWindow?.stage !== 'attackers';
     case 'atkStep': return inAtk && state.attacks.length > 0;
     case 'anyMain': return me;

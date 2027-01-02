@@ -1,18 +1,29 @@
 # IA Commander
 
-Gioco per Windows per giocare a Magic: The Gathering in formato Commander: tu contro tre avversari controllati dall'IA.
+Gioco per Windows e Android per giocare a Magic: The Gathering in formato Commander: tu contro tre avversari controllati dall'IA.
 
-**[Scarica l'ultima versione](https://github.com/gabrieletartaglia1-blip/IA-Commander/releases/latest)** (file `IA-Commander-Setup-….exe`)
+**[Scarica l'ultima versione](https://github.com/gabrieletartaglia1-blip/IA-Commander/releases/latest)** (Windows: `IA-Commander-Setup-….exe`; Android: `IA-Commander-….apk`)
 
 > Progetto non ufficiale e gratuito, non affiliato a Wizards of the Coast. Dati e immagini delle carte da [Scryfall](https://scryfall.com).
 
 ## Installazione
+
+### Windows
 
 1. Scarica l'installer dal link qui sopra e avvialo. Non è firmato, quindi Windows può mostrare un avviso: **Ulteriori informazioni → Esegui comunque**.
 2. Al primo avvio l'app scarica le carte da Scryfall e le salva sul computer. Serve la connessione e ci vuole un po'.
 3. Crea o importa un mazzo, poi premi **Gioca una partita**.
 
 L'app si aggiorna da sola: quando esce una versione nuova la scarica e propone **Riavvia e aggiorna**.
+
+### Android (8 o successivo)
+
+1. Dal telefono scarica il file `.apk` dal link qui sopra e aprilo. Android chiede di permettere l'installazione da quell'origine: è normale per le app fuori dal Play Store.
+2. Al primo avvio l'app scarica le carte (circa 60 MB): meglio con il Wi-Fi, tenendola aperta.
+
+Un tocco gioca la carta; **tenendola premuta** la vedi grande, con il testo. Al tavolo lo schermo va in orizzontale.
+
+Anche qui l'app si aggiorna da sola: quando esce una versione nuova la scarica e propone **Aggiorna**. La prima volta Android chiede di permettere all'app di installare aggiornamenti; alla fine l'app si chiude e la riapri tu. Mazzi, partite e statistiche restano su ogni dispositivo: per portare un mazzo sul telefono copia la lista o importalo da Archidekt.
 
 ## Che cosa fa
 
@@ -48,7 +59,7 @@ L'app si aggiorna da sola: quando esce una versione nuova la scarica e propone *
 
 ## Segnalare un problema
 
-Premi **🐞 Segnala**, anche a partita in corso, e scrivi che cosa non va. L'app aggiunge la segnalazione, con la situazione della partita, a `Documenti/IA Commander/segnalazioni.txt`. Il file resta sul computer finché non lo mandi tu.
+Premi **🐞 Segnala**, anche a partita in corso, e scrivi che cosa non va. L'app aggiunge la segnalazione, con la situazione della partita, a `Documenti/IA Commander/segnalazioni.txt`. Il file resta sul computer finché non lo mandi tu. Su Android le segnalazioni restano nell'app: per mandarle premi **🐞 Segnala → Condividi le segnalazioni**.
 
 ## Sviluppo
 
@@ -78,8 +89,9 @@ Opzioni di `sync-cards`: `--as-of AAAA-MM-GG` per un'altra data di riferimento, 
 packages/cards    tipi delle carte, database da Scryfall, carte bandite, regole di costruzione
 packages/deck     modello del mazzo, liste di testo, Archidekt, controllo di legalità
 packages/engine   motore di regole, lettura del testo delle carte, IA, mazzi casuali
-apps/web          interfaccia React (Vite), usata nel browser e nell'app desktop
+apps/web          interfaccia React (Vite), usata nel browser, su Windows e su Android
 apps/desktop      app Electron per Windows: finestra, salvataggio delle carte, aggiornamenti
+apps/android      app Android: la stessa app web in una WebView (vedi il suo README)
 ```
 
 Il motore ricava le abilità dal testo inglese della carta. Come aggiungere una meccanica è spiegato in [`packages/engine/src/mechanics/README.md`](packages/engine/src/mechanics/README.md).

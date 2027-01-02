@@ -251,6 +251,13 @@ code { background: var(--panel2); padding: 1px 5px; border-radius: 4px; }
 .pg-top .phase { padding: 2px 8px; border-radius: 999px; flex-direction: row; align-items: center; gap: 6px; }
 .pg-top .phase .subs { display: none; }
 .pg-top .phase.on .subs { display: flex; }
+.phase.on .phase-name { color: var(--accent); }
+@media (max-width: 1600px) {
+  .pg-top .phase.on .sub:not(.on) { display: none; }
+  .pg-top .phases { gap: 3px; }
+  .pg-top .phase { padding: 2px 6px; gap: 4px; }
+  .pg-top .phase-name { font-size: 11px; white-space: nowrap; }
+}
 .pg-tools { display: flex; gap: 6px; align-items: center; margin-left: auto; }
 .pg-tools .icon { padding: 3px 8px; font-size: 15px; }
 .pg-tools .icon.on { border-color: var(--accent); }
@@ -404,9 +411,19 @@ code { background: var(--panel2); padding: 1px 5px; border-radius: 4px; }
 /* Grimorio con la cima visibile e mano riordinabile */
 .pile.library.top-seen { border: 1px solid #6fbf73; }
 .pg-hand-cards .card-tile[data-hand-id] { cursor: grab; touch-action: none; }
-.pg-hand-cards .card-tile.dragging { opacity: .45; cursor: grabbing; }
-.pg-hand-cards .card-tile.drop-before { box-shadow: -4px 0 0 0 var(--accent); }
-.pg-hand-cards .card-tile.drop-after { box-shadow: 4px 0 0 0 var(--accent); }
+/* Mentre si sposta una carta: lei segue il puntatore in rilievo (una copia sopra a tutto), le altre scivolano a farle posto. */
+/* Lo spazio sopra lascia alzare la carta sotto il mouse senza tagliarla. */
+.pg-hand-cards { position: relative; padding-top: 14px; margin-top: -14px; }
+.pg.mulligan .pg-hand-cards { margin-top: 0; }
+.pg-hand-cards.sorting .hand-slot { transition: transform .2s cubic-bezier(.2, .8, .2, 1); }
+.pg-hand-cards.sorting .card-tile, .pg-hand-cards.sorting .card-tile.with-image:hover { transform: none; }
+.pg-hand-cards.sorting .keep-mana:not(.on) { opacity: 0; }
+.pg-hand-cards .hand-slot.lifted, .pg-hand-cards .hand-slot.lifted * { visibility: hidden; }
+.hand-dragging, .hand-dragging * { cursor: grabbing !important; }
+.hand-ghost { position: fixed; z-index: 60; pointer-events: none; will-change: transform; }
+.hand-ghost > .card-tile, .hand-ghost > .card-tile.with-image { width: 100%; height: 100%; max-width: none; margin: 0; transition: transform .2s cubic-bezier(.2, .8, .2, 1), box-shadow .2s ease; box-shadow: 0 3px 10px rgba(0, 0, 0, .6); }
+.hand-ghost.up > .card-tile { transform: translateY(-8px) scale(1.14); box-shadow: 0 22px 34px rgba(0, 0, 0, .65), 0 0 0 2px var(--accent); }
+@media (prefers-reduced-motion: reduce) { .pg-hand-cards.sorting .hand-slot, .hand-ghost > .card-tile { transition: none !important; } }
 
 /* Segnala un problema: sempre presente, anche in partita */
 .report { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
@@ -619,3 +636,73 @@ button:disabled .space-hint { display: none; }
 .emblem-tag { font-size: 10px; font-weight: 700; color: #cdb6ff; white-space: nowrap; }
 .emblem-from { font-size: 11px; font-weight: 600; line-height: 1.15; }
 .emblem-text { font-size: 9px; line-height: 1.2; color: var(--muted); }
+
+/* ————— telefono e tablet (classe "touch" messa da touch.ts) ————— */
+.touch { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+.touch .pg, .touch .card-row, .touch .deck-tile, .touch button { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.touch .space-hint, .touch .volume { display: none; }
+/* In alto resta la mano: si scorre di lato; per riordinarla si tira su la carta e poi la si sposta. */
+.touch .pg-hand-cards .card-tile[data-hand-id] { touch-action: pan-x; }
+/* Nel mulligan la mano va a capo e non si scorre: la carta si sposta subito in ogni direzione. */
+.touch .pg.mulligan .pg-hand-cards .card-tile[data-hand-id] { touch-action: none; }
+.touch .pg-hand-cards .card-tile.with-image:hover, .touch .hand-slot.with-image:hover .keep-mana { transform: none; }
+/* "Tieni mana" compare insieme all'anteprima: sempre visibile si premerebbe per sbaglio giocando la carta. */
+.touch:not(.peek) .keep-mana:not(.on) { visibility: hidden; }
+.touch.peek .keep-mana { opacity: 1; padding: 5px 10px; font-size: 16px; }
+
+@media (max-height: 620px) and (min-width: 1001px) {
+  .touch .pg-top { padding: 4px 10px; }
+  .touch .pg-tools .icon, .touch .pg-tools .small, .touch .pg-tools .speed { padding: 6px 10px; }
+  .touch .pg-mats { padding: 4px; gap: 4px; grid-template-columns: 1fr 150px 1fr; grid-template-rows: 1fr 1.3fr; }
+  .touch .pg .mat { --cw: 46px; --lw: 36px; padding: 3px 6px; gap: 2px; }
+  .touch .mat-hud { flex-wrap: nowrap; overflow: hidden; white-space: nowrap; }
+  .touch .mat-hud > * { flex: none; }
+  .touch .hud-stat[title='Carte nel grimorio'] { display: none; }
+  /* Sopra le creature; sotto, una accanto all'altra, le altre carte e le terre: così ci stanno tutte. */
+  .touch .mat-field { display: grid; grid-template: 'creatures creatures' auto 'others lands' 1fr / auto 1fr; align-content: start; }
+  .touch .pg .mat .perms.creatures { grid-area: creatures; min-height: calc(var(--cw) * 1.395 + 15px); }
+  .touch .pg .mat .perms.others { grid-area: others; min-width: 130px; }
+  .touch .pg .mat .perms.lands { grid-area: lands; }
+  .touch .pg .mat.mine { --cw: 60px; --lw: 48px; }
+  .touch .mat-zones { display: grid; grid-template-columns: auto auto; align-content: start; gap: 4px; }
+  .touch .pile { --pw: 36px; }
+  .touch .mat.mine .pile { --pw: 44px; }
+  .touch .pile-label { font-size: 8px; letter-spacing: 0; overflow: hidden; }
+  .touch .pg .mat .perms { padding: 11px 4px 4px; }
+  .touch .pg-dock { min-height: 0; padding: 3px 8px 5px; }
+  .touch .pg-controls { flex: 0 1 500px; padding: 8px 10px; }
+  .touch .pg-controls > span { font-size: 14px; }
+  .touch .pg-controls > button, .touch .pg-controls > label, .touch .pg-controls button.primary { padding: 10px 16px; font-size: 15px; }
+  .touch .choice-items button.choice-card { width: 84px; height: 117px; }
+  .touch .choice-items:has(.choice-card) { max-height: 190px; }
+  /* L'anteprima: immagine e testo affiancati, così ci stanno tutti e due. */
+  .touch .pg-preview { width: 560px; top: 50px; }
+  .touch .pg-preview .preview-wrap { flex-direction: row; align-items: flex-start; gap: 10px; }
+  .touch .pg-preview .preview-wrap > img.preview { width: 280px; max-height: none; }
+  .touch .pg-preview .preview-text { flex: 1; max-height: 460px; font-size: 15px; }
+  .touch.peek .pg-preview .preview-text { background: #12141a; }
+  .touch .practice-bar { top: 50px; right: 8px; max-width: 60vw; padding: 4px 10px; }
+  .touch .starter-name { min-height: 110px; }
+}
+
+@media (max-width: 1000px) {
+  .touch header { flex-wrap: wrap; gap: 8px; padding: 10px 0; }
+  .touch header h1 { flex: 1 0 auto; white-space: nowrap; }
+  .touch header .db-info { margin-left: 0; font-size: 12px; }
+  .touch header button { flex: 1 1 auto; padding: 9px 10px; }
+  .touch .app { padding: 0 12px; }
+  .touch footer { padding: 24px 0 60px; }
+  .touch .columns { grid-template-columns: minmax(0, 1fr); }
+  .touch .card-row { padding: 8px 6px; }
+  .touch .card-row button.small, .touch .toolbar button { padding: 8px 12px; }
+  .touch .qty button.link { padding: 6px 10px; }
+  .touch .deck-title { min-width: 0; flex: 1 1 200px; }
+  .touch .notice.update { flex-wrap: wrap; }
+  .touch .modal-backdrop { padding: 10px; }
+  .touch .art-grid { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+  .touch .stats, .touch .analysis { overflow-x: auto; }
+  .touch .report-box { width: min(340px, 94vw); }
+  /* Nel mazzo, tenendo premuta una carta la si vede grande. */
+  .touch.peek .preview-col { display: block; position: fixed; z-index: 45; inset: 50% auto auto 50%; transform: translate(-50%, -50%); width: min(320px, 82vw); pointer-events: none; filter: drop-shadow(0 12px 40px #000); }
+}
+.touch .perm-group .perm.with-image .perm-info { font-size: 8px; line-height: 1.15; overflow: hidden; max-height: 60%; }

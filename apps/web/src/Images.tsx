@@ -16,10 +16,16 @@ const COLOR_IT: Record<string, string> = { W: 'bianca', U: 'blu', B: 'nera', R: 
 /** Nomi italiani che le pedine hanno in partita, per cercarle anche così. */
 const TOKEN_IT = Object.fromEntries(Object.entries(TOKEN_EN).map(([it, en]) => [en, it]));
 
-/** Nome e descrizione di una pedina dalla sua chiave ("Soldier|1/1|W" → Soldier, "1/1 bianca"). */
+const KEYWORD_IT: Record<string, string> = {
+  flying: 'volare', reach: 'raggiungere', trample: 'travolgere', deathtouch: 'tocco letale', lifelink: 'legame vitale', vigilance: 'cautela', haste: 'rapidità',
+  'first strike': 'attacco improvviso', 'double strike': 'doppio attacco', menace: 'minacciare', defender: 'difensore', indestructible: 'indistruttibile',
+  hexproof: 'anti-malocchio', shroud: 'velo', shadow: 'ombra', fear: 'paura', intimidate: 'intimidire', infect: 'infettare', prowess: 'prodezza', changeling: 'cangiante', banding: 'banding',
+};
+
+/** Nome e descrizione di una pedina dalla sua chiave ("Wurm|3/3||lifelink" → Wurm, "3/3 incolore, legame vitale"). */
 function describeToken(key: string): { name: string; detail: string } {
-  const [name, pt, colors] = key.split('|');
-  return { name, detail: [pt === '/' ? '' : pt, [...colors].map((c) => COLOR_IT[c]).join(' e ') || 'incolore'].filter(Boolean).join(' ') };
+  const [name, pt, colors, kws] = key.split('|');
+  return { name, detail: [pt === '/' ? '' : pt, [...colors].map((c) => COLOR_IT[c]).join(' e ') || 'incolore'].filter(Boolean).join(' ') + (kws ? `, ${kws.split(',').map((k) => KEYWORD_IT[k] ?? k).join(', ')}` : '') };
 }
 
 /** Menù per cambiare l'immagine delle carte e delle pedine in tutte le partite. */
@@ -43,13 +49,19 @@ export function Images({ index, art, onChoose, onBack }: Props) {
   const tokens = useMemo(() => {
     const words = normalizeName(query).split(' ').filter(Boolean);
     return Object.keys(index.db.tokens ?? {}).filter((k) => {
-      if (onlyChanged && !art.tokens[k]) return false;
+      if (onlyChanged && !index.chosenToken(k)) return false;
       const { name, detail } = describeToken(k);
       const text = `${normalizeName(name)} ${normalizeName(TOKEN_IT[name] ?? '')} ${detail}`;
       return words.every((w) => text.includes(w));
     });
   }, [index, query, onlyChanged, art.tokens]);
 
+  const choose = (kind: keyof ArtChoices, key: string, value: string | undefined) => {
+    onChoose(kind, key, value);
+    // Toglie anche la scelta salvata quando la chiave della pedina non aveva le parole chiave.
+    const base = key.split('|').slice(0, 3).join('|');
+    if (kind === 'tokens' && !value && base !== key && !art.tokens[key] && index.chosenToken(key)) onChoose(kind, base, undefined);
+  };
   const changed = Object.keys(art[tab]).length;
   const tile = (key: string, name: string, detail: string, image: string | undefined, chosen: boolean, onOpen: () => void) => (
     <li key={key} className="art-tile" title={`Cambia l'immagine di ${name}`} onClick={onOpen}>
@@ -63,7 +75,7 @@ export function Images({ index, art, onChoose, onBack }: Props) {
             title="Torna all'immagine predefinita"
             onClick={(e) => {
               e.stopPropagation();
-              onChoose(tab, key, undefined);
+              choose(tab, key, undefined);
             }}
           >
             ↺ Predefinita
@@ -98,7 +110,7 @@ export function Images({ index, art, onChoose, onBack }: Props) {
           ? cards.map((c) => tile(c.name, c.name, c.typeLine, index.image(c), !!art.cards[c.name], () => setCard(c)))
           : tokens.slice(0, LIMIT).map((k) => {
               const { name, detail } = describeToken(k);
-              return tile(k, name, detail, index.tokenArt(k), !!art.tokens[k], () => setToken(k));
+              return tile(k, name, detail, index.tokenArt(k), !!index.chosenToken(k), () => setToken(k));
             })}
       </ul>
       {shown >= LIMIT && <p className="muted">Mostro le prime {LIMIT}: scrivi il nome per trovare le altre.</p>}
@@ -108,8 +120,8 @@ export function Images({ index, art, onChoose, onBack }: Props) {
           title={`${describeToken(token).name} ${describeToken(token).detail}`}
           options={(index.db.tokenPrints?.[token] ?? []).map((p) => ({ value: p.img, image: tokenImageUrl(p.img), label: index.setName(p.set), detail: `${p.set.toUpperCase()}${p.num && ` #${p.num}`}` }))}
           defaultImage={index.db.tokens?.[token] && tokenImageUrl(index.db.tokens[token])}
-          current={art.tokens[token]}
-          onPick={(v) => onChoose('tokens', token, v)}
+          current={index.chosenToken(token)}
+          onPick={(v) => choose('tokens', token, v)}
           onClose={() => setToken(undefined)}
         />
       )}

@@ -48,14 +48,14 @@ export class CardIndex {
   private tokenByName?: Map<string, string[]>;
 
   /**
-   * Immagine di una pedina: prima con nome, forza/costituzione e colori uguali, poi con nome e
-   * colori, poi solo con il nome. Undefined se il database non ha le pedine.
+   * Immagine di una pedina: prima con nome, forza/costituzione, colori e parole chiave uguali, poi
+   * senza guardare le parole chiave, poi con nome e colori, infine solo con il nome. Si possono dare
+   * più nomi, dal migliore: una pedina uguale con il secondo nome vince su una solo simile con il primo.
+   * Undefined se il database non ha le pedine.
    */
-  tokenImage(name: string, power?: string | number, toughness?: string | number, colors: readonly Color[] = []): string | undefined {
+  tokenImage(name: string | readonly string[], power?: string | number, toughness?: string | number, colors: readonly Color[] = [], keywords: readonly string[] = []): string | undefined {
     const t = this.db.tokens;
     if (!t) return undefined;
-    const exact = t[tokenKey(name, power, toughness, colors)];
-    if (exact) return this.tokenArt(tokenKey(name, power, toughness, colors));
     if (!this.tokenByName) {
       this.tokenByName = new Map();
       for (const k of Object.keys(t)) {
@@ -65,16 +65,39 @@ export class CardIndex {
         this.tokenByName.set(n, l);
       }
     }
-    const keys = this.tokenByName.get(normalizeName(name));
-    if (!keys?.length) return undefined;
-    const col = [...colors].sort().join('');
-    const sameColor = keys.find((k) => k.split('|')[2].split('').sort().join('') === col);
-    return this.tokenArt(sameColor ?? keys[0]);
+    const names = typeof name === 'string' ? [name] : [...name];
+    // Le pedine nate prima che "Phyrexian" diventasse un tipo si chiamano ancora "Wurm", "Germ"…
+    for (const n of [...names]) if (/^Phyrexian ./.test(n)) names.push(n.slice(10));
+    const groups = names.map((n) => this.tokenByName!.get(normalizeName(n)) ?? []);
+    const [, pt, col, kws = ''] = tokenKey('', power, toughness, colors, keywords).split('|');
+    /** Quante parole chiave non coincidono. */
+    const diff = (k: string) => {
+      const a = (k.split('|')[3] ?? '').split(',').filter(Boolean), b = kws.split(',').filter(Boolean);
+      return a.filter((x) => !b.includes(x)).length + b.filter((x) => !a.includes(x)).length;
+    };
+    const closest = (keys: string[]) => keys.reduce<string | undefined>((best, k) => (best === undefined || diff(k) < diff(best) ? k : best), undefined);
+    const tests: ((p: string[]) => boolean)[] = [(p) => p[1] === pt && p[2] === col, (p) => p[2] === col, () => true];
+    for (const test of tests) {
+      for (const g of groups) {
+        const key = closest(g.filter((k) => test(k.split('|'))));
+        if (key !== undefined) return this.tokenArt(key);
+      }
+    }
+    return undefined;
+  }
+
+  /** L'immagine scelta dal giocatore per una pedina. */
+  chosenToken(key: string): string | undefined {
+    const own = this.art.tokens[key];
+    if (own) return own;
+    // Scelta fatta quando la chiave non aveva le parole chiave: vale per la pedina di cui è una stampa.
+    const old = this.art.tokens[key.split('|').slice(0, 3).join('|')];
+    return old && this.db.tokenPrints?.[key]?.some((p) => p.img === old) ? old : undefined;
   }
 
   /** Immagine di una pedina del database: quella scelta dal giocatore, altrimenti la predefinita. */
   tokenArt(key: string): string | undefined {
-    const v = this.art.tokens[key] ?? this.db.tokens?.[key];
+    const v = this.chosenToken(key) ?? this.db.tokens?.[key];
     return v ? tokenImageUrl(v) : undefined;
   }
 

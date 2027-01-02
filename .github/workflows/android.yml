@@ -1,0 +1,90 @@
+name: App Android
+
+# Su una pull request: costruisce l'app e la prova su un emulatore.
+# Per una nuova versione la chiama desktop.yml, dopo aver pubblicato quella per Windows.
+on:
+  pull_request:
+    paths: ['apps/android/**', 'apps/web/**', 'packages/cards/**', '.github/workflows/android.yml']
+  workflow_call:
+    inputs:
+      pubblica:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  prova:
+    if: ${{ !inputs.pubblica }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: npm }
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 21, cache: gradle }
+      - run: npm ci
+      - run: npm run build
+      - name: Costruisci due versioni, per provare l'aggiornamento
+        working-directory: apps/android
+        run: |
+          ./gradlew --no-daemon -q assembleDebug lintDebug
+          cp app/build/outputs/apk/debug/app-debug.apk /tmp/iac.apk
+          IAC_VERSION=99.0.0 ./gradlew --no-daemon -q assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk /tmp/iac-99.apk
+      - name: Attiva l'accelerazione dell'emulatore
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - run: npm install --no-save playwright-core
+      - name: Prova sull'emulatore
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          ram-size: 4096M
+          disk-size: 6000M
+          disable-animations: true
+          script: node apps/android/e2e.mjs /tmp/iac.apk /tmp/iac-99.apk
+
+  pubblica:
+    if: ${{ inputs.pubblica }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      CHIAVE: ${{ secrets.ANDROID_KEYSTORE }}
+    steps:
+      - name: Manca la chiave
+        if: ${{ env.CHIAVE == '' }}
+        run: echo "::warning::Versione Android non pubblicata. Mancano i secret ANDROID_KEYSTORE e ANDROID_KEYSTORE_PASSWORD (vedi apps/android/README.md)."
+      - uses: actions/checkout@v5
+        if: ${{ env.CHIAVE != '' }}
+      - uses: actions/setup-node@v5
+        if: ${{ env.CHIAVE != '' }}
+        with: { node-version: 22, cache: npm }
+      - uses: actions/setup-java@v5
+        if: ${{ env.CHIAVE != '' }}
+        with: { distribution: temurin, java-version: 21 }
+      - name: Costruisci, firma e pubblica
+        if: ${{ env.CHIAVE != '' }}
+        env:
+          IAC_KEYSTORE: ${{ runner.temp }}/iac.jks
+          IAC_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$CHIAVE" | base64 -d > "$IAC_KEYSTORE"
+          npm ci
+          npm run build
+          (cd apps/android && ./gradlew --no-daemon -q assembleRelease)
+          V=$(node -p "require('./apps/desktop/package.json').version")
+          APK="$RUNNER_TEMP/IA-Commander-$V.apk"
+          cp apps/android/app/build/outputs/apk/release/app-release.apk "$APK"
+          node apps/android/manifest.mjs "$APK" "$V" "$RUNNER_TEMP/android.json"
+          # android.json per ultimo: le app lo leggono per sapere che l'APK c'è.
+          gh release upload "v$V" "$APK" --clobber
+          gh release upload "v$V" "$RUNNER_TEMP/android.json" --clobber

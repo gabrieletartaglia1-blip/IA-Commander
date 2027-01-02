@@ -10,7 +10,7 @@ import type { SavedGame } from './savegame.ts';
 import { Stats } from './Stats.tsx';
 import { forgetDeck } from './study.ts';
 import { playSound, useMuted } from './sound.ts';
-import { desktop, useAppUpdate, useArt, useCardData, useDecks } from './data.ts';
+import { desktop, onAndroid, useAppUpdate, useArt, useCardData, useDecks } from './data.ts';
 
 export function App() {
   const { data, error, loading, progress, reload, banNews, dismissBanNews } = useCardData();
@@ -41,6 +41,21 @@ export function App() {
     return () => clearTimeout(timer);
   }, [data]);
 
+  // Il tasto Indietro di Android: chiude quello che è aperto. Al tavolo e nella schermata iniziale ci pensa il telefono (mette da parte l'app).
+  useEffect(() => {
+    if (!onAndroid) return;
+    (window as unknown as { iacBack: () => boolean }).iacBack = () => {
+      const close = document.querySelector<HTMLElement>('.modal-head .link');
+      if (close) close.click();
+      else if (document.querySelector('.pg') || (!playing && !images && !stats && !openId)) return false;
+      else if (playing) setPlaying(false);
+      else if (images) setImages(false);
+      else if (stats) setStats(false);
+      else setOpenId(undefined);
+      return true;
+    };
+  }, [playing, images, stats, openId]);
+
   // Fuori dalla partita ogni bottone fa un piccolo click.
   useEffect(() => {
     if (playing || muted) return;
@@ -69,9 +84,12 @@ export function App() {
       </header>
       {update.status.state === 'ready' && (
         <div className="notice update">
-          <span>È pronta la versione {update.status.version} di IA Commander.</span>
-          <button className="primary" onClick={update.install}>Riavvia e aggiorna</button>
+          <span>È pronta la versione {update.status.version} di IA Commander.{onAndroid && ` ${update.status.message ?? 'Alla fine l\'app si chiude: riaprila tu.'}`}</span>
+          <button className="primary" onClick={update.install}>{onAndroid ? 'Aggiorna' : 'Riavvia e aggiorna'}</button>
         </div>
+      )}
+      {update.status.state === 'installing' && (
+        <p className="notice update">Installo la nuova versione: tra qualche secondo l'app si chiude, poi riaprila tu. Se Android o Google Play Protect chiedono conferma, scegli di installare.</p>
       )}
       {update.status.state === 'error' && (
         <div className="notice warn update">
@@ -88,7 +106,7 @@ export function App() {
         <div className="notice progress">
           {progress.phase === 'meta' ? 'Contatto Scryfall…' : `Scarico le carte da Scryfall: ${(progress.loaded / 1e6).toFixed(0)}${progress.total ? ` di ${(progress.total / 1e6).toFixed(0)}` : ''} MB`}
           {progress.total ? <progress max={progress.total} value={progress.loaded} /> : <progress />}
-          {!data && <div className="muted">È il primo avvio: serve qualche minuto, poi le carte restano sul computer.</div>}
+          {!data && <div className="muted">È il primo avvio: serve qualche minuto, poi le carte restano {onAndroid ? 'sul telefono. Sono circa 60 MB: meglio con il Wi-Fi, e tieni aperta l\'app' : 'sul computer'}.</div>}
         </div>
       )}
       {data?.sample && !progress && (

@@ -8,7 +8,7 @@
  */
 import { COLORS, type Color } from '@iac/cards';
 import type { PermanentFilter } from '../abilities.ts';
-import { filterSpec, single16 } from '../abilities.ts';
+import { filterSpec, parseEffectSentence, single16 } from '../abilities.ts';
 import { addTemp, askOpt10, bag, colorsOf, creaturesOf, findPerm, host16, log, nm, specMatches, st11 } from '../game.ts';
 import type { GameState, Permanent, PlayerId } from '../types.ts';
 import { c9, defineEffect, defineSentence, defineTypedEffect } from './registry.ts';
@@ -33,6 +33,11 @@ defineSentence((s) => {
   if (/^Creatures you control gain lifelink, indestructible, and protection from each color until end of turn$/.test(s)) return [c9('akromaProt')];
   if ((m = /^(~|Target creature(?: you control)?|Enchanted creature|Equipped creature) gains protection from the color of your choice until end of turn$/.exec(s))) {
     return [protectionOfChoice.make({ on: m[1] === '~' ? 'self' : /^Target/.test(m[1]) ? 'target' : 'host', ...(/^Target/.test(m[1]) && { what: (m[1].includes('you control') ? 'creature you control' : 'creature') as PermanentFilter }) })];
+  }
+  // Feat of Resistance: la protezione va alla stessa creatura, non a un secondo bersaglio.
+  if ((m = /^(Put (?:a|two|three) \+1\/\+1 counters? on target creature(?: you control)?)\. It gains protection from the color of your choice until end of turn$/.exec(s))) {
+    const first = parseEffectSentence(m[1]);
+    if (first) return [...first, c9('sameT22', { inner: [protectionOfChoice.make({ on: 'target', what: 'creature' })] })];
   }
   // La forma con un colore scritto o "of your choice" su altri bersagli (protC22) resta in abilities.ts:
   // per "Target Merfolk you control …" una regola generica arriva prima a protChoice17.

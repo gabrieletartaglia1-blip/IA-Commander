@@ -92,7 +92,7 @@ export function lookAhead(state: GameState, me: PlayerId, actions: Action[], bud
         const turn = s.turn;
         let done = false;
         for (let i = 0; i < 160 && performance.now() < end + budget; i++) {
-          done = s.step === 'gameOver' || s.players[me].lost || (s.turn !== turn && s.active === me && s.step !== 'upkeep');
+          done = s.step === 'gameOver' || s.players[me].lost || (s.turn !== turn && s.active === me && s.step !== 'upkeep' && s.step !== 'draw');
           if (done) break;
           const who = s.waitingFor;
           const a = foresee(s, who, me);

@@ -110,7 +110,7 @@ cond('blkBlue31', '~ blocked or was blocked by a blue creature this turn', ({ st
 cond('wisps31', '~ was activated fewer times this turn than the number of snow Swamps you control', ({ state, player, perm }) => { const a = perm?.obj.x11?.actN23 as { t: number; n: number } | undefined; return (a?.t === state.turn ? a.n : 0) < mine(state, player).filter((x) => hasSubtype(x.obj, 'Swamp') && castSpec16(x.obj, 'snow')).length; });
 cond('harness31', '~ is harnessed', ({ state, perm }) => !!findPerm(state, perm?.obj.id ?? -1)?.x11?.harnessed);
 
-cond('preAtk31', "attackers haven't been declared31", ({ state }) => state.step === 'upkeep' || state.step === 'main1' || (state.step === 'attack' && !state.attacks.length));
+cond('preAtk31', "attackers haven't been declared31", ({ state }) => state.step === 'upkeep' || state.step === 'draw' || state.step === 'main1' || (state.step === 'attack' && !state.attacks.length));
 cond('capri31', '~ is attacking you31', ({ state, player, perm }) => state.step === 'attack' && state.attacks.some((a) => a.attacker === perm?.obj.id && a.defender === player));
 
 // ————— Teste —————

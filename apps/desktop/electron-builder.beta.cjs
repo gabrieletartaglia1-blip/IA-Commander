@@ -2,7 +2,7 @@
 const { build, version } = require('./package.json');
 
 /** Quale beta di questa versione: da aumentare a ogni installer, e da rimettere a 1 quando cambia la versione. */
-const BETA = 3;
+const BETA = 1;
 
 module.exports = {
   ...build,

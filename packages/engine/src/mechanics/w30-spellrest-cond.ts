@@ -56,12 +56,12 @@ const FIX: [string, RegExp, Test][] = [
   ['turnomio', /^it's not your turn$/, (s, p) => s.active !== p],
   ['q_mio', /^$^/, (s, p) => s.active === p && (s.step === 'attack' || s.step === 'block')],
   ['q_mioatk', /^$^/, (s, p) => s.active === p && (s.step === 'attack' || s.combatWindow?.stage === 'attackers')],
-  ['q_dopo', /^$^/, (s, p) => s.active !== p && s.step !== 'upkeep'],
+  ['q_dopo', /^$^/, (s, p) => s.active !== p && s.step !== 'upkeep' && s.step !== 'draw'],
   ['q_blk', /^$^/, (s, p) => s.active !== p && s.step === 'block' && !!s.blockersWindowDone],
-  ['q_prima', /^$^/, (s) => (s.step === 'main1' || s.step === 'upkeep') || (s.step === 'attack' && !s.attacks.length)],
-  ['q_primaopp', /^$^/, (s, p) => s.active !== p && (s.step === 'main1' || s.step === 'upkeep')],
+  ['q_prima', /^$^/, (s) => (s.step === 'main1' || s.step === 'upkeep' || s.step === 'draw') || (s.step === 'attack' && !s.attacks.length)],
+  ['q_primaopp', /^$^/, (s, p) => s.active !== p && (s.step === 'main1' || s.step === 'upkeep' || s.step === 'draw')],
   ['q_mant', /^$^/, (s, p) => s.active !== p && s.step === 'upkeep'],
-  ['q_primablk', /^$^/, (s) => s.step === 'main1' || s.step === 'upkeep' || s.step === 'attack' || s.combatWindow?.stage === 'attackers'],
+  ['q_primablk', /^$^/, (s) => s.step === 'main1' || s.step === 'upkeep' || s.step === 'draw' || s.step === 'attack' || s.combatWindow?.stage === 'attackers'],
   ['fightwin', /^a creature is attacking and a creature is blocking$/, (s) => s.attacks.length > 0 && s.blocks.length > 0],
 ];
 defineCond<{ k: string }>({

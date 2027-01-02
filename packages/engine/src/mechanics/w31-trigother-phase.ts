@@ -30,6 +30,7 @@ export function upkeep31(s: GameState): boolean {
   if (!p.back) return false;
   if (p.back.draw) {
     p.back.draw = false;
+    s.step = 'draw';
     drawCards(s, s.active, 1);
     log(s, `${s.players[s.active].name} pesca una carta (fase iniziale aggiuntiva).`, s.active);
     fireTriggers(s, 'eachDrawStep', [...s.battlefield], undefined, s.active);
@@ -44,6 +45,8 @@ export function upkeep31(s: GameState): boolean {
   if (to === 'end') (p as { fine?: boolean }).fine = true;
   return true;
 }
+/** Acquisizione a pila vuota: se era quella di una fase iniziale aggiuntiva, si torna dove si era. */
+export const dopoPesca31 = (s: GameState): boolean => !!ph(s).back && upkeep31(s);
 function iniziale(s: GameState) {
   const p = ph(s);
   p.begin--;

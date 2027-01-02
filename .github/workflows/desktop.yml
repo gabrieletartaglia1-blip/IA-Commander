@@ -39,7 +39,7 @@ jobs:
           if gh release view "v$V" > /dev/null 2>&1; then
             gh release upload "v$V" "${FILES[@]}" --clobber
           else
-            gh release create "v$V" "${FILES[@]}" --title "IA Commander $V" --target "$GITHUB_SHA" --notes "Installa IA-Commander-Setup-$V.exe. Le versioni già installate si aggiornano da sole."
+            gh release create "v$V" "${FILES[@]}" --title "IA Commander $V" --target "$GITHUB_SHA" --notes "Windows: installa IA-Commander-Setup-$V.exe. Android: scarica e apri IA-Commander-$V.apk (arriva qualche minuto dopo). Le app già installate propongono da sole l'aggiornamento."
           fi
       - uses: actions/upload-artifact@v5
         with:
@@ -48,3 +48,11 @@ jobs:
             apps/desktop/release/*.exe
             apps/desktop/release/latest.yml
           if-no-files-found: error
+
+  android:
+    needs: windows
+    if: ${{ !endsWith(github.ref_name, '-beta') && (inputs.pubblica || startsWith(github.ref, 'refs/tags/v')) }}
+    uses: ./.github/workflows/android.yml
+    with:
+      pubblica: true
+    secrets: inherit

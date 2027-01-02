@@ -82,7 +82,9 @@ export function drawCards(state: GameState, player: PlayerId, n: number) {
       log(state, `${p.name} non può pescare più di una carta in questo turno.`, player);
       return;
     }
-    const exempt = state.step === 'upkeep' && state.active === player && (draws[player] ?? 0) === 0;
+    // "Except the first one you draw in each of your draw steps": una carta pescata nel mantenimento non conta.
+    const exempt = state.step === 'draw' && state.active === player && w.drawStep !== state.turn;
+    if (exempt) w.drawStep = state.turn;
     if (draw30(state, player, draws[player] ?? 0)) continue;
     if (draw31(state, player, exempt, draws[player] ?? 0)) continue;
     if (draw29(state, player, exempt)) continue;
