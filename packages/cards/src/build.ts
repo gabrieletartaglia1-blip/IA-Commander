@@ -39,6 +39,13 @@ interface Group {
   first: string;
   best: ScryfallCard;
   printings: { p: Printing; date: string }[];
+  /** Id Scryfall delle pedine collegate a una qualsiasi stampa. */
+  tokenIds: Set<string>;
+}
+
+/** Gli id Scryfall delle pedine che una carta crea (non gli emblemi né le carte segnalino come "Il Monarca"). */
+function tokenIdsOf(c: ScryfallCard): string[] {
+  return (c.all_parts ?? []).filter((p) => p.component === 'token' && p.id !== c.id).map((p) => p.id);
 }
 
 const SCRYFALL_IMAGES = 'https://cards.scryfall.io/normal/';
@@ -125,6 +132,8 @@ export class CardDbBuilder {
   private sets = new Map<string, string>();
   /** Pedine: chiave → stampe in inglese già uscite. */
   private tokens = new Map<string, { p: TokenPrinting; date: string }[]>();
+  /** Id Scryfall di una stampa di pedina → le sue chiavi (due se ha due facce). */
+  private tokenKeys = new Map<string, string[]>();
   readonly asOf: string;
   constructor(asOf: string) {
     this.asOf = asOf;
@@ -145,11 +154,12 @@ export class CardDbBuilder {
     if (c.set_name) this.sets.set(c.set, c.set_name);
     const g = this.groups.get(id);
     if (!g) {
-      this.groups.set(id, { first: c.released_at, best: c, printings: [printing] });
+      this.groups.set(id, { first: c.released_at, best: c, printings: [printing], tokenIds: new Set(tokenIdsOf(c)) });
     } else {
       if (c.released_at < g.first) g.first = c.released_at;
       g.best = betterRepresentative(g.best, c);
       g.printings.push(printing);
+      for (const t of tokenIdsOf(c)) g.tokenIds.add(t);
     }
   }
 
@@ -161,12 +171,17 @@ export class CardDbBuilder {
       if (!url || !f.name) continue;
       const key = tokenKey(f.name, f.power, f.toughness, f.colors ?? (side === 'front' ? c.colors : undefined) ?? [], tokenKeywords(f.oracle_text));
       const img = url.split('?')[0] === standardImageUrl(c.id, side) ? (side === 'front' ? c.id : `${c.id}#back`) : url;
+      this.tokenKeys.set(c.id, [...new Set([...(this.tokenKeys.get(c.id) ?? []), key])]);
       const list = this.tokens.get(key) ?? [];
       this.tokens.set(key, list);
       // Le pedine con le due facce uguali hanno due immagini diverse: contano tutte e due.
       if (!list.some((x) => x.p.img === img)) list.push({ p: { img, set: c.set, num: c.collector_number ?? '' }, date: c.released_at });
       if (c.set_name) this.sets.set(c.set, c.set_name);
     }
+  }
+
+  private keysOf(ids: Iterable<string>): string[] {
+    return [...new Set([...ids].flatMap((id) => this.tokenKeys.get(id) ?? []))];
   }
 
   build(meta: { sourceUpdatedAt?: string; now?: Date } = {}): CardDbFile {
@@ -176,6 +191,10 @@ export class CardDbBuilder {
       if (!card) continue;
       g.printings.sort((a, b) => b.date.localeCompare(a.date) || a.p.set.localeCompare(b.p.set) || byNumber(a.p.num, b.p.num));
       card.printings = g.printings.map((x) => x.p);
+      // Una stampa sola basta: le altre possono indicare versioni vecchie della stessa pedina ("Wurm" e "Phyrexian Wurm").
+      const made = this.keysOf(tokenIdsOf(g.best));
+      const tokens = made.length ? made : this.keysOf(g.tokenIds);
+      if (tokens.length) card.tokens = tokens;
       cards.push(card);
     }
     cards.sort((a, b) => a.name.localeCompare(b.name));

@@ -106,6 +106,11 @@ export class CardIndex {
     return !!this.db.tokenPrints;
   }
 
+  /** Il database sa quali pedine crea ogni carta? (quelli di una versione precedente no) */
+  get knowsCardTokens(): boolean {
+    return (this.db.builderVersion ?? 1) >= 7;
+  }
+
   get size(): number {
     return this.db.cards.length;
   }

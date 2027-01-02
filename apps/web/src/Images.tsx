@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import type { ArtChoices, Card, CardIndex } from '@iac/cards';
 import { normalizeName, tokenImageUrl } from '@iac/cards';
 import { ArtOptions, ArtPicker } from './ArtPicker.tsx';
-import { TOKEN_EN } from './Play.tsx';
+import { describeToken, TOKEN_IT } from './tokens.tsx';
 
 interface Props {
   index: CardIndex;
@@ -12,22 +12,6 @@ interface Props {
 }
 
 const LIMIT = 120;
-const COLOR_IT: Record<string, string> = { W: 'bianca', U: 'blu', B: 'nera', R: 'rossa', G: 'verde' };
-/** Nomi italiani che le pedine hanno in partita, per cercarle anche così. */
-const TOKEN_IT = Object.fromEntries(Object.entries(TOKEN_EN).map(([it, en]) => [en, it]));
-
-const KEYWORD_IT: Record<string, string> = {
-  flying: 'volare', reach: 'raggiungere', trample: 'travolgere', deathtouch: 'tocco letale', lifelink: 'legame vitale', vigilance: 'cautela', haste: 'rapidità',
-  'first strike': 'attacco improvviso', 'double strike': 'doppio attacco', menace: 'minacciare', defender: 'difensore', indestructible: 'indistruttibile',
-  hexproof: 'anti-malocchio', shroud: 'velo', shadow: 'ombra', fear: 'paura', intimidate: 'intimidire', infect: 'infettare', prowess: 'prodezza', changeling: 'cangiante', banding: 'banding',
-};
-
-/** Nome e descrizione di una pedina dalla sua chiave ("Wurm|3/3||lifelink" → Wurm, "3/3 incolore, legame vitale"). */
-function describeToken(key: string): { name: string; detail: string } {
-  const [name, pt, colors, kws] = key.split('|');
-  return { name, detail: [pt === '/' ? '' : pt, [...colors].map((c) => COLOR_IT[c]).join(' e ') || 'incolore'].filter(Boolean).join(' ') + (kws ? `, ${kws.split(',').map((k) => KEYWORD_IT[k] ?? k).join(', ')}` : '') };
-}
-
 /** Menù per cambiare l'immagine delle carte e delle pedine in tutte le partite. */
 export function Images({ index, art, onChoose, onBack }: Props) {
   const [tab, setTab] = useState<keyof ArtChoices>('cards');
