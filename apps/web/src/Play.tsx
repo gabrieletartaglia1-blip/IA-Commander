@@ -223,14 +223,13 @@ function Setup({ decks, index, onStart, onResume, onBack }: { decks: Deck[]; ind
     return { ...s, isHuman: human };
   };
 
-  const mySetup = useMemo(() => setupFor(mine, 0, 'Tu', true, 1), [mine, decks]);
   const myDeck = decks.find((d) => d.id === mine);
   const v = myDeck ? validateDeck(myDeck, index) : undefined;
 
   const start = () => {
     const seed = Date.now() >>> 0;
     const setups = [
-      mine === RANDOM ? setupFor(RANDOM, 0, 'Tu', true, seed) : mySetup,
+      setupFor(mine, 0, 'Tu', true, seed),
       ...opps.map((id, i) => ({ ...setupFor(id, i + 1, AI_NAMES[i], false, seed), level })),
     ];
     onStart(setups, seed);
@@ -240,9 +239,18 @@ function Setup({ decks, index, onStart, onResume, onBack }: { decks: Deck[]; ind
   /** Il tuo mazzo contro un avversario che non fa niente. */
   const solo = () => {
     const seed = Date.now() >>> 0;
-    onStart([mine === RANDOM ? setupFor(RANDOM, 0, 'Tu', true, seed) : mySetup, dummySetup(index)], seed, true);
+    onStart([setupFor(mine, 0, 'Tu', true, seed), dummySetup(index)], seed, true);
     localStorage.setItem(LAST_DECK_KEY, mine);
   };
+
+  /** Preparare i mazzi può bloccare la pagina per qualche secondo (su un telefono lento anche di più): prima si disegna l'avviso. */
+  const [starting, setStarting] = useState<'game' | 'solo'>();
+  useEffect(() => {
+    if (!starting) return;
+    const t = setTimeout(starting === 'solo' ? solo : start, 50);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [starting]);
 
   return (
     <section className="play-setup">
@@ -284,8 +292,8 @@ function Setup({ decks, index, onStart, onResume, onBack }: { decks: Deck[]; ind
         </div>
       </div>
       <div className="row" style={{ marginTop: 16 }}>
-        <button className="primary" onClick={start}>Inizia la partita</button>
-        <button onClick={solo} title="Il tuo mazzo contro un avversario che non fa niente, con qualche aiuto. Non conta nelle statistiche.">Prova da solo</button>
+        <button className="primary" disabled={!!starting} onClick={() => setStarting('game')}>{starting ? 'Preparo la partita…' : 'Inizia la partita'}</button>
+        <button disabled={!!starting} onClick={() => setStarting('solo')} title="Il tuo mazzo contro un avversario che non fa niente, con qualche aiuto. Non conta nelle statistiche.">Prova da solo</button>
       </div>
     </section>
   );
